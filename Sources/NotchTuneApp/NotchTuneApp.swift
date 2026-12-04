@@ -258,6 +258,8 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model.fans.prepareForQuit()
+        // Don't leave AirPods in Stereo HFP after quitting.
+        model.gadgets.highStereo.shutdownForTermination()
         CrashRelauncher.markCleanExit()
     }
 

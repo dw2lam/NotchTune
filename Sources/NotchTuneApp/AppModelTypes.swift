@@ -225,6 +225,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     case system
     case myspace
     case reminders
+    case gadgets
 
     var id: String { rawValue }
 
@@ -236,6 +237,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .reminders: "Reminders"
         case .mirror: "Mirror"
         case .system: "Vitals"
+        case .gadgets: "Gadgets"
         }
     }
 
@@ -247,6 +249,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .reminders: "bell"
         case .mirror: "camera"
         case .system: "waveform.path.ecg"
+        case .gadgets: "airpodspro"
         }
     }
 
@@ -263,11 +266,12 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         return order + allCases.filter { !order.contains($0) }
     }
 
-    /// Earlier defaults, as saved: before the System/Vitals tab, and with it
-    /// appended last.
+    /// Earlier defaults, as saved: before the System/Vitals tab, with it
+    /// appended last, and the Mirror-and-Vitals-first order before Gadgets.
     static let formerDefaultOrders: [[String]] = [
         ["agents", "music", "myspace", "reminders", "mirror"],
         ["agents", "music", "myspace", "reminders", "mirror", "system"],
+        ["agents", "music", "mirror", "system", "myspace", "reminders"],
     ]
 
     /// `tab` takes `target`'s place, the way a dragged item does.

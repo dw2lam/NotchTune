@@ -93,7 +93,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NotchTuneAppTests",
-            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit"]
+            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit", "NotchTuneHighStereo"]
         ),
     ]
 )

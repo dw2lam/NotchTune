@@ -31,6 +31,8 @@ struct NotchTabSettingsPage: View {
                     .id(SettingsAnchor.music)
             case .vitals:
                 VitalsSettingsContent(model: model)
+            case .gadgets:
+                GadgetsSettingsContent(feature: model.gadgets, lang: lang)
             case .mirror, .myspace, .reminders,
                  .general, .setup, .appearance, .display, .sound:
                 EmptyView()

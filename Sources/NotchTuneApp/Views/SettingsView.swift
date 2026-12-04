@@ -23,6 +23,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case vitals
     case myspace
     case reminders
+    case gadgets
 
     var id: String { rawValue }
 
@@ -39,6 +40,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .vitals: .system
         case .myspace: .myspace
         case .reminders: .reminders
+        case .gadgets: .gadgets
         }
     }
 
@@ -51,6 +53,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .system: self = .vitals
         case .myspace: self = .myspace
         case .reminders: self = .reminders
+        case .gadgets: self = .gadgets
         }
     }
 
@@ -98,7 +101,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: lang.t("settings.tab.appearance")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
-        case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+        case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
             islandTab?.title ?? rawValue
         }
     }
@@ -112,7 +115,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush.pointed"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
-        case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+        case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
             islandTab?.systemImage ?? "circle"
         }
     }
@@ -132,6 +135,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .vitals:     .teal
         case .myspace:    .indigo
         case .reminders:  .violet
+        case .gadgets:    .sky
         }
     }
 }
@@ -210,7 +214,7 @@ struct SettingsView: View {
                 DisplaySettingsPane(model: model)
             case .sound:
                 SoundSettingsPane(model: model)
-            case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+            case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
                 NotchTabSettingsPage(model: model, page: selectedTab)
             }
         }

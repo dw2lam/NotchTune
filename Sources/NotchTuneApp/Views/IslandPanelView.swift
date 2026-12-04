@@ -1249,6 +1249,22 @@ struct IslandPanelView: View {
                                 model.measuredSystemContentHeight = height
                             }
                         }
+                    case .gadgets:
+                        GadgetsPanelView(
+                            feature: model.gadgets,
+                            isLive: model.notchStatus == .opened,
+                            horizontalPadding: usesNotchAwareOpenedHeader
+                                ? Self.notchHeaderHorizontalPadding
+                                : 16,
+                            lang: lang
+                        )
+                        .transition(Self.tabContentTransition)
+                        .frame(maxWidth: .infinity)
+                        .onPreferenceChange(GadgetsContentHeightKey.self) { height in
+                            if height > 0 {
+                                model.measuredGadgetsContentHeight = height
+                            }
+                        }
                     case .reminders:
                         RemindersPanelView(store: model.myspaceStore)
                             .transition(Self.tabContentTransition)
