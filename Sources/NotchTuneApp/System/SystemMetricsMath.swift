@@ -28,6 +28,15 @@ enum SystemMetricsMath {
         return min(totalBytes, usedPages * pages.pageSize)
     }
 
+    /// App, wired and compressed bytes, which add up to `memoryUsedBytes`.
+    static func memoryBreakdown(_ pages: VMPageCounts) -> (app: UInt64, wired: UInt64, compressed: UInt64) {
+        (
+            pages.internal.subtractingClamped(pages.purgeable) * pages.pageSize,
+            pages.wired * pages.pageSize,
+            pages.compressed * pages.pageSize
+        )
+    }
+
     // MARK: Network
 
     /// Bytes per second each way between two counter readings `seconds`

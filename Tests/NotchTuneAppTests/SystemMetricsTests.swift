@@ -154,11 +154,12 @@ struct SystemMetricsFormatTests {
         let volumes = (0..<5).map {
             VolumeReading(name: "V\($0)", path: "/v\($0)", totalBytes: 10, availableBytes: 5, isStartupDisk: $0 == 0)
         }
-        #expect(SystemPanelView.visibleVolumes(Array(volumes.prefix(3))).shown.count == 3)
-        #expect(SystemPanelView.visibleVolumes(Array(volumes.prefix(3))).hidden == 0)
+        // Two lines of two: four drives fit, a fifth folds the last cell.
+        #expect(SystemPanelView.visibleVolumes(Array(volumes.prefix(4))).shown.count == 4)
+        #expect(SystemPanelView.visibleVolumes(Array(volumes.prefix(4))).hidden == 0)
         let many = SystemPanelView.visibleVolumes(volumes)
-        #expect(many.shown.map(\.name) == ["V0", "V1"])
-        #expect(many.hidden == 3)
+        #expect(many.shown.map(\.name) == ["V0", "V1", "V2"])
+        #expect(many.hidden == 2)
     }
 
     @Test
@@ -408,5 +409,24 @@ private actor Gate {
         isOpen = true
         waiters.forEach { $0.resume() }
         waiters = []
+    }
+}
+
+struct MemoryBreakdownTests {
+    @Test
+    func theBreakdownAddsUpToUsedMemory() {
+        let pages = VMPageCounts(pageSize: 16_384, internal: 500_000, purgeable: 20_000, wired: 150_000, compressed: 80_000)
+        let parts = SystemMetricsMath.memoryBreakdown(pages)
+        #expect(parts.app == 480_000 * 16_384)
+        #expect(parts.wired == 150_000 * 16_384)
+        #expect(parts.compressed == 80_000 * 16_384)
+        let total: UInt64 = 24 * 1_073_741_824
+        #expect(parts.app + parts.wired + parts.compressed == SystemMetricsMath.memoryUsedBytes(pages, totalBytes: total))
+    }
+
+    @Test
+    func swapIsReadableWithoutPrivileges() throws {
+        let swap = try #require(SystemMetricsReader.swapUsage())
+        #expect(swap.used <= max(swap.total, swap.used))
     }
 }

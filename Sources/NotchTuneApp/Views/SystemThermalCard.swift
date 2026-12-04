@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The System tab's Thermal card: the CPU temperature, each fan's speed
-/// (with the speed NotchTune asked for marked on its bar), and the fan
-/// controls: Automatic, full speed, a timed Boost and the user's presets.
-/// Fanless Macs show the temperature only.
+/// The Vitals tab's Fans tile: the fan controls (Automatic, full speed, a
+/// timed Boost and the user's presets) beside its label, then each fan's
+/// speed with the speed NotchTune asked for marked on its bar. The CPU and
+/// GPU temperatures live on their own tiles; fanless Macs get a Thermal
+/// tile instead of this one.
 ///
 /// The controller comes from the environment (`IslandPanelView` puts
 /// `AppModel.fans` there); without one, the card is read-only.
@@ -28,39 +29,20 @@ struct SystemThermalCard: View {
     }
 
     var body: some View {
-        let celsius = thermal?.cpuCelsius
+        // The label and the mode chips share the top line, so the tile is
+        // the same height as the Memory tile beside it.
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "thermometer.medium")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.46))
-                label(lang.t("island.system.temperature"))
-                if let thermal, celsius != nil, thermal.thermalState != .nominal {
-                    // Inline, not a line of its own: the card is the tallest
-                    // in its row and the panel has a height cap.
-                    Text(thermalStateText(thermal.thermalState))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Self.stateTint(thermal.thermalState))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Text(SystemMetricsFormat.celsius(celsius))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Self.temperatureTint(celsius))
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-            }
-            .help(thermal?.sensorNames.joined(separator: ", ") ?? "")
-            if let thermal {
-                if celsius == nil {
-                    meta("\(lang.t("island.system.temperature.unavailable")) · \(thermalStateText(thermal.thermalState))")
-                }
-                ForEach(thermal.fans) { fan in
-                    fanRow(fan)
-                }
-                if !thermal.fans.isEmpty, let fans {
+            HStack(spacing: 8) {
+                label(lang.t("island.system.fans"))
+                if let fans, thermal?.fans.isEmpty == false {
                     controls(fans)
+                } else {
+                    Spacer(minLength: 0)
                 }
+            }
+            .frame(height: Self.chipHeight)
+            ForEach(thermal?.fans ?? []) { fan in
+                fanRow(fan)
             }
         }
         .padding(10)
@@ -100,7 +82,8 @@ struct SystemThermalCard: View {
                         targetMarker(FanLevel.level(rpm: target, minRPM: fan.minRPM, maxRPM: fan.maxRPM))
                     }
                 }
-            Text(SystemMetricsFormat.rpm(fan.rpm))
+            // Apple silicon stops its fans when cool: say so rather than "0 rpm".
+            Text(fan.rpm < 1 ? lang.t("island.system.fan.off") : SystemMetricsFormat.rpm(fan.rpm))
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.86))
                 .fixedSize()
@@ -357,14 +340,6 @@ struct SystemThermalCard: View {
             .lineLimit(1)
     }
 
-    private func meta(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(.white.opacity(0.4))
-            .lineLimit(1)
-            .truncationMode(.tail)
-    }
-
     static func temperatureTint(_ celsius: Double?) -> Color {
         guard let celsius else { return .white.opacity(0.4) }
         switch celsius {
@@ -382,7 +357,7 @@ struct SystemThermalCard: View {
         }
     }
 
-    private func thermalStateText(_ state: ThermalPressure) -> String {
+    static func stateText(_ state: ThermalPressure, lang: LanguageManager) -> String {
         switch state {
         case .nominal: lang.t("island.system.thermal.nominal")
         case .fair: lang.t("island.system.thermal.fair")

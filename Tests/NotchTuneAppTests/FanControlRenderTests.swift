@@ -9,7 +9,7 @@ import Testing
 /// the PNGs for a look.
 @MainActor
 struct FanControlRenderTests {
-    private static let contentBudget: CGFloat = 520 - 36 - 8
+    private static let contentBudget: CGFloat = 600 - 36 - 8
 
     @Test
     func aPresetInUseWithTargetsFitsThePanel() throws {
@@ -141,7 +141,8 @@ struct FanControlRenderTests {
             cpuCelsius: celsius,
             sensorNames: ["PMU tdie1"],
             fans: (0..<fans).map { FanReading(index: $0, rpm: [4380, 4412][$0], minRPM: 2317, maxRPM: 7826) },
-            thermalState: celsius >= 95 ? .serious : .nominal
+            thermalState: celsius >= 95 ? .serious : .nominal,
+            gpuCelsius: celsius - 4
         )
     }
 
@@ -171,7 +172,9 @@ struct FanControlRenderTests {
                 rssi: -61,
                 transmitRateMbps: 866
             ),
-            bootTime: Date().addingTimeInterval(-86_400)
+            bootTime: Date().addingTimeInterval(-86_400),
+            gpu: GPUReading(utilization: 0.42, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 2_100_000_000),
+            gpuHistory: (0..<60).map { 0.35 + 0.1 * sin(Double($0) / 4) }
         )
         let view = SystemPanelView(sampler: sampler, isLive: false)
             .environment(fans)

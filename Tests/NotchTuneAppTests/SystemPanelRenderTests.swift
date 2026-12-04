@@ -10,7 +10,7 @@ import Testing
 struct SystemPanelRenderTests {
     /// The opened panel's cap, less the tab bar and margin the controller
     /// adds around the measured content.
-    private static let contentBudget: CGFloat = 520 - 36 - 8
+    private static let contentBudget: CGFloat = 600 - 36 - 8
 
     @Test
     func aLaptopWithFansFitsThePanel() throws {
@@ -137,7 +137,11 @@ struct SystemPanelRenderTests {
         sampler.load(
             cpuLoad: cpu.last,
             cpuHistory: cpu,
-            memory: MemoryReading(totalBytes: 24 * 1_073_741_824, usedBytes: UInt64(11.8 * 1_073_741_824), pressure: .normal),
+            memory: MemoryReading(
+                totalBytes: 24 * 1_073_741_824, usedBytes: UInt64(11.8 * 1_073_741_824), pressure: .normal,
+                appBytes: UInt64(7.9 * 1_073_741_824), wiredBytes: UInt64(2.6 * 1_073_741_824),
+                compressedBytes: UInt64(1.3 * 1_073_741_824), swapUsedBytes: 1_288_490_189, swapTotalBytes: 2 * 1_073_741_824
+            ),
             networkRates: NetworkRates(bytesInPerSecond: down.last!, bytesOutPerSecond: up.last!),
             downloadHistory: down,
             uploadHistory: up,
@@ -145,7 +149,8 @@ struct SystemPanelRenderTests {
                 cpuCelsius: temperature ? 56.4 : nil,
                 sensorNames: ["PMU tdie1", "PMU tdie2"],
                 fans: (0..<fans).map { FanReading(index: $0, rpm: [2894, 3130][$0], minRPM: 2317, maxRPM: 7826) },
-                thermalState: temperature ? .nominal : .fair
+                thermalState: temperature ? .nominal : .fair,
+                gpuCelsius: temperature ? 49.8 : nil
             ),
             volumes: Array(allVolumes.prefix(volumes)),
             battery: battery ? BatteryReading(
@@ -165,7 +170,9 @@ struct SystemPanelRenderTests {
                 rssi: -61,
                 transmitRateMbps: 866
             ),
-            bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600))
+            bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600)),
+            gpu: GPUReading(utilization: 0.18, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 1_127_350_272),
+            gpuHistory: (0..<60).map { 0.12 + 0.08 * cos(Double($0) / 6) }
         )
         return sampler
     }

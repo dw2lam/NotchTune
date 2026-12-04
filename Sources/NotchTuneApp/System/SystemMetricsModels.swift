@@ -33,6 +33,23 @@ struct MemoryReading: Sendable, Equatable {
     var totalBytes: UInt64
     var usedBytes: UInt64
     var pressure: MemoryPressure
+    /// Activity Monitor's split of `usedBytes`: app memory, wired (kernel,
+    /// can't be paged out) and what the compressor holds.
+    var appBytes: UInt64 = 0
+    var wiredBytes: UInt64 = 0
+    var compressedBytes: UInt64 = 0
+    /// Swap on disk in use and allocated (`vm.swapusage`); nil if unreadable.
+    var swapUsedBytes: UInt64?
+    var swapTotalBytes: UInt64 = 0
+
+    /// Each part's share of the whole RAM, for the stacked bar.
+    var appFraction: Double { share(appBytes) }
+    var wiredFraction: Double { share(wiredBytes) }
+    var compressedFraction: Double { share(compressedBytes) }
+
+    private func share(_ bytes: UInt64) -> Double {
+        totalBytes == 0 ? 0 : min(1, Double(bytes) / Double(totalBytes))
+    }
 
     var usedFraction: Double {
         totalBytes == 0 ? 0 : min(1, Double(usedBytes) / Double(totalBytes))
@@ -97,12 +114,26 @@ enum ThermalPressure: Int, Sendable, Equatable {
 }
 
 struct ThermalReading: Sendable, Equatable {
-    /// Average of the CPU die sensors; nil when none could be read.
+    /// Average of the CPU core sensors; nil when none could be read.
     var cpuCelsius: Double?
     /// Which sensors the average came from (for the probe and tooltips).
     var sensorNames: [String]
     var fans: [FanReading]
     var thermalState: ThermalPressure
+    /// Average of the GPU sensors; nil when the Mac doesn't expose any.
+    var gpuCelsius: Double? = nil
+}
+
+/// The GPU's own counters from the IORegistry (`IOAccelerator`), readable
+/// without privileges on Apple silicon and Intel alike.
+struct GPUReading: Sendable, Equatable {
+    /// 0...1, the busiest GPU's "Device Utilization %".
+    var utilization: Double
+    /// "Apple M5 Pro", "AMD Radeon Pro 5500M"…
+    var name: String?
+    var coreCount: Int?
+    /// Memory the GPU has in use (unified memory on Apple silicon).
+    var memoryInUseBytes: UInt64?
 }
 
 struct VolumeReading: Sendable, Equatable, Identifiable {

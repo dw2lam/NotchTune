@@ -1585,7 +1585,10 @@ final class OverlayPanelController {
         if model.islandActiveTab == .system {
             let tabBarHeight: CGFloat = 36
             if model.measuredSystemContentHeight > 0 {
-                return min(520, model.measuredSystemContentHeight + tabBarHeight + 8)
+                // Vitals is a dashboard: let it grow past the other tabs' cap
+                // when the screen has room for it.
+                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                return min(cap, model.measuredSystemContentHeight + tabBarHeight + 8)
             }
             // First open, before SwiftUI has measured it: the usual layout
             // (four vitals tiles, two fans, one or two disks).

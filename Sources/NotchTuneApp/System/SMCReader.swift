@@ -44,6 +44,50 @@ final class SMCReader: @unchecked Sendable {
         }
     }
 
+    // MARK: Apple silicon temperatures
+
+    /// Temperature keys by their first two letters, read once. On Apple
+    /// silicon `Tp`/`Te` are the CPU cores (performance / efficiency) and
+    /// `Tg` the GPU: checked on an M5 Pro by loading each in turn, where
+    /// `Tg` rose ~20 °C under GPU load and `Tp` led under CPU load.
+    private lazy var temperatureKeys: [String: [String]] = {
+        var groups: [String: [String]] = [:]
+        for key in smc.allKeys() where key.hasPrefix("T") && key.count == 4 {
+            groups[String(key.prefix(2)), default: []].append(key)
+        }
+        return groups
+    }()
+    private let keysLock = NSLock()
+
+    /// Mean of the plausible readings among the keys starting with any of
+    /// `prefixes`, with how many sensors it averaged.
+    func averageCelsius(prefixes: [String]) -> (celsius: Double, count: Int)? {
+        keysLock.lock()
+        let keys = prefixes.flatMap { temperatureKeys[$0] ?? [] }
+        keysLock.unlock()
+        let values = keys.compactMap { value($0) }.filter(SystemMetricsMath.isPlausibleCelsius)
+        guard !values.isEmpty else { return nil }
+        return (values.reduce(0, +) / Double(values.count), values.count)
+    }
+
+    /// The CPU cores' average on Apple silicon.
+    func appleCPUCelsius() -> (celsius: Double, count: Int)? {
+        averageCelsius(prefixes: ["Tp", "Te"])
+    }
+
+    /// The GPU's average on Apple silicon; on Intel the GPU proximity /
+    /// die keys (integrated or discrete).
+    func gpuCelsius() -> Double? {
+        #if arch(arm64)
+        return averageCelsius(prefixes: ["Tg"])?.celsius
+        #else
+        for key in ["TG0D", "TG0P", "TGDD", "TCGC"] {
+            if let value = value(key), SystemMetricsMath.isPlausibleCelsius(value) { return value }
+        }
+        return nil
+        #endif
+    }
+
     /// Intel's CPU proximity / die sensors; Apple Silicon reads its
     /// temperature from HID sensors instead.
     func intelCPUCelsius() -> Double? {

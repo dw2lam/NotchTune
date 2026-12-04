@@ -11,6 +11,7 @@ struct VitalsSample: Sendable, Equatable {
     var network: NetworkCounters?
     /// Seconds since boot when the sample was taken, for rates.
     var takenAt: TimeInterval
+    var gpu: GPUReading? = nil
 }
 
 /// Where the System tab's numbers come from. The real one makes syscalls;
@@ -46,8 +47,42 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             cpu: Self.cpuTicks(),
             memory: Self.memory(),
             network: Self.networkCounters(),
-            takenAt: ProcessInfo.processInfo.systemUptime
+            takenAt: ProcessInfo.processInfo.systemUptime,
+            gpu: Self.gpu()
         )
+    }
+
+    /// The busiest GPU's utilisation and memory from its `IOAccelerator`
+    /// "PerformanceStatistics", the counters Activity Monitor's GPU
+    /// History draws from. Nil when no GPU reports them.
+    static func gpu() -> GPUReading? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+        var best: GPUReading?
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            guard let stats = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? [String: Any],
+                  let percent = (stats["Device Utilization %"] as? NSNumber)?.doubleValue else { continue }
+            func property(_ key: String) -> Any? {
+                IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                    ?? IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, kCFAllocatorDefault,
+                                                       IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
+            }
+            let reading = GPUReading(
+                utilization: min(1, max(0, percent / 100)),
+                name: property("model") as? String
+                    ?? (property("model") as? Data).flatMap { String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .controlCharacters) },
+                coreCount: (property("gpu-core-count") as? NSNumber)?.intValue,
+                memoryInUseBytes: (stats["In use system memory"] as? NSNumber)?.uint64Value
+                    ?? (stats["vramUsedBytes"] as? NSNumber)?.uint64Value
+            )
+            if best == nil || reading.utilization > best!.utilization { best = reading }
+        }
+        return best
     }
 
     /// Ticks summed over every core (`host_processor_info`).
@@ -95,11 +130,27 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             compressed: UInt64(stats.compressor_page_count)
         )
         let level: Int32 = sysctlValue("kern.memorystatus_vm_pressure_level") ?? 1
+        let parts = SystemMetricsMath.memoryBreakdown(pages)
+        let swap = swapUsage()
         return MemoryReading(
             totalBytes: total,
             usedBytes: SystemMetricsMath.memoryUsedBytes(pages, totalBytes: total),
-            pressure: MemoryPressure(sysctlLevel: Int(level))
+            pressure: MemoryPressure(sysctlLevel: Int(level)),
+            appBytes: parts.app,
+            wiredBytes: parts.wired,
+            compressedBytes: parts.compressed,
+            swapUsedBytes: swap?.used,
+            swapTotalBytes: swap?.total ?? 0
         )
+    }
+
+    /// `vm.swapusage`, what `sysctl vm.swapusage` and Activity Monitor's
+    /// "Swap Used" show.
+    static func swapUsage() -> (used: UInt64, total: UInt64)? {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 else { return nil }
+        return (usage.xsu_used, usage.xsu_total)
     }
 
     /// 64-bit byte counters from the routing socket's `NET_RT_IFLIST2`
@@ -150,7 +201,17 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
 
         var celsius: Double?
         var sensors: [String] = []
-        if let hid = hidSensors ?? nil,
+        #if arch(arm64)
+        // The cores' own SMC sensors, as Macs Fan Control and Stats show;
+        // the HID die sensors below run ~10 °C cooler than the cores.
+        if let smc = smc ?? nil, let cores = smc.appleCPUCelsius() {
+            celsius = cores.celsius
+            sensors = ["SMC Tp/Te (\(cores.count) sensors)"]
+        }
+        #endif
+        if celsius != nil {
+            // Already read from the cores.
+        } else if let hid = hidSensors ?? nil,
            let average = SystemMetricsMath.cpuTemperature(from: hid.readings()) {
             celsius = average.celsius
             sensors = average.sensors
@@ -162,7 +223,13 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             cpuCelsius: celsius,
             sensorNames: sensors,
             fans: (smc ?? nil)?.fans() ?? [],
-            thermalState: ThermalPressure(ProcessInfo.processInfo.thermalState)
+            thermalState: ThermalPressure(ProcessInfo.processInfo.thermalState),
+            gpuCelsius: (smc ?? nil)?.gpuCelsius()
+                ?? (hidSensors ?? nil).flatMap { hid in
+                    // M1/M2 name their GPU sensors "GPU MTR Temp Sensor…".
+                    let gpu = hid.readings().filter { $0.name.lowercased().contains("gpu") && SystemMetricsMath.isPlausibleCelsius($0.celsius) }
+                    return gpu.isEmpty ? nil : gpu.map(\.celsius).reduce(0, +) / Double(gpu.count)
+                }
         )
     }
 

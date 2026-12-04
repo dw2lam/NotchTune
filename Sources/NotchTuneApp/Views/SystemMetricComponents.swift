@@ -25,6 +25,35 @@ struct MetricBar: View {
     }
 }
 
+/// A thin capsule bar holding several parts end to end (memory's app,
+/// wired and compressed), each a fraction of the whole track.
+struct StackedMetricBar: View {
+    var parts: [(fraction: Double, tint: Color)]
+    var height: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 1) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    let clamped = min(1, max(0, part.fraction.isFinite ? part.fraction : 0))
+                    if clamped > 0 {
+                        Rectangle()
+                            .fill(part.tint)
+                            .frame(width: max(1, geometry.size.width * clamped))
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.08))
+            .clipShape(Capsule())
+        }
+        .frame(height: height)
+        .animation(.easeOut(duration: 0.35), value: parts.map(\.fraction))
+        .accessibilityHidden(true)
+    }
+}
+
 /// A line over the last `values`, scaled to `ceiling` (or the largest value),
 /// with a faint fill under it. Right-aligned to `capacity` points, so a
 /// history that's still filling grows in from the right edge.

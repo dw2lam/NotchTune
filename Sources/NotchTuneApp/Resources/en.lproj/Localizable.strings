@@ -476,7 +476,7 @@
 "doctor.finding.codexReview" = "Codex skips new or changed hooks until you trust them. Open Codex, run /hooks, and approve the %d NotchTune hooks.";
 
 /* System tab */
-"island.system.section.vitals" = "Vitals";
+"island.system.section.vitals" = "Performance";
 "island.system.section.thermal" = "Thermal";
 "island.system.section.storage" = "Storage";
 "island.system.section.network" = "Network";
@@ -487,6 +487,11 @@
 "island.system.memory.pressure.normal" = "Pressure normal";
 "island.system.memory.pressure.warning" = "Pressure elevated";
 "island.system.memory.pressure.critical" = "Pressure critical";
+"island.system.memory.app" = "App";
+"island.system.memory.wired" = "Wired";
+"island.system.memory.compressed" = "Compressed";
+"island.system.memory.swap" = "Swap %@";
+"island.system.memory.noSwap" = "No swap";
 "island.system.memory.accessibility" = "Memory %@ of %@ gigabytes used";
 "island.system.traffic" = "Traffic";
 "island.system.traffic.accessibility" = "Download %@, upload %@";
@@ -505,6 +510,15 @@
 "island.system.thermal.serious" = "Serious";
 "island.system.thermal.critical" = "Critical";
 "island.system.fan" = "Fan %d";
+"island.system.fan.off" = "Off";
+"island.system.fans" = "Fans";
+"island.system.thermal" = "Thermal";
+"island.system.thermal.passive" = "No fans · cooled passively";
+"island.system.gpu" = "GPU";
+"island.system.gpu.cores" = "%d cores";
+"island.system.gpu.memory" = "%@ in use";
+"island.system.gpu.help" = "GPU load, as Activity Monitor's GPU History shows it";
+"island.system.temperature.help" = "Average of %@";
 "island.system.storage.free" = "%@ free";
 "island.system.storage.usedOf" = "%@ of %@ used";
 "island.system.storage.more" = "+%d more";

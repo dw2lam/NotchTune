@@ -128,8 +128,12 @@ public final class IOKitSMC: SMCTransport, @unchecked Sendable {
     enum Command: UInt8 {
         case readKey = 5
         case writeKey = 6
+        case keyAtIndex = 8
         case keyInfo = 9
     }
+
+    /// The `data32` field, which carries the index for `keyAtIndex`.
+    private static let indexOffset = 44
 
     /// The SMC user client's one method: "handle this struct".
     private static let kernelIndexSMC: UInt32 = 2
@@ -179,6 +183,27 @@ public final class IOKitSMC: SMCTransport, @unchecked Sendable {
             request[Offset.bytes + index] = byte
         }
         _ = try call(request)
+    }
+
+    /// Every key the SMC has, in its own order. Thousands of calls, so read
+    /// once and cache: sensor names differ by Mac and aren't documented.
+    public func allKeys() -> [String] {
+        guard let raw = try? read("#KEY"),
+              let count = SMCCodec.decode(type: raw.info.type, bytes: raw.bytes),
+              count > 0 else { return [] }
+        lock.lock()
+        defer { lock.unlock() }
+        let total = UInt32(min(count, 10_000))
+        var keys: [String] = []
+        keys.reserveCapacity(Int(total))
+        for index in 0..<total {
+            var request = Self.emptyStruct()
+            Self.put(index, into: &request, at: Self.indexOffset)
+            request[Offset.command] = Command.keyAtIndex.rawValue
+            guard let reply = try? call(request) else { continue }
+            keys.append(SMCCodec.fourCharString(Self.get(reply, at: Offset.key)))
+        }
+        return keys
     }
 
     private func lockedKeyInfo(_ key: String) throws(SMCError) -> SMCKeyInfo {

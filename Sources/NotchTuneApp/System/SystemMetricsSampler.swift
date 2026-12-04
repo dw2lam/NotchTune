@@ -17,6 +17,8 @@ final class SystemMetricsSampler {
 
     private(set) var cpuLoad: Double?
     private(set) var cpuHistory: [Double] = []
+    private(set) var gpu: GPUReading?
+    private(set) var gpuHistory: [Double] = []
     private(set) var memory: MemoryReading?
     private(set) var networkRates: NetworkRates?
     private(set) var downloadHistory: [Double] = []
@@ -139,11 +141,16 @@ final class SystemMetricsSampler {
         if previousVitals == nil, let last = lastSampleAt,
            vitals.takenAt - last > Self.historyResetGap {
             cpuHistory = []
+            gpuHistory = []
             downloadHistory = []
             uploadHistory = []
         }
         lastSampleAt = vitals.takenAt
         memory = vitals.memory
+        if let gpu = vitals.gpu {
+            self.gpu = gpu
+            Self.append(gpu.utilization, to: &gpuHistory)
+        }
 
         defer { previousVitals = vitals }
         guard let previous = previousVitals else { return }
@@ -196,8 +203,12 @@ final class SystemMetricsSampler {
         volumes: [VolumeReading],
         battery: BatteryReading?,
         network: NetworkDetails?,
-        bootTime: Date?
+        bootTime: Date?,
+        gpu: GPUReading? = nil,
+        gpuHistory: [Double] = []
     ) {
+        self.gpu = gpu
+        self.gpuHistory = Array(gpuHistory.suffix(Self.historyLength))
         self.cpuLoad = cpuLoad
         self.cpuHistory = Array(cpuHistory.suffix(Self.historyLength))
         self.memory = memory

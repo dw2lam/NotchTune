@@ -8,9 +8,10 @@ struct SystemContentHeightKey: PreferenceKey {
     }
 }
 
-/// The System tab: live vitals (CPU, memory, traffic, battery or uptime),
-/// then thermal and storage side by side, then network details. Sampling
-/// runs only while this view is on screen in the open notch.
+/// The Vitals tab: CPU and GPU (load and temperature together), fans and
+/// memory, traffic and battery (or uptime), then storage and network
+/// details. Sampling runs only while this view is on screen in the open
+/// notch.
 struct SystemPanelView: View {
     var sampler: SystemMetricsSampler
     /// The notch is open on this tab; the sampler runs only then.
@@ -30,7 +31,7 @@ struct SystemPanelView: View {
     /// Rows the storage card has room for. Past that the last row becomes
     /// "+N more", so a desk full of drives can't push the panel past its
     /// height cap.
-    static let maxVolumeRows = 3
+    static let maxVolumeRows = 4
 
     /// The volumes to list, and how many fold into "+N more".
     static func visibleVolumes(_ volumes: [VolumeReading]) -> (shown: [VolumeReading], hidden: Int) {
@@ -43,20 +44,10 @@ struct SystemPanelView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader("island.system.section.vitals", opens: .activityMonitor, help: "island.system.open.activityMonitor")
             vitalsGrid
-            // Side by side to save height; both cards stretch to the taller.
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionHeader("island.system.section.thermal")
-                    SystemThermalCard(thermal: sampler.thermal, lang: lang)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionHeader("island.system.section.storage", opens: .storageSettings, help: "island.system.open.storageSettings")
-                    storageCard
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
+            VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("island.system.section.storage", opens: .storageSettings, help: "island.system.open.storageSettings")
+                storageCard
             }
-            .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 sectionHeader("island.system.section.network", opens: .networkSettings, help: "island.system.open.networkSettings")
                 networkCard
@@ -175,6 +166,15 @@ struct SystemPanelView: View {
         Grid(horizontalSpacing: 8, verticalSpacing: 8) {
             GridRow {
                 cpuTile
+                gpuTile
+            }
+            GridRow {
+                // Fans sit right under the temperatures they answer to.
+                if let thermal = sampler.thermal, thermal.fans.isEmpty {
+                    passiveThermalTile(thermal)
+                } else {
+                    SystemThermalCard(thermal: sampler.thermal, lang: lang)
+                }
                 memoryTile
             }
             GridRow {
@@ -192,10 +192,13 @@ struct SystemPanelView: View {
         _ titleKey: String,
         value text: String,
         tint: Color = .white.opacity(0.9),
+        temperature: TileTemperature? = nil,
         @ViewBuilder graphic: () -> Body,
-        footer: String
+        footer: String,
+        footerTint: Color = .white.opacity(0.4)
     ) -> some View {
-        tileCard(titleKey, value: text, tint: tint, showsDetail: false, highlighted: false, graphic: graphic, footer: footer) {
+        tileCard(titleKey, value: text, tint: tint, temperature: temperature, showsDetail: false, highlighted: false,
+                 graphic: graphic, footer: footer, footerTint: footerTint) {
             EmptyView()
         }
     }
@@ -209,6 +212,7 @@ struct SystemPanelView: View {
         _ titleKey: String,
         value text: String,
         tint: Color = .white.opacity(0.9),
+        temperature: TileTemperature? = nil,
         help: String,
         menu: [(title: String, action: () -> Void)],
         @ViewBuilder graphic: () -> Body,
@@ -225,6 +229,7 @@ struct SystemPanelView: View {
                 titleKey,
                 value: text,
                 tint: tint,
+                temperature: temperature,
                 showsDetail: showsDetail,
                 highlighted: hoveredTile == focus,
                 graphic: graphic,
@@ -254,6 +259,7 @@ struct SystemPanelView: View {
         _ titleKey: String,
         value text: String,
         tint: Color,
+        temperature: TileTemperature? = nil,
         showsDetail: Bool,
         highlighted: Bool,
         @ViewBuilder graphic: () -> Body,
@@ -265,6 +271,9 @@ struct SystemPanelView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     label(lang.t(titleKey))
+                    if let temperature {
+                        temperatureBadge(temperature)
+                    }
                     Spacer(minLength: 4)
                     value(text, tint: tint)
                 }
@@ -303,6 +312,85 @@ struct SystemPanelView: View {
         ]
     }
 
+    /// A temperature shown beside a tile's label ("CPU  54°C"), so load
+    /// and heat read together.
+    struct TileTemperature {
+        var celsius: Double?
+        var help: String
+    }
+
+    private func temperatureBadge(_ temperature: TileTemperature) -> some View {
+        Text(SystemMetricsFormat.celsius(temperature.celsius))
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(SystemThermalCard.temperatureTint(temperature.celsius).opacity(temperature.celsius == nil ? 1 : 0.9))
+            .lineLimit(1)
+            .fixedSize()
+            .contentTransition(.numericText())
+            .help(temperature.help)
+    }
+
+    private var cpuTemperature: TileTemperature? {
+        guard let thermal = sampler.thermal else { return nil }
+        return TileTemperature(
+            celsius: thermal.cpuCelsius,
+            help: thermal.cpuCelsius == nil
+                ? lang.t("island.system.temperature.unavailable")
+                : lang.t("island.system.temperature.help", thermal.sensorNames.joined(separator: ", "))
+        )
+    }
+
+    /// "15 cores", or the thermal state when macOS is throttling.
+    private var cpuFooter: (text: String, tint: Color) {
+        let cores = lang.t("island.system.cpu.cores", ProcessInfo.processInfo.activeProcessorCount)
+        guard let state = sampler.thermal?.thermalState, state != .nominal, state != .fair else {
+            return (cores, .white.opacity(0.4))
+        }
+        return ("\(cores) · \(SystemThermalCard.stateText(state, lang: lang))", SystemThermalCard.stateTint(state))
+    }
+
+    private var gpuTile: some View {
+        let gpu = sampler.gpu
+        let tint = gpu.map { IslandDesignPalette.Usage.tint(for: $0.utilization * 100) } ?? .white.opacity(0.6)
+        var footer: [String] = []
+        if let cores = gpu?.coreCount { footer.append(lang.t("island.system.gpu.cores", cores)) }
+        if let bytes = gpu?.memoryInUseBytes, bytes > 0 {
+            footer.append(lang.t("island.system.gpu.memory", SystemMetricsFormat.bytes(bytes)))
+        }
+        return tile(
+            "island.system.gpu",
+            value: gpu.map { SystemMetricsFormat.percent($0.utilization) } ?? Self.placeholder,
+            tint: gpu == nil ? .white.opacity(0.4) : tint,
+            temperature: sampler.thermal.map {
+                TileTemperature(celsius: $0.gpuCelsius, help: $0.gpuCelsius == nil
+                    ? lang.t("island.system.temperature.unavailable") : (gpu?.name ?? lang.t("island.system.gpu")))
+            },
+            graphic: {
+                Sparkline(values: sampler.gpuHistory, tint: tint.opacity(0.85), ceiling: 1)
+            },
+            footer: footer.isEmpty ? (gpu?.name ?? Self.placeholder) : footer.joined(separator: " · ")
+        )
+        .help(lang.t("island.system.gpu.help"))
+        .contextMenu {
+            Button(lang.t("island.system.open.activityMonitor")) { SystemActions.open(.activityMonitor) }
+        }
+    }
+
+    /// Fanless Macs: macOS's thermal state where the fans would be.
+    private func passiveThermalTile(_ thermal: ThermalReading) -> some View {
+        tile(
+            "island.system.thermal",
+            value: SystemThermalCard.stateText(thermal.thermalState, lang: lang),
+            tint: SystemThermalCard.stateTint(thermal.thermalState),
+            graphic: {
+                Image(systemName: "leaf")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.24))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            },
+            footer: lang.t("island.system.thermal.passive")
+        )
+    }
+
     private var cpuTile: some View {
         let load = sampler.cpuLoad
         let tint = load.map { IslandDesignPalette.Usage.tint(for: $0 * 100) } ?? .white.opacity(0.6)
@@ -311,13 +399,15 @@ struct SystemPanelView: View {
             "island.system.cpu",
             value: load.map(SystemMetricsFormat.percent) ?? Self.placeholder,
             tint: load == nil ? .white.opacity(0.4) : tint,
+            temperature: cpuTemperature,
             help: lang.t("island.system.cpu.topHelp"),
             menu: tileMenu(.cpu, show: "island.system.processes.show", hide: "island.system.processes.hide",
                            open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
             graphic: {
                 Sparkline(values: sampler.cpuHistory, tint: tint.opacity(0.85), ceiling: 1)
             },
-            footer: lang.t("island.system.cpu.cores", ProcessInfo.processInfo.activeProcessorCount),
+            footer: cpuFooter.text,
+            footerTint: cpuFooter.tint,
             detail: {
                 SystemProcessList(rows: sampler.vitalsDetail.rows(for: .cpu), lang: lang)
             }
@@ -338,13 +428,26 @@ struct SystemPanelView: View {
             menu: tileMenu(.memory, show: "island.system.processes.show", hide: "island.system.processes.hide",
                            open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
             graphic: {
-                VStack {
+                VStack(alignment: .leading, spacing: 5) {
                     Spacer(minLength: 0)
-                    MetricBar(fraction: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
+                    if let memory, memory.appBytes + memory.wiredBytes + memory.compressedBytes > 0 {
+                        StackedMetricBar(parts: [
+                            (memory.appFraction, pressureTint(memory.pressure, fraction: fraction)),
+                            (memory.wiredFraction, Self.wiredTint),
+                            (memory.compressedFraction, Self.compressedTint),
+                        ], height: 5)
+                        HStack(spacing: 9) {
+                            memoryLegend("island.system.memory.app", memory.appBytes, tint: pressureTint(memory.pressure, fraction: fraction))
+                            memoryLegend("island.system.memory.wired", memory.wiredBytes, tint: Self.wiredTint)
+                            memoryLegend("island.system.memory.compressed", memory.compressedBytes, tint: Self.compressedTint)
+                        }
+                    } else {
+                        MetricBar(fraction: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
+                    }
                     Spacer(minLength: 0)
                 }
             },
-            footer: memory.map { pressureText($0.pressure) } ?? Self.placeholder,
+            footer: memory.map(memoryFooter) ?? Self.placeholder,
             // Pressure is the real worry, so its footer takes the bar's colour
             // once it's above normal.
             footerTint: memory.map { $0.pressure == .normal ? .white.opacity(0.4) : pressureTint($0.pressure, fraction: fraction) }
@@ -353,6 +456,32 @@ struct SystemPanelView: View {
                 SystemProcessList(rows: sampler.vitalsDetail.rows(for: .memory), lang: lang)
             }
         )
+    }
+
+    private static let wiredTint = Color.white.opacity(0.55)
+    private static let compressedTint = Color(red: 0.62, green: 0.55, blue: 0.98).opacity(0.9)
+
+    private func memoryLegend(_ key: String, _ bytes: UInt64, tint: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(tint).frame(width: 5, height: 5)
+            Text(lang.t(key))
+                .foregroundStyle(.white.opacity(0.4))
+            Text(SystemMetricsFormat.gigabytes(bytes))
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .font(.system(size: 9, weight: .medium))
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    /// "Pressure normal · Swap 0 MB": swap is the other half of the story,
+    /// since memory spills to disk before pressure turns red.
+    private func memoryFooter(_ memory: MemoryReading) -> String {
+        let pressure = pressureText(memory.pressure)
+        guard let swap = memory.swapUsedBytes else { return pressure }
+        guard swap > 0 else { return "\(pressure) · \(lang.t("island.system.memory.noSwap"))" }
+        return "\(pressure) · \(lang.t("island.system.memory.swap", SystemMetricsFormat.bytes(swap)))"
     }
 
     private func pressureTint(_ pressure: MemoryPressure, fraction: Double) -> Color {
@@ -505,7 +634,8 @@ struct SystemPanelView: View {
     private var storageCard: some View {
         let volumes = Self.visibleVolumes(sampler.volumes)
         return card {
-            VStack(alignment: .leading, spacing: 8) {
+            // Two drives a line: the card spans the panel now.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                 if volumes.shown.isEmpty {
                     meta(sampler.hasReadSlowMetrics ? lang.t("island.system.storage.empty") : Self.placeholder)
                 }
