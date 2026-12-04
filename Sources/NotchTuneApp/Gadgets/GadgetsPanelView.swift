@@ -604,23 +604,19 @@ struct GadgetsGlyph: View {
     }
 }
 
-/// Same as Vitals' section headers: tracked caps and a hairline.
+/// A section header like iOS's grouped lists: small SF Pro caps in a
+/// secondary colour, set in from the card's edge.
 struct GadgetsSectionHeader: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: 7) {
-            Text(title.uppercased())
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.46))
-                .fixedSize()
-                .accessibilityAddTraits(.isHeader)
-            Rectangle()
-                .fill(.white.opacity(0.09))
-                .frame(height: 0.5)
-        }
-        .padding(.vertical, 2)
+        Text(title.uppercased())
+            .font(.system(size: 10, weight: .semibold))
+            .tracking(0.4)
+            .foregroundStyle(.white.opacity(0.45))
+            .padding(.leading, 10)
+            .padding(.top, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
