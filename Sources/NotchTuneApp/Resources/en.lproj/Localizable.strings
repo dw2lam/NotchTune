@@ -277,6 +277,11 @@
 "island.collapseList" = "Collapse list";
 "island.usageWaiting" = "Usage waiting";
 
+/* Island Panel - Arrange Tabs (press and hold a tab) */
+"island.tabs.arrange" = "Arrange Tabs";
+"island.tabs.arrangeHint" = "Press and hold to arrange the tabs.";
+"island.tabs.done" = "Done";
+
 /* Island Panel - Approval */
 "approval.toolPermissionRequested" = "Tool permission requested";
 "approval.deny" = "No";
