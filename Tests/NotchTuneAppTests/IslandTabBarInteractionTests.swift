@@ -143,6 +143,8 @@ struct IslandTabBarInteractionTests {
         keys.forEach(defaults.removeObject(forKey:))
 
         let model = AppModel()
+        // A fixed order (not the default) so the drags' expectations hold.
+        model.islandTabOrder = [.agents, .music, .myspace, .reminders, .mirror, .system]
         model.notchStatus = .opened
         model.notchOpenReason = .click
         model.islandActiveTab = .agents

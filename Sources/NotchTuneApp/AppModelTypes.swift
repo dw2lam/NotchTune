@@ -218,12 +218,13 @@ enum IslandUsageDisplay: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable, Sendable {
+    // Declaration order is the default tab order (and Reset's).
     case agents
     case music
-    case myspace
-    case reminders
     case mirror
     case system
+    case myspace
+    case reminders
 
     var id: String { rawValue }
 
@@ -252,12 +253,22 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     /// The saved tab order, made whole: unknown names are dropped, repeats
     /// keep their first place, and a tab added since it was saved goes last.
     static func order(stored: [String]) -> [IslandTab] {
+        // Never rearranged: follow the current default rather than the one
+        // that shipped when it was saved.
+        if Self.formerDefaultOrders.contains(stored) { return allCases }
         var order: [IslandTab] = []
         for tab in stored.compactMap(IslandTab.init(rawValue:)) where !order.contains(tab) {
             order.append(tab)
         }
         return order + allCases.filter { !order.contains($0) }
     }
+
+    /// Earlier defaults, as saved: before the System/Vitals tab, and with it
+    /// appended last.
+    static let formerDefaultOrders: [[String]] = [
+        ["agents", "music", "myspace", "reminders", "mirror"],
+        ["agents", "music", "myspace", "reminders", "mirror", "system"],
+    ]
 
     /// `tab` takes `target`'s place, the way a dragged item does.
     static func order(_ order: [IslandTab], moving tab: IslandTab, onto target: IslandTab) -> [IslandTab] {
