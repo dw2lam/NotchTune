@@ -1,0 +1,222 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import NotchTuneApp
+
+/// Drives the tab bar's press gesture with mouse events sent straight to an
+/// offscreen window in this process (`NSWindow.sendEvent`): nothing is posted
+/// to the system's event stream and nothing appears on screen. Checks a click
+/// switches tabs, a hold enters arrange mode without switching, and a drag
+/// in arrange mode reorders.
+@MainActor
+@Suite(.serialized)
+struct IslandTabBarInteractionTests {
+    private static let barSize = CGSize(width: OverlayPanelController.preferredNotchOpenedPanelWidth - 32, height: 30)
+
+    @Test
+    func aClickSwitchesTabs() async throws {
+        try await withHostedBar { model, window, frames in
+            let music = try #require(frames[.music])
+            await click(window, at: CGPoint(x: music.midX, y: music.midY))
+            #expect(model.islandActiveTab == .music)
+            #expect(!model.isArrangingIslandTabs)
+        }
+    }
+
+    @Test
+    func aHoldEntersArrangeModeWithoutSwitching() async throws {
+        try await withHostedBar { model, window, frames in
+            let music = try #require(frames[.music])
+            let point = CGPoint(x: music.midX, y: music.midY)
+            send(.leftMouseDown, at: point, in: window)
+            await settle(seconds: IslandTabBar.holdDuration + 0.25)
+            #expect(model.isArrangingIslandTabs)
+            send(.leftMouseUp, at: point, in: window)
+            await settle(seconds: 0.1)
+            #expect(model.islandActiveTab == .agents)
+            #expect(model.isArrangingIslandTabs)
+        }
+    }
+
+    @Test
+    func aShortPressThatSlidesOffIsNeitherClickNorHold() async throws {
+        try await withHostedBar { model, window, frames in
+            let music = try #require(frames[.music])
+            send(.leftMouseDown, at: CGPoint(x: music.midX, y: music.midY), in: window)
+            await settle(seconds: 0.05)
+            send(.leftMouseDragged, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
+            await settle(seconds: IslandTabBar.holdDuration + 0.2)
+            #expect(!model.isArrangingIslandTabs)
+            send(.leftMouseUp, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
+            await settle(seconds: 0.1)
+            #expect(model.islandActiveTab == .agents)
+        }
+    }
+
+    @Test
+    func draggingInArrangeModeReorders() async throws {
+        try await withHostedBar { model, window, frames in
+            model.beginArrangingIslandTabs()
+            await settle(seconds: 0.1)
+            let agents = try #require(frames[.agents])
+            let mirror = try #require(frames[.mirror])
+            var point = CGPoint(x: agents.midX, y: agents.midY)
+            send(.leftMouseDown, at: point, in: window)
+            // Walk the pointer right, past Music, Myspace and Reminders.
+            while point.x < mirror.midX {
+                point.x += 12
+                send(.leftMouseDragged, at: point, in: window)
+                await settle(seconds: 0.01)
+            }
+            send(.leftMouseUp, at: point, in: window)
+            await settle(seconds: 0.1)
+            #expect(model.islandTabOrder.firstIndex(of: .agents)! >= 3)
+            #expect(model.islandTabOrder.first == .music)
+            #expect(model.isArrangingIslandTabs)
+        }
+    }
+
+    @Test
+    func holdingThenDraggingMovesTheTabInOnePress() async throws {
+        try await withHostedBar { model, window, frames in
+            let music = try #require(frames[.music])
+            let reminders = try #require(frames[.reminders])
+            var point = CGPoint(x: music.midX, y: music.midY)
+            send(.leftMouseDown, at: point, in: window)
+            await settle(seconds: IslandTabBar.holdDuration + 0.2)
+            #expect(model.isArrangingIslandTabs)
+            while point.x < reminders.midX {
+                point.x += 10
+                send(.leftMouseDragged, at: point, in: window)
+                await settle(seconds: 0.01)
+            }
+            send(.leftMouseUp, at: point, in: window)
+            await settle(seconds: 0.1)
+            #expect(model.islandVisibleTabs.prefix(4) == [.agents, .myspace, .reminders, .music])
+            #expect(model.islandActiveTab == .agents)
+        }
+    }
+
+    @Test
+    func theBadgesHideAndShowAndDoneLeaves() async throws {
+        try await withHostedBar { model, window, frames in
+            model.beginArrangingIslandTabs()
+            await settle(seconds: 0.2)
+            // The minus disc sits over the pill's top-left corner.
+            let mirror = try #require(frames[.mirror])
+            await click(window, at: CGPoint(x: mirror.minX + 3, y: mirror.maxY + 3))
+            #expect(model.islandHiddenTabs == [.mirror])
+            #expect(model.isArrangingIslandTabs)
+
+            // Mirror now waits, dimmed, after System; its plus brings it back.
+            let system = try #require(frames[.system])
+            let mirrorOffMinX = system.maxX - mirror.width
+            await settle(seconds: 0.4)
+            await click(window, at: CGPoint(x: mirrorOffMinX + 3, y: mirror.maxY + 3))
+            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandVisibleTabs.last == .mirror)
+
+            // Agents has no badge: a click on its corner hides nothing.
+            let agents = try #require(frames[.agents])
+            await click(window, at: CGPoint(x: agents.minX + 3, y: agents.maxY + 3))
+            #expect(model.islandHiddenTabs.isEmpty)
+
+            // Done sits at the right end of the bar.
+            await click(window, at: CGPoint(x: Self.barSize.width - 20, y: Self.barSize.height / 2))
+            #expect(!model.isArrangingIslandTabs)
+        }
+    }
+
+    // MARK: - Hosting
+
+    private func withHostedBar(
+        _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
+    ) async throws {
+        let keys = ["island.tabOrder", "island.hiddenTabs"]
+        let defaults = UserDefaults.standard
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+        }
+        keys.forEach(defaults.removeObject(forKey:))
+
+        let model = AppModel()
+        model.notchStatus = .opened
+        model.notchOpenReason = .click
+        model.islandActiveTab = .agents
+
+        // The panel's 10pt over the bar, where the badges overhang.
+        let windowSize = CGSize(width: Self.barSize.width, height: Self.barSize.height + 10)
+        let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: false)
+            .frame(width: Self.barSize.width, height: Self.barSize.height)
+            .padding(.top, 10))
+        host.frame = CGRect(origin: .zero, size: windowSize)
+        // Parked far beyond every display, like the harness's headless panel.
+        let window = NSWindow(
+            contentRect: CGRect(origin: CGPoint(x: HarnessHeadless.offscreenOffsetX, y: 0), size: windowSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer {
+            window.orderOut(nil)
+            model.notchStatus = .closed
+        }
+        await settle(seconds: 0.15)
+
+        try await body(model, window, Self.tabFrames(model: model))
+    }
+
+    /// Where each shown tab sits in the window (bottom-left origin), from the
+    /// same widths the bar lays out with.
+    private static func tabFrames(model: AppModel) -> [IslandTab: CGRect] {
+        var frames: [IslandTab: CGRect] = [:]
+        var x: CGFloat = 0
+        for tab in model.islandVisibleTabs {
+            let width = pillWidth(tab)
+            frames[tab] = CGRect(x: x, y: 0, width: width, height: barSize.height)
+            x += width + IslandTabBar.spacing
+        }
+        return frames
+    }
+
+    private static func pillWidth(_ tab: IslandTab) -> CGFloat {
+        let pill = HStack(spacing: 4) {
+            Image(systemName: tab.systemImage).font(.system(size: 10, weight: .semibold))
+            Text(tab.title).font(.system(size: 11, weight: .medium))
+        }
+        .padding(.horizontal, 12)
+        return NSHostingView(rootView: pill).fittingSize.width
+    }
+
+    private func click(_ window: NSWindow, at point: CGPoint) async {
+        send(.leftMouseDown, at: point, in: window)
+        await settle(seconds: 0.05)
+        send(.leftMouseUp, at: point, in: window)
+        await settle(seconds: 0.15)
+    }
+
+    private func send(_ type: NSEvent.EventType, at point: CGPoint, in window: NSWindow) {
+        guard let event = NSEvent.mouseEvent(
+            with: type,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: type == .leftMouseUp ? 0 : 1
+        ) else { return }
+        window.sendEvent(event)
+    }
+
+    private func settle(seconds: TimeInterval) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+}
