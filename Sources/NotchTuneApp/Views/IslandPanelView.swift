@@ -1216,9 +1216,21 @@ struct IslandPanelView: View {
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     case .system:
-                        // Placeholder until the System tab's view lands.
-                        Color.clear
-                            .frame(maxWidth: .infinity, minHeight: 120)
+                        SystemPanelView(
+                            sampler: model.systemMetrics,
+                            isLive: model.notchStatus == .opened,
+                            horizontalPadding: usesNotchAwareOpenedHeader
+                                ? Self.notchHeaderHorizontalPadding
+                                : 16,
+                            lang: lang
+                        )
+                        .transition(Self.tabContentTransition)
+                        .frame(maxWidth: .infinity)
+                        .onPreferenceChange(SystemContentHeightKey.self) { height in
+                            if height > 0 {
+                                model.measuredSystemContentHeight = height
+                            }
+                        }
                     case .reminders:
                         RemindersPanelView(store: model.myspaceStore)
                             .transition(Self.tabContentTransition)
@@ -2385,14 +2397,7 @@ struct IslandPanelView: View {
     }
 
     private func usageColor(for percentage: Double) -> Color {
-        switch percentage {
-        case 90...:
-            .red.opacity(0.95)
-        case 70..<90:
-            .orange.opacity(0.95)
-        default:
-            .green.opacity(0.95)
-        }
+        IslandDesignPalette.Usage.tint(for: percentage)
     }
 
     private func remainingDurationString(until date: Date) -> String? {
