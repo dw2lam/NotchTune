@@ -135,9 +135,6 @@ struct IslandPanelView: View {
     /// render of the glass backdrop (see `scheduleGlassResolve`).
     @State private var glassResolveTick = 0
     @State private var glassResolveDebounce: DispatchWorkItem?
-    /// Drives the sliding active-tab pill so it glides between tabs instead of
-    /// cross-fading in place.
-    @Namespace private var tabIndicatorNamespace
 
     private var isOpened: Bool {
         model.notchStatus == .opened
@@ -1014,6 +1011,14 @@ struct IslandPanelView: View {
         VStack(spacing: 0) {
             openedHeaderContent
                 .frame(height: closedNotchHeight)
+                // A click up here is outside the tab bar: it leaves arrange
+                // mode (and still reaches the header's own buttons).
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
+                    },
+                    including: model.isArrangingIslandTabs ? .all : .subviews
+                )
 
             openedContent
                 .frame(width: openedWidth)
@@ -1243,11 +1248,17 @@ struct IslandPanelView: View {
                             }
                     }
                 }
+                .overlay(alignment: .top) {
+                    if model.isArrangingIslandTabs && !isNotificationMode {
+                        arrangeModeContentCover
+                    }
+                }
                 .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: model.overlay.presentedOpenReason)
         .animation(.smooth(duration: 0.35, extraBounce: 0.1), value: model.islandActiveTab)
+        .animation(.smooth(duration: 0.25), value: model.isArrangingIslandTabs)
     }
 
     /// The notice, while there is one (nothing, padding included, otherwise).
@@ -1293,79 +1304,26 @@ struct IslandPanelView: View {
         .accessibilityLabel("Drop files to hold them in Myspace")
     }
 
+    /// The tab bar, with its press-and-hold arrange mode (`IslandTabBar`).
     private var islandTabBar: some View {
-        HStack(spacing: 4) {
-            ForEach(model.islandVisibleTabs) { tab in
-                tabButton(label: tab.title, systemImage: tab.systemImage, tab: tab)
-            }
-
-            Spacer()
-        }
-        // One container so the sliding glass pill samples and blends as a
-        // single native control while it travels between tabs.
-        .islandGlassContainer(enabled: model.glassSettings.usesGlassControls, spacing: 4)
+        IslandTabBar(model: model, usesGlass: model.glassSettings.usesGlassControls)
     }
 
-    private func tabButton(label: String, systemImage: String, tab: IslandTab) -> some View {
-        Button {
-            if model.islandActiveTab != tab {
-                NotchHaptics.play(.tabs)
-            }
-            withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) { model.islandActiveTab = tab }
-        } label: {
-            tabPill(
-                HStack(spacing: 4) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 10, weight: .semibold))
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
+    /// While the tabs are being arranged, the tab's content below the bar
+    /// dims and stops taking clicks; a click there leaves arrange mode.
+    private var arrangeModeContentCover: some View {
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: Self.openedTabBarTopPadding + Self.tabHitTargetHeight + Self.openedTabBarBottomPadding)
+                .allowsHitTesting(false)
+            Color.black.opacity(0.32)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
                 }
-                .foregroundStyle(tabForeground(isSelected: model.islandActiveTab == tab))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .frame(minHeight: Self.tabHitTargetHeight),
-                isSelected: model.islandActiveTab == tab
-            )
-            .contentShape(Capsule())
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("island-tab-\(tab.rawValue)")
-    }
-
-    /// The active-tab pill. Only the active tab owns it, so it travels with the
-    /// selection instead of fading in place:
-    /// - glass: the active label itself becomes a Liquid Glass capsule; the
-    ///   shared `glassEffectID` inside the tab bar's `GlassEffectContainer`
-    ///   morphs the glass from the old tab to the new one. (The glass has to
-    ///   sit on the label, not in `.background`, or the container composites
-    ///   it over the text.)
-    /// - legacy: a white-opacity capsule slid with `matchedGeometryEffect`.
-    @ViewBuilder
-    private func tabPill<Label: View>(_ label: Label, isSelected: Bool) -> some View {
-        if model.glassSettings.usesGlassControls, #available(macOS 26.0, *) {
-            if isSelected {
-                label
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .glassEffectID("islandTabIndicator", in: tabIndicatorNamespace)
-            } else {
-                label
-            }
-        } else {
-            label.background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .matchedGeometryEffect(id: "islandTabIndicator", in: tabIndicatorNamespace)
-                }
-            }
-        }
-    }
-
-    private func tabForeground(isSelected: Bool) -> Color {
-        if isSelected { return .white }
-        // Unselected labels sit straight on the glass; lift them a touch so they
-        // stay legible over bright wallpapers.
-        return .white.opacity(model.glassSettings.usesGlassControls ? 0.5 : 0.4)
+        .transition(.opacity)
     }
 
     private var showsInstallHooksHint: Bool {

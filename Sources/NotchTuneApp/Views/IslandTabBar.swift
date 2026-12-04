@@ -1,0 +1,461 @@
+import SwiftUI
+
+/// The open notch's tab bar.
+///
+/// A click switches tabs. Pressing and holding a tab (`holdDuration`) puts
+/// the bar in arrange mode, like the iOS home screen: the tabs jiggle (an
+/// outline only, with Reduce Motion), drag one sideways to reorder, a minus
+/// badge turns a tab off and turned-off tabs wait dimmed at the end with a
+/// plus badge. Done, Esc, a click outside the bar or the notch closing
+/// leave it. Every edit saves to the same order / hidden state Settings uses.
+///
+/// One press gesture per tab tells the three apart:
+/// - released before the hold fires → a click (if released over the tab);
+/// - moved more than `dragSlop` before the hold fires → neither (the hold is
+///   cancelled, like a button the pointer slid off);
+/// - the hold fires → arrange mode, never a tab switch; keep dragging and
+///   the same press moves the tab.
+struct IslandTabBar: View {
+    nonisolated static let holdDuration: TimeInterval = 0.5
+    nonisolated static let dragSlop: CGFloat = 4
+    nonisolated static let spacing: CGFloat = 4
+    private static let space = "islandTabBar"
+
+    var model: AppModel
+    var usesGlass: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Drives the sliding active-tab pill so it glides between tabs instead
+    /// of cross-fading in place.
+    @Namespace private var indicatorNamespace
+    /// Each pill's frame in the bar, for drag reflow and click hit tests.
+    @State private var frames: [IslandTab: CGRect] = [:]
+    @State private var press: Press?
+    @State private var drag: Drag?
+    /// Set while a press is down; resets on its own if SwiftUI cancels the
+    /// gesture without an end.
+    @GestureState private var pressingTab: IslandTab?
+
+    private struct Press {
+        let tab: IslandTab
+        var hold: DispatchWorkItem?
+        var holdFired = false
+        var moved = false
+    }
+
+    private struct Drag {
+        let tab: IslandTab
+        /// Pointer x less the pill's left edge when it was picked up.
+        let grab: CGFloat
+        var pointerX: CGFloat
+    }
+
+    private var lang: LanguageManager { model.lang }
+
+    var body: some View {
+        let arrangement = model.islandTabArrangement
+        let arranging = model.isArrangingIslandTabs
+
+        HStack(spacing: Self.spacing) {
+            ForEach(arranging ? arrangement.bar : arrangement.shown) { tab in
+                tabItem(tab, arrangement: arrangement, arranging: arranging)
+            }
+
+            Spacer(minLength: 0)
+
+            if arranging {
+                doneButton
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .coordinateSpace(.named(Self.space))
+        .onPreferenceChange(IslandTabFramesKey.self) { frames = $0 }
+        // One container so the sliding glass pill samples and blends as a
+        // single native control while it travels between tabs.
+        .islandGlassContainer(enabled: usesGlass, spacing: Self.spacing)
+        .animation(.smooth(duration: 0.25), value: arranging)
+        .onChange(of: arranging) { _, isArranging in
+            if !isArranging { drag = nil }
+        }
+        .onChange(of: pressingTab) { _, tab in
+            // A press SwiftUI cancelled (no end): drop it once any end that
+            // is still coming has had its turn.
+            guard tab == nil else { return }
+            DispatchQueue.main.async {
+                press?.hold?.cancel()
+                press = nil
+                if drag != nil {
+                    withAnimation(.smooth(duration: 0.25)) { drag = nil }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab
+
+    @ViewBuilder
+    private func tabItem(_ tab: IslandTab, arrangement: IslandTabArrangement, arranging: Bool) -> some View {
+        let isOff = arrangement.isOff(tab)
+        let isSelected = model.islandActiveTab == tab && !isOff
+        let isDragged = drag?.tab == tab
+        let seed = IslandTab.allCases.firstIndex(of: tab) ?? 0
+
+        pill(tab, isSelected: isSelected, isOff: isOff, arranging: arranging, isDragged: isDragged)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: IslandTabFramesKey.self,
+                        value: [tab: geometry.frame(in: .named(Self.space))]
+                    )
+                }
+            }
+            .gesture(pressGesture(tab))
+            .overlay(alignment: .topLeading) {
+                if arranging {
+                    badge(tab, arrangement: arrangement)
+                        .offset(x: -4, y: -4)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .modifier(IslandTabJiggle(isActive: arranging && !reduceMotion && !isDragged, seed: seed))
+            .scaleEffect(isDragged ? 1.06 : 1)
+            .shadow(color: .black.opacity(isDragged ? 0.45 : 0), radius: 6, y: 2)
+            .offset(x: isDragged ? dragOffset(tab, arrangement: arrangement) : 0)
+            // The lifted pill tracks the pointer exactly: its slot moving under
+            // it on a reorder and its offset changing cancel out in one frame.
+            .transaction { transaction in
+                if isDragged { transaction.animation = nil }
+            }
+            .zIndex(isDragged ? 1 : 0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tab.title)
+            .accessibilityValue(isOff ? lang.t("settings.appearance.tabs.off") : "")
+            .accessibilityHint(arranging ? "" : lang.t("island.tabs.arrangeHint"))
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("island-tab-\(tab.rawValue)")
+            .accessibilityAction {
+                if arranging {
+                    if isOff { edit { $0.show(tab) } }
+                } else {
+                    select(tab)
+                }
+            }
+            .accessibilityActions {
+                if arranging {
+                    if isOff {
+                        Button(lang.t("settings.appearance.tabs.show")) { edit { $0.show(tab) } }
+                    } else {
+                        if arrangement.canMove(tab, by: -1) {
+                            Button(lang.t("settings.appearance.tabs.moveLeft")) { edit { $0.move(tab, by: -1) } }
+                        }
+                        if arrangement.canMove(tab, by: 1) {
+                            Button(lang.t("settings.appearance.tabs.moveRight")) { edit { $0.move(tab, by: 1) } }
+                        }
+                        if arrangement.canHide(tab) {
+                            Button(lang.t("settings.appearance.tabs.hide")) { edit { $0.hide(tab) } }
+                        }
+                    }
+                    Button(lang.t("island.tabs.done")) { model.endArrangingIslandTabs() }
+                } else {
+                    Button(lang.t("island.tabs.arrange")) { model.beginArrangingIslandTabs() }
+                }
+            }
+    }
+
+    private func pill(
+        _ tab: IslandTab,
+        isSelected: Bool,
+        isOff: Bool,
+        arranging: Bool,
+        isDragged: Bool
+    ) -> some View {
+        indicator(
+            HStack(spacing: 4) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(tab.title)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
+            .opacity(isOff ? 0.45 : 1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(minHeight: IslandPanelView.tabHitTargetHeight)
+            .background {
+                // Arrange mode outlines every pill so each reads as a thing
+                // to pick up (with Reduce Motion, the outline is the whole
+                // cue). Turned-off tabs get a dashed one.
+                if arranging {
+                    Capsule()
+                        .fill(Color.white.opacity(isDragged ? 0.14 : (isSelected || isOff ? 0 : 0.035)))
+                        .overlay {
+                            Capsule().strokeBorder(
+                                Color.white.opacity(isOff ? 0.16 : 0.13),
+                                style: StrokeStyle(lineWidth: 0.75, dash: isOff ? [3, 2.5] : [])
+                            )
+                        }
+                }
+            },
+            isSelected: isSelected
+        )
+        .contentShape(Capsule())
+    }
+
+    /// The active-tab pill. Only the active tab owns it, so it travels with the
+    /// selection instead of fading in place:
+    /// - glass: the active label itself becomes a Liquid Glass capsule; the
+    ///   shared `glassEffectID` inside the tab bar's `GlassEffectContainer`
+    ///   morphs the glass from the old tab to the new one. (The glass has to
+    ///   sit on the label, not in `.background`, or the container composites
+    ///   it over the text.)
+    /// - legacy: a white-opacity capsule slid with `matchedGeometryEffect`.
+    @ViewBuilder
+    private func indicator<Label: View>(_ label: Label, isSelected: Bool) -> some View {
+        if usesGlass, #available(macOS 26.0, *) {
+            if isSelected {
+                label
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .glassEffectID("islandTabIndicator", in: indicatorNamespace)
+            } else {
+                label
+            }
+        } else {
+            label.background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.white.opacity(0.12))
+                        .matchedGeometryEffect(id: "islandTabIndicator", in: indicatorNamespace)
+                }
+            }
+        }
+    }
+
+    private func foreground(isSelected: Bool, arranging: Bool) -> Color {
+        if isSelected { return .white }
+        // Unselected labels sit straight on the glass; lift them a touch so they
+        // stay legible over bright wallpapers. In arrange mode every tab is
+        // something to handle, so they all read a little brighter.
+        let base = usesGlass ? 0.5 : 0.4
+        return .white.opacity(arranging ? base + 0.2 : base)
+    }
+
+    // MARK: - Badges and Done
+
+    @ViewBuilder
+    private func badge(_ tab: IslandTab, arrangement: IslandTabArrangement) -> some View {
+        if arrangement.isOff(tab) {
+            badgeButton(systemName: "plus") { edit { $0.show(tab) } }
+        } else if arrangement.canHide(tab) {
+            badgeButton(systemName: "minus") { edit { $0.hide(tab) } }
+        }
+    }
+
+    private func badgeButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 7, weight: .heavy))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: 14, height: 14)
+                .background(Color(white: 0.3), in: Circle())
+                .overlay { Circle().strokeBorder(.black.opacity(0.55), lineWidth: 1) }
+                // A finger-sized target around the small disc.
+                .padding(3)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .offset(x: -3, y: -3)
+        .accessibilityHidden(true)
+    }
+
+    private var doneButton: some View {
+        Button {
+            NotchHaptics.play(.confirm)
+            withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
+        } label: {
+            Text(lang.t("island.tabs.done"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 24)
+                .modifier(DonePillBackground(usesGlass: usesGlass))
+                .frame(minHeight: IslandPanelView.tabHitTargetHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier("island-tabs-done")
+    }
+
+    // MARK: - Press, hold and drag
+
+    private func pressGesture(_ tab: IslandTab) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($pressingTab) { _, state, _ in state = tab }
+            .onChanged { value in pressChanged(tab, value) }
+            .onEnded { value in pressEnded(tab, value) }
+    }
+
+    private func pressChanged(_ tab: IslandTab, _ value: DragGesture.Value) {
+        if press?.tab != tab {
+            press?.hold?.cancel()
+            var newPress = Press(tab: tab)
+            if !model.isArrangingIslandTabs {
+                let hold = DispatchWorkItem { holdFired(tab) }
+                newPress.hold = hold
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuration, execute: hold)
+            }
+            press = newPress
+        }
+
+        let travel = hypot(value.translation.width, value.translation.height)
+        if travel > Self.dragSlop, press?.moved == false {
+            press?.moved = true
+            if press?.holdFired == false {
+                press?.hold?.cancel()
+                press?.hold = nil
+            }
+        }
+
+        guard model.isArrangingIslandTabs, press?.moved == true else { return }
+        if drag == nil {
+            let arrangement = model.islandTabArrangement
+            guard arrangement.shown.contains(tab), let frame = frames[tab] else { return }
+            withAnimation(.smooth(duration: 0.18)) {
+                drag = Drag(tab: tab, grab: value.startLocation.x - frame.minX, pointerX: value.location.x)
+            }
+        }
+        guard drag?.tab == tab else { return }
+        drag?.pointerX = value.location.x
+        reflow(tab)
+    }
+
+    private func pressEnded(_ tab: IslandTab, _ value: DragGesture.Value) {
+        let ended = press
+        press?.hold?.cancel()
+        press = nil
+
+        if drag?.tab == tab {
+            withAnimation(.smooth(duration: 0.25)) { drag = nil }
+            return
+        }
+        // A hold is never also a click.
+        guard let ended, ended.tab == tab, !ended.holdFired else { return }
+        let isOver = frames[tab].map { $0.insetBy(dx: -2, dy: -4).contains(value.location) } ?? true
+        guard isOver else { return }
+
+        if model.isArrangingIslandTabs {
+            if model.islandTabArrangement.isOff(tab) {
+                edit { $0.show(tab) }
+            }
+        } else {
+            select(tab)
+        }
+    }
+
+    private func holdFired(_ tab: IslandTab) {
+        guard press?.tab == tab, press?.holdFired == false, press?.moved == false else { return }
+        press?.holdFired = true
+        press?.hold = nil
+        NotchHaptics.play(.switches)
+        withAnimation(.smooth(duration: 0.25)) {
+            model.beginArrangingIslandTabs()
+        }
+    }
+
+    private func select(_ tab: IslandTab) {
+        if model.islandActiveTab != tab {
+            NotchHaptics.play(.tabs)
+        }
+        withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) { model.islandActiveTab = tab }
+    }
+
+    private func edit(_ change: (inout IslandTabArrangement) -> Void) {
+        NotchHaptics.play(.switches)
+        withAnimation(.smooth(duration: 0.25)) {
+            model.arrangeIslandTabs(change)
+        }
+    }
+
+    /// Moves the lifted tab into the slot under it, so the others make room
+    /// as the drag goes.
+    private func reflow(_ tab: IslandTab) {
+        guard let drag else { return }
+        let shown = model.islandTabArrangement.shown
+        guard let from = shown.firstIndex(of: tab), let width = frames[tab]?.width else { return }
+        let others = shown.filter { $0 != tab }.map { frames[$0]?.width ?? 0 }
+        let left = clampedLeft(drag, width: width, shown: shown)
+        let to = IslandTabArrangement.dropIndex(
+            centerX: left + width / 2,
+            width: width,
+            otherWidths: others,
+            spacing: Self.spacing
+        )
+        guard to != from else { return }
+        NotchHaptics.play(.tabs)
+        withAnimation(.smooth(duration: 0.22)) {
+            model.arrangeIslandTabs { $0.move(tab, toShownIndex: to) }
+        }
+    }
+
+    /// How far the lifted pill sits from its slot: under the pointer, kept
+    /// within the shown tabs.
+    private func dragOffset(_ tab: IslandTab, arrangement: IslandTabArrangement) -> CGFloat {
+        guard let drag, let width = frames[tab]?.width else { return 0 }
+        let shown = arrangement.shown
+        guard let index = shown.firstIndex(of: tab) else { return 0 }
+        let widths = shown.map { frames[$0]?.width ?? 0 }
+        let slot = IslandTabArrangement.slotMinX(index: index, widths: widths, spacing: Self.spacing)
+        return clampedLeft(drag, width: width, shown: shown) - slot
+    }
+
+    private func clampedLeft(_ drag: Drag, width: CGFloat, shown: [IslandTab]) -> CGFloat {
+        let widths = shown.map { frames[$0]?.width ?? 0 }
+        let rowWidth = IslandTabArrangement.slotMinX(index: widths.count, widths: widths, spacing: Self.spacing)
+            - Self.spacing
+        return min(max(drag.pointerX - drag.grab, 0), max(0, rowWidth - width))
+    }
+}
+
+// MARK: - Pieces
+
+private struct IslandTabFramesKey: PreferenceKey {
+    static let defaultValue: [IslandTab: CGRect] = [:]
+    static func reduce(value: inout [IslandTab: CGRect], nextValue: () -> [IslandTab: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The arrange-mode wobble: a small rotation on a per-tab rhythm so the bar
+/// doesn't sway in lockstep. Driven by a paused-when-idle timeline, so
+/// nothing ticks outside arrange mode.
+private struct IslandTabJiggle: ViewModifier {
+    var isActive: Bool
+    var seed: Int
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !isActive)) { context in
+            content.rotationEffect(.degrees(isActive ? Self.angle(at: context.date, seed: seed) : 0))
+        }
+    }
+
+    static func angle(at date: Date, seed: Int) -> Double {
+        let period = 0.28 + Double(seed % 3) * 0.025
+        let phase = Double(seed) * 1.7
+        return 1.1 * sin(2 * .pi * date.timeIntervalSinceReferenceDate / period + phase)
+    }
+}
+
+/// Done: a glass capsule on a glass panel, else a soft white one.
+private struct DonePillBackground: ViewModifier {
+    var usesGlass: Bool
+
+    func body(content: Content) -> some View {
+        if usesGlass, LiquidGlass.isSupported {
+            content.islandGlass(in: Capsule(), tint: .white.opacity(0.1))
+        } else {
+            content
+                .background(Color.white.opacity(0.16), in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75) }
+        }
+    }
+}

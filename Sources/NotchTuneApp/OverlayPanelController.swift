@@ -59,6 +59,8 @@ final class OverlayPanelController {
     /// would yank the morph's start out from under it. The coordinator sets
     /// this and places the panel once the close has settled.
     var isHoldingFrameForClose = false
+    /// The opened content height arrange mode holds the window at.
+    private var arrangeHeldContentHeight: CGFloat?
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
     /// Finger travel of the current two-finger swipe over the closed notch,
@@ -384,10 +386,24 @@ final class OverlayPanelController {
             // Local monitors run on the main thread.
             nonisolated(unsafe) let keyEvent = event
             let consumed = MainActor.assumeIsolated {
-                self?.consumeNotificationCardKey(keyEvent) ?? false
+                (self?.consumeArrangeEscape(keyEvent) ?? false)
+                    || (self?.consumeNotificationCardKey(keyEvent) ?? false)
             }
             return consumed ? nil : event
         }
+    }
+
+    /// Esc leaves the tab bar's arrange mode (and goes no further).
+    private func consumeArrangeEscape(_ event: NSEvent) -> Bool {
+        guard let panel,
+              event.window === panel,
+              event.keyCode == 53, // kVK_Escape
+              let model,
+              model.overlay.isArrangingTabs else {
+            return false
+        }
+        model.endArrangingIslandTabs()
+        return true
     }
 
     /// Returns `true` when the key ran a card command and must not reach
@@ -1415,6 +1431,7 @@ final class OverlayPanelController {
             : openedPanelWidth(for: screen)
         let closedHeight = screen.closedIslandHeight(density: model.islandDensity)
         var contentHeight = openedContentHeight(for: model, on: screen)
+        contentHeight = heldContentHeightWhileArranging(contentHeight, isArranging: model.overlay.isArrangingTabs)
         if !isNotification {
             // The window hangs from the top edge: a long session list must
             // not push it past the bottom of the screen (notifications have
@@ -1439,6 +1456,22 @@ final class OverlayPanelController {
             width: panelWidth + Self.openedContentWidthPadding + (insets.horizontal * 2),
             height: height
         )
+    }
+
+    /// While the tabs are being arranged the window keeps the height it had
+    /// when arrange mode began: hiding the tab on screen swaps in another
+    /// tab's content, and the panel mustn't jump mid-drag. Arrange mode
+    /// ending re-places the panel at the new tab's height.
+    private func heldContentHeightWhileArranging(_ height: CGFloat, isArranging: Bool) -> CGFloat {
+        guard isArranging else {
+            arrangeHeldContentHeight = nil
+            return height
+        }
+        if let held = arrangeHeldContentHeight {
+            return held
+        }
+        arrangeHeldContentHeight = height
+        return height
     }
 
     /// Constant insets — always opened size since the window never shrinks.
