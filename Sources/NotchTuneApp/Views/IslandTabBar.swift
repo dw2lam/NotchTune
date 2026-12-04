@@ -19,10 +19,15 @@ struct IslandTabBar: View {
     nonisolated static let holdDuration: TimeInterval = 0.5
     nonisolated static let dragSlop: CGFloat = 4
     nonisolated static let spacing: CGFloat = 4
-    /// From this many tabs the pills show their names without icons, so the
-    /// bar (and arrange mode, which adds Done) stays on one line at the
-    /// notch's width. Same in both modes, so nothing shifts on a long press.
+    /// From this many tabs (on and off) the pills tighten their insets, so
+    /// every icon and name, plus arrange mode's Done, stays on one line at
+    /// the notch's width. Counted over every tab, not just the shown ones,
+    /// so both modes size alike and nothing shifts on a long press.
     nonisolated static let crowdedCount = 7
+
+    /// A pill's side inset and icon-to-name gap.
+    nonisolated static func pillPadding(crowded: Bool) -> CGFloat { crowded ? 7 : 12 }
+    nonisolated static func iconGap(crowded: Bool) -> CGFloat { crowded ? 3 : 4 }
     private static let space = "islandTabBar"
 
     var model: AppModel
@@ -61,7 +66,7 @@ struct IslandTabBar: View {
         let arranging = model.isArrangingIslandTabs
 
         let tabs = arranging ? arrangement.bar : arrangement.shown
-        let crowded = tabs.count >= Self.crowdedCount
+        let crowded = arrangement.bar.count >= Self.crowdedCount
 
         HStack(spacing: Self.spacing) {
             ForEach(tabs) { tab in
@@ -71,7 +76,7 @@ struct IslandTabBar: View {
             Spacer(minLength: 0)
 
             if arranging {
-                doneButton
+                doneButton(crowded: crowded)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
@@ -178,11 +183,9 @@ struct IslandTabBar: View {
         crowded: Bool = false
     ) -> some View {
         indicator(
-            HStack(spacing: 4) {
-                if !crowded {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 10, weight: .semibold))
-                }
+            HStack(spacing: Self.iconGap(crowded: crowded)) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 10, weight: .semibold))
                 Text(tab.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
@@ -190,7 +193,7 @@ struct IslandTabBar: View {
             }
             .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
             .opacity(isOff ? 0.45 : 1)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Self.pillPadding(crowded: crowded))
             .padding(.vertical, 4)
             .frame(minHeight: IslandPanelView.tabHitTargetHeight)
             .background {
@@ -279,7 +282,7 @@ struct IslandTabBar: View {
         .accessibilityHidden(true)
     }
 
-    private var doneButton: some View {
+    private func doneButton(crowded: Bool) -> some View {
         Button {
             NotchHaptics.play(.confirm)
             withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
@@ -287,7 +290,7 @@ struct IslandTabBar: View {
             Text(lang.t("island.tabs.done"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, crowded ? 10 : 14)
                 .frame(minHeight: 24)
                 .modifier(DonePillBackground(usesGlass: usesGlass))
                 .frame(minHeight: IslandPanelView.tabHitTargetHeight)

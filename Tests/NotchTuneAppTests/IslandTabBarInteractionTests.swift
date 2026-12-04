@@ -80,7 +80,7 @@ struct IslandTabBarInteractionTests {
     func holdingThenDraggingMovesTheTabInOnePress() async throws {
         try await withHostedBar { model, window, frames in
             let music = try #require(frames[.music])
-            let reminders = try #require(frames[.reminders])
+            let reminders = try #require(frames[.gadgets])
             var point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
             await settle(seconds: IslandTabBar.holdDuration + 0.2)
@@ -92,7 +92,7 @@ struct IslandTabBarInteractionTests {
             }
             send(.leftMouseUp, at: point, in: window)
             await settle(seconds: 0.1)
-            #expect(model.islandVisibleTabs.prefix(4) == [.agents, .myspace, .reminders, .music])
+            #expect(model.islandVisibleTabs.prefix(4) == [.agents, .myspace, .gadgets, .music])
             #expect(model.islandActiveTab == .agents)
         }
     }
@@ -140,7 +140,7 @@ struct IslandTabBarInteractionTests {
     private func hostBar(
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {
@@ -152,7 +152,7 @@ struct IslandTabBarInteractionTests {
 
         let model = AppModel()
         // A fixed order (not the default) so the drags' expectations hold.
-        model.islandTabOrder = [.agents, .music, .myspace, .reminders, .mirror, .system]
+        model.islandTabOrder = [.agents, .music, .myspace, .gadgets, .mirror, .system]
         model.notchStatus = .opened
         model.notchOpenReason = .click
         model.islandActiveTab = .agents
@@ -187,20 +187,21 @@ struct IslandTabBarInteractionTests {
     private static func tabFrames(model: AppModel) -> [IslandTab: CGRect] {
         var frames: [IslandTab: CGRect] = [:]
         var x: CGFloat = 0
+        let crowded = model.islandTabArrangement.bar.count >= IslandTabBar.crowdedCount
         for tab in model.islandVisibleTabs {
-            let width = pillWidth(tab)
+            let width = pillWidth(tab, crowded: crowded)
             frames[tab] = CGRect(x: x, y: 0, width: width, height: barSize.height)
             x += width + IslandTabBar.spacing
         }
         return frames
     }
 
-    private static func pillWidth(_ tab: IslandTab) -> CGFloat {
-        let pill = HStack(spacing: 4) {
+    private static func pillWidth(_ tab: IslandTab, crowded: Bool) -> CGFloat {
+        let pill = HStack(spacing: IslandTabBar.iconGap(crowded: crowded)) {
             Image(systemName: tab.systemImage).font(.system(size: 10, weight: .semibold))
             Text(tab.title).font(.system(size: 11, weight: .medium))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, IslandTabBar.pillPadding(crowded: crowded))
         return NSHostingView(rootView: pill).fittingSize.width
     }
 
