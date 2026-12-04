@@ -72,8 +72,7 @@ private struct VitalsSettingsContent: View {
     private var lang: LanguageManager { model.lang }
 
     var body: some View {
-        // VITALS-WIDGETS-SLOT: the Vitals widget editor goes here, above
-        // Fan control.
+        VitalsWidgetsSettingsCard(model: model)
 
         VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing - 12) {
             SettingsSectionHeading(

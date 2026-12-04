@@ -8,16 +8,21 @@ struct SystemContentHeightKey: PreferenceKey {
     }
 }
 
-/// The Vitals tab: CPU and GPU (load and temperature together), fans and
-/// memory, traffic and battery (or uptime), then storage and network
-/// details. Sampling runs only while this view is on screen in the open
-/// notch.
+/// The Vitals tab: the widgets the user keeps (`VitalsLayout`), in their
+/// order: half-width tiles (CPU, GPU, Fans, Memory, Traffic, Battery) two
+/// to a row, Storage and Network as full-width cards. Press and hold a
+/// widget to arrange them (`VitalsWidgetGrid`). Sampling runs only while
+/// this view is on screen in the open notch, and only for the widgets shown.
 struct SystemPanelView: View {
     var sampler: SystemMetricsSampler
+    /// Which widgets show, in what order, and their options.
+    var layoutStore: VitalsLayoutStore
     /// The notch is open on this tab; the sampler runs only then.
     var isLive: Bool
     var horizontalPadding: CGFloat = 16
     var lang: LanguageManager = .shared
+    /// Arrange mode; nil where widgets can't be arranged (renders).
+    var arrange: VitalsArrangeControl? = nil
 
     /// This view's claim on the sampler (see `SystemMetricsSampler.start(owner:)`).
     @State private var samplerOwner = UUID()
@@ -40,17 +45,20 @@ struct SystemPanelView: View {
         return (shown, volumes.count - shown.count)
     }
 
+    private var layout: VitalsLayout { layoutStore.layout }
+    private var isArranging: Bool { arrange?.isArranging == true }
+    private var showsGraphs: Bool { layout.showsGraphs }
+
+    /// Arrange mode shows the hidden widgets too (dimmed), so it reads
+    /// everything while it lasts; otherwise only what's on screen.
+    private var demand: SystemMetricsDemand {
+        isArranging ? .all : layout.demand
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("island.system.section.vitals", opens: .activityMonitor, help: "island.system.open.activityMonitor")
-            vitalsGrid
-            VStack(alignment: .leading, spacing: 6) {
-                sectionHeader("island.system.section.storage", opens: .storageSettings, help: "island.system.open.storageSettings")
-                storageCard
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                sectionHeader("island.system.section.network", opens: .networkSettings, help: "island.system.open.networkSettings")
-                networkCard
+            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, onClick: click) { widget in
+                widgetView(widget)
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -58,9 +66,21 @@ struct SystemPanelView: View {
         .padding(.bottom, 14)
         .fixedSize(horizontal: false, vertical: true)
         .background {
+            // In arrange mode a click on empty space leaves it.
+            if isArranging {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { setArranging(false) }
+            }
+        }
+        .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: SystemContentHeightKey.self, value: geometry.size.height)
             }
+        }
+        .animation(.smooth(duration: 0.25), value: isArranging)
+        .onChange(of: demand, initial: true) { _, demand in
+            sampler.demand = demand
         }
         .task(id: isLive) {
             if isLive {
@@ -76,11 +96,74 @@ struct SystemPanelView: View {
         }
         .onChange(of: isLive) { _, live in
             // Reopening the notch shows the graphs again.
-            if !live { sampler.vitalsDetail.focus = nil }
+            if !live {
+                sampler.vitalsDetail.focus = nil
+                setArranging(false)
+            }
+        }
+        .onChange(of: isArranging) { _, arranging in
+            // Arranging moves widgets, not their faces.
+            if arranging { sampler.vitalsDetail.focus = nil }
+        }
+        .onChange(of: layout.hidden) { _, hidden in
+            // A hidden tile's detail face (and its process sampling) goes too.
+            if let focus = sampler.vitalsDetail.focus, hidden.contains(focus.widget) {
+                sampler.vitalsDetail.focus = nil
+            }
         }
         .onDisappear {
             sampler.stop(owner: samplerOwner)
             ejectFailureReset?.cancel()
+            // Arrange mode belongs to the tab on screen.
+            setArranging(false)
+        }
+    }
+
+    private func setArranging(_ arranging: Bool) {
+        guard let arrange, arrange.isArranging != arranging else { return }
+        withAnimation(.smooth(duration: 0.25)) { arrange.setArranging(arranging) }
+    }
+
+    /// A click on a widget outside arrange mode: CPU, Memory and Battery
+    /// flip to their detail face.
+    private func click(_ widget: VitalsWidget) {
+        let focus: VitalsFocus? = switch widget {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .battery: sampler.battery == nil ? nil : .battery
+        default: nil
+        }
+        guard let focus else { return }
+        withAnimation(.easeInOut(duration: 0.18)) { sampler.vitalsDetail.toggle(focus) }
+    }
+
+    @ViewBuilder
+    private func widgetView(_ widget: VitalsWidget) -> some View {
+        switch widget {
+        case .cpu:
+            cpuTile
+        case .gpu:
+            gpuTile
+        case .fans:
+            if let thermal = sampler.thermal, thermal.fans.isEmpty {
+                passiveThermalTile(thermal)
+            } else {
+                SystemThermalCard(thermal: sampler.thermal, lang: lang)
+            }
+        case .memory:
+            memoryTile
+        case .traffic:
+            trafficTile
+        case .battery:
+            if let battery = sampler.battery {
+                batteryTile(battery)
+            } else {
+                uptimeTile
+            }
+        case .storage:
+            storageCard
+        case .network:
+            networkCard
         }
     }
 
@@ -91,28 +174,19 @@ struct SystemPanelView: View {
 
     // MARK: Chrome
 
-    /// Same as Myspace's day headers: tracked monospaced caps and a hairline,
-    /// optionally ending in an arrow that opens the full tool.
-    private func sectionHeader(_ key: String, opens tool: SystemActions.Tool? = nil, help: String? = nil) -> some View {
-        HStack(spacing: 7) {
-            Text(lang.t(key).uppercased())
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.46))
-                .fixedSize()
+    /// A full-width card's title line, like a tile's label: the card names
+    /// itself wherever it sits in the user's order (there are no section
+    /// headers to lean on). Ends in an arrow that opens the full tool.
+    private func cardHeader(_ key: String, opens tool: SystemActions.Tool, help: String) -> some View {
+        HStack(spacing: 6) {
+            label(lang.t(key))
                 .accessibilityAddTraits(.isHeader)
-            Rectangle()
-                .fill(.white.opacity(0.09))
-                .frame(height: 0.5)
-            if let tool {
-                SystemHeaderLink(help: help.map { lang.t($0) } ?? "") {
-                    SystemActions.open(tool)
-                }
-                // Keep the header's height whether or not it has a link.
-                .frame(height: 10)
+            Spacer(minLength: 4)
+            SystemHeaderLink(help: lang.t(help)) {
+                SystemActions.open(tool)
             }
+            .frame(height: 10)
         }
-        .padding(.vertical, 2)
     }
 
     private func card<Content: View>(
@@ -162,32 +236,6 @@ struct SystemPanelView: View {
 
     // MARK: Vitals
 
-    private var vitalsGrid: some View {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-            GridRow {
-                cpuTile
-                gpuTile
-            }
-            GridRow {
-                // Fans sit right under the temperatures they answer to.
-                if let thermal = sampler.thermal, thermal.fans.isEmpty {
-                    passiveThermalTile(thermal)
-                } else {
-                    SystemThermalCard(thermal: sampler.thermal, lang: lang)
-                }
-                memoryTile
-            }
-            GridRow {
-                trafficTile
-                if let battery = sampler.battery {
-                    batteryTile(battery)
-                } else {
-                    uptimeTile
-                }
-            }
-        }
-    }
-
     private func tile<Body: View>(
         _ titleKey: String,
         value text: String,
@@ -204,8 +252,10 @@ struct SystemPanelView: View {
     }
 
     /// A tile that flips to a detail face on click (top processes, battery
-    /// health). The face lays over the graph and footer, which keep their
-    /// space, so the panel's height never changes.
+    /// health; the click comes from `VitalsWidgetGrid`). With graphs on, the
+    /// face lays over the graph and footer, which keep their space, so the
+    /// panel's height never changes; compact tiles grow to the full tile's
+    /// height while the face shows.
     @ViewBuilder
     private func focusableTile<Body: View, Detail: View>(
         _ focus: VitalsFocus,
@@ -222,24 +272,19 @@ struct SystemPanelView: View {
     ) -> some View {
         let detailModel = sampler.vitalsDetail
         let showsDetail = detailModel.focus == focus
-        Button {
-            withAnimation(.easeInOut(duration: 0.18)) { detailModel.toggle(focus) }
-        } label: {
-            tileCard(
-                titleKey,
-                value: text,
-                tint: tint,
-                temperature: temperature,
-                showsDetail: showsDetail,
-                highlighted: hoveredTile == focus,
-                graphic: graphic,
-                footer: footer,
-                footerTint: footerTint,
-                detail: detail
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(NotchPlainButtonStyle())
+        tileCard(
+            titleKey,
+            value: text,
+            tint: tint,
+            temperature: temperature,
+            showsDetail: showsDetail,
+            highlighted: hoveredTile == focus && !isArranging,
+            graphic: graphic,
+            footer: footer,
+            footerTint: footerTint,
+            detail: detail
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { inside in
             if inside {
                 hoveredTile = focus
@@ -252,6 +297,10 @@ struct SystemPanelView: View {
             ForEach(Array(menu.enumerated()), id: \.offset) { _, item in
                 Button(item.title, action: item.action)
             }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            withAnimation(.easeInOut(duration: 0.18)) { detailModel.toggle(focus) }
         }
     }
 
@@ -268,7 +317,7 @@ struct SystemPanelView: View {
         @ViewBuilder detail: () -> Detail
     ) -> some View {
         card(highlighted: highlighted) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: showsGraphs || showsDetail ? 6 : 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     label(lang.t(titleKey))
                     if let temperature {
@@ -277,23 +326,38 @@ struct SystemPanelView: View {
                     Spacer(minLength: 4)
                     value(text, tint: tint)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    graphic()
-                        .frame(height: 22)
-                    meta(footer, tint: footerTint)
-                }
-                .opacity(showsDetail ? 0 : 1)
-                .accessibilityHidden(showsDetail)
-                .overlay(alignment: .topLeading) {
-                    if showsDetail {
-                        detail()
-                            .transition(.opacity)
+                if showsGraphs {
+                    VStack(alignment: .leading, spacing: 6) {
+                        graphic()
+                            .frame(height: Self.graphHeight)
+                        meta(footer, tint: footerTint)
                     }
+                    .opacity(showsDetail ? 0 : 1)
+                    .accessibilityHidden(showsDetail)
+                    .overlay(alignment: .topLeading) {
+                        if showsDetail {
+                            detail()
+                                .transition(.opacity)
+                        }
+                    }
+                } else if showsDetail {
+                    detail()
+                        .frame(height: Self.graphHeight + 6 + Self.footerHeight)
+                        .transition(.opacity)
+                } else {
+                    // Compact: the figure and its footer. A tile stretched
+                    // to a taller neighbour keeps its footer at the bottom.
+                    Spacer(minLength: 5)
+                    meta(footer, tint: footerTint)
                 }
             }
         }
         .accessibilityElement(children: .combine)
     }
+
+    private static let graphHeight: CGFloat = 22
+    /// One `meta` line.
+    private static let footerHeight: CGFloat = 13
 
     /// Context menu entries for a tile: flip it, and open the full tool.
     private func tileMenu(
@@ -320,7 +384,7 @@ struct SystemPanelView: View {
     }
 
     private func temperatureBadge(_ temperature: TileTemperature) -> some View {
-        Text(SystemMetricsFormat.celsius(temperature.celsius))
+        Text(layout.temperatureUnit.format(temperature.celsius))
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
             .foregroundStyle(SystemThermalCard.temperatureTint(temperature.celsius).opacity(temperature.celsius == nil ? 1 : 0.9))
             .lineLimit(1)
@@ -509,7 +573,7 @@ struct SystemPanelView: View {
         // stays a flat line instead of magnifying noise.
         let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
         return card {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: showsGraphs ? 6 : 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     label(lang.t("island.system.traffic"))
                     Spacer(minLength: 4)
@@ -518,12 +582,17 @@ struct SystemPanelView: View {
                         rateText("arrow.up", rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) }, tint: Self.uploadTint)
                     }
                 }
-                ZStack {
-                    Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
-                    Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
+                if showsGraphs {
+                    ZStack {
+                        Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
+                        Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
+                    }
+                    .frame(height: Self.graphHeight)
+                    meta(interfaceSummary)
+                } else {
+                    Spacer(minLength: 5)
+                    meta(interfaceSummary)
                 }
-                .frame(height: 22)
-                meta(interfaceSummary)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -632,18 +701,25 @@ struct SystemPanelView: View {
     // MARK: Storage
 
     private var storageCard: some View {
-        let volumes = Self.visibleVolumes(sampler.volumes)
+        let volumes = Self.visibleVolumes(layout.storageVolumes.filter(sampler.volumes))
+        // Two drives a line; a lone drive (the startup disk only, say) gets
+        // the whole line.
+        let columns = volumes.shown.count + (volumes.hidden > 0 ? 1 : 0) > 1
+            ? [GridItem(.flexible(), spacing: 18), GridItem(.flexible())]
+            : [GridItem(.flexible())]
         return card {
-            // Two drives a line: the card spans the panel now.
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 8) {
-                if volumes.shown.isEmpty {
-                    meta(sampler.hasReadSlowMetrics ? lang.t("island.system.storage.empty") : Self.placeholder)
-                }
-                ForEach(volumes.shown) { volume in
-                    volumeRow(volume)
-                }
-                if volumes.hidden > 0 {
-                    meta(lang.t("island.system.storage.more", volumes.hidden))
+            VStack(alignment: .leading, spacing: 8) {
+                cardHeader("island.system.section.storage", opens: .storageSettings, help: "island.system.open.storageSettings")
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    if volumes.shown.isEmpty {
+                        meta(sampler.hasReadSlowMetrics ? lang.t("island.system.storage.empty") : Self.placeholder)
+                    }
+                    ForEach(volumes.shown) { volume in
+                        volumeRow(volume)
+                    }
+                    if volumes.hidden > 0 {
+                        meta(lang.t("island.system.storage.more", volumes.hidden))
+                    }
                 }
             }
         }
@@ -756,44 +832,93 @@ struct SystemPanelView: View {
 
     // MARK: Network
 
-    @ViewBuilder
     private var networkCard: some View {
-        if let network = sampler.network, network.interfaceName != nil {
-            card {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                    GridRow {
-                        detail("island.system.net.interface", interfaceSummary, copy: network.interfaceName)
-                        detail("island.system.net.signal", signalText(network))
-                    }
-                    GridRow {
-                        detail("island.system.net.ipv4", network.ipv4, copy: network.ipv4)
-                        detail("island.system.net.router", network.router, copy: network.router)
-                    }
-                    GridRow {
-                        detail("island.system.net.ipv6", network.ipv6, copy: network.ipv6)
-                        detail("island.system.net.dns", network.dnsServers.isEmpty
-                            ? nil
-                            : network.dnsServers.prefix(2).joined(separator: ", "),
-                            copy: SystemCopyFormat.dnsServers(network.dnsServers))
-                    }
-                    GridRow {
-                        publicIPDetail
-                        detail("island.system.uptime", sampler.bootTime == nil ? nil : uptimeText)
-                    }
-                }
+        card {
+            VStack(alignment: .leading, spacing: 8) {
+                cardHeader("island.system.section.network", opens: .networkSettings, help: "island.system.open.networkSettings")
+                networkContent
             }
-            .contextMenu {
+        }
+        .contextMenu {
+            if let network = sampler.network, network.interfaceName != nil {
                 Button(lang.t("island.system.net.copyAll")) {
                     SystemActions.copy(networkSummary(network))
                 }
-                Button(lang.t("island.system.open.networkSettings")) { SystemActions.open(.networkSettings) }
+            }
+            Button(lang.t("island.system.open.networkSettings")) { SystemActions.open(.networkSettings) }
+        }
+    }
+
+    @ViewBuilder
+    private var networkContent: some View {
+        if let network = sampler.network, network.interfaceName != nil {
+            let cells = networkCells
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        networkCell(cells[start], network)
+                        if start + 1 < cells.count {
+                            networkCell(cells[start + 1], network)
+                        } else {
+                            Color.clear.frame(height: 1)
+                        }
+                    }
+                }
             }
         } else if sampler.network == nil {
-            card {
-                meta(Self.placeholder)
-            }
+            meta(Self.placeholder)
         } else {
             offlineState
+        }
+    }
+
+    /// The card's lines, two to a row in reading order, less the ones the
+    /// user turned off (the interface always shows).
+    private var networkCells: [NetworkCell] {
+        NetworkCell.allCases.filter { cell in
+            cell.row.map(layout.showsNetworkRow) ?? true
+        }
+    }
+
+    private enum NetworkCell: CaseIterable {
+        case interface, signal, ipv4, router, ipv6, dns, publicIP, uptime
+
+        var row: VitalsNetworkRow? {
+            switch self {
+            case .interface: nil
+            case .signal: .signal
+            case .ipv4: .ipv4
+            case .router: .router
+            case .ipv6: .ipv6
+            case .dns: .dns
+            case .publicIP: .publicIP
+            case .uptime: .uptime
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func networkCell(_ cell: NetworkCell, _ network: NetworkDetails) -> some View {
+        switch cell {
+        case .interface:
+            detail("island.system.net.interface", interfaceSummary, copy: network.interfaceName)
+        case .signal:
+            detail("island.system.net.signal", signalText(network))
+        case .ipv4:
+            detail("island.system.net.ipv4", network.ipv4, copy: network.ipv4)
+        case .router:
+            detail("island.system.net.router", network.router, copy: network.router)
+        case .ipv6:
+            detail("island.system.net.ipv6", network.ipv6, copy: network.ipv6)
+        case .dns:
+            detail("island.system.net.dns", network.dnsServers.isEmpty
+                ? nil
+                : network.dnsServers.prefix(2).joined(separator: ", "),
+                copy: SystemCopyFormat.dnsServers(network.dnsServers))
+        case .publicIP:
+            publicIPDetail
+        case .uptime:
+            detail("island.system.uptime", sampler.bootTime == nil ? nil : uptimeText)
         }
     }
 
@@ -840,15 +965,18 @@ struct SystemPanelView: View {
     private func networkSummary(_ network: NetworkDetails) -> String {
         var publicAddress: String?
         if case .shown(let address) = sampler.publicIP.state { publicAddress = address }
-        return SystemCopyFormat.summary([
-            (lang.t("island.system.net.interface"), SystemCopyFormat.interface(kind: kindText(network.kind), name: network.interfaceName)),
-            (lang.t("island.system.net.signal"), signalText(network)),
-            (lang.t("island.system.net.ipv4"), network.ipv4),
-            (lang.t("island.system.net.ipv6"), network.ipv6),
-            (lang.t("island.system.net.router"), network.router),
-            (lang.t("island.system.net.dns"), SystemCopyFormat.dnsServers(network.dnsServers)),
-            (lang.t("island.system.net.publicIP"), publicAddress),
-        ])
+        let lines: [(row: VitalsNetworkRow?, label: String, value: String?)] = [
+            (nil, lang.t("island.system.net.interface"), SystemCopyFormat.interface(kind: kindText(network.kind), name: network.interfaceName)),
+            (.signal, lang.t("island.system.net.signal"), signalText(network)),
+            (.ipv4, lang.t("island.system.net.ipv4"), network.ipv4),
+            (.ipv6, lang.t("island.system.net.ipv6"), network.ipv6),
+            (.router, lang.t("island.system.net.router"), network.router),
+            (.dns, lang.t("island.system.net.dns"), SystemCopyFormat.dnsServers(network.dnsServers)),
+            (.publicIP, lang.t("island.system.net.publicIP"), publicAddress),
+        ]
+        return SystemCopyFormat.summary(lines
+            .filter { $0.row.map(layout.showsNetworkRow) ?? true }
+            .map { ($0.label, $0.value) })
     }
 
     private var publicIPDetail: some View {
@@ -911,6 +1039,17 @@ struct SystemPanelView: View {
                 .foregroundStyle(.white.opacity(0.3))
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 76)
+        .frame(maxWidth: .infinity, minHeight: 60)
+    }
+}
+
+extension VitalsFocus {
+    /// The widget whose detail face this is.
+    var widget: VitalsWidget {
+        switch self {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .battery: .battery
+        }
     }
 }

@@ -610,6 +610,55 @@
 "island.system.net.offline.title" = "Not connected";
 "island.system.net.offline.detail" = "No network interface is up.";
 
+/* Vitals widgets: arrange mode in the notch and the Settings card */
+"vitals.widgets.cpu" = "CPU";
+"vitals.widgets.gpu" = "GPU";
+"vitals.widgets.fans" = "Fans";
+"vitals.widgets.memory" = "Memory";
+"vitals.widgets.traffic" = "Traffic";
+"vitals.widgets.battery" = "Battery";
+"vitals.widgets.storage" = "Storage";
+"vitals.widgets.network" = "Network";
+"vitals.widgets.thermal" = "Thermal";
+"vitals.widgets.uptime" = "Uptime";
+"vitals.widgets.cpu.detail" = "Load, temperature and top processes";
+"vitals.widgets.gpu.detail" = "Load and temperature";
+"vitals.widgets.fans.detail" = "Fan speeds and controls; Thermal on Macs without fans";
+"vitals.widgets.memory.detail" = "Used memory, pressure and swap";
+"vitals.widgets.traffic.detail" = "Download and upload";
+"vitals.widgets.battery.detail" = "Charge and health; Uptime on Macs without a battery";
+"vitals.widgets.storage.detail" = "Free space on each volume";
+"vitals.widgets.network.detail" = "Addresses, router and DNS";
+"vitals.widgets.off" = "Hidden";
+"vitals.widgets.show" = "Show Widget";
+"vitals.widgets.hide" = "Hide Widget";
+"vitals.widgets.moveEarlier" = "Move Earlier";
+"vitals.widgets.moveLater" = "Move Later";
+"vitals.widgets.done" = "Done";
+"vitals.widgets.arrange" = "Arrange Widgets";
+"vitals.widgets.arrangeHint" = "Drag to reorder. The minus hides a widget.";
+"vitals.widgets.settings.title" = "Vitals Widgets";
+"vitals.widgets.settings.subtitle" = "What the Vitals tab shows, in this order. You can also press and hold a widget in the notch.";
+"vitals.widgets.settings.reset" = "Reset";
+"vitals.widgets.settings.dragHelp" = "Drag to reorder";
+"vitals.widgets.settings.moveUp" = "Move Up";
+"vitals.widgets.settings.moveDown" = "Move Down";
+"vitals.widgets.settings.lastOn" = "The Vitals tab keeps at least one widget.";
+"vitals.widgets.settings.options" = "Options";
+"vitals.widgets.storage.volumes" = "Volumes";
+"vitals.widgets.storage.all" = "All volumes";
+"vitals.widgets.storage.hideEjectable" = "Hide removable";
+"vitals.widgets.storage.startupOnly" = "Startup disk only";
+"vitals.widgets.network.lines" = "Lines";
+"vitals.widgets.network.linesNote" = "Click a line to show or hide it. The interface always shows.";
+"vitals.widgets.graphs" = "Graphs";
+"vitals.widgets.graphs.detail" = "Off shows just the figures, for shorter tiles.";
+"vitals.widgets.temperature" = "Temperature";
+"vitals.widgets.temperature.detail" = "System follows Language & Region.";
+"vitals.widgets.temperature.system" = "System";
+"vitals.widgets.temperature.celsius" = "°C";
+"vitals.widgets.temperature.fahrenheit" = "°F";
+
 /* Fan control: Vitals tab Fans card */
 "fans.mode.auto" = "Auto";
 "fans.mode.max" = "Max";

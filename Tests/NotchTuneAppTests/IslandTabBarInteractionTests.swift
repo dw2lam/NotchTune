@@ -132,6 +132,14 @@ struct IslandTabBarInteractionTests {
     private func withHostedBar(
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
+        try await OffscreenGestureLock.shared.run {
+            try await hostBar(body)
+        }
+    }
+
+    private func hostBar(
+        _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
+    ) async throws {
         let keys = ["island.tabOrder", "island.hiddenTabs"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }

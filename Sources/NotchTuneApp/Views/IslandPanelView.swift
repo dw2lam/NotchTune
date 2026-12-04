@@ -1015,9 +1015,12 @@ struct IslandPanelView: View {
                 // mode (and still reaches the header's own buttons).
                 .simultaneousGesture(
                     TapGesture().onEnded {
-                        withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
+                        withAnimation(.smooth(duration: 0.25)) {
+                            model.endArrangingIslandTabs()
+                            model.endArrangingVitals()
+                        }
                     },
-                    including: model.isArrangingIslandTabs ? .all : .subviews
+                    including: model.isArrangingIslandTabs || model.isArrangingVitals ? .all : .subviews
                 )
 
             openedContent
@@ -1233,15 +1236,23 @@ struct IslandPanelView: View {
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     case .system:
-                        SystemPanelView(
-                            sampler: model.systemMetrics,
-                            isLive: model.notchStatus == .opened,
-                            horizontalPadding: usesNotchAwareOpenedHeader
-                                ? Self.notchHeaderHorizontalPadding
-                                : 16,
-                            lang: lang
-                        )
-                        .environment(model.fans)
+                        // Scrolls only when a layout outgrows the panel's
+                        // height cap (a short screen, an odd widget order);
+                        // otherwise the panel is sized to fit it.
+                        ScrollView(.vertical) {
+                            SystemPanelView(
+                                sampler: model.systemMetrics,
+                                layoutStore: model.vitalsLayout,
+                                isLive: model.notchStatus == .opened,
+                                horizontalPadding: usesNotchAwareOpenedHeader
+                                    ? Self.notchHeaderHorizontalPadding
+                                    : 16,
+                                lang: lang,
+                                arrange: model.vitalsArrangeControl
+                            )
+                            .environment(model.fans)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity)
                         .onPreferenceChange(SystemContentHeightKey.self) { height in

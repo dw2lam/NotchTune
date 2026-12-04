@@ -176,7 +176,7 @@ struct FanControlRenderTests {
             gpu: GPUReading(utilization: 0.42, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 2_100_000_000),
             gpuHistory: (0..<60).map { 0.35 + 0.1 * sin(Double($0) / 4) }
         )
-        let view = SystemPanelView(sampler: sampler, isLive: false)
+        let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: .default), isLive: false)
             .environment(fans)
             .frame(width: OverlayPanelController.preferredNotchOpenedPanelWidth)
             .padding(.top, 10)

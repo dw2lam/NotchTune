@@ -17,14 +17,24 @@ struct VitalsSample: Sendable, Equatable {
 /// Where the System tab's numbers come from. The real one makes syscalls;
 /// tests swap in a fake. Every call may block briefly, so the sampler makes
 /// them off the main actor.
+///
+/// `demand` says which parts the Vitals tab shows; the rest are skipped
+/// (left nil or empty), so a hidden widget costs nothing.
 protocol SystemMetricsReading: Sendable {
-    func readVitals() -> VitalsSample
-    func readThermal() -> ThermalReading
+    func readVitals(_ demand: SystemMetricsDemand) -> VitalsSample
+    func readThermal(_ demand: SystemMetricsDemand) -> ThermalReading
     func readVolumes() -> [VolumeReading]
     /// Nil on Macs without a battery.
     func readBattery() -> BatteryReading?
-    func readNetworkDetails() -> NetworkDetails
+    func readNetworkDetails(_ demand: SystemMetricsDemand) -> NetworkDetails
     func readBootTime() -> Date?
+}
+
+extension SystemMetricsReading {
+    /// Everything (the fan controller's temperature reads, probes).
+    func readVitals() -> VitalsSample { readVitals(.all) }
+    func readThermal() -> ThermalReading { readThermal(.all) }
+    func readNetworkDetails() -> NetworkDetails { readNetworkDetails(.all) }
 }
 
 /// Reads everything from public, permission-free system calls (plus the SMC
@@ -42,13 +52,13 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
 
     // MARK: Vitals
 
-    func readVitals() -> VitalsSample {
+    func readVitals(_ demand: SystemMetricsDemand) -> VitalsSample {
         VitalsSample(
-            cpu: Self.cpuTicks(),
-            memory: Self.memory(),
-            network: Self.networkCounters(),
+            cpu: demand.contains(.cpu) ? Self.cpuTicks() : nil,
+            memory: demand.contains(.memory) ? Self.memory() : nil,
+            network: demand.contains(.traffic) ? Self.networkCounters() : nil,
             takenAt: ProcessInfo.processInfo.systemUptime,
-            gpu: Self.gpu()
+            gpu: demand.contains(.gpu) ? Self.gpu() : nil
         )
     }
 
@@ -193,44 +203,50 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
 
     // MARK: Thermal
 
-    func readThermal() -> ThermalReading {
+    func readThermal(_ demand: SystemMetricsDemand) -> ThermalReading {
         lock.lock()
         defer { lock.unlock() }
+        let state = ThermalPressure(ProcessInfo.processInfo.thermalState)
+        guard !demand.isDisjoint(with: .thermal) else {
+            // Nothing on screen needs a sensor: don't open the SMC or HID.
+            return ThermalReading(cpuCelsius: nil, sensorNames: [], fans: [], thermalState: state)
+        }
         if hidSensors == nil { hidSensors = .some(HIDTemperatureSensors()) }
         if smc == nil { smc = .some(SMCReader()) }
 
-        var celsius: Double?
-        var sensors: [String] = []
-        #if arch(arm64)
-        // The cores' own SMC sensors, as Macs Fan Control and Stats show;
-        // the HID die sensors below run ~10 °C cooler than the cores.
-        if let smc = smc ?? nil, let cores = smc.appleCPUCelsius() {
-            celsius = cores.celsius
-            sensors = ["SMC Tp/Te (\(cores.count) sensors)"]
-        }
-        #endif
-        if celsius != nil {
-            // Already read from the cores.
-        } else if let hid = hidSensors ?? nil,
-           let average = SystemMetricsMath.cpuTemperature(from: hid.readings()) {
-            celsius = average.celsius
-            sensors = average.sensors
-        } else if let smc = smc ?? nil, let intel = smc.intelCPUCelsius() {
-            celsius = intel
-            sensors = ["SMC TC0P"]
-        }
+        let cpu = demand.contains(.cpuTemperature) ? cpuCelsius() : (celsius: nil, sensors: [])
         return ThermalReading(
-            cpuCelsius: celsius,
-            sensorNames: sensors,
-            fans: (smc ?? nil)?.fans() ?? [],
-            thermalState: ThermalPressure(ProcessInfo.processInfo.thermalState),
-            gpuCelsius: (smc ?? nil)?.gpuCelsius()
+            cpuCelsius: cpu.celsius,
+            sensorNames: cpu.sensors,
+            fans: demand.contains(.fans) ? (smc ?? nil)?.fans() ?? [] : [],
+            thermalState: state,
+            gpuCelsius: !demand.contains(.gpuTemperature) ? nil : (smc ?? nil)?.gpuCelsius()
                 ?? (hidSensors ?? nil).flatMap { hid in
                     // M1/M2 name their GPU sensors "GPU MTR Temp Sensor…".
                     let gpu = hid.readings().filter { $0.name.lowercased().contains("gpu") && SystemMetricsMath.isPlausibleCelsius($0.celsius) }
                     return gpu.isEmpty ? nil : gpu.map(\.celsius).reduce(0, +) / Double(gpu.count)
                 }
         )
+    }
+
+    /// The CPU's temperature and the sensors it came from. Call with the
+    /// lock held and the readers opened.
+    private func cpuCelsius() -> (celsius: Double?, sensors: [String]) {
+        #if arch(arm64)
+        // The cores' own SMC sensors, as Macs Fan Control and Stats show;
+        // the HID die sensors below run ~10 °C cooler than the cores.
+        if let smc = smc ?? nil, let cores = smc.appleCPUCelsius() {
+            return (cores.celsius, ["SMC Tp/Te (\(cores.count) sensors)"])
+        }
+        #endif
+        if let hid = hidSensors ?? nil,
+           let average = SystemMetricsMath.cpuTemperature(from: hid.readings()) {
+            return (average.celsius, average.sensors)
+        }
+        if let smc = smc ?? nil, let intel = smc.intelCPUCelsius() {
+            return (intel, ["SMC TC0P"])
+        }
+        return (nil, [])
     }
 
     /// Every HID temperature sensor, for the verification probe.
@@ -322,7 +338,7 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
 
     // MARK: Network details
 
-    func readNetworkDetails() -> NetworkDetails {
+    func readNetworkDetails(_ demand: SystemMetricsDemand) -> NetworkDetails {
         lock.lock()
         if store == nil {
             store = SCDynamicStoreCreate(nil, "NotchTune System" as CFString, nil, nil)
@@ -353,6 +369,8 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
         // Signal and rate need no Location access (only the network's name
         // does, which the tab never asks for). Behind a VPN the Wi-Fi link
         // still carries the traffic, so its signal is worth showing too.
+        // Skipped when the Signal line isn't on screen.
+        guard demand.contains(.wifiSignal) else { return details }
         let wifi: CWInterface? = switch kind {
         case .wifi: CWWiFiClient.shared().interface(withName: name)
         case .vpn: CWWiFiClient.shared().interface()
