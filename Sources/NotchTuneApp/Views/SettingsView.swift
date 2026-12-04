@@ -5,31 +5,90 @@ import UniformTypeIdentifiers
 
 // MARK: - Settings tabs
 
-/// The settings sections, in toolbar order. About and Updates live at the
-/// top of General now, Music at the end of Sound; `resolving(_:)` still
-/// lands their old names there.
+/// The Settings pages, in sidebar order: the app-wide pages, then one page
+/// per notch tab (shown in the notch's own order, `SettingsSidebar`).
+/// Retired names (About, Updates, Fans, Personalization) still land on the
+/// page that holds them now (`resolving(_:)`, `anchor(for:)`).
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case setup
     case appearance
     case display
     case sound
-    case fans
+    // One page per notch tab. Raw values match `IslandTab`'s, except
+    // Vitals (`IslandTab.system`).
+    case agents
+    case music
+    case mirror
+    case vitals
+    case myspace
+    case reminders
 
     var id: String { rawValue }
 
-    /// The tab a raw name selects, retired names included ("about" and
-    /// "updates" → General, "music" → Sound).
-    static func resolving(_ raw: String) -> SettingsTab? {
-        if let tab = SettingsTab(rawValue: raw) { return tab }
-        if raw == SettingsAnchor.music { return .sound }
-        return ["about", "updates"].contains(raw) ? .general : nil
+    /// The app-wide pages, above the Notch Tabs section.
+    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .display, .sound]
+
+    /// The notch tab this page configures, `nil` for an app-wide page.
+    var islandTab: IslandTab? {
+        switch self {
+        case .general, .setup, .appearance, .display, .sound: nil
+        case .agents: .agents
+        case .music: .music
+        case .mirror: .mirror
+        case .vitals: .system
+        case .myspace: .myspace
+        case .reminders: .reminders
+        }
     }
 
-    /// The section a raw name scrolls to once its tab is up: the Music
-    /// player now sits at the bottom of Sound.
+    /// The page for a notch tab.
+    init(islandTab: IslandTab) {
+        switch islandTab {
+        case .agents: self = .agents
+        case .music: self = .music
+        case .mirror: self = .mirror
+        case .system: self = .vitals
+        case .myspace: self = .myspace
+        case .reminders: self = .reminders
+        }
+    }
+
+    /// The page a raw name selects, retired names included: "about" and
+    /// "updates" → General, "personalization" → Appearance, "fans" and
+    /// "system" → Vitals.
+    static func resolving(_ raw: String) -> SettingsTab? {
+        if let tab = SettingsTab(rawValue: raw) { return tab }
+        switch raw {
+        case "about", "updates": return .general
+        case "personalization": return .appearance
+        case "fans", IslandTab.system.rawValue: return .vitals
+        default: return nil
+        }
+    }
+
+    /// The section a raw name scrolls to once its page is up: Fans is now
+    /// the Fan control section of Vitals.
     static func anchor(for raw: String) -> String? {
-        raw == SettingsAnchor.music ? SettingsAnchor.music : nil
+        raw == "fans" ? SettingsAnchor.fanControl : nil
+    }
+
+    /// Where a `.notchTuneSelectSettingsTab` target lands: `"<tab>"` or
+    /// `"<tab>#<anchor>"`, old names and old sections included (Sound's
+    /// music card is the Music page now, Appearance's tabs card the
+    /// Show in Notch card that tops every notch tab's page).
+    static func route(_ target: String) -> (tab: SettingsTab, anchor: String?)? {
+        let parts = target.split(separator: "#", maxSplits: 1).map(String.init)
+        guard let name = parts.first, let tab = resolving(name) else { return nil }
+        let anchor = parts.count > 1 ? parts[1] : nil
+        switch (tab, anchor) {
+        case (.sound, SettingsAnchor.music?):
+            return (.music, nil)
+        case (.appearance, SettingsAnchor.notchTabs?):
+            return (.agents, SettingsAnchor.notchTabs)
+        default:
+            return (tab, anchor ?? Self.anchor(for: name))
+        }
     }
 
     func label(_ lang: LanguageManager) -> String {
@@ -39,12 +98,13 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: lang.t("settings.tab.appearance")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
-        case .fans:       lang.t("settings.tab.fans")
+        case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+            islandTab?.title ?? rawValue
         }
     }
 
-    /// The section's glyph, in the island tab bar's outline style (Setup
-    /// shares the Agents tab's terminal).
+    /// The page's glyph: outline symbols for the app-wide pages (Setup
+    /// shares the Agents tab's terminal), the notch tab's own for the rest.
     var icon: String {
         switch self {
         case .general:    "gearshape"
@@ -52,12 +112,13 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush.pointed"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
-        case .fans:       "fan"
+        case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+            islandTab?.systemImage ?? "circle"
         }
     }
 
-    /// The section's colour, from its hero tile to the glow behind it.
-    /// Setup and Display take the app icon's grass and sky.
+    /// The page's colour, from its sidebar tile to the glow behind its
+    /// hero. Setup and Display take the app icon's grass and sky.
     var tint: SettingsTint {
         switch self {
         case .general:    .graphite
@@ -65,30 +126,13 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .display:    .sky
         case .sound:      .rose
         case .appearance: .violet
-        case .fans:       .teal
+        case .agents:     .ember
+        case .music:      .rose
+        case .mirror:     .sky
+        case .vitals:     .teal
+        case .myspace:    .indigo
+        case .reminders:  .violet
         }
-    }
-
-    var section: SettingsSection {
-        switch self {
-        case .general:                       .app
-        case .setup, .appearance, .display: .island
-        case .sound:                         .media
-        case .fans:                          .system
-        }
-    }
-}
-
-/// The sections' groups, as System Settings groups its own: the app, the
-/// island and what it shows, what it plays, then the Mac itself.
-enum SettingsSection: String, CaseIterable {
-    case app
-    case island
-    case media
-    case system
-
-    var tabs: [SettingsTab] {
-        SettingsTab.allCases.filter { $0.section == self }
     }
 }
 
@@ -97,92 +141,57 @@ enum SettingsSection: String, CaseIterable {
 struct SettingsView: View {
     var model: AppModel
     @State private var selectedTab: SettingsTab = .general
-    /// A section to bring into view on the selected tab (`SettingsAnchor`).
+    /// A section to bring into view on the selected page (`SettingsAnchor`).
     @State private var scrollAnchor: String?
     @State private var isWindowOnScreen = true
 
-    private var lang: LanguageManager { model.lang }
+    /// The window's smallest size: the sidebar plus a pane wide enough for
+    /// the cards' tile rows and segmented pickers.
+    static let minimumSize = CGSize(width: 860, height: 560)
+    static let idealSize = CGSize(width: 960, height: 660)
 
     var body: some View {
-        // One glass surface: the pane at the window's full width under the
-        // title bar, where the sections sit as one pill, as in the TV app.
-        detailView
-            .environment(\.settingsWindowIsOnScreen, isWindowOnScreen)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                GeometryReader { proxy in
-                    SettingsPaneGlowClock(selectedTab: selectedTab, isLive: isWindowOnScreen, window: proxy)
-                }
-                .ignoresSafeArea()
-            }
-            .background(SettingsWindowGlass().ignoresSafeArea())
-            .settingsTheme()
-            // Outside the theme, so the window's own button and toggle
-            // styles can't reach the system control.
-            .toolbar {
-                if #available(macOS 26.0, *) {
-                    // Its own pill, not one inside the toolbar's glass plate.
-                    ToolbarItem(placement: .principal) { toolbarPill }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .principal) { toolbarPill }
-                }
-            }
-            .overlay {
-                if Self.capturesPillInContent {
-                    VStack {
-                        sectionPill.padding(.top, Self.toolbarPillCenter - Self.pillHeight / 2)
-                        Spacer(minLength: 0)
-                    }
-                    .ignoresSafeArea()
-                }
-            }
-            .onWindowOnScreenChange { isWindowOnScreen = $0 }
-            .frame(minWidth: 780, idealWidth: 860, maxWidth: 1240, minHeight: 540, idealHeight: 640)
-            .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSetupTab)) { _ in
-                scrollAnchor = nil
-                selectedTab = .setup
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSettingsTab)) { note in
-                // A raw tab name, a retired one ("music"), or "<tab>#<anchor>"
-                // to land on a section of it.
-                guard let raw = note.object as? String else { return }
-                let parts = raw.split(separator: "#", maxSplits: 1).map(String.init)
-                guard let name = parts.first, let tab = SettingsTab.resolving(name) else { return }
-                scrollAnchor = parts.count > 1 ? parts[1] : SettingsTab.anchor(for: name)
-                selectedTab = tab
-            }
-    }
-
-    // MARK: Sections
-
-    /// Harness captures (`NOTCHTUNE_HARNESS_SETTINGS_PILL_IN_CONTENT=1`):
-    /// AppKit dims toolbar items while their window isn't in front, and a
-    /// harness window never is, so a capture draws the same pill over the
-    /// content where the toolbar centres it, behind an invisible stand-in
-    /// that keeps the bar's height.
-    private static let capturesPillInContent = HarnessHeadless.isActive
-        && ProcessInfo.processInfo.environment["NOTCHTUNE_HARNESS_SETTINGS_PILL_IN_CONTENT"] == "1"
-    /// The toolbar's middle, level with the traffic lights, and the pill's height.
-    private static let toolbarPillCenter: CGFloat = 19
-    private static let pillHeight: CGFloat = 34
-
-    private var toolbarPill: some View {
-        sectionPill.opacity(Self.capturesPillInContent ? 0 : 1)
-    }
-
-    private var sectionPill: some View {
-        SettingsSectionPill(
-            tabs: SettingsTab.allCases,
-            title: { $0.label(lang) },
-            selection: Binding(
+        // One glass surface: the sidebar on the left (System Settings'
+        // layout), the selected page beside it.
+        HStack(spacing: 0) {
+            SettingsSidebar(model: model, selection: Binding(
                 get: { selectedTab },
                 set: { tab in
                     scrollAnchor = nil
-                    withAnimation(.smooth(duration: 0.32, extraBounce: 0.08)) { selectedTab = tab }
+                    withAnimation(.smooth(duration: 0.25)) { selectedTab = tab }
                 }
-            )
+            ))
+            .frame(width: SettingsSidebar.width)
+
+            detailView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .environment(\.settingsWindowIsOnScreen, isWindowOnScreen)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            GeometryReader { proxy in
+                SettingsPaneGlowClock(selectedTab: selectedTab, isLive: isWindowOnScreen, window: proxy)
+            }
+            .ignoresSafeArea()
+        }
+        .background(SettingsWindowGlass().ignoresSafeArea())
+        .settingsTheme()
+        .onWindowOnScreenChange { isWindowOnScreen = $0 }
+        .frame(
+            minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width, maxWidth: 1340,
+            minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height
         )
+        .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSetupTab)) { _ in
+            scrollAnchor = nil
+            selectedTab = .setup
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSettingsTab)) { note in
+            // A page name, a retired one ("music", "fans"), or
+            // "<tab>#<anchor>" to land on a section of it.
+            guard let raw = note.object as? String, let route = SettingsTab.route(raw) else { return }
+            scrollAnchor = route.anchor
+            selectedTab = route.tab
+        }
     }
 
     // MARK: Detail
@@ -201,8 +210,8 @@ struct SettingsView: View {
                 DisplaySettingsPane(model: model)
             case .sound:
                 SoundSettingsPane(model: model)
-            case .fans:
-                FanSettingsPane(model: model)
+            case .agents, .music, .mirror, .vitals, .myspace, .reminders:
+                NotchTabSettingsPage(model: model, page: selectedTab)
             }
         }
         .environment(\.settingsTint, selectedTab.tint)
@@ -212,87 +221,7 @@ struct SettingsView: View {
     }
 }
 
-/// The sections as one pill in the title bar, as the TV app and Apple Arcade
-/// put theirs: a frosted capsule of names, the shown one on a brighter
-/// pill that slides between them. Drawn here rather than as the system's
-/// segmented control, so it reads the same whether or not the window is
-/// in front.
-private struct SettingsSectionPill: View {
-    let tabs: [SettingsTab]
-    let title: (SettingsTab) -> String
-    @Binding var selection: SettingsTab
-
-    @State private var hovered: SettingsTab?
-    @Namespace private var thumb
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(tabs) { tab in
-                segment(tab)
-            }
-        }
-        .padding(3)
-        .background {
-            Capsule()
-                .fill(SettingsTheme.paper.opacity(0.07))
-                .overlay(
-                    Capsule().strokeBorder(
-                        LinearGradient(
-                            colors: [SettingsTheme.paper.opacity(0.18), SettingsTheme.paper.opacity(0.05)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.5
-                    )
-                )
-                .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Settings sections")
-    }
-
-    private func segment(_ tab: SettingsTab) -> some View {
-        let isSelected = selection == tab
-        return Button {
-            selection = tab
-        } label: {
-            Text(title(tab))
-                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                .lineLimit(1)
-                .foregroundStyle(SettingsTheme.paper.opacity(isSelected ? 1 : (hovered == tab ? 0.92 : 0.66)))
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .background {
-                    if isSelected {
-                        Capsule()
-                            .fill(SettingsTheme.paper.opacity(0.2))
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    LinearGradient(
-                                        colors: [SettingsTheme.paper.opacity(0.3), SettingsTheme.paper.opacity(0.06)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ),
-                                    lineWidth: 0.5
-                                )
-                            )
-                            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                            .matchedGeometryEffect(id: "selectedSection", in: thumb)
-                    } else if hovered == tab {
-                        Capsule().fill(SettingsTheme.paper.opacity(0.06))
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 ? tab : (hovered == tab ? nil : hovered) }
-        .animation(.easeOut(duration: 0.12), value: hovered)
-        .accessibilityLabel(title(tab))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// The shown section's colour, glowing up from behind its hero tile across
+/// The shown page's colour, glowing up from behind its hero tile across
 /// the window's glass (title bar included), so it never ends in an edge.
 private struct SettingsPaneGlow: View {
     let tint: SettingsTint
@@ -300,9 +229,11 @@ private struct SettingsPaneGlow: View {
 
     var body: some View {
         let size = window.size
-        // Where the hero tile sits: in the pane's column, under the title bar.
+        // Where the hero tile sits: in the pane's column, right of the
+        // sidebar, under the title bar.
+        let paneWidth = max(size.width - SettingsSidebar.width, 1)
         let hero = CGPoint(
-            x: SettingsMetrics.columnLeadingInset(forPaneWidth: size.width)
+            x: SettingsSidebar.width + SettingsMetrics.columnLeadingInset(forPaneWidth: paneWidth)
                 + SettingsMetrics.paneHorizontalPadding + SettingsMetrics.heroIconSize / 2,
             y: window.safeAreaInsets.top + SettingsMetrics.paneTopPadding + 6 + SettingsMetrics.heroIconSize / 2
         )
@@ -639,12 +570,6 @@ struct SoundSettingsPane: View {
             }
 
             nudgeCard
-
-            CalendarSettingsCard(model: model)
-
-            // What was the Music tab: the player NotchTune controls.
-            MusicPlayerSettingsCard(model: model)
-                .id(SettingsAnchor.music)
         }
         .onAppear {
             loadCustomSounds()
@@ -1373,8 +1298,7 @@ private struct AgentLogoTile: View {
 
 // MARK: - Music
 
-/// The music player NotchTune controls, at the bottom of Sound (it was a
-/// tab of its own).
+/// The music player NotchTune controls, on the Music tab's page.
 struct MusicPlayerSettingsCard: View {
     var model: AppModel
     @AppStorage("music.connectedApp") private var connectedApp: String = "none"

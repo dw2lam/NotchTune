@@ -78,14 +78,14 @@ enum WhatsNew {
                 visual: .tabs,
                 title: "Your tabs, your order",
                 body: "Turn notch tabs on or off and put them in any order. Press and hold a tab to rearrange or hide tabs.",
-                button: .init(title: "Choose Tabs", action: .openSettings(.appearance, anchor: SettingsAnchor.notchTabs))
+                button: .init(title: "Choose Tabs", action: .openSettings(.agents, anchor: SettingsAnchor.notchTabs))
             ),
             WhatsNewPage(
                 id: "fans",
                 visual: .fans,
                 title: "Fan control",
                 body: "Auto, Max, a timed Boost, or your own curves and presets. A small helper installs once to set fan speeds.",
-                button: .init(title: "Open Fan Settings", action: .openSettings(.fans))
+                button: .init(title: "Open Fan Settings", action: .openSettings(.vitals, anchor: SettingsAnchor.fanControl))
             ),
             WhatsNewPage(
                 id: "reopen",
