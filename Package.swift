@@ -25,6 +25,10 @@ let package = Package(
             name: "NotchTuneApp",
             targets: ["NotchTuneApp"]
         ),
+        .executable(
+            name: "NotchTuneFanHelper",
+            targets: ["NotchTuneFanHelper"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1"),
@@ -33,6 +37,18 @@ let package = Package(
     targets: [
         .target(
             name: "NotchTuneCore"
+        ),
+        // SMC fan control shared by the app and its privileged helper: the
+        // SMC transport, the per-Mac write sequences, the helper's XPC
+        // protocol and command handler. No UI, no app state.
+        .target(
+            name: "NotchTuneFanKit"
+        ),
+        // The root helper that writes fan settings to the SMC; installed once
+        // to /Library/PrivilegedHelperTools by the app (see FanHelperInstaller).
+        .executableTarget(
+            name: "NotchTuneFanHelper",
+            dependencies: ["NotchTuneFanKit"]
         ),
         .executableTarget(
             name: "NotchTuneHooks",
@@ -46,6 +62,7 @@ let package = Package(
             name: "NotchTuneApp",
             dependencies: [
                 "NotchTuneCore",
+                "NotchTuneFanKit",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
@@ -59,7 +76,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NotchTuneAppTests",
-            dependencies: ["NotchTuneApp", "NotchTuneCore"]
+            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit"]
         ),
     ]
 )
