@@ -209,7 +209,9 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
                 path: url.path,
                 totalBytes: Int64(total),
                 availableBytes: available,
-                isStartupDisk: isRoot
+                isStartupDisk: isRoot,
+                isInternal: values.volumeIsInternal ?? true,
+                isEjectable: (values.volumeIsEjectable ?? false) || (values.volumeIsRemovable ?? false)
             ))
         }
         return volumes.sorted { lhs, rhs in
@@ -240,7 +242,12 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
                 percent: min(100, max(0, percent)),
                 isCharging: isCharging,
                 isPluggedIn: pluggedIn,
-                minutesRemaining: SystemMetricsMath.batteryMinutes(minutes)
+                minutesRemaining: SystemMetricsMath.batteryMinutes(minutes),
+                health: BatteryHealth.parse(
+                    smartBattery: BatteryHealth.readSmartBatteryProperties(),
+                    powerSource: description,
+                    adapter: pluggedIn ? BatteryHealth.readAdapterDetails() : [:]
+                )
             )
         }
         return nil
