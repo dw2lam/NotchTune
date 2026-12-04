@@ -243,6 +243,7 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.fans.prepareForQuit()
         CrashRelauncher.markCleanExit()
     }
 

@@ -1224,6 +1224,7 @@ struct IslandPanelView: View {
                                 : 16,
                             lang: lang
                         )
+                        .environment(model.fans)
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity)
                         .onPreferenceChange(SystemContentHeightKey.self) { height in

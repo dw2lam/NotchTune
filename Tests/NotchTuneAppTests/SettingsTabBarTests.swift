@@ -4,11 +4,12 @@ import Testing
 /// The tab bar's sections now that About and Updates live on General.
 struct SettingsTabBarTests {
     @Test
-    func theTabBarListsSixSectionsInThreeGroups() {
-        #expect(SettingsTab.allCases == [.general, .setup, .appearance, .display, .sound, .music])
+    func theTabBarListsSevenSectionsInFourGroups() {
+        #expect(SettingsTab.allCases == [.general, .setup, .appearance, .display, .sound, .music, .fans])
         #expect(SettingsSection.app.tabs == [.general])
         #expect(SettingsSection.island.tabs == [.setup, .appearance, .display])
         #expect(SettingsSection.media.tabs == [.sound, .music])
+        #expect(SettingsSection.system.tabs == [.fans])
     }
 
     @Test
