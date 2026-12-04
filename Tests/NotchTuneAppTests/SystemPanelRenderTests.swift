@@ -41,7 +41,58 @@ struct SystemPanelRenderTests {
         #expect(height <= Self.contentBudget)
     }
 
-    private func render(_ sampler: SystemMetricsSampler, name: String) throws -> CGFloat {
+    @Test
+    func topProcessesFitInTheCPUTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: .cpu, rows: Self.processRows([
+            ("Google Chrome Helper (Renderer)", "142%"), ("Xcode", "38%"), ("WindowServer helper", "4.2%"),
+        ]))
+        let height = try render(sampler, name: "system-panel-top-cpu")
+        #expect(height <= Self.contentBudget)
+        #expect(abs(height - (try render(Self.sampler(battery: true, fans: 2, volumes: 2, offline: false), name: nil))) < 0.5)
+    }
+
+    @Test
+    func topMemoryProcessesFitInTheMemoryTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .memory, kind: .memory, rows: Self.processRows([
+            ("Safari", "2.4 GB"), ("Slack Helper", "812 MB"),
+        ]))
+        let height = try render(sampler, name: "system-panel-top-memory")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func measuringProcessesShowsAPlaceholder() throws {
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: nil, rows: [])
+        let height = try render(sampler, name: "system-panel-top-measuring")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func batteryHealthFitsTheBatteryTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
+        let height = try render(sampler, name: "system-panel-battery-health")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func aBatteryNeedingServiceSaysSo() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, needsService: true)
+        let height = try render(sampler, name: "system-panel-battery-service")
+        #expect(height <= Self.contentBudget)
+    }
+
+    private static func processRows(_ rows: [(String, String)]) -> [TopProcessesMonitor.Row] {
+        let icon = NSWorkspace.shared.icon(for: .applicationBundle)
+        return rows.enumerated().map { index, row in
+            TopProcessesMonitor.Row(pid: pid_t(100 + index), name: row.0, valueText: row.1, icon: index == 2 ? nil : icon)
+        }
+    }
+
+    private func render(_ sampler: SystemMetricsSampler, name: String?) throws -> CGFloat {
         let width = OverlayPanelController.preferredNotchOpenedPanelWidth
         let view = SystemPanelView(sampler: sampler, isLive: false)
             .frame(width: width)
@@ -51,7 +102,7 @@ struct SystemPanelRenderTests {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         let image = try #require(renderer.nsImage)
-        if let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_SYSTEM_RENDER_DIR"],
+        if let name, let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_SYSTEM_RENDER_DIR"],
            let tiff = image.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
@@ -66,6 +117,7 @@ struct SystemPanelRenderTests {
         volumes: Int,
         offline: Bool,
         temperature: Bool = true,
+        needsService: Bool = false,
         publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) })
     ) -> SystemMetricsSampler {
         let sampler = SystemMetricsSampler(reader: FakeSystemMetricsReader(), publicIP: publicIP)
@@ -75,10 +127,12 @@ struct SystemPanelRenderTests {
         let gb: Int64 = 1_000_000_000
         let allVolumes = [
             VolumeReading(name: "Macintosh HD", path: "/", totalBytes: 995 * gb, availableBytes: 415 * gb, isStartupDisk: true),
-            VolumeReading(name: "512", path: "/Volumes/512", totalBytes: 500 * gb, availableBytes: 100 * gb, isStartupDisk: false),
+            VolumeReading(name: "512", path: "/Volumes/512", totalBytes: 500 * gb, availableBytes: 100 * gb, isStartupDisk: false,
+                          isInternal: false, isEjectable: true),
             VolumeReading(name: "Backup", path: "/Volumes/Backup", totalBytes: 4_000 * gb, availableBytes: 200 * gb, isStartupDisk: false),
             VolumeReading(name: "Photos Library Archive 2024", path: "/Volumes/P", totalBytes: 2_000 * gb, availableBytes: 1_500 * gb, isStartupDisk: false),
-            VolumeReading(name: "Installer", path: "/Volumes/I", totalBytes: 1 * gb, availableBytes: 0, isStartupDisk: false),
+            VolumeReading(name: "Installer", path: "/Volumes/I", totalBytes: 1 * gb, availableBytes: 0, isStartupDisk: false,
+                          isEjectable: true),
         ]
         sampler.load(
             cpuLoad: cpu.last,
@@ -94,7 +148,13 @@ struct SystemPanelRenderTests {
                 thermalState: temperature ? .nominal : .fair
             ),
             volumes: Array(allVolumes.prefix(volumes)),
-            battery: battery ? BatteryReading(percent: 61, isCharging: true, isPluggedIn: true, minutesRemaining: 76) : nil,
+            battery: battery ? BatteryReading(
+                percent: 61, isCharging: true, isPluggedIn: true, minutesRemaining: 76,
+                health: BatteryHealth(
+                    capacityPercent: needsService ? 71 : 94, fullChargeCapacity: 5_844, designCapacity: 6_249,
+                    cycleCount: 175, condition: needsService ? .serviceRecommended : .normal, adapterWatts: 96
+                )
+            ) : nil,
             network: offline ? .offline : NetworkDetails(
                 interfaceName: "en0",
                 kind: .wifi,

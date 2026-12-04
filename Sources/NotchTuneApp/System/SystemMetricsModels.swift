@@ -111,6 +111,10 @@ struct VolumeReading: Sendable, Equatable, Identifiable {
     var totalBytes: Int64
     var availableBytes: Int64
     var isStartupDisk: Bool
+    /// Built into the Mac (the SD slot counts as internal too).
+    var isInternal: Bool = true
+    /// macOS reports it as ejectable or removable media.
+    var isEjectable: Bool = false
 
     var id: String { path }
     var usedBytes: Int64 { max(0, totalBytes - availableBytes) }
@@ -127,6 +131,8 @@ struct BatteryReading: Sendable, Equatable {
     /// Minutes to empty (on battery) or to full (charging); nil while macOS
     /// is still estimating, or when there's nothing to count down.
     var minutesRemaining: Int?
+    /// Wear and charger details, when the battery controller reports them.
+    var health: BatteryHealth? = nil
 }
 
 enum NetworkInterfaceKind: String, Sendable, Equatable {

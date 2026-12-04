@@ -32,6 +32,8 @@ final class SystemMetricsSampler {
     private(set) var isRunning = false
 
     let publicIP: PublicIPLookup
+    /// The Vitals tiles' detail faces (top processes, battery details).
+    let vitalsDetail = TopProcessesMonitor()
 
     @ObservationIgnored private let reader: any SystemMetricsReading
     @ObservationIgnored private let interval: Duration
@@ -120,6 +122,14 @@ final class SystemMetricsSampler {
     /// False once stopped (or for a round left over from an earlier run):
     /// late readings are dropped instead of landing after the stop.
     private var isCurrent: Bool { isRunning && !Task.isCancelled }
+
+    /// Re-reads the volume list now (after an eject), instead of waiting up
+    /// to 30 s for the next slow round.
+    func refreshVolumes() async {
+        let reader = reader
+        let volumes = await Self.offMain { reader.readVolumes() }
+        if volumes != self.volumes { self.volumes = volumes }
+    }
 
     func apply(_ vitals: VitalsSample) {
         if let previous = previousVitals,
