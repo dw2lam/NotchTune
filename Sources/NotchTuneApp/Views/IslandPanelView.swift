@@ -1215,6 +1215,10 @@ struct IslandPanelView: View {
                         )
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    case .system:
+                        // Placeholder until the System tab's view lands.
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: 120)
                     case .reminders:
                         RemindersPanelView(store: model.myspaceStore)
                             .transition(Self.tabContentTransition)

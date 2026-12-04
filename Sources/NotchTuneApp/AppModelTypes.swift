@@ -223,6 +223,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     case myspace
     case reminders
     case mirror
+    case system
 
     var id: String { rawValue }
 
@@ -233,6 +234,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .myspace: "Myspace"
         case .reminders: "Reminders"
         case .mirror: "Mirror"
+        case .system: "System"
         }
     }
 
@@ -243,6 +245,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .myspace: "square.grid.2x2"
         case .reminders: "bell"
         case .mirror: "camera"
+        case .system: "gauge.with.dots.needle.50percent"
         }
     }
 
