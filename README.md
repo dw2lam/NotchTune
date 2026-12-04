@@ -13,7 +13,7 @@ Monitor your agents and music all in one place.
 - **Myspace**: Save dictated thoughts, drop in images or files, and keep time-based reminders in a local personal space.
 - **Mirror**: A tab that turns the notch into a hand mirror: your camera, flipped like a mirror, with zoom and a camera picker. The camera is only on while the tab is open.
 - **System**: A live look at your Mac in the notch: CPU, memory, network traffic and battery with short history graphs, CPU temperature and fan speeds, free space on each disk, and your network details. It only samples while the tab is open, and your public IP is looked up only when you ask.
-- **Fan control**: Run your Mac's fans your way from the System tab: Automatic (macOS decides), Full speed, a timed Boost (5, 15 or 30 minutes), or your own presets, either a fixed speed or a curve that follows the CPU temperature. Edit presets and the curve in **Settings → Vitals → Fan control**. Whatever you pick, the fans go to full speed if the CPU reaches 95°C, and back to macOS whenever NotchTune quits. Automatic costs nothing; it needs a one-time helper install (see [Fan control](#fan-control)).
+- **Fan control**: Run your Mac's fans your way from the Vitals tab: Automatic (macOS decides), Full speed, a timed Boost (5, 15 or 30 minutes), or your own presets, either a fixed speed or a curve that follows the CPU temperature. Edit presets and the curve in **Settings → Vitals → Fan control**. Whatever you pick, the fans go to full speed if the CPU reaches 95°C, and back to macOS whenever NotchTune quits. Automatic costs nothing; it needs a one-time helper install (see [Fan control](#fan-control)).
 - **Haptics**: On a Force Touch trackpad, feel the notch's buttons, tab switches, a full ripple for play and pause, a lighter flick for skip and back, a rising "yes" for Allow and Send, a double knock for Deny and delete, a swoosh when you jump to a terminal, and a soft nudge when an agent finishes. Each one can be retuned or turned off in Personalization.
 - **Character personalization**: Choose from twenty pixel characters for the island, from the dino and Claude's Clawd to a goopy blob and Italian-brainrot favourites like Tung Tung Tung Sahur, set how much they move (Calm, Lively or Still), and style the MacBook notch and an external display separately or together with Sync.
 - **Notification sounds**: 32 original bundled sounds, loudness-matched to the macOS alerts, alongside system and custom sounds.
@@ -62,7 +62,7 @@ Permissions you grant (camera for Mirror, calendars, Accessibility) are remember
 
 ### Fan control
 
-Only root can set fan speeds, so the first time you use fan control (**Settings → Vitals → Fan control → Install…**, or **Set up** in the System tab) NotchTune asks for your administrator password once and installs a small helper:
+Only root can set fan speeds, so the first time you use fan control (**Settings → Vitals → Fan control → Install…**, or **Set up** in the Vitals tab) NotchTune asks for your administrator password once and installs a small helper:
 
 - `/Library/PrivilegedHelperTools/app.notchtune.dev.FanHelper`, the helper itself, copied from inside NotchTune.app.
 - `/Library/LaunchDaemons/app.notchtune.dev.FanHelper.plist`, which lets macOS start it when NotchTune asks.
@@ -77,7 +77,7 @@ sudo rm -f /Library/PrivilegedHelperTools/app.notchtune.dev.FanHelper /Library/L
 sudo rm -rf "/Library/Application Support/app.notchtune.dev.FanHelper"
 ```
 
-Fan control works on Apple silicon and Intel Macs with fans. On Macs without fans, the System tab shows the temperature only.
+Fan control works on Apple silicon and Intel Macs with fans. On Macs without fans, the Vitals tab shows the temperature only.
 
 ### Run From Source
 

@@ -40,10 +40,10 @@ It makes these outgoing connections:
   downloaded from the addresses Spotify and the Music app supply.
 - **Images in agent messages**: if a finished agent's message contains an image
   link, the image is fetched from wherever it's hosted.
-- **ipify**, only when you click Show next to Public IP on the System tab: one
+- **ipify**, only when you click Show next to Public IP on the Vitals tab: one
   request to `api.ipify.org`, which sees your IP address and answers with it. The
   address is kept in memory only and forgotten when your network changes. The rest
-  of the System tab reads your Mac locally and sends nothing.
+  of the Vitals tab reads your Mac locally and sends nothing.
 
 Links you click, like a meeting's Join button, open in your own apps.
 

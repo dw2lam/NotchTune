@@ -506,7 +506,7 @@
 "doctor.finding.codexHooksOff" = "Hooks are turned off in Codex's config.toml.";
 "doctor.finding.codexReview" = "Codex skips new or changed hooks until you trust them. Open Codex, run /hooks, and approve the %d NotchTune hooks.";
 
-/* System tab */
+/* Vitals tab */
 "island.system.section.vitals" = "Performance";
 "island.system.section.thermal" = "Thermal";
 "island.system.section.storage" = "Storage";
@@ -610,7 +610,7 @@
 "island.system.net.offline.title" = "Not connected";
 "island.system.net.offline.detail" = "No network interface is up.";
 
-/* Fan control: System tab Thermal card */
+/* Fan control: Vitals tab Fans card */
 "fans.mode.auto" = "Auto";
 "fans.mode.max" = "Max";
 "fans.boost" = "Boost";
@@ -640,7 +640,7 @@
 "settings.fans.temperature" = "CPU temperature";
 "settings.fans.fanless.title" = "No fans";
 "settings.fans.fanless.detail" = "This Mac cools itself without fans.";
-"settings.fans.fanless.footer" = "There's nothing to control here; the System tab still shows the temperature.";
+"settings.fans.fanless.footer" = "There's nothing to control here; the Vitals tab still shows the temperature.";
 "settings.fans.helper.title" = "Fan helper";
 "settings.fans.helper.footer" = "Setting fan speeds needs root, so NotchTune installs a small helper once (you'll be asked for your password): /Library/PrivilegedHelperTools and a launch daemon in /Library/LaunchDaemons. It only reads and sets fan speeds, only for NotchTune, and puts every fan back to automatic when NotchTune quits, stops answering, or is removed. Uninstall removes both files.";
 "settings.fans.helper.ready" = "Installed";
@@ -676,7 +676,7 @@
 "settings.fans.error" = "The last change didn't take";
 "settings.fans.unsupported.detail" = "The SMC on this Mac doesn't accept fan speeds.";
 "settings.fans.presets.title" = "Presets";
-"settings.fans.presets.subtitle" = "Your own fan modes, switchable from the notch's System tab.";
+"settings.fans.presets.subtitle" = "Your own fan modes, switchable from the notch's Vitals tab.";
 "settings.fans.presets.newCurve" = "New curve";
 "settings.fans.presets.newFixed" = "New fixed speed";
 "settings.fans.presets.newCurveName" = "My curve";
