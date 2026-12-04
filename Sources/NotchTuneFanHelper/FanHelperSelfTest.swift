@@ -89,6 +89,29 @@ enum FanHelperSelfTest {
             check(false, "pinned listener refused a non-matching client (got \(String(describing: refused)))")
         }
 
+        // 4. …and lets in one that does: this very process, when it's signed
+        //    with a certificate (the packaged helper), pinned the same way
+        //    the real service pins the app.
+        if let identifier = signing.identifier,
+           let ownRequirement = FanClientRequirement.make(
+               clientIdentifier: identifier,
+               teamID: signing.teamID,
+               leafCertificateSHA1: signing.leafCertificateSHA1
+           ) {
+            let welcoming = FanHelperService(handler: handler, clientRequirement: ownRequirement)
+            let welcomingListener = NSXPCListener.anonymous()
+            welcomingListener.delegate = welcoming
+            welcomingListener.resume()
+            let friend = NSXPCConnection(listenerEndpoint: welcomingListener.endpoint)
+            friend.remoteObjectInterface = .fanHelper()
+            friend.resume()
+            defer { friend.invalidate() }
+            let answer = call(friend) { proxy, done in proxy.helperVersion { done(.version($0)) } }
+            check(answer == .version(FanHelperConstants.version), "pinned listener let in a matching client (\(ownRequirement))")
+        } else {
+            print("SKIP matching-client check: this build isn't signed with a certificate")
+        }
+
         check(!handler.isManual, "no fan was left manual")
         print(failures == 0 ? "self-test passed" : "self-test: \(failures) failure(s)")
         return failures == 0 ? 0 : 1

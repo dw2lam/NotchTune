@@ -317,7 +317,7 @@ if ! create-dmg \
     "$dmg_path" \
     "$bundle_dir"; then
     echo "Styled DMG creation failed; falling back to a standard disk image." >&2
-    rm -f "$dmg_path" "$package_root"/rw.*."$app_name".dmg
+    rm -f "$dmg_path" "$package_root"/rw.*."$app_name".dmg(N)
     fallback_dir="$(mktemp -d)"
     ditto "$bundle_dir" "$fallback_dir/$app_name.app"
     ln -s /Applications "$fallback_dir/Applications"

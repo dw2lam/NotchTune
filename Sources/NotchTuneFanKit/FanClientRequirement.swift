@@ -26,16 +26,18 @@ public enum FanClientRequirement {
         return nil
     }
 
-    /// The running process's team and leaf certificate hash, from its own
-    /// signature. Both nil when it's unsigned or ad-hoc signed.
-    public static func currentProcessSigning() -> (teamID: String?, leafCertificateSHA1: Data?) {
+    /// The running process's signing identifier, team and leaf certificate
+    /// hash, from its own signature. Team and hash are nil when it's
+    /// unsigned or ad-hoc signed.
+    public static func currentProcessSigning() -> (identifier: String?, teamID: String?, leafCertificateSHA1: Data?) {
         var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return (nil, nil) }
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return (nil, nil, nil) }
         var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return (nil, nil) }
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return (nil, nil, nil) }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let dictionary = info as? [String: Any] else { return (nil, nil) }
+              let dictionary = info as? [String: Any] else { return (nil, nil, nil) }
+        let identifier = dictionary[kSecCodeInfoIdentifier as String] as? String
         let team = dictionary[kSecCodeInfoTeamIdentifier as String] as? String
         var leafHash: Data?
         if let certificates = dictionary[kSecCodeInfoCertificates as String] as? [SecCertificate],
@@ -43,7 +45,7 @@ public enum FanClientRequirement {
             let der = SecCertificateCopyData(leaf) as Data
             leafHash = Data(Insecure.SHA1.hash(data: der))
         }
-        return (team, leafHash)
+        return (identifier, team, leafHash)
     }
 
     /// True when `requirement` compiles (a typo would otherwise lock every
