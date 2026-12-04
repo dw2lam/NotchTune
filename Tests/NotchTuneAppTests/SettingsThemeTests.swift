@@ -11,7 +11,7 @@ struct SettingsThemeTests {
         }
         // Setup shares the island's own tab glyph.
         #expect(SettingsTab.setup.icon == "terminal")
-        #expect(SettingsTab.fans.icon == "fan")
+        #expect(SettingsTab.vitals.icon == IslandTab.system.systemImage)
     }
 
     @Test

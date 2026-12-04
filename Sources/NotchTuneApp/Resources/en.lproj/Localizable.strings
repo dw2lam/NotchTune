@@ -26,10 +26,6 @@
 "settings.general.autoCollapse" = "Auto-collapse on mouse exit";
 "settings.general.hideDockIcon" = "Hide icon in Dock";
 "settings.general.hapticFeedback" = "Haptic feedback";
-"settings.appearance.tabs.title" = "Notch Tabs";
-"settings.appearance.tabs.row" = "Tab order";
-"settings.appearance.tabs.note" = "Drag to reorder; the first tab opens first. Click a tab to turn it off.";
-"settings.appearance.tabs.reset" = "Reset";
 "settings.appearance.tabs.moveLeft" = "Move Left";
 "settings.appearance.tabs.moveRight" = "Move Right";
 "settings.appearance.tabs.hide" = "Hide Tab";
@@ -76,7 +72,7 @@
 "settings.general.cancel" = "Cancel";
 
 /* Settings - Personalization (v6) */
-"settings.tab.appearance" = "Personalization";
+"settings.tab.appearance" = "Appearance";
 "settings.appearance.preview" = "Preview";
 "settings.appearance.preview.external" = "External";
 "settings.appearance.preview.macbook" = "MacBook";
@@ -395,8 +391,30 @@
 /* Settings — pane hero headers */
 "settings.hero.setup" = "Connect your coding agents and keep their hooks healthy.";
 "settings.hero.display" = "Choose which screen the island lives on.";
-"settings.hero.sound" = "Alerts for agents that need you, nudges for ones you forgot, and the music player the notch controls.";
+"settings.hero.sound" = "Alerts for agents that need you, and nudges for ones you forgot.";
 "settings.hero.appearance" = "Make the notch yours. Every change shows up live in the preview.";
+
+/* Settings — sidebar and notch tab pages */
+"settings.sidebar.label" = "Settings pages";
+"settings.sidebar.notchTabs" = "Notch Tabs";
+"settings.sidebar.off" = "Off";
+"settings.sidebar.moveUp" = "Move Up";
+"settings.sidebar.moveDown" = "Move Down";
+"settings.sidebar.resetOrder" = "Reset";
+"settings.sidebar.resetOrder.help" = "Turn every tab back on, in the original order";
+"settings.notchTab.showInNotch" = "Show in Notch";
+"settings.notchTab.showInNotch.note" = "Turn it off to take this tab out of the notch. Its settings stay here.";
+"settings.notchTab.show" = "Show in Notch";
+"settings.notchTab.hide" = "Hide from Notch";
+"settings.notchTab.order.footer" = "Drag a tab in the sidebar to move it in the notch, or press and hold a tab in the notch.";
+"settings.notchTab.agents.hero" = "Your coding agents' sessions, approvals and questions, and how the list shows them.";
+"settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";
+"settings.notchTab.mirror.hero" = "A quick look at yourself before a call. The camera turns on only when you open the tab.";
+"settings.notchTab.vitals.hero" = "Your Mac at a glance: CPU, GPU, memory, network, storage and battery, plus its fans.";
+"settings.notchTab.myspace.hero" = "A shelf in the notch for notes, images and files you want close at hand.";
+"settings.notchTab.reminders.hero" = "Quick reminders in the notch, with an alert at the time you set.";
+"settings.agents.sessionList.footer" = "These choices belong to the display picked above, like the rest of the notch's look.";
+"settings.vitals.fanControl.title" = "Fan control";
 "settings.general.startup" = "Startup";
 "settings.display.chooseScreen" = "Island screen";
 
@@ -612,11 +630,11 @@
 "fans.setup.install" = "Set up";
 "fans.setup.update" = "Update";
 "fans.setup.fix" = "Fix";
-"fans.setup.help" = "Opens Settings → Fans";
+"fans.setup.help" = "Opens Settings → Vitals → Fan control";
 "fans.safety.engaged" = "Running hot: fans at full speed";
 "fans.unsupported" = "This Mac's fans can't be controlled";
 
-/* Fan control: Settings → Fans */
+/* Fan control: Settings → Vitals → Fan control */
 "settings.tab.fans" = "Fans";
 "settings.fans.hero" = "Set your Mac's fan speeds: Automatic, full speed, a Boost, or your own curves.";
 "settings.fans.temperature" = "CPU temperature";

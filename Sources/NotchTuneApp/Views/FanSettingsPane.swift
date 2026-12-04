@@ -13,7 +13,7 @@ struct FanSettingsPane: View {
         SettingsPane(
             title: lang.t("settings.tab.fans"),
             subtitle: lang.t("settings.fans.hero"),
-            systemImage: SettingsTab.fans.icon
+            systemImage: "fan"
         ) {
             FanSettingsContent(fans: model.fans, lang: lang)
         }

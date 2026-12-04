@@ -60,10 +60,14 @@ extension EnvironmentValues {
 /// Sections a Settings link can land on: `.id`s inside a pane, posted as
 /// `"<tab>#<anchor>"` with `.notchTuneSelectSettingsTab`.
 enum SettingsAnchor {
-    /// The music player card at the bottom of Sound (the old Music tab).
+    /// The music player card, on the Music page (once at the bottom of
+    /// Sound: `"sound#music"` still lands there).
     static let music = "music"
-    /// Personalization's notch tabs card.
+    /// The Show in Notch card that tops every notch tab's page (once
+    /// Personalization's tabs card: `"appearance#tabs"` lands on Agents').
     static let notchTabs = "tabs"
+    /// The Fan control section of the Vitals page (the old Fans tab).
+    static let fanControl = "fans"
     /// General's What's New card.
     static let whatsNew = "whats-new"
 }

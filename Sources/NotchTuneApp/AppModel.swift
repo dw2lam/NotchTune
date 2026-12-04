@@ -375,7 +375,7 @@ final class AppModel {
             UserDefaults.standard.set(hapticFeedbackEnabled, forKey: Self.hapticFeedbackEnabledDefaultsKey)
         }
     }
-    /// The notch's tabs, left to right (Settings → Personalization).
+    /// The notch's tabs, left to right (the Settings sidebar's Notch Tabs).
     var islandTabOrder: [IslandTab] = IslandTab.allCases {
         didSet {
             leaveHiddenTab()
@@ -383,7 +383,7 @@ final class AppModel {
             UserDefaults.standard.set(islandTabOrder.map(\.rawValue), forKey: Self.islandTabOrderDefaultsKey)
         }
     }
-    /// The notch's tabs the user turned off (Settings → Personalization).
+    /// The notch's tabs the user turned off (each tab's Settings page).
     /// Never holds Agents: approval cards open there.
     var islandHiddenTabs: Set<IslandTab> = [] {
         didSet {
@@ -1365,7 +1365,10 @@ final class AppModel {
         fans.openSettings = { [weak self] in
             self?.showSettings()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: SettingsTab.fans.rawValue)
+                NotificationCenter.default.post(
+                    name: .notchTuneSelectSettingsTab,
+                    object: "\(SettingsTab.vitals.rawValue)#\(SettingsAnchor.fanControl)"
+                )
             }
         }
         connectUpdateChecker()
