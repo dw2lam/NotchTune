@@ -77,6 +77,14 @@ public struct HighStereoHeadset: Equatable, Sendable {
     public let profile: String
     public let isInSCO: Bool
     public let supportsHighStereo: Bool
+
+    public init(name: String, sampleRate: Double, profile: String, isInSCO: Bool, supportsHighStereo: Bool) {
+        self.name = name
+        self.sampleRate = sampleRate
+        self.profile = profile
+        self.isInSCO = isInSCO
+        self.supportsHighStereo = supportsHighStereo
+    }
 }
 
 @MainActor
@@ -87,7 +95,8 @@ public final class HighStereoController {
     public private(set) var micAuthStatus: AVAuthorizationStatus
     /// The headset in use (the first that supports Stereo HFP), if any.
     public var headset: HighStereoHeadset? {
-        selectedHeadset.map {
+        if let previewHeadset { return previewHeadset }
+        return selectedHeadset.map {
             HighStereoHeadset(
                 name: $0.name,
                 sampleRate: $0.nominalSampleRate,
@@ -98,6 +107,7 @@ public final class HighStereoController {
         }
     }
 
+    @ObservationIgnored private var previewHeadset: HighStereoHeadset?
     @ObservationIgnored private(set) var headsets: [BluetoothHeadsetDevice] = []
     private(set) var selectedHeadset: BluetoothHeadsetDevice?
 
@@ -105,6 +115,7 @@ public final class HighStereoController {
     public var isEnabled: Bool {
         didSet {
             if isEnabled && !platformSupported { isEnabled = false }
+            if isPreview { return }
             defaults.set(isEnabled, forKey: Keys.isEnabled)
             if isEnabled != oldValue {
                 handleToggleChanged()
@@ -115,6 +126,7 @@ public final class HighStereoController {
     /// "Instant Mic": hold a silent zero-stream input IOProc on the AirPods mic.
     public var prewarmMic: Bool {
         didSet {
+            if isPreview { return }
             defaults.set(prewarmMic, forKey: Keys.prewarmMic)
             if prewarmMic != oldValue {
                 handlePrewarmChanged()
@@ -287,6 +299,41 @@ public final class HighStereoController {
             // Left on last time: listen, and the first scan engages.
             activate()
         }
+    }
+
+    /// A controller frozen in one state, for renders and previews: no
+    /// listeners, no CoreAudio, and nothing saved.
+    public static func preview(
+        state: HighStereoState,
+        enabled: Bool,
+        instantMic: Bool,
+        headset: HighStereoHeadset?
+    ) -> HighStereoController {
+        let suite = "app.notchtune.highStereo.preview.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let controller = HighStereoController(
+            hardware: CoreAudioBluetoothHardware.shared,
+            inputKeeper: InputKeeper(),
+            defaults: defaults,
+            micAuthorization: { .authorized },
+            requestMicAccess: { _ in },
+            platformSupported: true,
+            integratesWithSystem: false
+        )
+        defaults.removePersistentDomain(forName: suite)
+        controller.previewHeadset = headset
+        controller.state = state
+        // Through a flag that keeps their didSet from engaging anything.
+        controller.setPreviewToggles(enabled: enabled, instantMic: instantMic)
+        return controller
+    }
+
+    @ObservationIgnored private var isPreview = false
+
+    private func setPreviewToggles(enabled: Bool, instantMic: Bool) {
+        isPreview = true
+        isEnabled = enabled
+        prewarmMic = instantMic
     }
 
     // MARK: - Public Actions
