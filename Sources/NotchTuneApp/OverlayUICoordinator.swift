@@ -926,6 +926,10 @@ final class OverlayUICoordinator {
     /// close settling, leaving full screen. Opens passively, like an agent
     /// notification: the user's app keeps the keyboard until the pointer
     /// is on the notch.
+    // Swift 6.4.2's optimizer crashes on this function (SimplifyCFG:
+    // "cannot get borrow introducers for unknown guaranteed value") in
+    // release builds; it runs rarely, so it skips optimization.
+    @_optimize(none)
     func deliverWhatsNew() {
         guard let appModel, appModel.whatsNew.isPending else { return }
         let fromLaunch = appModel.whatsNew.isFromLaunch
