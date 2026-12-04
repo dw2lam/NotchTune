@@ -297,7 +297,8 @@ extension NotchTuneAppDelegate: UNUserNotificationCenterDelegate {
         ) else { return }
 
         await MainActor.run {
-            model.islandActiveTab = .reminders
+            // With Reminders turned off, the tap just opens the notch.
+            model.islandActiveTab = model.isTabVisible(.reminders) ? .reminders : model.fallbackTab
             model.notchOpen(reason: .click)
         }
     }

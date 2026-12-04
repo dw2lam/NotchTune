@@ -925,7 +925,8 @@ final class OverlayPanelController {
     }
 
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
-        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs else { return false }
+        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs,
+              Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return false }
 
         if model.notchStatus == .opened,
            model.notchOpenReason != .drag,
@@ -1014,7 +1015,7 @@ final class OverlayPanelController {
     }
 
     func presentFileDragTarget() {
-        guard let model else { return }
+        guard let model, Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return }
         if fileDragPresentationSnapshot == nil {
             fileDragPresentationSnapshot = FileDragPresentationSnapshot(
                 notchStatus: model.notchStatus,
@@ -1043,7 +1044,27 @@ final class OverlayPanelController {
 
     var canAcceptDroppedFileURLs: Bool {
         guard let model else { return false }
-        return model.notchOpenReason == .drag || model.islandActiveTab == .myspace
+        return Self.canAcceptDroppedFiles(
+            isMyspaceVisible: model.isTabVisible(.myspace),
+            openReason: model.notchOpenReason,
+            activeTab: model.islandActiveTab
+        )
+    }
+
+    /// Dropped files are held in Myspace, so with Myspace turned off the
+    /// notch doesn't catch file drags at all: no opening, no hint, no hold.
+    nonisolated static func catchesFileDrops(isMyspaceVisible: Bool) -> Bool {
+        isMyspaceVisible
+    }
+
+    /// A drop lands while the notch is open for the drag, or on Myspace.
+    nonisolated static func canAcceptDroppedFiles(
+        isMyspaceVisible: Bool,
+        openReason: NotchOpenReason?,
+        activeTab: IslandTab
+    ) -> Bool {
+        catchesFileDrops(isMyspaceVisible: isMyspaceVisible)
+            && (openReason == .drag || activeTab == .myspace)
     }
 
     fileprivate func acceptDroppedFileURLs(_ urls: [URL]) -> Bool {

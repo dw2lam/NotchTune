@@ -26,6 +26,7 @@ final class AppModel {
     private static let hapticFeedbackEnabledDefaultsKey = "app.hapticFeedbackEnabled"
     private static let hapticFeelsDefaultsKey = "app.hapticFeels"
     private static let islandTabOrderDefaultsKey = "island.tabOrder"
+    private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs"
     private static let islandRightSlotDefaultsKey = "appearance.island.v6.rightSlot"
     private static let islandCenterLabelDefaultsKey = "appearance.island.v6.centerLabel"
     private static let showCodexUsageDefaultsKey = "app.showCodexUsage"
@@ -84,6 +85,10 @@ final class AppModel {
     var selectedSessionID: String?
     var islandActiveTab: IslandTab = .agents {
         didSet {
+            // A tab the user turned off is never shown, whoever asks for it.
+            if !isTabVisible(islandActiveTab) {
+                islandActiveTab = fallbackTab
+            }
             if islandActiveTab != oldValue {
                 DispatchQueue.main.async { [weak self] in
                     self?.refreshOverlayPlacementIfVisible()
@@ -363,8 +368,43 @@ final class AppModel {
     /// The notch's tabs, left to right (Settings → Personalization).
     var islandTabOrder: [IslandTab] = IslandTab.allCases {
         didSet {
+            leaveHiddenTab()
             guard hasFinishedInit, islandTabOrder != oldValue else { return }
             UserDefaults.standard.set(islandTabOrder.map(\.rawValue), forKey: Self.islandTabOrderDefaultsKey)
+        }
+    }
+    /// The notch's tabs the user turned off (Settings → Personalization).
+    /// Never holds Agents: approval cards open there.
+    var islandHiddenTabs: Set<IslandTab> = [] {
+        didSet {
+            if islandHiddenTabs.contains(where: { !$0.canBeTurnedOff }) {
+                islandHiddenTabs = islandHiddenTabs.filter(\.canBeTurnedOff)
+            }
+            leaveHiddenTab()
+            guard hasFinishedInit, islandHiddenTabs != oldValue else { return }
+            UserDefaults.standard.set(
+                IslandTab.allCases.filter(islandHiddenTabs.contains).map(\.rawValue),
+                forKey: Self.islandHiddenTabsDefaultsKey
+            )
+        }
+    }
+    /// The tabs the notch shows, left to right.
+    var islandVisibleTabs: [IslandTab] {
+        IslandTab.visible(order: islandTabOrder, hidden: islandHiddenTabs)
+    }
+    func isTabVisible(_ tab: IslandTab) -> Bool {
+        !tab.canBeTurnedOff || !islandHiddenTabs.contains(tab)
+    }
+    /// Where the notch opens when nothing else picks a tab: the first visible
+    /// tab in the user's order (skipping Mirror, so the camera never starts
+    /// by itself).
+    var fallbackTab: IslandTab {
+        IslandTab.resting(order: islandTabOrder, hidden: islandHiddenTabs)
+    }
+    /// Turning off the tab on screen moves the notch to the fallback tab.
+    private func leaveHiddenTab() {
+        if !isTabVisible(islandActiveTab) {
+            islandActiveTab = fallbackTab
         }
     }
     /// The feel of each haptic (Settings → Personalization → Haptics).
@@ -1166,6 +1206,11 @@ final class AppModel {
         islandTabOrder = IslandTab.order(
             stored: UserDefaults.standard.stringArray(forKey: Self.islandTabOrderDefaultsKey) ?? []
         )
+        islandHiddenTabs = IslandTab.hidden(
+            stored: UserDefaults.standard.stringArray(forKey: Self.islandHiddenTabsDefaultsKey) ?? []
+        )
+        // The notch first opens on the first tab in the user's order.
+        islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(
             rawValue: UserDefaults.standard.string(forKey: Self.hoverOpenModeDefaultsKey) ?? ""
         ) ?? .normal

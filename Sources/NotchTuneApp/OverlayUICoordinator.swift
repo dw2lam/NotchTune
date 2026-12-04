@@ -417,11 +417,14 @@ final class OverlayUICoordinator {
         // land on the player.
         // (Only on a real closed → open; a click inside an already-open
         // panel re-enters here to make it key and must keep the tab.)
-        if status == .opened, !wasOpened, reason == .hover || reason == .click,
-           surface.sessionID == nil,
-           let appModel,
-           appModel.agentsAreIdle,
-           appModel.hasClosedMusicPresence {
+        if let appModel, Self.opensOnMusic(
+            isFreshOpen: status == .opened && !wasOpened,
+            reason: reason,
+            isSessionSurface: surface.sessionID != nil,
+            agentsAreIdle: appModel.agentsAreIdle,
+            hasMusicPresence: appModel.hasClosedMusicPresence,
+            isMusicTabVisible: appModel.isTabVisible(.music)
+        ) {
             appModel.islandActiveTab = .music
         }
 
@@ -620,11 +623,30 @@ final class OverlayUICoordinator {
     }
 
     /// Closing on Mirror (by hand, or hidden for a fullscreen app) lands back
-    /// on Agents, so the next hover never turns the camera on by itself.
+    /// on the fallback tab (never Mirror), so the next hover never turns the
+    /// camera on by itself.
     private func leaveMirrorOnClose() {
-        if appModel?.islandActiveTab == .mirror {
-            appModel?.islandActiveTab = .agents
-        }
+        guard let appModel, appModel.islandActiveTab == .mirror else { return }
+        appModel.islandActiveTab = appModel.fallbackTab
+    }
+
+    /// A hand-opened notch (a real closed → open, not a session card) lands
+    /// on Music while no agent needs anything and a track is on, unless the
+    /// user turned Music off.
+    nonisolated static func opensOnMusic(
+        isFreshOpen: Bool,
+        reason: NotchOpenReason?,
+        isSessionSurface: Bool,
+        agentsAreIdle: Bool,
+        hasMusicPresence: Bool,
+        isMusicTabVisible: Bool
+    ) -> Bool {
+        isFreshOpen
+            && (reason == .hover || reason == .click)
+            && !isSessionSurface
+            && agentsAreIdle
+            && hasMusicPresence
+            && isMusicTabVisible
     }
 
     // Legacy compatibility

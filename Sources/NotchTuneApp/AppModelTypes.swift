@@ -274,6 +274,28 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         let to = min(max(from + offset, 0), order.count - 1)
         return Self.order(order, moving: tab, onto: order[to])
     }
+
+    /// Approval and question cards open on Agents, so it is always on.
+    var canBeTurnedOff: Bool { self != .agents }
+
+    /// The saved list of tabs turned off: unknown names are dropped, and so is
+    /// Agents, which can't be turned off.
+    static func hidden(stored: [String]) -> Set<IslandTab> {
+        Set(stored.compactMap(IslandTab.init(rawValue:)).filter(\.canBeTurnedOff))
+    }
+
+    /// The tabs the notch shows, in order. A hidden mark on Agents is ignored,
+    /// so the result is never empty.
+    static func visible(order: [IslandTab], hidden: Set<IslandTab>) -> [IslandTab] {
+        let visible = order.filter { !$0.canBeTurnedOff || !hidden.contains($0) }
+        return visible.isEmpty ? [.agents] : visible
+    }
+
+    /// Where the notch rests: the first visible tab, never Mirror, since the
+    /// camera only turns on from a click on its tab.
+    static func resting(order: [IslandTab], hidden: Set<IslandTab>) -> IslandTab {
+        visible(order: order, hidden: hidden).first { $0 != .mirror } ?? .agents
+    }
 }
 
 enum IslandSessionStateIndicator: String, CaseIterable, Identifiable, Sendable {

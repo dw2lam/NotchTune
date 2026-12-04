@@ -490,12 +490,18 @@ struct AppearanceSettingsPane: View {
                             get: { model.islandTabOrder },
                             set: { model.islandTabOrder = $0 }
                         ),
+                        hidden: Binding(
+                            get: { model.islandHiddenTabs },
+                            set: { model.islandHiddenTabs = $0 }
+                        ),
                         lang: lang
                     )
-                    if model.islandTabOrder != IslandTab.allCases {
+                    if model.islandTabOrder != IslandTab.allCases || !model.islandHiddenTabs.isEmpty {
+                        // Back to every tab, on, in the original order.
                         Button(lang.t("settings.appearance.tabs.reset")) {
                             withAnimation(.smooth(duration: 0.25)) {
                                 model.islandTabOrder = IslandTab.allCases
+                                model.islandHiddenTabs = []
                             }
                         }
                     }

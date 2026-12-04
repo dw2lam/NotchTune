@@ -1282,7 +1282,7 @@ struct IslandPanelView: View {
 
     private var islandTabBar: some View {
         HStack(spacing: 4) {
-            ForEach(model.islandTabOrder) { tab in
+            ForEach(model.islandVisibleTabs) { tab in
                 tabButton(label: tab.title, systemImage: tab.systemImage, tab: tab)
             }
 
