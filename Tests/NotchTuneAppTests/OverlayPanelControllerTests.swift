@@ -398,6 +398,8 @@ struct OverlayPanelControllerTests {
         let model = AppModel()
         let controller = OverlayPanelController()
         controller.model = model
+        // Myspace takes the drop: make sure no saved state has it off.
+        model.islandHiddenTabs = []
         model.islandActiveTab = .reminders
         model.notchOpen(reason: .click)
 
