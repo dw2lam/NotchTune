@@ -41,7 +41,7 @@ struct SystemPanelView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 6) {
                     sectionHeader("island.system.section.thermal")
-                    thermalCard
+                    SystemThermalCard(thermal: sampler.thermal, lang: lang)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -337,70 +337,7 @@ struct SystemPanelView: View {
 
     // MARK: Thermal
 
-    private var thermalCard: some View {
-        let thermal = sampler.thermal
-        let celsius = thermal?.cpuCelsius
-        return card {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "thermometer.medium")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.46))
-                    label(lang.t("island.system.temperature"))
-                    Spacer(minLength: 4)
-                    value(SystemMetricsFormat.celsius(celsius), tint: temperatureTint(celsius))
-                }
-                .help(thermal?.sensorNames.joined(separator: ", ") ?? "")
-                if let thermal {
-                    if celsius == nil {
-                        meta("\(lang.t("island.system.temperature.unavailable")) · \(thermalStateText(thermal.thermalState))")
-                    } else if thermal.thermalState != .nominal {
-                        meta(thermalStateText(thermal.thermalState))
-                    }
-                    ForEach(thermal.fans) { fan in
-                        fanRow(fan)
-                    }
-                }
-            }
-        }
-    }
-
-    private func temperatureTint(_ celsius: Double?) -> Color {
-        guard let celsius else { return .white.opacity(0.4) }
-        switch celsius {
-        case 95...: return .red.opacity(0.95)
-        case 80..<95: return .orange.opacity(0.95)
-        default: return .white.opacity(0.9)
-        }
-    }
-
-    private func thermalStateText(_ state: ThermalPressure) -> String {
-        switch state {
-        case .nominal: lang.t("island.system.thermal.nominal")
-        case .fair: lang.t("island.system.thermal.fair")
-        case .serious: lang.t("island.system.thermal.serious")
-        case .critical: lang.t("island.system.thermal.critical")
-        }
-    }
-
-    private func fanRow(_ fan: FanReading) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "fan")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
-            Text(lang.t("island.system.fan", fan.index + 1))
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.62))
-                .fixedSize()
-            MetricBar(fraction: fan.fraction, tint: .white.opacity(0.55), height: 3)
-            Text(SystemMetricsFormat.rpm(fan.rpm))
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.86))
-                .fixedSize()
-                .contentTransition(.numericText())
-        }
-        .accessibilityElement(children: .combine)
-    }
+    // `SystemThermalCard` (its own file): temperature, fans, fan control.
 
     // MARK: Storage
 

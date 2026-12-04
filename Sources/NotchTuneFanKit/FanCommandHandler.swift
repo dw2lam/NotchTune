@@ -90,14 +90,6 @@ public final class FanCommandHandler: @unchecked Sendable {
         return response
     }
 
-    /// True while `client` holds manual control.
-    public func heartbeat(from client: ClientID) -> Bool {
-        lock.withLock {
-            touch(client)
-            return owner == client && !engine.manualFans.isEmpty
-        }
-    }
-
     // MARK: Lifecycle
 
     /// A client's connection was invalidated. If it owned manual control,

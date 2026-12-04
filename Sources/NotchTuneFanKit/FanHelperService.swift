@@ -60,8 +60,4 @@ final class FanHelperExportedObject: NSObject, FanHelperXPCProtocol, @unchecked 
     func resetAllFans(withReply reply: @escaping @Sendable (Data) -> Void) {
         reply(handler.resetAll(from: client).encoded())
     }
-
-    func heartbeat(withReply reply: @escaping @Sendable (Bool) -> Void) {
-        reply(handler.heartbeat(from: client))
-    }
 }

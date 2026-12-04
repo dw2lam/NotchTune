@@ -107,6 +107,11 @@ final class AppModel {
     let mirror = MirrorCamera()
     /// The System tab's live metrics; samples only while that tab is open.
     let systemMetrics = SystemMetricsSampler()
+    /// Fan control through the privileged helper. Idle in Automatic.
+    let fans = FanController.live(
+        bundleID: Bundle.main.bundleIdentifier ?? "app.notchtune.dev",
+        prompt: "NotchTune wants to install its fan helper so it can set your Mac's fan speeds."
+    )
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -1354,6 +1359,12 @@ final class AppModel {
         // banner; the panel is placed for a height, so place it again.
         calendar.onHeadsUpChange = { [weak self] in self?.refreshOverlayPlacementIfVisible() }
         calendar.start()
+        fans.openSettings = { [weak self] in
+            self?.showSettings()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: SettingsTab.fans.rawValue)
+            }
+        }
         connectUpdateChecker()
         hasFinishedInit = true
         reconcileCompactMusicView()
@@ -1961,6 +1972,8 @@ final class AppModel {
             hooks.refreshGeminiUsageState()
             hooks.startClaudeUsageMonitoringIfNeeded()
             hooks.startGeminiUsageMonitoringIfNeeded()
+            // Re-applies a saved fan setting; does nothing in Automatic.
+            fans.start()
             if showCodexUsage {
                 hooks.refreshCodexUsageState()
                 hooks.startCodexUsageMonitoringIfNeeded()

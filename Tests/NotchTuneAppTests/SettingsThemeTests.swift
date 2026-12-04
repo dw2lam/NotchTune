@@ -12,6 +12,7 @@ struct SettingsThemeTests {
         // Setup and Music share the island's own tab glyphs.
         #expect(SettingsTab.setup.icon == "terminal")
         #expect(SettingsTab.music.icon == "music.note")
+        #expect(SettingsTab.fans.icon == "fan")
     }
 
     @Test

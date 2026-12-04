@@ -38,7 +38,9 @@ public enum FanHelperConstants {
 /// between automatic and manual, set one's speed (clamped by the helper to
 /// the fan's own range), or put everything back. No raw SMC access.
 ///
-/// Replies carry a JSON-encoded `FanHelperResponse`.
+/// Every call from the client holding manual control feeds the watchdog;
+/// the app reads the fans every 2 s while in control, which doubles as its
+/// heartbeat. Replies carry a JSON-encoded `FanHelperResponse`.
 @objc(NotchTuneFanHelperProtocol)
 public protocol FanHelperXPCProtocol {
     func helperVersion(withReply reply: @escaping @Sendable (Int) -> Void)
@@ -46,9 +48,6 @@ public protocol FanHelperXPCProtocol {
     func setFanMode(_ fan: Int, manual: Bool, withReply reply: @escaping @Sendable (Data) -> Void)
     func setFanTarget(_ fan: Int, rpm: Double, withReply reply: @escaping @Sendable (Data) -> Void)
     func resetAllFans(withReply reply: @escaping @Sendable (Data) -> Void)
-    /// Keeps the watchdog fed. Replies whether this client still holds
-    /// manual control (false after a watchdog or wake reset).
-    func heartbeat(withReply reply: @escaping @Sendable (Bool) -> Void)
 }
 
 public extension NSXPCInterface {

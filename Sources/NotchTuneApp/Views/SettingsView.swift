@@ -14,6 +14,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case display
     case sound
     case music
+    case fans
 
     var id: String { rawValue }
 
@@ -32,6 +33,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
         case .music:      "Music"
+        case .fans:       lang.t("settings.tab.fans")
         }
     }
 
@@ -45,6 +47,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .display:    "display"
         case .sound:      "speaker.wave.2"
         case .music:      "music.note"
+        case .fans:       "fan"
         }
     }
 
@@ -58,6 +61,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .sound:      .rose
         case .music:      .ember
         case .appearance: .violet
+        case .fans:       .teal
         }
     }
 
@@ -66,16 +70,18 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general:                       .app
         case .setup, .appearance, .display: .island
         case .sound, .music:                 .media
+        case .fans:                          .system
         }
     }
 }
 
 /// The sections' groups, as System Settings groups its own: the app, the
-/// island and what it shows, then what it plays.
+/// island and what it shows, what it plays, then the Mac itself.
 enum SettingsSection: String, CaseIterable {
     case app
     case island
     case media
+    case system
 
     var tabs: [SettingsTab] {
         SettingsTab.allCases.filter { $0.section == self }
@@ -183,6 +189,8 @@ struct SettingsView: View {
                 SoundSettingsPane(model: model)
             case .music:
                 MusicSettingsPane(model: model)
+            case .fans:
+                FanSettingsPane(model: model)
             }
         }
         .environment(\.settingsTint, selectedTab.tint)
