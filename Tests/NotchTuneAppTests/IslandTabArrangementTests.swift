@@ -92,7 +92,7 @@ struct IslandTabArrangementTests {
         }
         #expect(arrangement.shown == [.agents])
         #expect(arrangement.off == [.music, .myspace, .reminders, .mirror, .system])
-        #expect(arrangement.bar.count == IslandTab.allCases.count)
+        #expect(arrangement.bar.count == Self.order.count)
         // Even a stored hidden mark on Agents leaves it shown.
         let marked = IslandTabArrangement(order: Self.order, hidden: Set(IslandTab.allCases))
         #expect(marked.shown == [.agents])

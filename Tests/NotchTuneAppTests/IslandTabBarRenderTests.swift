@@ -38,7 +38,7 @@ struct IslandTabBarRenderTests {
             #expect(abs(arranging.height - normal.height) < 0.5)
             #expect(abs(fallback.height - normal.height) < 0.5)
             #expect(normalWidth <= Self.barWidth)
-            // All six tabs plus Done.
+            // All seven tabs plus Done.
             #expect(arrangingWidth <= Self.barWidth)
 
             model.endArrangingIslandTabs()

@@ -117,6 +117,9 @@ final class AppModel {
         bundleID: Bundle.main.bundleIdentifier ?? "app.notchtune.dev",
         prompt: "NotchTune wants to install its fan helper so it can set your Mac's fan speeds."
     )
+    /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
+    /// the tab shows), plus Better mic audio (off unless turned on).
+    let gadgets = GadgetsFeature()
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -1551,6 +1554,18 @@ final class AppModel {
         didSet {
             let delta = abs(measuredSystemContentHeight - oldValue)
             if delta >= 2, measuredSystemContentHeight > 0 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.overlay.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Measured by SwiftUI from the Gadgets tab's natural content height.
+    var measuredGadgetsContentHeight: CGFloat = 0 {
+        didSet {
+            let delta = abs(measuredGadgetsContentHeight - oldValue)
+            if delta >= 2, measuredGadgetsContentHeight > 0 {
                 DispatchQueue.main.async { [weak self] in
                     self?.overlay.refreshOverlayPlacementIfVisible()
                 }

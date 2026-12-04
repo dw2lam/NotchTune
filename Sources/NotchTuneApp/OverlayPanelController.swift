@@ -1672,6 +1672,18 @@ final class OverlayPanelController {
             return 440
         }
 
+        if model.islandActiveTab == .gadgets {
+            let tabBarHeight: CGFloat = 36
+            if model.measuredGadgetsContentHeight > 0 {
+                // Vitals' cap: a desk full of devices can use a tall screen.
+                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                return min(cap, model.measuredGadgetsContentHeight + tabBarHeight + 8)
+            }
+            // First open, before SwiftUI has measured it: the AirPods card,
+            // Better mic audio and a few devices.
+            return 360
+        }
+
         if model.islandActiveTab == .reminders {
             let tabBarHeight: CGFloat = 36
             if model.measuredRemindersContentHeight > 0 {

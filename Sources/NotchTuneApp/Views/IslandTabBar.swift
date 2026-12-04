@@ -19,6 +19,10 @@ struct IslandTabBar: View {
     nonisolated static let holdDuration: TimeInterval = 0.5
     nonisolated static let dragSlop: CGFloat = 4
     nonisolated static let spacing: CGFloat = 4
+    /// From this many tabs the pills show their names without icons, so the
+    /// bar (and arrange mode, which adds Done) stays on one line at the
+    /// notch's width. Same in both modes, so nothing shifts on a long press.
+    nonisolated static let crowdedCount = 7
     private static let space = "islandTabBar"
 
     var model: AppModel
@@ -56,9 +60,12 @@ struct IslandTabBar: View {
         let arrangement = model.islandTabArrangement
         let arranging = model.isArrangingIslandTabs
 
+        let tabs = arranging ? arrangement.bar : arrangement.shown
+        let crowded = tabs.count >= Self.crowdedCount
+
         HStack(spacing: Self.spacing) {
-            ForEach(arranging ? arrangement.bar : arrangement.shown) { tab in
-                tabItem(tab, arrangement: arrangement, arranging: arranging)
+            ForEach(tabs) { tab in
+                tabItem(tab, arrangement: arrangement, arranging: arranging, crowded: crowded)
             }
 
             Spacer(minLength: 0)
@@ -94,13 +101,13 @@ struct IslandTabBar: View {
     // MARK: - Tab
 
     @ViewBuilder
-    private func tabItem(_ tab: IslandTab, arrangement: IslandTabArrangement, arranging: Bool) -> some View {
+    private func tabItem(_ tab: IslandTab, arrangement: IslandTabArrangement, arranging: Bool, crowded: Bool) -> some View {
         let isOff = arrangement.isOff(tab)
         let isSelected = model.islandActiveTab == tab && !isOff
         let isDragged = drag?.tab == tab
         let seed = IslandTab.allCases.firstIndex(of: tab) ?? 0
 
-        pill(tab, isSelected: isSelected, isOff: isOff, arranging: arranging, isDragged: isDragged)
+        pill(tab, isSelected: isSelected, isOff: isOff, arranging: arranging, isDragged: isDragged, crowded: crowded)
             .background {
                 GeometryReader { geometry in
                     Color.clear.preference(
@@ -167,14 +174,19 @@ struct IslandTabBar: View {
         isSelected: Bool,
         isOff: Bool,
         arranging: Bool,
-        isDragged: Bool
+        isDragged: Bool,
+        crowded: Bool = false
     ) -> some View {
         indicator(
             HStack(spacing: 4) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 10, weight: .semibold))
+                if !crowded {
+                    Image(systemName: tab.systemImage)
+                        .font(.system(size: 10, weight: .semibold))
+                }
                 Text(tab.title)
                     .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
             .opacity(isOff ? 0.45 : 1)

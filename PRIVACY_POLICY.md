@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-11-05**
+**Last updated: 2026-12-04**
 
 NotchTune is a macOS app that runs on your Mac. It has no account, no server of
 its own, and no analytics, telemetry, crash reporting or tracking SDKs. Nothing
@@ -22,6 +22,11 @@ These stay on your Mac until you delete them. Most live in
 - **Settings**, in the app's macOS preferences.
 - **The hooks helper** and a local socket, which is how your agents reach the
   app. Usage figures are cached in `/tmp`.
+
+The Gadgets tab reads your Bluetooth devices' names, batteries and AirPods
+settings from macOS while it's open, plus the AirPods battery cache macOS keeps
+in `~/Library/Preferences/com.apple.AudioAccessory.plist` (read-only, to tell
+whether they're charging). None of it is saved or sent anywhere.
 
 NotchTune also reads agent transcripts and configuration on your Mac (for example
 `~/.claude` and `~/.codex`) to find sessions, and adds hooks to those agents'
@@ -59,6 +64,16 @@ Each of these is yours to grant or refuse in System Settings:
   keystrokes through System Events, and to read and control Spotify and Music.
 - **Accessibility**: to find terminal windows and jump back to a session.
 - **Notifications**: for your Myspace reminders.
+- **Bluetooth**: to list your Bluetooth devices and their batteries, and to
+  switch your AirPods' noise control when you pick a mode, while the Gadgets tab
+  is open. macOS asks the first time you open it.
+- **Motion & Fitness**: only if you turn on Follow my head in Gadgets, to turn
+  the 3D AirPods with your head while the tab is open. Head movement is used live
+  and never recorded.
+- **Microphone**: only if you turn on Instant Mic in Gadgets. It keeps your
+  AirPods mic ready with an empty audio stream; no sound is captured, recorded,
+  stored or sent anywhere. Better mic audio itself switches your AirPods'
+  Bluetooth audio mode and needs no permission.
 
 ## Contact
 

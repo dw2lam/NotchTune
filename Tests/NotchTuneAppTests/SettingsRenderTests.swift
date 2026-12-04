@@ -31,9 +31,9 @@ struct SettingsRenderTests {
         // squeeze there), and tall enough to see the long pages whole.
         let passes: [(name: String, size: CGSize, targets: [String])] = [
             ("", SettingsView.idealSize,
-             ["general", "sound", "agents", "music", "vitals", "vitals#fans", "myspace", "appearance"]),
+             ["general", "sound", "agents", "music", "vitals", "vitals#fans", "myspace", "gadgets", "appearance"]),
             ("min-", SettingsView.minimumSize, ["agents", "vitals", "appearance", "display"]),
-            ("tall-", CGSize(width: SettingsView.idealSize.width, height: 2600), ["agents", "vitals"]),
+            ("tall-", CGSize(width: SettingsView.idealSize.width, height: 2600), ["agents", "vitals", "gadgets"]),
         ]
         for pass in passes {
             try await render(model: model, size: pass.size, prefix: pass.name, targets: pass.targets)

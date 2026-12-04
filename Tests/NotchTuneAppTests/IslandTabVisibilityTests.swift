@@ -102,7 +102,8 @@ struct IslandTabVisibilityTests {
     func launchStartsOnTheFirstVisibleTab() {
         withTabDefaults(order: ["music", "reminders", "agents", "myspace", "mirror", "system"], hidden: ["music"]) {
             let model = AppModel()
-            #expect(model.islandVisibleTabs == [.reminders, .agents, .myspace, .mirror, .system])
+            // Gadgets came after this order was saved: appended.
+            #expect(model.islandVisibleTabs == [.reminders, .agents, .myspace, .mirror, .system, .gadgets])
             #expect(model.islandActiveTab == .reminders)
         }
         withTabDefaults {

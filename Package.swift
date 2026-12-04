@@ -50,6 +50,15 @@ let package = Package(
             name: "NotchTuneFanHelper",
             dependencies: ["NotchTuneFanKit"]
         ),
+        // Keeps AirPods in 48 kHz High Stereo while the mic is in use, and
+        // Instant Mic. Ported from Airband (MIT, see THIRD_PARTY_NOTICES.md)
+        // and kept in its original Swift 5 language mode.
+        .target(
+            name: "NotchTuneHighStereo",
+            swiftSettings: [
+                .swiftLanguageMode(.v5),
+            ]
+        ),
         .executableTarget(
             name: "NotchTuneHooks",
             dependencies: ["NotchTuneCore"]
@@ -63,6 +72,7 @@ let package = Package(
             dependencies: [
                 "NotchTuneCore",
                 "NotchTuneFanKit",
+                "NotchTuneHighStereo",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
@@ -75,8 +85,15 @@ let package = Package(
             dependencies: ["NotchTuneCore"]
         ),
         .testTarget(
+            name: "NotchTuneHighStereoTests",
+            dependencies: ["NotchTuneHighStereo"],
+            swiftSettings: [
+                .swiftLanguageMode(.v5),
+            ]
+        ),
+        .testTarget(
             name: "NotchTuneAppTests",
-            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit"]
+            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit", "NotchTuneHighStereo"]
         ),
     ]
 )

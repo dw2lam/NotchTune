@@ -14,6 +14,7 @@ Monitor your agents and music all in one place.
 - **Mirror**: A tab that turns the notch into a hand mirror: your camera, flipped like a mirror, with zoom and a camera picker. The camera is only on while the tab is open.
 - **System**: A live look at your Mac in the notch: CPU, memory, network traffic and battery with short history graphs, CPU temperature and fan speeds, free space on each disk, and your network details. It only samples while the tab is open, and your public IP is looked up only when you ask.
 - **Fan control**: Run your Mac's fans your way from the Vitals tab: Automatic (macOS decides), Full speed, a timed Boost (5, 15 or 30 minutes), or your own presets, either a fixed speed or a curve that follows the CPU temperature. Edit presets and the curve in **Settings → Vitals → Fan control**. Whatever you pick, the fans go to full speed if the CPU reaches 95°C, and back to macOS whenever NotchTune quits. Automatic costs nothing; it needs a one-time helper install (see [Fan control](#fan-control)).
+- **Gadgets**: Your AirPods and other Bluetooth devices in the notch. AirPods get a 3D model (it can follow your head, using the AirPods' own motion sensors), left, right and case batteries with charging, Control Center's noise control (Off, Transparency, Adaptive, Noise Cancellation, whichever your AirPods have) and their Spatial Audio state. Mice, keyboards, controllers and speakers show their battery. **Better mic audio**, ported from [Airband](https://tangled.org/kaeden.codes/airband), keeps AirPods Pro 2 or later and AirPods 4 in 48 kHz stereo while an app uses the mic, with an optional Instant Mic (macOS 26 or later, off by default). The tab only reads devices while it's open; Bluetooth, Motion and Microphone access are each asked for only when a feature needs them.
 - **Haptics**: On a Force Touch trackpad, feel the notch's buttons, tab switches, a full ripple for play and pause, a lighter flick for skip and back, a rising "yes" for Allow and Send, a double knock for Deny and delete, a swoosh when you jump to a terminal, and a soft nudge when an agent finishes. Each one can be retuned or turned off in Personalization.
 - **Character personalization**: Choose from twenty pixel characters for the island, from the dino and Claude's Clawd to a goopy blob and Italian-brainrot favourites like Tung Tung Tung Sahur, set how much they move (Calm, Lively or Still), and style the MacBook notch and an external display separately or together with Sync.
 - **Notification sounds**: 32 original bundled sounds, loudness-matched to the macOS alerts, alongside system and custom sounds.
@@ -58,7 +59,7 @@ You only install NotchTune once. After that it keeps itself up to date:
 
 To decide for yourself, turn off **Settings → General → Download updates automatically**. NotchTune still checks, tells you in Settings when a version is out, and leaves the rest to you.
 
-Permissions you grant (camera for Mirror, calendars, Accessibility) are remembered between launches and across updates: releases are signed with one stable certificate, so macOS sees each update as the same app. Coming from 2.2.0 or earlier, macOS asks once more after that first update.
+Permissions you grant (camera for Mirror, calendars, Bluetooth, Motion and Microphone for Gadgets, Accessibility) are remembered between launches and across updates: releases are signed with one stable certificate, so macOS sees each update as the same app. Coming from 2.2.0 or earlier, macOS asks once more after that first update.
 
 ### Fan control
 
@@ -124,6 +125,7 @@ NotchTune builds on work from:
 
 - [Tuneful](https://github.com/martinfekete10/Tuneful), originally developed by [Martin Fekete](https://github.com/martinfekete10), for native macOS playback controls and interface ideas.
 - [Octane0411](https://github.com/Octane0411), for the dynamic notch integration and terminal-native AI tracking foundations that helped shape NotchTune.
+- [Airband](https://tangled.org/kaeden.codes/airband) by [Kaeden Murphy](https://tangled.org/kaeden.codes), for keeping AirPods in High Stereo while the mic is in use and Instant Mic, in the Gadgets tab (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## What's Next
 

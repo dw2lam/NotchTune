@@ -39,9 +39,9 @@ struct SettingsSidebarTests {
         }
         #expect(SettingsTab.vitals.islandTab == .system)
         #expect(SettingsTab.vitals.label(LanguageManager.shared) == "Vitals")
-        // The default notch order: Agents, Music, Mirror, Vitals, Myspace, Reminders.
+        // The default notch order: Agents, Music, Mirror, Vitals, Myspace, Reminders, Gadgets.
         #expect(SettingsSidebar.notchTabPages(order: IslandTab.allCases)
-            == [.agents, .music, .mirror, .vitals, .myspace, .reminders])
+            == [.agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets])
     }
 
     @Test
@@ -128,7 +128,7 @@ struct SettingsSidebarTests {
     func theNotchTabRowsFollowTheNotchsOrder() {
         withModel { model in
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.agents, .music, .mirror, .vitals, .myspace, .reminders])
+                == [.agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets])
             // Arranged in the notch (press and hold): the sidebar follows.
             model.arrangeIslandTabs { $0.move(.reminders, toShownIndex: 0) }
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .reminders)
