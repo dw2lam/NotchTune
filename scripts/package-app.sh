@@ -143,6 +143,12 @@ cat > "$bundle_dir/Contents/Info.plist" <<EOF
     <string>NotchTune reads your calendars on this Mac to give you a heads-up before meetings. Nothing is sent anywhere.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>NotchTune reads your calendars on this Mac to give you a heads-up before meetings. Nothing is sent anywhere.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>NotchTune's Gadgets tab shows your Bluetooth devices' batteries and your AirPods' noise control while it is open. Nothing is sent anywhere.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Instant Mic keeps your AirPods mic ready with a silent, empty audio stream so it starts right away. Nothing is recorded, stored or sent anywhere.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>NotchTune turns the 3D AirPods in the Gadgets tab with your head, using your AirPods' motion sensors, while the tab is open. Nothing is recorded or sent anywhere.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
