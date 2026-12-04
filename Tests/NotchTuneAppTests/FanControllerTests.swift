@@ -89,6 +89,38 @@ struct FanModelTests {
     }
 
     @Test
+    func belowACurvesFirstPointTheFansGoBackToMacOS() {
+        let fans = [FanRange(index: 0, minRPM: 2000, maxRPM: 6000)]
+        let curve = FanPreset(name: "Curve", kind: .curve(FanCurve([FanCurvePoint(50, 0), FanCurvePoint(90, 1)])))
+        let held = FanPreset(name: "Held", kind: .curve(FanCurve([FanCurvePoint(50, 0.2), FanCurvePoint(90, 1)])))
+        func plan(_ preset: FanPreset, _ celsius: Double) -> FanCommand? {
+            FanPlanner.plan(selection: .preset(preset.id), presets: [curve, held], isBoosting: false,
+                            isSafetyEngaged: false, curveCelsius: celsius, fans: fans)[0]
+        }
+        // Cool: macOS decides (and can stop the fans).
+        #expect(plan(curve, 45) == .automatic)
+        #expect(plan(curve, 50) == .target(2000))
+        #expect(plan(curve, 70) == .target(4000))
+        // A first point above the minimum is a floor the user asked for.
+        #expect(plan(held, 45) == .target(2800))
+    }
+
+    @Test
+    func untouchedBuiltInCurvesFollowTheRetunedDefaults() throws {
+        let suite = "fan-settings-legacy-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var settings = FanSettings.default
+        settings.presets[0].kind = .curve(FanCurve.legacyQuiet)
+        settings.presets[1].kind = .curve(FanCurve([FanCurvePoint(40, 0), FanCurvePoint(85, 1)]))
+        FanSettingsStore(defaults: defaults).save(settings)
+        let loaded = FanSettingsStore(defaults: defaults).load()
+        #expect(loaded.presets[0].kind == .curve(.quiet))
+        // An edited curve is the user's: left alone.
+        #expect(loaded.presets[1].kind == .curve(FanCurve([FanCurvePoint(40, 0), FanCurvePoint(85, 1)])))
+    }
+
+    @Test
     func settingsPersistAndAreVersioned() throws {
         let suite = "fan-settings-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

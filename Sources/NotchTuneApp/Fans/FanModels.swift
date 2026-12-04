@@ -75,8 +75,21 @@ struct FanCurve: Codable, Equatable, Sendable {
         min(temperatureRange.upperBound, max(temperatureRange.lowerBound, celsius.isFinite ? celsius : temperatureRange.upperBound))
     }
 
-    static let quiet = FanCurve([FanCurvePoint(55, 0), FanCurvePoint(72, 0.12), FanCurvePoint(85, 0.55), FanCurvePoint(95, 1)])
-    static let balanced = FanCurve([FanCurvePoint(45, 0), FanCurvePoint(62, 0.25), FanCurvePoint(78, 0.6), FanCurvePoint(90, 1)])
+    /// Tuned to the CPU cores' own sensors (which run ~10 °C above the die
+    /// average the first version used). Below the first point macOS runs
+    /// the fans, so a cool Mac stays silent with its fans stopped.
+    static let quiet = FanCurve([FanCurvePoint(65, 0), FanCurvePoint(80, 0.15), FanCurvePoint(90, 0.55), FanCurvePoint(97, 1)])
+    static let balanced = FanCurve([FanCurvePoint(55, 0), FanCurvePoint(70, 0.25), FanCurvePoint(82, 0.6), FanCurvePoint(92, 1)])
+    /// The first version's defaults, to update copies nobody edited.
+    static let legacyQuiet = FanCurve([FanCurvePoint(55, 0), FanCurvePoint(72, 0.12), FanCurvePoint(85, 0.55), FanCurvePoint(95, 1)])
+    static let legacyBalanced = FanCurve([FanCurvePoint(45, 0), FanCurvePoint(62, 0.25), FanCurvePoint(78, 0.6), FanCurvePoint(90, 1)])
+
+    /// Below the first point, when it asks for the slowest speed: leave the
+    /// fans to macOS (which can stop them) rather than hold them at minimum.
+    func handsBackToSystem(at celsius: Double) -> Bool {
+        guard let first = points.min(by: { $0.celsius < $1.celsius }) else { return false }
+        return first.level <= 0 && celsius < first.celsius
+    }
 }
 
 enum FanPresetKind: Codable, Equatable, Sendable {
@@ -162,6 +175,14 @@ final class FanSettingsStore {
         settings.version = FanSettings.currentVersion
         if case .preset(let id) = settings.selection, settings.preset(id) == nil {
             settings.selection = .automatic
+        }
+        // Built-in curves the user never edited follow the retuned defaults.
+        for index in settings.presets.indices {
+            switch settings.presets[index].kind {
+            case .curve(FanCurve.legacyQuiet): settings.presets[index].kind = .curve(.quiet)
+            case .curve(FanCurve.legacyBalanced): settings.presets[index].kind = .curve(.balanced)
+            default: break
+            }
         }
         return settings
     }
@@ -322,6 +343,7 @@ enum FanPlanner {
                 return at(level)
             case .curve(let curve):
                 guard let curveCelsius else { return at(1) }
+                if curve.handsBackToSystem(at: curveCelsius) { return .automatic }
                 return at(curve.level(at: curveCelsius))
             }
         }

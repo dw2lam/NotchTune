@@ -666,7 +666,7 @@
 "settings.fans.editor.fans" = "Fans";
 "settings.fans.editor.fans.all" = "All fans";
 "settings.fans.editor.curve" = "Curve";
-"settings.fans.editor.curve.detail" = "CPU temperature across, fan speed up. Drag the points; speeds only drop once the CPU has cooled 3°C, so the fans don't hunt.";
+"settings.fans.editor.curve.detail" = "CPU temperature across, fan speed up. Drag the points; speeds only drop once the CPU has cooled 3°C, so the fans don't hunt. Below a first point at the lowest speed, macOS runs the fans, so they can stop when the Mac is cool.";
 "settings.fans.editor.speed" = "Speed";
 "settings.fans.curve.addPoint" = "Add point";
 "settings.fans.curve.removePoint" = "Remove point";
