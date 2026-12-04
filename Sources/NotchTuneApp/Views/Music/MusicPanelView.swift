@@ -148,7 +148,7 @@ struct MusicPanelView: View {
             Text("No music player selected")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white.opacity(0.4))
-            Text("Choose Apple Music or Spotify in Settings → Sound")
+            Text("Choose Apple Music or Spotify in Settings → Music")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.25))
                 .multilineTextAlignment(.center)

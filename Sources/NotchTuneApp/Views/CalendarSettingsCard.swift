@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Sound → Meetings: the calendar heads-up and quiet-during-
+/// Settings → Agents → Meetings: the calendar heads-up and quiet-during-
 /// meetings switches. Off by default; turning the heads-up on is the only
 /// thing that ever asks for calendar access.
 struct CalendarSettingsCard: View {
