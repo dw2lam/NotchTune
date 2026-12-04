@@ -18,9 +18,48 @@ final class OverlayUICoordinator {
     private static let musicTrackNotificationDuration: TimeInterval = 2.5
     private static let pointerExitCollapseDelay: Duration = .milliseconds(160)
 
-    var notchStatus: NotchStatus = .closed
-    var notchOpenReason: NotchOpenReason?
-    var islandSurface: IslandSurface = .sessionList()
+    var notchStatus: NotchStatus = .closed {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+    var notchOpenReason: NotchOpenReason? {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+    var islandSurface: IslandSurface = .sessionList() {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+
+    /// The open notch's tab bar is in arrange mode (press and hold a tab):
+    /// tabs jiggle, drag to reorder, badges turn them off and on. While it
+    /// lasts the notch never collapses on mouse-leave and the window keeps
+    /// its height (`OverlayPanelController.panelSize`).
+    var isArrangingTabs = false {
+        didSet {
+            guard isArrangingTabs != oldValue else { return }
+            if isArrangingTabs {
+                cancelPendingPointerExitCollapse()
+            } else {
+                // Let go of the held height: the tab on screen may have
+                // changed while arranging.
+                DispatchQueue.main.async { [weak self] in
+                    self?.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Arrange mode lives on the tab bar, so it ends whenever the bar goes:
+    /// the notch closing, or turning into a notification card, notice or
+    /// file-drop target.
+    private func endArrangingTabsIfBarGone() {
+        guard isArrangingTabs else { return }
+        let barGone = notchStatus != .opened
+            || notchOpenReason == .notification
+            || notchOpenReason == .drag
+            || islandSurface == .notice
+        if barGone {
+            isArrangingTabs = false
+        }
+    }
     var isOverlayVisible: Bool { notchStatus != .closed }
 
     var overlayDisplayOptions: [OverlayDisplayOption] = []
@@ -703,6 +742,11 @@ final class OverlayUICoordinator {
 
     var shouldAutoCollapseOnMouseLeave: Bool {
         if keepsIslandOpenForPreview {
+            return false
+        }
+
+        // Arranging the tabs: a drag may wander past the edge of the notch.
+        if isArrangingTabs {
             return false
         }
 
