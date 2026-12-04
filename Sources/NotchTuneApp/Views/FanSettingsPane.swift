@@ -32,6 +32,12 @@ struct FanSettingsContent: View {
 
     @State private var editingID: UUID?
 
+    init(fans: FanController, lang: LanguageManager = .shared, editing: UUID? = nil) {
+        self.fans = fans
+        self.lang = lang
+        _editingID = State(initialValue: editing)
+    }
+
     private var isFanless: Bool {
         fans.reading != nil && fans.fans.isEmpty
     }

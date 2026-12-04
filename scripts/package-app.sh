@@ -55,22 +55,30 @@ fi
 swift build -c release "${arch_flags[@]}" --product NotchTuneApp
 swift build -c release "${arch_flags[@]}" --product NotchTuneHooks
 swift build -c release "${arch_flags[@]}" --product NotchTuneSetup
+swift build -c release "${arch_flags[@]}" --product NotchTuneFanHelper
 
 build_bin_dir="$(swift build -c release "${arch_flags[@]}" --show-bin-path)"
 app_binary="$build_bin_dir/NotchTuneApp"
 hooks_binary="$build_bin_dir/NotchTuneHooks"
 setup_binary="$build_bin_dir/NotchTuneSetup"
+fan_helper_binary="$build_bin_dir/NotchTuneFanHelper"
+# The fan helper's launchd label and code-signing identifier; the app pins
+# the helper to it (see FanHelperConstants.label).
+fan_helper_identifier="$bundle_identifier.FanHelper"
 brand_icon="$repo_root/Assets/Brand/NotchTune.icns"
 
 python3 "$brand_script"
 python3 "$dmg_bg_script"
 
 rm -rf "$bundle_dir" "$zip_path" "$dmg_path"
-mkdir -p "$bundle_dir/Contents/MacOS" "$bundle_dir/Contents/Helpers" "$bundle_dir/Contents/Resources" "$bundle_dir/Contents/Frameworks"
+mkdir -p "$bundle_dir/Contents/MacOS" "$bundle_dir/Contents/Helpers" "$bundle_dir/Contents/Resources" "$bundle_dir/Contents/Frameworks" \
+    "$bundle_dir/Contents/Library/LaunchServices"
 
 cp "$app_binary" "$bundle_dir/Contents/MacOS/$app_name"
 cp "$hooks_binary" "$bundle_dir/Contents/Helpers/NotchTuneHooks"
 cp "$setup_binary" "$bundle_dir/Contents/Helpers/NotchTuneSetup"
+# Installed once to /Library/PrivilegedHelperTools by the app (Settings → Fans).
+cp "$fan_helper_binary" "$bundle_dir/Contents/Library/LaunchServices/NotchTuneFanHelper"
 cp "$brand_icon" "$bundle_dir/Contents/Resources/NotchTune.icns"
 
 # Copy Sparkle.framework for auto-update support.
@@ -94,7 +102,8 @@ fi
 chmod +x \
     "$bundle_dir/Contents/MacOS/$app_name" \
     "$bundle_dir/Contents/Helpers/NotchTuneHooks" \
-    "$bundle_dir/Contents/Helpers/NotchTuneSetup"
+    "$bundle_dir/Contents/Helpers/NotchTuneSetup" \
+    "$bundle_dir/Contents/Library/LaunchServices/NotchTuneFanHelper"
 
 # Add rpath so the binary can find Sparkle.framework in Contents/Frameworks/.
 install_name_tool -add_rpath @loader_path/../Frameworks "$bundle_dir/Contents/MacOS/$app_name" 2>/dev/null || true
@@ -154,6 +163,7 @@ for required in \
     "Contents/MacOS/$app_name" \
     "Contents/Helpers/NotchTuneHooks" \
     "Contents/Helpers/NotchTuneSetup" \
+    "Contents/Library/LaunchServices/NotchTuneFanHelper" \
     "Contents/Resources/NotchTune.icns" \
     "Contents/Resources/NotchTune_NotchTuneApp.bundle" \
 ; do
@@ -248,6 +258,16 @@ if [[ -n "$code_identity" ]]; then
 
     codesign --force "${code_flags[@]}" --sign "$code_identity" "$bundle_dir/Contents/Helpers/NotchTuneHooks"
     codesign --force "${code_flags[@]}" --sign "$code_identity" "$bundle_dir/Contents/Helpers/NotchTuneSetup"
+    # The fan helper runs as root: always under the hardened runtime (it loads
+    # only system libraries, so library validation costs nothing), with the
+    # identifier the app pins it to. It pins its clients to this same
+    # certificate, read from its own signature at launch.
+    fan_helper_flags=(--options runtime)
+    if [[ -n "$signing_identity" ]]; then
+        fan_helper_flags+=(--timestamp)
+    fi
+    codesign --force "${fan_helper_flags[@]}" --identifier "$fan_helper_identifier" \
+        --sign "$code_identity" "$bundle_dir/Contents/Library/LaunchServices/NotchTuneFanHelper"
     codesign --force "${code_flags[@]}" --entitlements "$entitlements_path" --sign "$code_identity" "$bundle_dir"
 
     codesign --verify --deep --strict --verbose=2 "$bundle_dir"
@@ -263,6 +283,10 @@ else
     fi
     codesign --force --sign - "$bundle_dir/Contents/Helpers/NotchTuneHooks" 2>/dev/null || true
     codesign --force --sign - "$bundle_dir/Contents/Helpers/NotchTuneSetup" 2>/dev/null || true
+    # An ad-hoc helper has no certificate to pin clients to, so it refuses to
+    # serve: fan control needs a certificate-signed build.
+    codesign --force --options runtime --identifier "$fan_helper_identifier" --sign - \
+        "$bundle_dir/Contents/Library/LaunchServices/NotchTuneFanHelper" 2>/dev/null || true
     codesign --force --sign - "$bundle_dir" 2>/dev/null || true
 fi
 

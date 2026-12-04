@@ -537,7 +537,11 @@
 "fans.boost.cancelHelp" = "Stop boosting";
 "fans.boost.for" = "Boost for";
 "fans.boost.minutes" = "%dm";
-"fans.boost.close" = "Close";
+"fans.picker.close" = "Close";
+"fans.presets" = "Presets";
+"fans.presets.help" = "Pick one of your fan presets";
+"fans.presets.more" = "More…";
+"fans.safety.short" = "Hot";
 "fans.target.accessibility" = "Target %@";
 "fans.setup.notInstalled" = "Fan control needs a helper";
 "fans.setup.outdated" = "Fan helper needs an update";

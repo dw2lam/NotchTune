@@ -12,7 +12,20 @@ struct SystemThermalCard: View {
     var lang: LanguageManager = .shared
 
     @Environment(FanController.self) private var fans: FanController?
-    @State private var isPickingBoost = false
+    @State private var picker: Picker?
+
+    /// The chip row swaps in place for a short choice, so the card never
+    /// grows a line.
+    enum Picker {
+        case boost
+        case preset
+    }
+
+    init(thermal: ThermalReading?, lang: LanguageManager = .shared, picker: Picker? = nil) {
+        self.thermal = thermal
+        self.lang = lang
+        _picker = State(initialValue: picker)
+    }
 
     var body: some View {
         let celsius = thermal?.cpuCelsius
@@ -22,6 +35,14 @@ struct SystemThermalCard: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.46))
                 label(lang.t("island.system.temperature"))
+                if let thermal, celsius != nil, thermal.thermalState != .nominal {
+                    // Inline, not a line of its own: the card is the tallest
+                    // in its row and the panel has a height cap.
+                    Text(thermalStateText(thermal.thermalState))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Self.stateTint(thermal.thermalState))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 4)
                 Text(SystemMetricsFormat.celsius(celsius))
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
@@ -33,8 +54,6 @@ struct SystemThermalCard: View {
             if let thermal {
                 if celsius == nil {
                     meta("\(lang.t("island.system.temperature.unavailable")) · \(thermalStateText(thermal.thermalState))")
-                } else if thermal.thermalState != .nominal {
-                    meta(thermalStateText(thermal.thermalState))
                 }
                 ForEach(thermal.fans) { fan in
                     fanRow(fan)
@@ -108,48 +127,53 @@ struct SystemThermalCard: View {
     private func controls(_ fans: FanController) -> some View {
         switch fans.helperState {
         case .ready, .installing:
-            if isPickingBoost {
-                boostPicker(fans)
-            } else {
-                chips(fans)
+            Group {
+                switch picker {
+                case .boost: boostPicker(fans)
+                case .preset: presetPicker(fans)
+                case nil: chips(fans)
+                }
             }
-            if let status = statusLine(fans) {
-                Text(status.text)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(status.tint)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(status.text)
-            }
+            .frame(height: Self.chipHeight)
         case .unknown:
             EmptyView()
         case .notInstalled, .notBundled, .outdated, .notResponding:
             setupRow(fans)
+                .frame(height: Self.chipHeight)
         }
     }
 
+    private static let chipHeight: CGFloat = 18
+
+    /// Auto · Max · Boost · the preset in use (or "Presets"), then a
+    /// status glyph when something needs saying.
     private func chips(_ fans: FanController) -> some View {
         let boosting = fans.boost != nil
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                chip(lang.t("fans.mode.auto"), selected: fans.selection == .automatic && !boosting) {
-                    fans.cancelBoost()
-                    fans.select(.automatic)
-                }
-                chip(lang.t("fans.mode.max"), selected: fans.selection == .fullSpeed && !boosting) {
-                    fans.cancelBoost()
-                    fans.select(.fullSpeed)
-                }
-                boostChip(fans)
-                ForEach(fans.presets) { preset in
-                    chip(preset.name, selected: fans.selection == .preset(preset.id) && !boosting) {
-                        fans.cancelBoost()
-                        fans.select(.preset(preset.id))
-                    }
-                }
+        let active = fans.activePreset
+        return HStack(spacing: 4) {
+            chip(lang.t("fans.mode.auto"), selected: fans.selection == .automatic && !boosting) {
+                fans.cancelBoost()
+                fans.select(.automatic)
             }
+            chip(lang.t("fans.mode.max"), selected: fans.selection == .fullSpeed && !boosting) {
+                fans.cancelBoost()
+                fans.select(.fullSpeed)
+            }
+            boostChip(fans)
+            if !fans.presets.isEmpty {
+                chip(
+                    active?.name ?? lang.t("fans.presets"),
+                    trailingImage: "chevron.down",
+                    selected: active != nil && !boosting,
+                    help: lang.t("fans.presets.help")
+                ) {
+                    withAnimation(.easeInOut(duration: 0.15)) { picker = .preset }
+                }
+                .layoutPriority(-1)
+            }
+            Spacer(minLength: 0)
+            statusGlyph(fans)
         }
-        .scrollClipDisabled(false)
         .disabled(!canCommand(fans))
     }
 
@@ -166,9 +190,10 @@ struct SystemThermalCard: View {
                     fans.cancelBoost()
                 }
             }
+            .fixedSize()
         } else {
             chip(lang.t("fans.boost"), systemImage: "bolt", selected: false, help: lang.t("fans.boost.help")) {
-                withAnimation(.easeInOut(duration: 0.15)) { isPickingBoost = true }
+                withAnimation(.easeInOut(duration: 0.15)) { picker = .boost }
             }
         }
     }
@@ -182,22 +207,84 @@ struct SystemThermalCard: View {
             ForEach(FanBoost.durations, id: \.self) { minutes in
                 chip(lang.t("fans.boost.minutes", minutes), selected: false) {
                     fans.startBoost(minutes: minutes)
-                    withAnimation(.easeInOut(duration: 0.15)) { isPickingBoost = false }
+                    withAnimation(.easeInOut(duration: 0.15)) { picker = nil }
                 }
             }
             Spacer(minLength: 0)
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { isPickingBoost = false }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(NotchPlainButtonStyle())
-            .accessibilityLabel(lang.t("fans.boost.close"))
+            closeButton
         }
+    }
+
+    /// Every preset that fits, then "More…" (Settings) for the rest.
+    private func presetPicker(_ fans: FanController) -> some View {
+        let presets = fans.presets
+        return HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                ForEach((1...max(1, presets.count)).reversed(), id: \.self) { count in
+                    HStack(spacing: 4) {
+                        ForEach(presets.prefix(count)) { preset in
+                            chip(preset.name, selected: fans.selection == .preset(preset.id) && fans.boost == nil) {
+                                fans.cancelBoost()
+                                fans.select(.preset(preset.id))
+                                withAnimation(.easeInOut(duration: 0.15)) { picker = nil }
+                            }
+                        }
+                        if count < presets.count {
+                            chip(lang.t("fans.presets.more"), selected: false, help: lang.t("fans.setup.help")) {
+                                picker = nil
+                                fans.openSettings?()
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            closeButton
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { picker = nil }
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .accessibilityLabel(lang.t("fans.picker.close"))
+    }
+
+    /// Hot (the safety override is on), a failed write, or fans this Mac
+    /// won't let anyone drive: a glyph with the detail on hover.
+    @ViewBuilder
+    private func statusGlyph(_ fans: FanController) -> some View {
+        if fans.isSafetyEngaged {
+            statusLabel("flame.fill", lang.t("fans.safety.short"), tint: .orange, help: lang.t("fans.safety.engaged"))
+        } else if let error = fans.lastError {
+            statusLabel("exclamationmark.triangle.fill", nil, tint: .orange, help: error)
+        } else if !fans.canControl {
+            statusLabel("lock.fill", nil, tint: .white.opacity(0.4), help: lang.t("fans.unsupported"))
+        }
+    }
+
+    private func statusLabel(_ systemImage: String, _ text: String?, tint: Color, help: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: systemImage)
+                .font(.system(size: 9, weight: .bold))
+            if let text {
+                Text(text)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(tint)
+        .fixedSize()
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(help)
     }
 
     private func setupRow(_ fans: FanController) -> some View {
@@ -223,22 +310,10 @@ struct SystemThermalCard: View {
         fans.helperState == .ready && fans.canControl
     }
 
-    private func statusLine(_ fans: FanController) -> (text: String, tint: Color)? {
-        if fans.isSafetyEngaged {
-            return (lang.t("fans.safety.engaged"), .orange.opacity(0.95))
-        }
-        if let error = fans.lastError {
-            return (error, .orange.opacity(0.85))
-        }
-        if !fans.canControl {
-            return (lang.t("fans.unsupported"), .white.opacity(0.4))
-        }
-        return nil
-    }
-
     private func chip(
         _ title: String,
         systemImage: String? = nil,
+        trailingImage: String? = nil,
         selected: Bool,
         help: String? = nil,
         action: @escaping () -> Void
@@ -253,14 +328,19 @@ struct SystemThermalCard: View {
                     .font(.system(size: 10, weight: .semibold))
                     .monospacedDigit()
                     .lineLimit(1)
+                if let trailingImage {
+                    Image(systemName: trailingImage)
+                        .font(.system(size: 7, weight: .bold))
+                        .opacity(0.7)
+                }
             }
             .foregroundStyle(selected ? Color.black.opacity(0.85) : .white.opacity(0.78))
             .padding(.horizontal, 7)
-            .frame(height: 18)
+            .frame(height: Self.chipHeight)
             .background(Capsule().fill(selected ? Color.white.opacity(0.88) : .white.opacity(0.07)))
             .overlay(Capsule().stroke(.white.opacity(selected ? 0 : 0.09), lineWidth: 0.5))
             .contentShape(Capsule())
-            .fixedSize()
+            .fixedSize(horizontal: trailingImage == nil, vertical: true)
         }
         .buttonStyle(NotchPlainButtonStyle())
         .help(help ?? "")
@@ -291,6 +371,14 @@ struct SystemThermalCard: View {
         case 95...: return .red.opacity(0.95)
         case 80..<95: return .orange.opacity(0.95)
         default: return .white.opacity(0.9)
+        }
+    }
+
+    static func stateTint(_ state: ThermalPressure) -> Color {
+        switch state {
+        case .nominal, .fair: .white.opacity(0.5)
+        case .serious: .orange.opacity(0.95)
+        case .critical: .red.opacity(0.95)
         }
     }
 
