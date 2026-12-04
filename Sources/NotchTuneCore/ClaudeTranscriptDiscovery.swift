@@ -67,12 +67,8 @@ public final class ClaudeTranscriptDiscovery: @unchecked Sendable {
     }
 
     private func parseSession(at fileURL: URL, fallbackUpdatedAt: Date) -> AgentSession? {
-        // Stream the transcript line by line. The original
-        // `String(contentsOf:)` slurped the entire jsonl, which on
-        // heavy Claude users (multi-hundred-MB transcripts) caused
-        // multi-GB startup peaks and OOMs on lower-RAM machines.
-        // Peak memory is now one chunk plus the accumulated session
-        // state.
+        // Stream the transcript line by line: `String(contentsOf:)` on a
+        // multi-hundred-MB transcript caused multi-GB startup peaks.
         guard let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
             return nil
         }
@@ -104,7 +100,7 @@ public final class ClaudeTranscriptDiscovery: @unchecked Sendable {
             }
 
             if let timestampText = object["timestamp"] as? String,
-               let timestamp = ISO8601DateFormatter().date(from: timestampText) {
+               let timestamp = Self.timestampFormatter.date(from: timestampText) {
                 updatedAt = timestamp
             }
 
@@ -159,21 +155,19 @@ public final class ClaudeTranscriptDiscovery: @unchecked Sendable {
             }
         }
 
-        var buffer = Data()
-        while let chunk = try? fileHandle.read(upToCount: Self.streamingChunkSize),
-              !chunk.isEmpty {
-            buffer.append(chunk)
-            for line in extractCompleteLines(from: &buffer) {
-                processLine(line)
-            }
-        }
-
-        // Honor a final line written without a trailing newline.
-        if !buffer.isEmpty {
-            let trailing = String(decoding: buffer, as: UTF8.self)
-            if !trailing.isEmpty {
-                processLine(trailing)
-            }
+        // A long session's transcript runs to hundreds of MB, and parsing
+        // all of it at every launch took ~11 s of CPU and ~800 MB here. Only
+        // its start (folder, first prompt) and its end (latest state) are
+        // shown, so a big file is read as its head and its tail.
+        let fileSize = (try? fileHandle.seekToEnd()) ?? 0
+        if fileSize > Self.wholeFileReadLimit {
+            try? fileHandle.seek(toOffset: 0)
+            streamLines(from: fileHandle, byteLimit: Self.headBytes, dropsFirstLine: false, keepsUnfinishedLine: false, processLine)
+            try? fileHandle.seek(toOffset: fileSize - Self.tailBytes)
+            streamLines(from: fileHandle, byteLimit: nil, dropsFirstLine: true, keepsUnfinishedLine: true, processLine)
+        } else {
+            try? fileHandle.seek(toOffset: 0)
+            streamLines(from: fileHandle, byteLimit: nil, dropsFirstLine: false, keepsUnfinishedLine: true, processLine)
         }
 
         guard let cwd else {
@@ -215,14 +209,73 @@ public final class ClaudeTranscriptDiscovery: @unchecked Sendable {
 
     private static let streamingChunkSize = 64 * 1_024
 
+    /// One formatter for every line (it's thread-safe): making one per line
+    /// cost more than parsing the line.
+    nonisolated(unsafe) private static let timestampFormatter = ISO8601DateFormatter()
+
+    /// Files up to this size are read whole; bigger ones as head + tail.
+    static let wholeFileReadLimit: UInt64 = 4 * 1_024 * 1_024
+    static let headBytes: UInt64 = 256 * 1_024
+    static let tailBytes: UInt64 = 2 * 1_024 * 1_024
+
+    /// Feeds each complete line from the handle's position to `body`.
+    /// - byteLimit: stop after this many bytes (a line cut off there is dropped).
+    /// - dropsFirstLine: skip up to the first newline, for a read that
+    ///   starts mid-line.
+    /// - keepsUnfinishedLine: hand over a last line that has no newline
+    ///   (Claude killed mid-write) instead of dropping it.
+    private func streamLines(
+        from fileHandle: FileHandle,
+        byteLimit: UInt64?,
+        dropsFirstLine: Bool,
+        keepsUnfinishedLine: Bool,
+        _ body: (String) -> Void
+    ) {
+        var buffer = Data()
+        var bytesRead: UInt64 = 0
+        var skipping = dropsFirstLine
+        while byteLimit.map({ bytesRead < $0 }) ?? true {
+            let want = byteLimit.map { Int(min(UInt64(Self.streamingChunkSize), $0 - bytesRead)) } ?? Self.streamingChunkSize
+            guard let chunk = try? fileHandle.read(upToCount: want), !chunk.isEmpty else { break }
+            bytesRead += UInt64(chunk.count)
+            // Each line's JSON objects are autoreleased, and off the main
+            // thread nothing drained them until the scan ended. Drain per chunk.
+            autoreleasepool {
+                buffer.append(chunk)
+                if skipping {
+                    guard let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) else {
+                        buffer.removeAll(keepingCapacity: true)
+                        return
+                    }
+                    buffer.removeSubrange(...newline)
+                    skipping = false
+                }
+                for line in extractCompleteLines(from: &buffer) {
+                    body(line)
+                }
+            }
+        }
+        if keepsUnfinishedLine, !skipping, !buffer.isEmpty {
+            let trailing = String(decoding: buffer, as: UTF8.self)
+            if !trailing.isEmpty {
+                body(trailing)
+            }
+        }
+    }
+
     private func extractCompleteLines(from buffer: inout Data) -> [String] {
-        let newline = UInt8(ascii: "\n")
+        // Find every line first and trim the buffer once: trimming after
+        // each line copied the rest of the buffer every time.
         var lines: [String] = []
-        while let newlineIndex = buffer.firstIndex(of: newline) {
-            let lineData = buffer.prefix(upTo: newlineIndex)
-            buffer.removeSubrange(...newlineIndex)
-            guard !lineData.isEmpty else { continue }
-            lines.append(String(decoding: lineData, as: UTF8.self))
+        var start = buffer.startIndex
+        while let newline = buffer[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            if newline > start {
+                lines.append(String(decoding: buffer[start..<newline], as: UTF8.self))
+            }
+            start = buffer.index(after: newline)
+        }
+        if start > buffer.startIndex {
+            buffer.removeSubrange(buffer.startIndex..<start)
         }
         return lines
     }
