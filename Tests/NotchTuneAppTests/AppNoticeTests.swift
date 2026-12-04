@@ -80,14 +80,14 @@ struct AppNoticeTests {
     @Test
     func aToastOpensPassivelyAndLeavesTheTabAlone() {
         let model = makeModel()
-        model.islandActiveTab = .reminders
+        model.islandActiveTab = .gadgets
 
         model.post(denied)
 
         #expect(model.notchStatus == .opened)
         #expect(model.notchOpenReason == .notification)
         #expect(model.islandSurface == .notice)
-        #expect(model.islandActiveTab == .reminders)
+        #expect(model.islandActiveTab == .gadgets)
         // Typing in another app must not land in the notch.
         #expect(OverlayPanelController.shouldActivatePanel(for: model.notchOpenReason) == false)
         #expect(OverlayPanelController.takesKeyOnOpen(for: model.notchOpenReason) == false)

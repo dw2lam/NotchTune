@@ -22,7 +22,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case mirror
     case vitals
     case myspace
-    case reminders
     case gadgets
 
     var id: String { rawValue }
@@ -39,7 +38,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mirror: .mirror
         case .vitals: .system
         case .myspace: .myspace
-        case .reminders: .reminders
         case .gadgets: .gadgets
         }
     }
@@ -52,20 +50,20 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mirror: self = .mirror
         case .system: self = .vitals
         case .myspace: self = .myspace
-        case .reminders: self = .reminders
         case .gadgets: self = .gadgets
         }
     }
 
     /// The page a raw name selects, retired names included: "about" and
     /// "updates" → General, "personalization" → Appearance, "fans" and
-    /// "system" → Vitals.
+    /// "system" → Vitals, "reminders" → Myspace.
     static func resolving(_ raw: String) -> SettingsTab? {
         if let tab = SettingsTab(rawValue: raw) { return tab }
         switch raw {
         case "about", "updates": return .general
         case "personalization": return .appearance
         case "fans", IslandTab.system.rawValue: return .vitals
+        case IslandTab.retiredRemindersName: return .myspace
         default: return nil
         }
     }
@@ -101,7 +99,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: lang.t("settings.tab.appearance")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
-        case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
+        case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
             islandTab?.title ?? rawValue
         }
     }
@@ -115,7 +113,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush.pointed"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
-        case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
+        case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
             islandTab?.systemImage ?? "circle"
         }
     }
@@ -134,7 +132,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mirror:     .sky
         case .vitals:     .teal
         case .myspace:    .indigo
-        case .reminders:  .violet
         case .gadgets:    .sky
         }
     }
@@ -214,7 +211,7 @@ struct SettingsView: View {
                 DisplaySettingsPane(model: model)
             case .sound:
                 SoundSettingsPane(model: model)
-            case .agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets:
+            case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
                 NotchTabSettingsPage(model: model, page: selectedTab)
             }
         }

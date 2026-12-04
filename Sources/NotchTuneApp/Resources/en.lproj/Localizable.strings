@@ -411,8 +411,7 @@
 "settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";
 "settings.notchTab.mirror.hero" = "A quick look at yourself before a call. The camera turns on only when you open the tab.";
 "settings.notchTab.vitals.hero" = "Your Mac at a glance: CPU, GPU, memory, network, storage and battery, plus its fans.";
-"settings.notchTab.myspace.hero" = "A shelf in the notch for notes, images and files you want close at hand.";
-"settings.notchTab.reminders.hero" = "Quick reminders in the notch, with an alert at the time you set.";
+"settings.notchTab.myspace.hero" = "Notes, images, files and reminders, close at hand in the notch.";
 "settings.agents.sessionList.footer" = "These choices belong to the display picked above, like the rest of the notch's look.";
 "settings.vitals.fanControl.title" = "Fan control";
 "settings.general.startup" = "Startup";

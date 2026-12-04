@@ -301,7 +301,7 @@ struct GadgetsTabTests {
         // Never rearranged, on the 2.3.x default: the new default.
         #expect(IslandTab.order(stored: ["agents", "music", "mirror", "system", "myspace", "reminders"]) == IslandTab.allCases)
         // Rearranged: theirs, with Gadgets last.
-        let mine = ["agents", "myspace", "music", "reminders", "mirror", "system"]
+        let mine = ["agents", "myspace", "music", "mirror", "system"]
         #expect(IslandTab.order(stored: mine).map(\.rawValue) == mine + ["gadgets"])
         // Turned off stays off; an unknown hidden name is dropped.
         #expect(IslandTab.hidden(stored: ["gadgets", "agents", "calculator"]) == [.gadgets])

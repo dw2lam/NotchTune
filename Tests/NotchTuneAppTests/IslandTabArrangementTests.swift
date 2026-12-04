@@ -6,7 +6,7 @@ import Testing
 /// The notch tab bar's arrange mode (press and hold a tab): reorder,
 /// hide / show, and the rules that keep the bar usable.
 struct IslandTabArrangementTests {
-    private static let order: [IslandTab] = [.agents, .music, .myspace, .reminders, .mirror, .system]
+    private static let order: [IslandTab] = [.agents, .music, .myspace, .gadgets, .mirror, .system]
 
     // MARK: - Reorder
 
@@ -14,11 +14,11 @@ struct IslandTabArrangementTests {
     func movingAmongShownTabsReorders() {
         var arrangement = IslandTabArrangement(order: Self.order, hidden: [])
         arrangement.move(.system, toShownIndex: 0)
-        #expect(arrangement.order == [.system, .agents, .music, .myspace, .reminders, .mirror])
+        #expect(arrangement.order == [.system, .agents, .music, .myspace, .gadgets, .mirror])
         arrangement.move(.system, by: 2)
-        #expect(arrangement.order == [.agents, .music, .system, .myspace, .reminders, .mirror])
+        #expect(arrangement.order == [.agents, .music, .system, .myspace, .gadgets, .mirror])
         arrangement.move(.agents, by: -1)
-        #expect(arrangement.order == [.agents, .music, .system, .myspace, .reminders, .mirror])
+        #expect(arrangement.order == [.agents, .music, .system, .myspace, .gadgets, .mirror])
         // Past either end stops at the end.
         arrangement.move(.music, toShownIndex: 99)
         #expect(arrangement.order.last == .music)
@@ -30,7 +30,7 @@ struct IslandTabArrangementTests {
         // tab actually on the bar, not after the invisible Myspace.
         var arrangement = IslandTabArrangement(order: Self.order, hidden: [.myspace])
         arrangement.move(.music, by: 1)
-        #expect(arrangement.shown == [.agents, .reminders, .music, .mirror, .system])
+        #expect(arrangement.shown == [.agents, .gadgets, .music, .mirror, .system])
         #expect(arrangement.isOff(.myspace))
         // A tab that's off doesn't move.
         let before = arrangement
@@ -54,9 +54,9 @@ struct IslandTabArrangementTests {
         var arrangement = IslandTabArrangement(order: Self.order, hidden: [])
         arrangement.hide(.myspace)
         #expect(arrangement.hidden == [.myspace])
-        #expect(arrangement.shown == [.agents, .music, .reminders, .mirror, .system])
+        #expect(arrangement.shown == [.agents, .music, .gadgets, .mirror, .system])
         #expect(arrangement.off == [.myspace])
-        #expect(arrangement.bar == [.agents, .music, .reminders, .mirror, .system, .myspace])
+        #expect(arrangement.bar == [.agents, .music, .gadgets, .mirror, .system, .myspace])
         // The saved order is untouched by hiding.
         #expect(arrangement.order == Self.order)
     }
@@ -67,8 +67,8 @@ struct IslandTabArrangementTests {
         arrangement.show(.music)
         #expect(arrangement.hidden == [.mirror])
         // Where its dimmed pill was: after the last shown tab.
-        #expect(arrangement.shown == [.agents, .myspace, .reminders, .system, .music])
-        #expect(arrangement.bar == [.agents, .myspace, .reminders, .system, .music, .mirror])
+        #expect(arrangement.shown == [.agents, .myspace, .gadgets, .system, .music])
+        #expect(arrangement.bar == [.agents, .myspace, .gadgets, .system, .music, .mirror])
         // Showing a tab that's on does nothing.
         let before = arrangement
         arrangement.show(.agents)
@@ -91,7 +91,7 @@ struct IslandTabArrangementTests {
             arrangement.hide(tab)
         }
         #expect(arrangement.shown == [.agents])
-        #expect(arrangement.off == [.music, .myspace, .reminders, .mirror, .system])
+        #expect(arrangement.off == [.music, .myspace, .gadgets, .mirror, .system])
         #expect(arrangement.bar.count == Self.order.count)
         // Even a stored hidden mark on Agents leaves it shown.
         let marked = IslandTabArrangement(order: Self.order, hidden: Set(IslandTab.allCases))
@@ -104,13 +104,13 @@ struct IslandTabArrangementTests {
 
     @Test
     func hidingTheActiveTabFallsBackToTheRestingTab() {
-        let order: [IslandTab] = [.music, .reminders, .agents, .myspace, .mirror, .system]
-        #expect(IslandTabArrangement.activeTab(.reminders, order: order, hidden: [.reminders]) == .music)
-        #expect(IslandTabArrangement.activeTab(.music, order: order, hidden: [.music]) == .reminders)
+        let order: [IslandTab] = [.music, .gadgets, .agents, .myspace, .mirror, .system]
+        #expect(IslandTabArrangement.activeTab(.gadgets, order: order, hidden: [.gadgets]) == .music)
+        #expect(IslandTabArrangement.activeTab(.music, order: order, hidden: [.music]) == .gadgets)
         // A tab that's still on stays put.
         #expect(IslandTabArrangement.activeTab(.myspace, order: order, hidden: [.music]) == .myspace)
         // Never onto Mirror.
-        let mirrorFirst: [IslandTab] = [.mirror, .music, .agents, .myspace, .reminders, .system]
+        let mirrorFirst: [IslandTab] = [.mirror, .music, .agents, .myspace, .gadgets, .system]
         #expect(IslandTabArrangement.activeTab(.music, order: mirrorFirst, hidden: [.music]) == .agents)
     }
 
@@ -156,7 +156,7 @@ struct IslandTabArrangementTests {
             model.arrangeIslandTabs { $0.hide(.music) }
             #expect(model.islandHiddenTabs == [.music])
             #expect(model.islandActiveTab == .system)
-            #expect(UserDefaults.standard.stringArray(forKey: "island.hiddenTabs") == ["music"])
+            #expect(UserDefaults.standard.stringArray(forKey: "island.hiddenTabs.v2") == ["music"])
 
             // Agents can't go, through the arrangement or otherwise.
             model.arrangeIslandTabs { $0.hide(.agents) }
@@ -252,7 +252,7 @@ struct IslandTabArrangementTests {
 
     @MainActor
     private func withTabDefaultsThrowing(_ body: () throws -> Void) throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {

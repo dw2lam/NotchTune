@@ -1276,15 +1276,6 @@ struct IslandPanelView: View {
                                 model.measuredGadgetsContentHeight = height
                             }
                         }
-                    case .reminders:
-                        RemindersPanelView(store: model.myspaceStore)
-                            .transition(Self.tabContentTransition)
-                            .frame(maxWidth: .infinity)
-                            .onPreferenceChange(RemindersContentHeightKey.self) { height in
-                                if height > 0 {
-                                    model.measuredRemindersContentHeight = height
-                                }
-                            }
                     }
                 }
                 .overlay(alignment: .top) {

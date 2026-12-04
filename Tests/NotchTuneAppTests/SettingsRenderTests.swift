@@ -10,7 +10,7 @@ import Testing
 @MainActor
 struct SettingsRenderTests {
     private static let orderKey = "island.tabOrder"
-    private static let hiddenKey = "island.hiddenTabs"
+    private static let hiddenKey = "island.hiddenTabs.v2"
 
     @Test
     func everyPageRendersBesideTheSidebar() async throws {

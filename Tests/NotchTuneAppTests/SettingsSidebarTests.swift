@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct SettingsSidebarTests {
     private static let orderKey = "island.tabOrder"
-    private static let hiddenKey = "island.hiddenTabs"
+    private static let hiddenKey = "island.hiddenTabs.v2"
 
     /// Runs `body` with a fresh model, then puts back the tab defaults it
     /// may have written. Synchronous on the main actor, so no other test's
@@ -41,7 +41,7 @@ struct SettingsSidebarTests {
         #expect(SettingsTab.vitals.label(LanguageManager.shared) == "Vitals")
         // The default notch order: Agents, Music, Mirror, Vitals, Myspace, Reminders, Gadgets.
         #expect(SettingsSidebar.notchTabPages(order: IslandTab.allCases)
-            == [.agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets])
+            == [.agents, .music, .mirror, .vitals, .myspace, .gadgets])
     }
 
     @Test
@@ -128,13 +128,13 @@ struct SettingsSidebarTests {
     func theNotchTabRowsFollowTheNotchsOrder() {
         withModel { model in
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.agents, .music, .mirror, .vitals, .myspace, .reminders, .gadgets])
+                == [.agents, .music, .mirror, .vitals, .myspace, .gadgets])
             // Arranged in the notch (press and hold): the sidebar follows.
-            model.arrangeIslandTabs { $0.move(.reminders, toShownIndex: 0) }
-            #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .reminders)
-            model.islandTabOrder = [.system, .music, .agents, .mirror, .myspace, .reminders]
+            model.arrangeIslandTabs { $0.move(.gadgets, toShownIndex: 0) }
+            #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .gadgets)
+            model.islandTabOrder = [.system, .music, .agents, .mirror, .myspace, .gadgets]
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.vitals, .music, .agents, .mirror, .myspace, .reminders])
+                == [.vitals, .music, .agents, .mirror, .myspace, .gadgets])
             #expect(SettingsSidebar.isArrangementCustomized(order: model.islandTabOrder, hidden: model.islandHiddenTabs))
         }
     }

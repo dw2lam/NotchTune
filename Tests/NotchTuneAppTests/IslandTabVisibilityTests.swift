@@ -4,7 +4,7 @@ import Testing
 
 struct IslandTabVisibilityTests {
     private static let orderKey = "island.tabOrder"
-    private static let hiddenKey = "island.hiddenTabs"
+    private static let hiddenKey = "island.hiddenTabs.v2"
 
     /// Runs `body` with the tab defaults set as given, then puts back what was
     /// there. Synchronous on the main actor, so no other test's model can read
@@ -36,9 +36,9 @@ struct IslandTabVisibilityTests {
 
     @Test
     func visibleTabsFollowTheOrder() {
-        let order: [IslandTab] = [.mirror, .music, .agents, .reminders, .myspace, .system]
+        let order: [IslandTab] = [.mirror, .music, .agents, .gadgets, .myspace, .system]
         #expect(IslandTab.visible(order: order, hidden: []) == order)
-        #expect(IslandTab.visible(order: order, hidden: [.music, .myspace]) == [.mirror, .agents, .reminders, .system])
+        #expect(IslandTab.visible(order: order, hidden: [.music, .myspace]) == [.mirror, .agents, .gadgets, .system])
     }
 
     @Test
@@ -58,10 +58,10 @@ struct IslandTabVisibilityTests {
     @Test
     func theRestingTabIsTheFirstVisibleOneButNeverMirror() {
         #expect(IslandTab.resting(order: IslandTab.allCases, hidden: []) == .agents)
-        #expect(IslandTab.resting(order: [.music, .agents, .myspace, .reminders, .mirror, .system], hidden: []) == .music)
-        #expect(IslandTab.resting(order: [.music, .reminders, .agents, .myspace, .mirror, .system], hidden: [.music]) == .reminders)
+        #expect(IslandTab.resting(order: [.music, .agents, .myspace, .gadgets, .mirror, .system], hidden: []) == .music)
+        #expect(IslandTab.resting(order: [.music, .gadgets, .agents, .myspace, .mirror, .system], hidden: [.music]) == .gadgets)
         // The camera only starts from a click on its tab.
-        #expect(IslandTab.resting(order: [.mirror, .system, .agents, .music, .myspace, .reminders], hidden: []) == .system)
+        #expect(IslandTab.resting(order: [.mirror, .system, .agents, .music, .myspace, .gadgets], hidden: []) == .system)
     }
 
     @Test
@@ -100,11 +100,11 @@ struct IslandTabVisibilityTests {
 
     @Test @MainActor
     func launchStartsOnTheFirstVisibleTab() {
-        withTabDefaults(order: ["music", "reminders", "agents", "myspace", "mirror", "system"], hidden: ["music"]) {
+        withTabDefaults(order: ["music", "gadgets", "agents", "myspace", "mirror", "system"], hidden: ["music"]) {
             let model = AppModel()
             // Gadgets came after this order was saved: appended.
-            #expect(model.islandVisibleTabs == [.reminders, .agents, .myspace, .mirror, .system, .gadgets])
-            #expect(model.islandActiveTab == .reminders)
+            #expect(model.islandVisibleTabs == [.gadgets, .agents, .myspace, .mirror, .system])
+            #expect(model.islandActiveTab == .gadgets)
         }
         withTabDefaults {
             #expect(AppModel().islandActiveTab == .agents)
@@ -128,14 +128,14 @@ struct IslandTabVisibilityTests {
     func hidingTheActiveTabFallsBackToTheFirstVisibleTab() {
         withTabDefaults {
             let model = AppModel()
-            model.islandTabOrder = [.music, .reminders, .agents, .myspace, .mirror, .system]
-            model.islandActiveTab = .reminders
-            model.islandHiddenTabs = [.reminders]
+            model.islandTabOrder = [.music, .gadgets, .agents, .myspace, .mirror, .system]
+            model.islandActiveTab = .gadgets
+            model.islandHiddenTabs = [.gadgets]
             #expect(model.islandActiveTab == .music)
 
             // Hiding a tab that isn't on screen leaves the tab alone.
             model.islandActiveTab = .myspace
-            model.islandHiddenTabs = [.reminders, .system]
+            model.islandHiddenTabs = [.gadgets, .system]
             #expect(model.islandActiveTab == .myspace)
         }
     }
@@ -144,10 +144,10 @@ struct IslandTabVisibilityTests {
     func nothingCanPutTheNotchOnAHiddenTab() {
         withTabDefaults {
             let model = AppModel()
-            model.islandHiddenTabs = [.music, .reminders]
+            model.islandHiddenTabs = [.music, .gadgets]
             model.islandActiveTab = .music
             #expect(model.islandActiveTab == .agents)
-            model.islandActiveTab = .reminders
+            model.islandActiveTab = .gadgets
             #expect(model.islandActiveTab == .agents)
         }
     }
@@ -174,13 +174,13 @@ struct IslandTabVisibilityTests {
     func closingOnMirrorLandsOnTheFallbackTab() {
         withTabDefaults {
             let model = AppModel()
-            model.islandTabOrder = [.mirror, .reminders, .agents, .music, .myspace, .system]
+            model.islandTabOrder = [.mirror, .gadgets, .agents, .music, .myspace, .system]
             model.notchOpen(reason: .click)
             model.islandActiveTab = .mirror
             model.notchClose()
             // A reopen mid-close leaves Mirror straight away.
             model.notchOpen(reason: .click)
-            #expect(model.islandActiveTab == .reminders)
+            #expect(model.islandActiveTab == .gadgets)
         }
     }
 }

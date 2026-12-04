@@ -400,7 +400,7 @@ struct OverlayPanelControllerTests {
         controller.model = model
         // Myspace takes the drop: make sure no saved state has it off.
         model.islandHiddenTabs = []
-        model.islandActiveTab = .reminders
+        model.islandActiveTab = .gadgets
         model.notchOpen(reason: .click)
 
         #expect(!controller.canAcceptDroppedFileURLs)
@@ -408,14 +408,14 @@ struct OverlayPanelControllerTests {
         controller.presentFileDragTarget()
 
         #expect(model.notchOpenReason == .drag)
-        #expect(model.islandActiveTab == .reminders)
+        #expect(model.islandActiveTab == .gadgets)
         #expect(controller.canAcceptDroppedFileURLs)
 
         controller.restoreStateBeforeFileDrag()
 
         #expect(model.notchStatus == .opened)
         #expect(model.notchOpenReason == .click)
-        #expect(model.islandActiveTab == .reminders)
+        #expect(model.islandActiveTab == .gadgets)
         #expect(!controller.canAcceptDroppedFileURLs)
     }
 
@@ -424,7 +424,7 @@ struct OverlayPanelControllerTests {
         let model = AppModel()
         let controller = OverlayPanelController()
         controller.model = model
-        model.islandActiveTab = .reminders
+        model.islandActiveTab = .gadgets
         model.notchStatus = .closed
         model.notchOpenReason = nil
 
@@ -433,7 +433,7 @@ struct OverlayPanelControllerTests {
 
         #expect(model.notchStatus == .closed)
         #expect(model.notchOpenReason == nil)
-        #expect(model.islandActiveTab == .reminders)
+        #expect(model.islandActiveTab == .gadgets)
     }
 
     @Test @MainActor

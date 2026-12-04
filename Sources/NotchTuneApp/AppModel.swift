@@ -26,7 +26,10 @@ final class AppModel {
     private static let hapticFeedbackEnabledDefaultsKey = "app.hapticFeedbackEnabled"
     private static let hapticFeelsDefaultsKey = "app.hapticFeels"
     private static let islandTabOrderDefaultsKey = "island.tabOrder"
-    private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs"
+    /// Since Reminders joined Myspace; the list before that is read once
+    /// through `IslandTab.hidden(legacyStored:)` until this one is saved.
+    private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs.v2"
+    private static let legacyIslandHiddenTabsDefaultsKey = "island.hiddenTabs"
     private static let islandRightSlotDefaultsKey = "appearance.island.v6.rightSlot"
     private static let islandCenterLabelDefaultsKey = "appearance.island.v6.centerLabel"
     private static let showCodexUsageDefaultsKey = "app.showCodexUsage"
@@ -1221,9 +1224,13 @@ final class AppModel {
         islandTabOrder = IslandTab.order(
             stored: UserDefaults.standard.stringArray(forKey: Self.islandTabOrderDefaultsKey) ?? []
         )
-        islandHiddenTabs = IslandTab.hidden(
-            stored: UserDefaults.standard.stringArray(forKey: Self.islandHiddenTabsDefaultsKey) ?? []
-        )
+        if let stored = UserDefaults.standard.stringArray(forKey: Self.islandHiddenTabsDefaultsKey) {
+            islandHiddenTabs = IslandTab.hidden(stored: stored)
+        } else {
+            islandHiddenTabs = IslandTab.hidden(
+                legacyStored: UserDefaults.standard.stringArray(forKey: Self.legacyIslandHiddenTabsDefaultsKey) ?? []
+            )
+        }
         // The notch first opens on the first tab in the user's order.
         islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(
@@ -1566,18 +1573,6 @@ final class AppModel {
         didSet {
             let delta = abs(measuredGadgetsContentHeight - oldValue)
             if delta >= 2, measuredGadgetsContentHeight > 0 {
-                DispatchQueue.main.async { [weak self] in
-                    self?.overlay.refreshOverlayPlacementIfVisible()
-                }
-            }
-        }
-    }
-
-    /// Measured by SwiftUI from the Reminders tab's natural content height.
-    var measuredRemindersContentHeight: CGFloat = 0 {
-        didSet {
-            let delta = abs(measuredRemindersContentHeight - oldValue)
-            if delta >= 2, measuredRemindersContentHeight > 0 {
                 DispatchQueue.main.async { [weak self] in
                     self?.overlay.refreshOverlayPlacementIfVisible()
                 }

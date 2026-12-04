@@ -33,7 +33,7 @@ struct NotchTabSettingsPage: View {
                 VitalsSettingsContent(model: model)
             case .gadgets:
                 GadgetsSettingsContent(feature: model.gadgets, lang: lang)
-            case .mirror, .myspace, .reminders,
+            case .mirror, .myspace,
                  .general, .setup, .appearance, .display, .sound:
                 EmptyView()
             }

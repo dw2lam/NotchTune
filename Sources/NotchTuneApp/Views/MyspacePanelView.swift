@@ -12,14 +12,6 @@ struct MyspaceContentHeightKey: PreferenceKey {
     }
 }
 
-struct RemindersContentHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct MyspaceListContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
 
@@ -86,6 +78,7 @@ private struct MyspacePreviewSelection: Identifiable {
 /// How a day's Myspace content is viewed: everything, or narrowed to a type.
 enum MyspaceViewFilter: String, CaseIterable, Identifiable {
     case all
+    case reminders
     case text
     case images
     case files
@@ -95,6 +88,7 @@ enum MyspaceViewFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: "All"
+        case .reminders: "Reminders"
         case .text: "Text"
         case .images: "Images"
         case .files: "Files"
@@ -104,6 +98,7 @@ enum MyspaceViewFilter: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .all: "square.grid.2x2"
+        case .reminders: "bell"
         case .text: "text.alignleft"
         case .images: "photo"
         case .files: "doc"
@@ -120,7 +115,25 @@ struct MyspacePanelView: View {
     @State private var composerMessage: String?
     @State private var previewSelection: MyspacePreviewSelection?
     @State private var viewFilter: MyspaceViewFilter = .all
+    /// The bell in the composer: the next save is a reminder, not a note.
+    @State private var isReminder = false
+    @State private var includesTime = false
+    @State private var reminderAt = Date.now.addingTimeInterval(60 * 60)
     @FocusState private var composerFocused: Bool
+
+    /// `filter` and `composesReminder` pick where it starts, for renders.
+    init(
+        store: MyspaceStore,
+        onFilesHeld: @escaping () -> Void,
+        filter: MyspaceViewFilter = .all,
+        composesReminder: Bool = false
+    ) {
+        self.store = store
+        self.onFilesHeld = onFilesHeld
+        _viewFilter = State(initialValue: filter)
+        _isReminder = State(initialValue: composesReminder)
+        _includesTime = State(initialValue: composesReminder)
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -128,9 +141,16 @@ struct MyspacePanelView: View {
                 inlinePreview(previewSelection)
                     .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             } else {
+                if showsNotificationsOffRow {
+                    notificationsOffRow
+                }
                 composer
                 filterBar
-                thoughtList(store.thoughts.filter { !$0.isReminder })
+                if viewFilter == .reminders {
+                    reminderList
+                } else {
+                    thoughtList(store.thoughts.filter { !$0.isReminder })
+                }
             }
             MyspaceUndoBar(store: store)
         }
@@ -152,9 +172,23 @@ struct MyspacePanelView: View {
                 isDropTargeted = targeted
             }
         }
+        // Live, not once: the switch is in System Settings, and the
+        // notifications row has to go away the moment it's flipped.
+        .task {
+            while !Task.isCancelled {
+                await store.refreshNotificationStatus()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         .transition(.opacity)
     }
 
+    /// Only when it matters: a reminder is counting on an alert, or one is
+    /// being given a time. Untimed reminders never notify anyway.
+    private var showsNotificationsOffRow: Bool {
+        store.hasRemindersThatCantAlert
+            || (isReminder && includesTime && store.notificationStatus == .off)
+    }
 
     private func inlinePreview(_ selection: MyspacePreviewSelection) -> some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -254,7 +288,7 @@ struct MyspacePanelView: View {
             // A vertical-axis TextField instead of TextEditor: the native
             // placeholder shares the text's exact origin (the TextEditor +
             // overlay approach drifted), and Return saves like Reminders.
-            TextField("Drop a thought here…", text: $draft, axis: .vertical)
+            TextField(isReminder ? "What should I remember?" : "Drop a thought here…", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(2...4)
                 .font(.system(size: 12.5))
@@ -277,8 +311,31 @@ struct MyspacePanelView: View {
             }
 
             HStack(spacing: 7) {
-                composerButton(systemName: "paperclip", help: "Attach files") {
-                    chooseAttachments()
+                if !isReminder {
+                    composerButton(systemName: "paperclip", help: "Attach files") {
+                        chooseAttachments()
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+
+                // Files stay notes: a reminder is a line of text.
+                composerButton(
+                    systemName: isReminder ? "bell.fill" : "bell",
+                    help: isReminder ? "Save as a note instead" : "Make it a reminder",
+                    isActive: isReminder
+                ) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isReminder.toggle()
+                        if !isReminder { includesTime = false }
+                    }
+                }
+                .disabled(!pendingAttachments.isEmpty)
+                .opacity(pendingAttachments.isEmpty ? 1 : 0.35)
+                .accessibilityLabel(isReminder ? "Save as a note" : "Make it a reminder")
+
+                if isReminder {
+                    reminderTimeControls
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
 
                 if let message = composerMessage ?? store.lastErrorMessage {
@@ -298,9 +355,9 @@ struct MyspacePanelView: View {
                         .background(.white, in: Circle())
                 }
                 .buttonStyle(NotchPlainButtonStyle(haptic: .confirm))
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
-                .opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty ? 0.35 : 1)
-                .accessibilityLabel("Save thought")
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.35)
+                .accessibilityLabel(isReminder ? "Add reminder" : "Save thought")
             }
         }
         .padding(10)
@@ -315,6 +372,81 @@ struct MyspacePanelView: View {
                         )
                 )
         )
+    }
+
+    private var canSave: Bool {
+        let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return isReminder ? hasText : hasText || !pendingAttachments.isEmpty
+    }
+
+    /// A reminder's optional time: off, it just waits in Up Next; on, it
+    /// alerts at the time picked.
+    private var reminderTimeControls: some View {
+        HStack(spacing: 7) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    includesTime.toggle()
+                }
+            } label: {
+                Label(
+                    includesTime ? "Timed" : "Add time",
+                    systemImage: includesTime ? "clock.fill" : "clock.badge.plus"
+                )
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(includesTime ? .white.opacity(0.8) : .white.opacity(0.48))
+                .padding(.horizontal, 8)
+                .frame(height: 23)
+                .background(.white.opacity(includesTime ? 0.11 : 0.055), in: Capsule())
+            }
+            .buttonStyle(NotchPlainButtonStyle(haptic: .switches))
+            .accessibilityLabel(includesTime ? "Remove reminder time" : "Add reminder time")
+
+            if includesTime {
+                DatePicker(
+                    "Reminder time",
+                    selection: $reminderAt,
+                    in: Date.now...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .colorScheme(.dark)
+                .font(.system(size: 10))
+                .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+        }
+    }
+
+    private var notificationsOffRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bell.slash.fill")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(IslandDesignPalette.Status.waitingAggregate.opacity(0.85))
+            Text("Notifications are off, so timed reminders won't alert you.")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.72))
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Button {
+                MyspaceReminderService.openSystemSettings()
+            } label: {
+                Text("Turn On")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(NotchPlainButtonStyle(haptic: .jump))
+            .help("Open Notifications in System Settings")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(.white.opacity(0.08), lineWidth: 0.5)
+        }
     }
 
     private func composerButton(
@@ -356,8 +488,8 @@ struct MyspacePanelView: View {
     }
 
     @ViewBuilder
-    /// Small filter chips: view a day's content as everything, just text,
-    /// just images, or just files.
+    /// Small filter chips: everything, just reminders (with what's done),
+    /// or a day's text, images or files.
     private var filterBar: some View {
         HStack(spacing: 5) {
             ForEach(MyspaceViewFilter.allCases) { filter in
@@ -368,6 +500,11 @@ struct MyspacePanelView: View {
                         Image(systemName: filter.icon)
                             .font(.system(size: 8.5, weight: .semibold))
                         Text(filter.title)
+                        if filter == .reminders, !store.activeReminders.isEmpty {
+                            Text("\(store.activeReminders.count)")
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.34))
+                        }
                     }
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.white.opacity(viewFilter == filter ? 0.86 : 0.4))
@@ -394,7 +531,7 @@ struct MyspacePanelView: View {
         }
         .filter { pair in
             switch viewFilter {
-            case .text: false
+            case .text, .reminders: false
             case .all: true
             case .images: Self.isImageAttachment(pair.attachment)
             case .files: !Self.isImageAttachment(pair.attachment)
@@ -415,17 +552,27 @@ struct MyspacePanelView: View {
 
     @ViewBuilder
     private func thoughtList(_ thoughts: [MyspaceThought]) -> some View {
-        if thoughts.isEmpty {
+        let upNext = viewFilter == .all ? store.activeReminders : []
+        if thoughts.isEmpty && upNext.isEmpty {
             emptyState(
                 icon: "tray",
                 title: "Your space is quiet",
-                detail: "Save a thought or drop in a file."
+                detail: "Save a thought, drop in a file, or tap the bell for a reminder."
             )
         } else {
-            MyspaceAutoHeightScrollView(maxHeight: 230) {
+            MyspaceAutoHeightScrollView(maxHeight: 250) {
                 // No pinned headers: a sticky header needs an opaque mask,
                 // which reads as a black band over Liquid Glass.
                 LazyVStack(spacing: 11) {
+                    if !upNext.isEmpty {
+                        SwiftUI.Section {
+                            VStack(spacing: 7) {
+                                ForEach(upNext) { reminderRow($0, isDone: false) }
+                            }
+                        } header: {
+                            sectionHeader("UP NEXT")
+                        }
+                    }
                     ForEach(MyspaceStore.groupThoughtsByDay(thoughts)) { group in
                         let media = stripAttachments(of: group)
                         let texts = textThoughts(of: group)
@@ -490,9 +637,50 @@ struct MyspacePanelView: View {
         .frame(height: 118)
     }
 
+    /// Reminders on their own: what's coming up, then what's done.
+    @ViewBuilder
+    private var reminderList: some View {
+        let active = store.activeReminders
+        let done = store.archivedReminders
+        if active.isEmpty && done.isEmpty {
+            emptyState(
+                icon: "bell",
+                title: "No reminders",
+                detail: "Tap the bell to make a thought a reminder. Give it a time and it alerts you."
+            )
+        } else {
+            MyspaceAutoHeightScrollView(maxHeight: 250) {
+                LazyVStack(spacing: 11) {
+                    if !active.isEmpty {
+                        SwiftUI.Section {
+                            VStack(spacing: 7) {
+                                ForEach(active) { reminderRow($0, isDone: false) }
+                            }
+                        } header: {
+                            sectionHeader("UP NEXT")
+                        }
+                    }
+                    if !done.isEmpty {
+                        SwiftUI.Section {
+                            VStack(spacing: 7) {
+                                ForEach(done) { reminderRow($0, isDone: true) }
+                            }
+                        } header: {
+                            sectionHeader("DONE")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func dayHeader(_ date: Date) -> some View {
+        sectionHeader(dayTitle(date))
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
         HStack(spacing: 7) {
-            Text(dayTitle(date))
+            Text(title)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .tracking(0.8)
                 .foregroundStyle(.white.opacity(0.46))
@@ -600,6 +788,92 @@ struct MyspacePanelView: View {
         }
     }
 
+    private func reminderRow(_ reminder: MyspaceThought, isDone: Bool) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    store.toggleReminderCompleted(id: reminder.id)
+                }
+            } label: {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(
+                        isDone
+                            ? IslandDesignPalette.Status.completed.opacity(0.8)
+                            : .white.opacity(0.45)
+                    )
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(NotchPlainButtonStyle(haptic: .confirm))
+            .accessibilityLabel(isDone ? "Mark as not done" : "Complete reminder")
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(reminder.text)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(isDone ? 0.58 : 0.86))
+                    .strikethrough(isDone, color: .white.opacity(0.28))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                // Untimed reminders just wait in Up Next: no line to read.
+                if let reminderAt = reminder.reminderAt {
+                    let isOverdue = !isDone && reminderAt < .now
+                    Label(Self.reminderTime(reminderAt), systemImage: "clock.fill")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(
+                            isOverdue
+                                ? IslandDesignPalette.Status.waitingForApproval.opacity(0.9)
+                                : .white.opacity(0.36)
+                        )
+                }
+            }
+
+            HStack(spacing: 8) {
+                CopyTextButton(text: reminder.text, accessibilityLabel: "Copy reminder")
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        store.deleteThought(id: reminder.id)
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.white.opacity(0.25))
+                }
+                .buttonStyle(NotchPlainButtonStyle(haptic: .decline))
+                .accessibilityLabel("Delete reminder")
+            }
+        }
+        .padding(9)
+        .background(.white.opacity(0.024), in: RoundedRectangle(cornerRadius: 10))
+        .contextMenu {
+            Button("Copy") {
+                MyspaceClipboard.copy(reminder.text)
+            }
+            Button("Delete", role: .destructive) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    store.deleteThought(id: reminder.id)
+                }
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(.white.opacity(0.065), lineWidth: 0.5)
+        }
+    }
+
+    /// "Today, 2:53 PM", "Tomorrow, 9:30 AM", "Fri, Dec 12, 9:30 AM".
+    static func reminderTime(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return "Today, \(time)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow, \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) { return "Yesterday, \(time)" }
+        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+    }
+
     private func emptyState(icon: String, title: String, detail: String) -> some View {
         VStack(spacing: 6) {
             Spacer(minLength: 12)
@@ -650,15 +924,30 @@ struct MyspacePanelView: View {
     }
 
     private func saveThought() {
+        guard canSave else { return }
         do {
-            try store.addThought(
-                text: draft,
-                attachmentURLs: pendingAttachments,
-                reminderAt: nil
-            )
+            if isReminder {
+                try store.addThought(
+                    text: draft,
+                    reminderAt: includesTime ? reminderAt : nil,
+                    isReminder: true
+                )
+                composerMessage = "Reminder added"
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isReminder = false
+                    includesTime = false
+                }
+                reminderAt = .now.addingTimeInterval(60 * 60)
+            } else {
+                try store.addThought(
+                    text: draft,
+                    attachmentURLs: pendingAttachments,
+                    reminderAt: nil
+                )
+                composerMessage = "Saved"
+            }
             draft = ""
             pendingAttachments = []
-            composerMessage = "Saved"
             composerFocused = false
         } catch {
             composerMessage = error.localizedDescription
@@ -678,367 +967,6 @@ struct MyspacePanelView: View {
         if type.conforms(to: .movie) { return "film" }
         if type.conforms(to: .pdf) { return "doc.richtext" }
         return "doc"
-    }
-}
-
-private enum ReminderSection: String, CaseIterable, Identifiable {
-    case active
-    case archive
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .active: "Active"
-        case .archive: "Archive"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .active: "bell"
-        case .archive: "archivebox"
-        }
-    }
-}
-
-struct RemindersPanelView: View {
-    let store: MyspaceStore
-
-    @State private var selectedSection: ReminderSection = .active
-    @State private var draft = ""
-    @State private var includesTime = false
-    @State private var reminderAt = Date.now.addingTimeInterval(60 * 60)
-    @State private var message: String?
-    @FocusState private var draftFocused: Bool
-
-    var body: some View {
-        VStack(spacing: 10) {
-            reminderSectionPicker
-            if selectedSection == .active {
-                if store.hasRemindersThatCantAlert || (includesTime && store.notificationStatus == .off) {
-                    notificationsOffRow
-                }
-                reminderComposer
-            }
-            reminderList
-            MyspaceUndoBar(store: store)
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(
-                    key: RemindersContentHeightKey.self,
-                    value: geometry.size.height
-                )
-            }
-        }
-        // Live, not once: the switch is in System Settings, and this row has
-        // to go away the moment it's flipped.
-        .task {
-            while !Task.isCancelled {
-                await store.refreshNotificationStatus()
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-        .transition(.opacity)
-    }
-
-    /// Only shown when it matters: a reminder is counting on an alert, or
-    /// one is being given a time. Untimed reminders never notify anyway.
-    private var notificationsOffRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bell.slash.fill")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(IslandDesignPalette.Status.waitingAggregate.opacity(0.85))
-            Text("Notifications are off, so timed reminders won't alert you.")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.72))
-                .lineLimit(2)
-            Spacer(minLength: 4)
-            Button {
-                MyspaceReminderService.openSystemSettings()
-            } label: {
-                Text("Turn On")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .padding(.horizontal, 9)
-                    .frame(height: 24)
-                    .background(.white.opacity(0.12), in: Capsule())
-            }
-            .buttonStyle(NotchPlainButtonStyle(haptic: .jump))
-            .help("Open Notifications in System Settings")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 0.5)
-        }
-    }
-
-    private var reminderSectionPicker: some View {
-        HStack(spacing: 4) {
-            ForEach(ReminderSection.allCases) { section in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        selectedSection = section
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: section.systemImage)
-                        Text(section.label)
-                        Text("\(reminderCount(for: section))")
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.34))
-                    }
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(
-                        selectedSection == section ? .white.opacity(0.86) : .white.opacity(0.44)
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .background(
-                        selectedSection == section ? .white.opacity(0.1) : .clear,
-                        in: Capsule()
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(NotchPlainButtonStyle(haptic: .tabs))
-                .accessibilityLabel("\(section.label) reminders")
-            }
-        }
-        .padding(3)
-        .background(.white.opacity(0.035), in: Capsule())
-        .overlay {
-            Capsule()
-                .stroke(.white.opacity(0.07), lineWidth: 0.5)
-        }
-    }
-
-    private var reminderComposer: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            TextField("What should I remember?", text: $draft)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-                .focused($draftFocused)
-                .onSubmit(saveReminder)
-
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        includesTime.toggle()
-                    }
-                } label: {
-                    Label(
-                        includesTime ? "Timed" : "Add time",
-                        systemImage: includesTime ? "clock.fill" : "clock.badge.plus"
-                    )
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(includesTime ? .white.opacity(0.8) : .white.opacity(0.48))
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(.white.opacity(includesTime ? 0.11 : 0.055), in: Capsule())
-                }
-                .buttonStyle(NotchPlainButtonStyle(haptic: .switches))
-                .accessibilityLabel(includesTime ? "Remove reminder time" : "Add reminder time")
-
-                if includesTime {
-                    DatePicker(
-                        "Reminder time",
-                        selection: $reminderAt,
-                        in: Date.now...,
-                        displayedComponents: [.date, .hourAndMinute]
-                    )
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .colorScheme(.dark)
-                    .font(.system(size: 10))
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
-                }
-
-                if let message {
-                    Text(message)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.42))
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                Button(action: saveReminder) {
-                    Label("Add", systemImage: "bell.badge.fill")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(.white, in: Capsule())
-                }
-                .buttonStyle(NotchPlainButtonStyle(haptic: .confirm))
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(
-                    draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 1
-                )
-            }
-        }
-        .padding(10)
-        .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 0.5)
-        }
-    }
-
-    @ViewBuilder
-    private var reminderList: some View {
-        let reminders = selectedSection == .active
-            ? store.activeReminders
-            : store.archivedReminders
-
-        if reminders.isEmpty {
-            VStack(spacing: 6) {
-                Spacer(minLength: 12)
-                Image(systemName: selectedSection == .active ? "bell.slash" : "archivebox")
-                    .font(.system(size: 20, weight: .light))
-                    .foregroundStyle(.white.opacity(0.24))
-                Text(selectedSection == .active ? "No active reminders" : "Archive is empty")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.56))
-                Text(
-                    selectedSection == .active
-                        ? "Keep a reminder here, or add a time when it should notify you."
-                        : "Completed reminders will live here."
-                )
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.3))
-                    .multilineTextAlignment(.center)
-                Spacer(minLength: 12)
-            }
-            .frame(maxWidth: .infinity, minHeight: 94)
-        } else {
-            MyspaceAutoHeightScrollView(maxHeight: 240) {
-                VStack(spacing: 7) {
-                    ForEach(reminders) { reminder in
-                        reminderRow(reminder, isArchived: selectedSection == .archive)
-                    }
-                }
-            }
-        }
-    }
-
-    private func reminderRow(_ reminder: MyspaceThought, isArchived: Bool) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    store.toggleReminderCompleted(id: reminder.id)
-                }
-            } label: {
-                Image(systemName: isArchived ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(
-                        isArchived
-                            ? IslandDesignPalette.Status.completed.opacity(0.8)
-                            : .white.opacity(0.45)
-                    )
-                    .frame(width: 24, height: 24)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(NotchPlainButtonStyle(haptic: .confirm))
-            .accessibilityLabel(isArchived ? "Restore reminder" : "Complete reminder")
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(reminder.text)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(isArchived ? 0.58 : 0.86))
-                    .strikethrough(isArchived, color: .white.opacity(0.28))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 6) {
-                    if let reminderAt = reminder.reminderAt {
-                        Label {
-                            Text(
-                                reminderAt,
-                                format: .dateTime.month(.abbreviated).day().hour().minute()
-                            )
-                        } icon: {
-                            Image(systemName: "clock.fill")
-                        }
-                    } else {
-                        Label("No time", systemImage: "infinity")
-                    }
-
-                    Text("·")
-
-                    Text(reminder.createdAt, format: .dateTime.hour().minute().second())
-                        .monospacedDigit()
-                }
-                .font(.system(size: 8.5))
-                .foregroundStyle(.white.opacity(0.3))
-            }
-
-            HStack(spacing: 8) {
-                CopyTextButton(text: reminder.text, accessibilityLabel: "Copy reminder")
-
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        store.deleteThought(id: reminder.id)
-                    }
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.25))
-                }
-                .buttonStyle(NotchPlainButtonStyle(haptic: .decline))
-                .accessibilityLabel("Delete reminder")
-            }
-        }
-        .padding(9)
-        .background(.white.opacity(0.024), in: RoundedRectangle(cornerRadius: 10))
-        .contextMenu {
-            Button("Copy") {
-                MyspaceClipboard.copy(reminder.text)
-            }
-            Button("Delete", role: .destructive) {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    store.deleteThought(id: reminder.id)
-                }
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(.white.opacity(0.065), lineWidth: 0.5)
-        }
-    }
-
-    private func reminderCount(for section: ReminderSection) -> Int {
-        switch section {
-        case .active: store.activeReminders.count
-        case .archive: store.archivedReminders.count
-        }
-    }
-
-    private func saveReminder() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-
-        do {
-            try store.addThought(
-                text: text,
-                reminderAt: includesTime ? reminderAt : nil,
-                isReminder: true
-            )
-            draft = ""
-            includesTime = false
-            reminderAt = .now.addingTimeInterval(60 * 60)
-            message = "Added"
-            draftFocused = false
-        } catch {
-            message = error.localizedDescription
-        }
     }
 }
 

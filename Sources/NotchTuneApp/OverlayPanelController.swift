@@ -1684,14 +1684,6 @@ final class OverlayPanelController {
             return 360
         }
 
-        if model.islandActiveTab == .reminders {
-            let tabBarHeight: CGFloat = 36
-            if model.measuredRemindersContentHeight > 0 {
-                return min(520, model.measuredRemindersContentHeight + tabBarHeight + 8)
-            }
-            return 230
-        }
-
         let now = Date.now
         let visibleSessions = model.islandListSessions
 
