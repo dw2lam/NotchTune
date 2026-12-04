@@ -442,7 +442,7 @@
 
 /* General: the app, its updates and credits (About and Updates, merged in) */
 "settings.about.origin" = "Originally Open Island";
-"settings.about.credits" = "Made by [David](https://github.com/dw2lam) · forked from [Open Vibe Island](https://github.com/Octane0411/open-vibe-island) · music foundation from [Tuneful](https://github.com/martinfekete10/Tuneful)";
+"settings.about.credits" = "Made by [David](https://github.com/dw2lam) · forked from [Open Vibe Island](https://github.com/Octane0411/open-vibe-island) · music foundation from [Tuneful](https://github.com/martinfekete10/Tuneful) · better mic audio from [Airband](https://tangled.org/kaeden.codes/airband)";
 "settings.about.source" = "Source on GitHub";
 "settings.updates.install" = "Update to %@";
 "settings.updates.restart" = "Restart to Update";

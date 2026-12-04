@@ -124,6 +124,7 @@ NotchTune builds on work from:
 
 - [Tuneful](https://github.com/martinfekete10/Tuneful), originally developed by [Martin Fekete](https://github.com/martinfekete10), for native macOS playback controls and interface ideas.
 - [Octane0411](https://github.com/Octane0411), for the dynamic notch integration and terminal-native AI tracking foundations that helped shape NotchTune.
+- [Airband](https://tangled.org/kaeden.codes/airband) by [Kaeden Murphy](https://tangled.org/kaeden.codes), for keeping AirPods in High Stereo while the mic is in use and Instant Mic, in the Gadgets tab (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## What's Next
 
