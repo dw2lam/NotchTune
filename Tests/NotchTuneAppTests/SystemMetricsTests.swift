@@ -180,6 +180,7 @@ struct SystemMetricsFormatTests {
 final class FakeSystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
     private let lock = NSLock()
     private var _vitalsReads = 0
+    private var _calls: [String] = []
     private var tick = 0.0
     var network = NetworkDetails(
         interfaceName: "en0", kind: .wifi, ipv4: "192.168.2.21", ipv6: nil,
@@ -187,33 +188,59 @@ final class FakeSystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
     )
 
     var vitalsReads: Int { lock.withLock { _vitalsReads } }
+    /// Every read so far, by name ("vitals", "thermal", "network",
+    /// "volumes", "battery"), with what it was asked for.
+    var calls: [String] { lock.withLock { _calls } }
+    private(set) var lastDemand: SystemMetricsDemand? {
+        get { lock.withLock { _lastDemand } }
+        set { lock.withLock { _lastDemand = newValue } }
+    }
+    private var _lastDemand: SystemMetricsDemand?
+
+    private func record(_ call: String, _ demand: SystemMetricsDemand? = nil) {
+        lock.withLock {
+            _calls.append(call)
+            if let demand { _lastDemand = demand }
+        }
+    }
 
     func setNetwork(_ details: NetworkDetails) { lock.withLock { network = details } }
 
-    func readVitals() -> VitalsSample {
-        lock.withLock {
+    func readVitals(_ demand: SystemMetricsDemand) -> VitalsSample {
+        record("vitals", demand)
+        return lock.withLock {
             _vitalsReads += 1
             tick += 1
             let ticks = UInt64(tick * 100)
             return VitalsSample(
-                cpu: CPUTicks(user: ticks / 2, system: 0, idle: ticks / 2, nice: 0),
-                memory: MemoryReading(totalBytes: 100, usedBytes: 40, pressure: .normal),
-                network: NetworkCounters(bytesIn: ticks * 10, bytesOut: ticks),
-                takenAt: tick
+                cpu: demand.contains(.cpu) ? CPUTicks(user: ticks / 2, system: 0, idle: ticks / 2, nice: 0) : nil,
+                memory: demand.contains(.memory) ? MemoryReading(totalBytes: 100, usedBytes: 40, pressure: .normal) : nil,
+                network: demand.contains(.traffic) ? NetworkCounters(bytesIn: ticks * 10, bytesOut: ticks) : nil,
+                takenAt: tick,
+                gpu: demand.contains(.gpu) ? GPUReading(utilization: 0.2) : nil
             )
         }
     }
 
-    func readThermal() -> ThermalReading {
-        ThermalReading(cpuCelsius: 50, sensorNames: ["PMU tdie1"], fans: [], thermalState: .nominal)
+    func readThermal(_ demand: SystemMetricsDemand) -> ThermalReading {
+        record("thermal", demand)
+        return ThermalReading(cpuCelsius: 50, sensorNames: ["PMU tdie1"], fans: [], thermalState: .nominal)
     }
 
     func readVolumes() -> [VolumeReading] {
-        [VolumeReading(name: "Macintosh HD", path: "/", totalBytes: 1_000, availableBytes: 400, isStartupDisk: true)]
+        record("volumes")
+        return [VolumeReading(name: "Macintosh HD", path: "/", totalBytes: 1_000, availableBytes: 400, isStartupDisk: true)]
     }
 
-    func readBattery() -> BatteryReading? { nil }
-    func readNetworkDetails() -> NetworkDetails { lock.withLock { network } }
+    func readBattery() -> BatteryReading? {
+        record("battery")
+        return nil
+    }
+
+    func readNetworkDetails(_ demand: SystemMetricsDemand) -> NetworkDetails {
+        record("network", demand)
+        return lock.withLock { network }
+    }
     func readBootTime() -> Date? { Date(timeIntervalSince1970: 1_000) }
 }
 

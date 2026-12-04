@@ -6,7 +6,8 @@ import Foundation
 ///
 /// Cadence, in ticks of `interval` (1 s): vitals every tick, temperature and
 /// fans every 2, network details every 5 (a cheap read, published only when
-/// something changed), storage and battery every 30.
+/// something changed), storage and battery every 30. Only what `demand`
+/// asks for is read: the tab sets it from the widgets it shows.
 @MainActor
 @Observable
 final class SystemMetricsSampler {
@@ -33,6 +34,18 @@ final class SystemMetricsSampler {
     private(set) var bootTime: Date?
     private(set) var isRunning = false
 
+    /// What the shown widgets need (`VitalsLayout.demand`); parts left out
+    /// are never read. A part asked for again is read on the next round
+    /// instead of waiting for its slot in the cadence, and a part dropped
+    /// forgets its figures, so its graph doesn't join across the gap.
+    var demand: SystemMetricsDemand = .all {
+        didSet {
+            guard demand != oldValue else { return }
+            freshlyDemanded.formUnion(demand.subtracting(oldValue))
+            forget(oldValue.subtracting(demand))
+        }
+    }
+
     let publicIP: PublicIPLookup
     /// The Vitals tiles' detail faces (top processes, battery details).
     let vitalsDetail = TopProcessesMonitor()
@@ -43,6 +56,7 @@ final class SystemMetricsSampler {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var previousVitals: VitalsSample?
     @ObservationIgnored private var lastSampleAt: TimeInterval?
+    @ObservationIgnored private var freshlyDemanded: SystemMetricsDemand = []
 
     init(
         reader: any SystemMetricsReading = SystemMetricsReader(),
@@ -94,30 +108,67 @@ final class SystemMetricsSampler {
     /// One round of the cadence above. Internal so tests can drive it.
     func sample(tick: Int) async {
         let reader = reader
-        let vitals = await Self.offMain { reader.readVitals() }
-        guard isCurrent else { return }
-        apply(vitals)
+        let demand = demand
+        let fresh = freshlyDemanded
+        freshlyDemanded = []
+        func due(_ part: SystemMetricsDemand, every ticks: Int) -> Bool {
+            !demand.isDisjoint(with: part) && (tick % ticks == 0 || !fresh.isDisjoint(with: part))
+        }
 
-        if tick % 2 == 0 {
-            let thermal = await Self.offMain { reader.readThermal() }
+        if due(.vitals, every: 1) {
+            let vitals = await Self.offMain { reader.readVitals(demand) }
+            guard isCurrent else { return }
+            apply(vitals)
+        }
+        if due(.thermal, every: 2) {
+            let thermal = await Self.offMain { reader.readThermal(demand) }
             guard isCurrent else { return }
             self.thermal = thermal
         }
-        if tick % 5 == 0 {
-            let details = await Self.offMain { reader.readNetworkDetails() }
+        if due(.networkDetails, every: 5) {
+            let details = await Self.offMain { reader.readNetworkDetails(demand) }
             guard isCurrent else { return }
             applyNetwork(details)
         }
-        if tick % 30 == 0 {
+        if due(.volumes, every: 30) {
             let volumes = await Self.offMain { reader.readVolumes() }
-            let battery = await Self.offMain { reader.readBattery() }
             guard isCurrent else { return }
             if volumes != self.volumes { self.volumes = volumes }
+        }
+        if due(.battery, every: 30) {
+            let battery = await Self.offMain { reader.readBattery() }
+            guard isCurrent else { return }
             if battery != self.battery { self.battery = battery }
+        }
+        if tick % 30 == 0 {
             hasReadSlowMetrics = true
         }
         if bootTime == nil {
             bootTime = await Self.offMain { reader.readBootTime() }
+        }
+    }
+
+    /// Drops the figures of parts no longer shown.
+    private func forget(_ parts: SystemMetricsDemand) {
+        if parts.contains(.cpu) {
+            cpuLoad = nil
+            cpuHistory = []
+        }
+        if parts.contains(.gpu) {
+            gpu = nil
+            gpuHistory = []
+        }
+        if parts.contains(.memory) {
+            memory = nil
+        }
+        if parts.contains(.traffic) {
+            networkRates = nil
+            downloadHistory = []
+            uploadHistory = []
+        }
+        // Rates need two readings close together on both sides.
+        if !parts.isDisjoint(with: [.cpu, .traffic]) {
+            previousVitals = nil
         }
     }
 
