@@ -436,6 +436,15 @@
 "settings.general.updates" = "Updates";
 "settings.general.autoDownloadUpdates" = "Download updates automatically";
 "settings.general.autoDownloadUpdates.note" = "Updates arrive in the background. One left waiting for a day installs itself while you're away, as long as no agent needs you. Off, NotchTune only tells you here when one is out.";
+
+/* What's New */
+"settings.general.whatsNew" = "What's New";
+"settings.general.whatsNew.help" = "Walk through what's new in this version, right in the notch.";
+"settings.general.whatsNew.footer" = "After each update, the notch shows what's new once. Replay any release here.";
+"settings.general.whatsNew.version" = "Version %@";
+"settings.general.whatsNew.current" = "This version";
+"settings.general.whatsNew.showInNotch" = "Show in Notch";
+
 "update.restart.confirm.title" = "Agents are waiting for you";
 "update.restart.confirm.message" = "Restarting clears their prompts from the notch, and they'll ask in their own windows instead.";
 "update.restart.confirm.action" = "Restart Anyway";

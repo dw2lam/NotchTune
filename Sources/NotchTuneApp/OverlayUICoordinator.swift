@@ -347,6 +347,7 @@ final class OverlayUICoordinator {
             self.leaveMirrorOnClose()
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
+            self.deliverWhatsNew()
         }
     }
 
@@ -404,6 +405,11 @@ final class OverlayUICoordinator {
         let wasOpened = notchStatus == .opened
         let previousSurfaceSessionID = islandSurface.sessionID
         let leavesNoticeSurface = islandSurface == .notice && surface != .notice
+        // An agent's card took the notch from What's New: it comes back,
+        // on the same card, once the notch is free again.
+        if wasOpened, islandSurface == .whatsNew, surface.sessionID != nil {
+            appModel?.whatsNew.requeue()
+        }
         updateCloseMorph(wasOpened: wasOpened, status: status)
         islandSurface = surface
         notchOpenReason = reason
@@ -586,6 +592,7 @@ final class OverlayUICoordinator {
             appModel.isOverlayDisplayFullscreen = fullscreen
             reconcileOverlayVisibility()
             deliverNotice()
+            deliverWhatsNew()
         }
         // Runs on every desktop switch and its deferred re-checks.
         overlayPanelController.keepPanelOffDesktops()
@@ -717,6 +724,12 @@ final class OverlayUICoordinator {
         }
 
         guard notchStatus == .opened else {
+            return false
+        }
+
+        // What's New is read at the user's pace: only its close button, Done
+        // or a click elsewhere puts it away.
+        if islandSurface == .whatsNew {
             return false
         }
 
@@ -860,6 +873,33 @@ final class OverlayUICoordinator {
             // click would be its own annoyance.
             notchOpen(reason: .notification, surface: .notice)
         }
+    }
+
+    // MARK: - What's New
+
+    /// Puts a queued What's New walkthrough in the notch if it is free (see
+    /// `WhatsNewDelivery`). Runs again whenever that can have changed: a
+    /// close settling, leaving full screen. Opens passively, like an agent
+    /// notification: the user's app keeps the keyboard until the pointer
+    /// is on the notch.
+    func deliverWhatsNew() {
+        guard let appModel, appModel.whatsNew.isPending else { return }
+        let fromLaunch = appModel.whatsNew.isFromLaunch
+        guard WhatsNewDelivery.canPresent(
+            status: notchStatus,
+            surface: islandSurface,
+            isClosing: closingPresentation != nil,
+            isFullscreen: appModel.isOverlayDisplayFullscreen,
+            hasNotice: appModel.notice != nil,
+            attentionCount: appModel.liveAttentionCount,
+            isTourActive: appModel.tour.isActive,
+            isReplay: !fromLaunch
+        ) else { return }
+        if fromLaunch, let version = appModel.whatsNew.entry?.version {
+            appModel.whatsNewStore.markSeen(version)
+        }
+        appModel.whatsNew.didPresent()
+        notchOpen(reason: .notification, surface: .whatsNew)
     }
 
     /// Closes the toast before the notice goes, so it stays on the panel

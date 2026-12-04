@@ -183,6 +183,17 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            // `NOTCHTUNE_HARNESS_WHATS_NEW=1|<version>`: the What's New
+            // walkthrough in the notch, as after an update, without one
+            // (`NOTCHTUNE_HARNESS_WHATS_NEW_PAGE=<n>` opens it on that card).
+            // Pair it with a scenario (e.g. `closed`) to keep it off screen.
+            if let raw = env["NOTCHTUNE_HARNESS_WHATS_NEW"] {
+                let page = env["NOTCHTUNE_HARNESS_WHATS_NEW_PAGE"].flatMap(Int.init) ?? 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [model] in
+                    model.presentWhatsNewForHarness(version: raw == "1" ? nil : raw, page: page)
+                }
+            }
+
             // Hide all windows on launch — settings opens on demand only.
             // Harness scenarios keep the overlay panel they just presented,
             // otherwise the capture finds no visible window to snapshot.

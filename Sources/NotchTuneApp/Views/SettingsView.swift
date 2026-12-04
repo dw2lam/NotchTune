@@ -412,6 +412,15 @@ struct GeneralSettingsPane: View {
                 )
             }
 
+            WhatsNewSettingsCard(
+                currentVersion: model.currentWhatsNewEntry?.version,
+                lang: lang,
+                canShowInNotch: !model.isOverlayDisplayFullscreen
+            ) { entry in
+                model.replayWhatsNew(entry)
+            }
+            .id(SettingsAnchor.whatsNew)
+
             SettingsCard(title: lang.t("settings.general.gettingStarted")) {
                 SettingsRow(
                     lang.t("settings.general.setupAssistant"),

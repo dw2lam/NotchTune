@@ -396,8 +396,13 @@ final class OverlayPanelController {
         guard let panel,
               event.window === panel,
               panel.isKeyWindow,
-              let model,
-              let card = model.keyboardNotificationCard else {
+              let model else {
+            return false
+        }
+        if model.notchStatus == .opened, model.islandSurface == .whatsNew {
+            return consumeWhatsNewKey(event, model: model)
+        }
+        guard let card = model.keyboardNotificationCard else {
             return false
         }
 
@@ -423,6 +428,20 @@ final class OverlayPanelController {
 
         if command == .openReply {
             focusFirstTextFieldSoon()
+        }
+        return true
+    }
+
+    /// What's New, once the pointer or a click has made the notch key:
+    /// ← / → between cards, Return for Next / Done, Esc to close.
+    private func consumeWhatsNewKey(_ event: NSEvent, model: AppModel) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        switch WhatsNewKey(keyCode: event.keyCode) {
+        case .back?: model.whatsNew.back()
+        case .next?: model.whatsNew.next()
+        case .advance?: model.advanceWhatsNew()
+        case .close?: model.closeWhatsNew()
+        case nil: return false
         }
         return true
     }
@@ -1409,7 +1428,9 @@ final class OverlayPanelController {
             )
         }
 
-        let isNotification = isNotificationMode(model)
+        // What's New keeps the toast width whether it opened by itself or
+        // a click inside made it the user's.
+        let isNotification = isNotificationMode(model) || model.islandSurface == .whatsNew
         let panelWidth = isNotification
             ? notificationPanelWidth(for: screen)
             : openedPanelWidth(for: screen)
@@ -1505,6 +1526,9 @@ final class OverlayPanelController {
     private func openedContentHeight(for model: AppModel, on screen: NSScreen) -> CGFloat {
         if model.islandSurface == .notice {
             return NoticeBanner.height + Self.noticeToastBottomInset
+        }
+        if model.islandSurface == .whatsNew {
+            return WhatsNewCardView.height + WhatsNewCardView.bottomInset
         }
         let banner = model.notice == nil || isNotificationMode(model) || model.notchOpenReason == .drag
             ? 0
