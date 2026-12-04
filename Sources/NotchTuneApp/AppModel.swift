@@ -105,6 +105,8 @@ final class AppModel {
     let playerManager = MusicPlayerManager()
     let myspaceStore = MyspaceStore.forLaunch()
     let mirror = MirrorCamera()
+    /// The System tab's live metrics; samples only while that tab is open.
+    let systemMetrics = SystemMetricsSampler()
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -1518,6 +1520,18 @@ final class AppModel {
         didSet {
             let delta = abs(measuredMyspaceContentHeight - oldValue)
             if delta >= 2, measuredMyspaceContentHeight > 0 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.overlay.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Measured by SwiftUI from the System tab's natural content height.
+    var measuredSystemContentHeight: CGFloat = 0 {
+        didSet {
+            let delta = abs(measuredSystemContentHeight - oldValue)
+            if delta >= 2, measuredSystemContentHeight > 0 {
                 DispatchQueue.main.async { [weak self] in
                     self?.overlay.refreshOverlayPlacementIfVisible()
                 }

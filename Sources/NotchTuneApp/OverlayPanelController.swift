@@ -1582,6 +1582,16 @@ final class OverlayPanelController {
             return 250
         }
 
+        if model.islandActiveTab == .system {
+            let tabBarHeight: CGFloat = 36
+            if model.measuredSystemContentHeight > 0 {
+                return min(520, model.measuredSystemContentHeight + tabBarHeight + 8)
+            }
+            // First open, before SwiftUI has measured it: the usual layout
+            // (four vitals tiles, two fans, one or two disks).
+            return 440
+        }
+
         if model.islandActiveTab == .reminders {
             let tabBarHeight: CGFloat = 36
             if model.measuredRemindersContentHeight > 0 {

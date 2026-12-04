@@ -2,6 +2,21 @@ import SwiftUI
 import NotchTuneCore
 
 enum IslandDesignPalette {
+    /// Green / orange / red for anything that fills up: agent usage windows
+    /// in the header, CPU, memory and disks on the System tab.
+    enum Usage {
+        static func tint(for percentage: Double) -> Color {
+            switch percentage {
+            case 90...:
+                .red.opacity(0.95)
+            case 70..<90:
+                .orange.opacity(0.95)
+            default:
+                .green.opacity(0.95)
+            }
+        }
+    }
+
     enum Status {
         static let waitingAggregate = Color(red: 231.0 / 255.0, green: 167.0 / 255.0, blue: 98.0 / 255.0)
         static let waitingForApproval = Color(red: 244.0 / 255.0, green: 164.0 / 255.0, blue: 164.0 / 255.0)

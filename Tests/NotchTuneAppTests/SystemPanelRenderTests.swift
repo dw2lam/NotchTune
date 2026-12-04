@@ -1,0 +1,112 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import NotchTuneApp
+
+/// Renders the System tab offscreen with fixed sample data at the opened
+/// notch's width, and checks it fits under the panel's height cap. Set
+/// `NOTCHTUNE_SYSTEM_RENDER_DIR` to also write the PNGs for a look.
+@MainActor
+struct SystemPanelRenderTests {
+    /// The opened panel's cap, less the tab bar and margin the controller
+    /// adds around the measured content.
+    private static let contentBudget: CGFloat = 520 - 36 - 8
+
+    @Test
+    func aLaptopWithFansFitsThePanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let height = try render(sampler, name: "system-panel-laptop")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func aFanlessDesktopWithManyDisksFitsThePanel() async throws {
+        // No battery (uptime tile), no fans, unreadable temperature, more
+        // volumes than are listed, and a public IP on show.
+        let lookup = PublicIPLookup(fetch: { "203.0.113.7" })
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false, publicIP: lookup)
+        lookup.show()
+        for _ in 0..<100 where lookup.state == .loading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(lookup.state == .shown("203.0.113.7"))
+        let height = try render(sampler, name: "system-panel-desktop")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func anOfflineMacFitsThePanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 1, offline: true)
+        let height = try render(sampler, name: "system-panel-offline")
+        #expect(height <= Self.contentBudget)
+    }
+
+    private func render(_ sampler: SystemMetricsSampler, name: String) throws -> CGFloat {
+        let width = OverlayPanelController.preferredNotchOpenedPanelWidth
+        let view = SystemPanelView(sampler: sampler, isLive: false)
+            .frame(width: width)
+            .padding(.top, 10)
+            .background(Color(red: 0.035, green: 0.035, blue: 0.04))
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        if let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_SYSTEM_RENDER_DIR"],
+           let tiff = image.tiffRepresentation,
+           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+        }
+        // Less the 10pt top padding added above for the picture.
+        return image.size.height - 10
+    }
+
+    private static func sampler(
+        battery: Bool,
+        fans: Int,
+        volumes: Int,
+        offline: Bool,
+        temperature: Bool = true,
+        publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) })
+    ) -> SystemMetricsSampler {
+        let sampler = SystemMetricsSampler(reader: FakeSystemMetricsReader(), publicIP: publicIP)
+        let cpu = (0..<60).map { 0.18 + 0.12 * sin(Double($0) / 5) + ($0 % 7 == 0 ? 0.2 : 0) }
+        let down = (0..<60).map { 400_000 + 300_000 * sin(Double($0) / 4) + ($0 > 50 ? 900_000 : 0) }
+        let up = (0..<60).map { 60_000 + 40_000 * cos(Double($0) / 3) }
+        let gb: Int64 = 1_000_000_000
+        let allVolumes = [
+            VolumeReading(name: "Macintosh HD", path: "/", totalBytes: 995 * gb, availableBytes: 415 * gb, isStartupDisk: true),
+            VolumeReading(name: "512", path: "/Volumes/512", totalBytes: 500 * gb, availableBytes: 100 * gb, isStartupDisk: false),
+            VolumeReading(name: "Backup", path: "/Volumes/Backup", totalBytes: 4_000 * gb, availableBytes: 200 * gb, isStartupDisk: false),
+            VolumeReading(name: "Photos Library Archive 2024", path: "/Volumes/P", totalBytes: 2_000 * gb, availableBytes: 1_500 * gb, isStartupDisk: false),
+            VolumeReading(name: "Installer", path: "/Volumes/I", totalBytes: 1 * gb, availableBytes: 0, isStartupDisk: false),
+        ]
+        sampler.load(
+            cpuLoad: cpu.last,
+            cpuHistory: cpu,
+            memory: MemoryReading(totalBytes: 24 * 1_073_741_824, usedBytes: UInt64(11.8 * 1_073_741_824), pressure: .normal),
+            networkRates: NetworkRates(bytesInPerSecond: down.last!, bytesOutPerSecond: up.last!),
+            downloadHistory: down,
+            uploadHistory: up,
+            thermal: ThermalReading(
+                cpuCelsius: temperature ? 56.4 : nil,
+                sensorNames: ["PMU tdie1", "PMU tdie2"],
+                fans: (0..<fans).map { FanReading(index: $0, rpm: [2894, 3130][$0], minRPM: 2317, maxRPM: 7826) },
+                thermalState: temperature ? .nominal : .fair
+            ),
+            volumes: Array(allVolumes.prefix(volumes)),
+            battery: battery ? BatteryReading(percent: 61, isCharging: true, isPluggedIn: true, minutesRemaining: 76) : nil,
+            network: offline ? .offline : NetworkDetails(
+                interfaceName: "en0",
+                kind: .wifi,
+                ipv4: "192.168.2.21",
+                ipv6: "2607:fea8:4e1:9a00:1c2d:3e4f:5a6b:7c8d",
+                router: "192.168.2.1",
+                dnsServers: ["192.168.2.1", "207.164.234.193"],
+                rssi: -61,
+                transmitRateMbps: 866
+            ),
+            bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600))
+        )
+        return sampler
+    }
+}
