@@ -57,6 +57,33 @@ extension EnvironmentValues {
     }
 }
 
+/// Sections a Settings link can land on: `.id`s inside a pane, posted as
+/// `"<tab>#<anchor>"` with `.notchTuneSelectSettingsTab`.
+enum SettingsAnchor {
+    /// The music player card, on the Music page (once at the bottom of
+    /// Sound: `"sound#music"` still lands there).
+    static let music = "music"
+    /// The Show in Notch card that tops every notch tab's page (once
+    /// Personalization's tabs card: `"appearance#tabs"` lands on Agents').
+    static let notchTabs = "tabs"
+    /// The Fan control section of the Vitals page (the old Fans tab).
+    static let fanControl = "fans"
+    /// General's What's New card.
+    static let whatsNew = "whats-new"
+}
+
+private struct SettingsScrollAnchorKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// The section (`SettingsAnchor`) the shown pane scrolls to as it opens.
+    var settingsScrollAnchor: String? {
+        get { self[SettingsScrollAnchorKey.self] }
+        set { self[SettingsScrollAnchorKey.self] = newValue }
+    }
+}
+
 extension View {
     /// Reports whether the hosting window is on screen (its occlusion state
     /// contains `.visible`) now and whenever that changes.
@@ -137,6 +164,8 @@ struct SettingsPane<Hero: View, Content: View>: View {
     @ViewBuilder let hero: () -> Hero
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.settingsScrollAnchor) private var scrollAnchor
+
     var body: some View {
         // The column's place comes from the pane's OUTER width, never from
         // the scroll view's: with a mouse attached macOS shows legacy
@@ -163,6 +192,13 @@ struct SettingsPane<Hero: View, Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onAppear {
+                // A link to a section of this pane (`SettingsAnchor`): once
+                // laid out, bring it to the top.
+                if let scrollAnchor {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(scrollAnchor, anchor: .top)
+                    }
+                }
                 // Harness: `NOTCHTUNE_HARNESS_SETTINGS_SCROLL=bottom` captures
                 // the end of a pane; any other value scrolls to the section
                 // with that `.id` (e.g. `character`).
@@ -173,6 +209,12 @@ struct SettingsPane<Hero: View, Content: View>: View {
                     } else {
                         proxy.scrollTo(target, anchor: .top)
                     }
+                }
+            }
+            .onChange(of: scrollAnchor) { _, anchor in
+                guard let anchor else { return }
+                withAnimation(.smooth(duration: 0.35)) {
+                    proxy.scrollTo(anchor, anchor: .top)
                 }
             }
             }

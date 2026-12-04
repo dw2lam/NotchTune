@@ -72,7 +72,8 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
                 model.seedHarnessSampleUsage()
             }
             // `NOTCHTUNE_HARNESS_SETTINGS_TAB=<SettingsTab>` opens Settings on
-            // that pane; `NOTCHTUNE_HARNESS_ONBOARDING_STEP=<0-6>` opens the
+            // that page (old names and `<tab>#<anchor>` too);
+            // `NOTCHTUNE_HARNESS_ONBOARDING_STEP=<0-6>` opens the
             // onboarding wizard on that step (Settings first: it registers
             // the window openers). The recorder then captures those windows.
             let env = ProcessInfo.processInfo.environment
@@ -83,10 +84,12 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [model] in
                     if let tab = env["NOTCHTUNE_HARNESS_SETTINGS_TAB"] {
                         // `NOTCHTUNE_HARNESS_SETTINGS_WIDTH=<pt>` sizes the window
-                        // (e.g. 780, its minimum) to catch panes that overflow;
+                        // (e.g. 860, its minimum) to catch panes that overflow;
                         // `_HEIGHT=<pt>` shows a long pane whole.
-                        let width = env["NOTCHTUNE_HARNESS_SETTINGS_WIDTH"].flatMap(Double.init) ?? 860
-                        let height = env["NOTCHTUNE_HARNESS_SETTINGS_HEIGHT"].flatMap(Double.init) ?? 640
+                        let width = env["NOTCHTUNE_HARNESS_SETTINGS_WIDTH"].flatMap(Double.init)
+                            ?? SettingsView.idealSize.width
+                        let height = env["NOTCHTUNE_HARNESS_SETTINGS_HEIGHT"].flatMap(Double.init)
+                            ?? SettingsView.idealSize.height
                         let window = HarnessHeadless.openHiddenWindow(
                             id: "harness-settings", title: "NotchTune Settings",
                             size: NSSize(width: width, height: height),
@@ -183,6 +186,17 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            // `NOTCHTUNE_HARNESS_WHATS_NEW=1|<version>`: the What's New
+            // walkthrough in the notch, as after an update, without one
+            // (`NOTCHTUNE_HARNESS_WHATS_NEW_PAGE=<n>` opens it on that card).
+            // Pair it with a scenario (e.g. `closed`) to keep it off screen.
+            if let raw = env["NOTCHTUNE_HARNESS_WHATS_NEW"] {
+                let page = env["NOTCHTUNE_HARNESS_WHATS_NEW_PAGE"].flatMap(Int.init) ?? 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [model] in
+                    model.presentWhatsNewForHarness(version: raw == "1" ? nil : raw, page: page)
+                }
+            }
+
             // Hide all windows on launch — settings opens on demand only.
             // Harness scenarios keep the overlay panel they just presented,
             // otherwise the capture finds no visible window to snapshot.
@@ -243,6 +257,9 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.fans.prepareForQuit()
+        // Don't leave AirPods in Stereo HFP after quitting.
+        model.gadgets.highStereo.shutdownForTermination()
         CrashRelauncher.markCleanExit()
     }
 
@@ -297,7 +314,9 @@ extension NotchTuneAppDelegate: UNUserNotificationCenterDelegate {
         ) else { return }
 
         await MainActor.run {
-            model.islandActiveTab = .reminders
+            // Reminders sit at the top of Myspace; with Myspace turned off,
+            // the tap just opens the notch.
+            model.islandActiveTab = model.isTabVisible(.myspace) ? .myspace : model.fallbackTab
             model.notchOpen(reason: .click)
         }
     }
@@ -326,7 +345,7 @@ struct NotchTuneApp: App {
         }
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
-        .defaultSize(width: 860, height: 640)
+        .defaultSize(SettingsView.idealSize)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(appDelegate.model.lang.t("settings.updates.checkForUpdates")) {

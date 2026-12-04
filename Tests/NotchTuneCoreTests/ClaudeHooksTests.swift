@@ -174,6 +174,42 @@ struct ClaudeHooksTests {
     }
 
     @Test
+    func aHugeClaudeTranscriptIsReadByItsHeadAndTail() throws {
+        // Past the whole-file limit only the head and the tail are parsed,
+        // so the first prompt and the latest reply still show, and a line
+        // cut in half where the tail read starts is skipped, not misparsed.
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("open-island-claude-discovery-huge-\(UUID().uuidString)", isDirectory: true)
+        let workspaceDirectory = rootURL
+            .appendingPathComponent("projects", isDirectory: true)
+            .appendingPathComponent("-tmp-demo-repo", isDirectory: true)
+        let transcriptURL = workspaceDirectory.appendingPathComponent("session-huge.jsonl")
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try FileManager.default.createDirectory(at: workspaceDirectory, withIntermediateDirectories: true)
+
+        let filler = String(repeating: "x", count: 10_000)
+        var text = #"{"cwd":"/tmp/demo-repo","sessionId":"session-huge","type":"user","message":{"role":"user","content":"First prompt of a long session."},"timestamp":"2026-04-03T03:00:00Z"}"# + "\n"
+        let middle = #"{"cwd":"/tmp/demo-repo","sessionId":"session-huge","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Middle \#(filler)"}]},"timestamp":"2026-04-03T03:10:00Z"}"# + "\n"
+        while UInt64(text.utf8.count) < ClaudeTranscriptDiscovery.wholeFileReadLimit + 1_024 * 1_024 {
+            text += middle
+        }
+        text += #"{"cwd":"/tmp/demo-repo","sessionId":"session-huge","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Latest reply at the end."}]},"timestamp":"2026-04-03T03:20:00Z"}"# + "\n"
+        try text.write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+        let discovery = ClaudeTranscriptDiscovery(rootURL: rootURL.appendingPathComponent("projects", isDirectory: true))
+        let sessions = discovery.discoverRecentSessions(
+            now: ISO8601DateFormatter().date(from: "2026-04-03T03:21:00Z")!
+        )
+
+        let session = try #require(sessions.first)
+        #expect(sessions.count == 1)
+        #expect(session.id == "session-huge")
+        #expect(session.claudeMetadata?.initialUserPrompt == "First prompt of a long session.")
+        #expect(session.summary == "Latest reply at the end.")
+        #expect(session.updatedAt == ISO8601DateFormatter().date(from: "2026-04-03T03:20:00Z"))
+    }
+
+    @Test
     func claudeTranscriptDiscoveryHandlesTrailingLineWithoutNewline() throws {
         // If Claude is killed mid-flush the final transcript line can
         // land on disk without a trailing newline. The streamed reader

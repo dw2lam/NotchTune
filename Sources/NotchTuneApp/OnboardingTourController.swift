@@ -122,7 +122,8 @@ final class OnboardingTourController {
             demoPhase: model.state.session(id: demoSessionID)?.phase,
             activeTab: model.islandActiveTab,
             thoughtCount: model.myspaceStore.thoughts.count,
-            isMusicEnabled: model.playerManager.isMusicEnabled
+            // A turned-off Music tab can't be visited, so the tour skips it.
+            isMusicEnabled: model.playerManager.isMusicEnabled && model.isTabVisible(.music)
         )
     }
 

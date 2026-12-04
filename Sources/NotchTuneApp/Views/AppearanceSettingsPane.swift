@@ -1,7 +1,7 @@
 import SwiftUI
 import NotchTuneCore
 
-/// Personalization pane.
+/// Appearance pane (once Personalization): how the notch itself looks.
 ///
 /// A roomy pane led by a LIVE preview: the real closed pill on a wallpaper,
 /// at the top of a mock display, cycling Idle → Working → Needs approval →
@@ -48,12 +48,9 @@ struct AppearanceSettingsPane: View {
             characterCard
                 .id("character")
             notchCard
-            notchTabsCard
-                .id("tabs")
             liquidGlassCard
             hapticsCard
                 .id("haptics")
-            sessionListCard
         }
         // Restarts when the pin changes or the window is hidden / shown:
         // nobody needs the cycle while the window can't be seen.
@@ -476,34 +473,6 @@ struct AppearanceSettingsPane: View {
         }
     }
 
-    // MARK: - Tab order
-
-    private var notchTabsCard: some View {
-        SettingsCard(title: lang.t("settings.appearance.tabs.title")) {
-            SettingsStackedRow(
-                lang.t("settings.appearance.tabs.row"),
-                subtitle: lang.t("settings.appearance.tabs.note")
-            ) {
-                HStack(spacing: 12) {
-                    NotchTabOrderRow(
-                        order: Binding(
-                            get: { model.islandTabOrder },
-                            set: { model.islandTabOrder = $0 }
-                        ),
-                        lang: lang
-                    )
-                    if model.islandTabOrder != IslandTab.allCases {
-                        Button(lang.t("settings.appearance.tabs.reset")) {
-                            withAnimation(.smooth(duration: 0.25)) {
-                                model.islandTabOrder = IslandTab.allCases
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Haptics
 
     private var hapticsCard: some View {
@@ -553,10 +522,61 @@ struct AppearanceSettingsPane: View {
         }
     }
 
+    // MARK: - Titles
+
+    private func title(for character: IslandCharacter) -> String {
+        character.title
+    }
+
+    private func title(for option: IslandDensity) -> String {
+        switch option {
+        case .regular: lang.t("settings.appearance.density.regular")
+        case .compact: lang.t("settings.appearance.density.compact")
+        }
+    }
+}
+
+// MARK: - Session list (the Agents page)
+
+/// The Agents tab's session list options, with a live mock of the opened
+/// notch's list: on the Agents page of Settings. Like the rest of the
+/// notch's look, they belong to the display profile being edited, so the
+/// card carries the same MacBook / external switcher as Appearance.
+struct SessionListSettingsCard: View {
+    var model: AppModel
+
+    private var lang: LanguageManager { model.lang }
+    private var editingProfile: IslandAppearanceDisplayProfile { model.appearanceSettingsProfile }
+    private var editingPreferences: IslandAppearancePreferences {
+        model.appearancePreferences(for: editingProfile)
+    }
+
+    var body: some View {
+        sessionListCard
+    }
+
+    /// Writes one field of the profile being edited.
+    private func binding<Value>(
+        _ keyPath: WritableKeyPath<IslandAppearancePreferences, Value>
+    ) -> Binding<Value> {
+        Binding(
+            get: { editingPreferences[keyPath: keyPath] },
+            set: { value in
+                model.updateAppearancePreferences(for: editingProfile) { $0[keyPath: keyPath] = value }
+            }
+        )
+    }
+
     // MARK: - Session list
 
     private var sessionListCard: some View {
-        SettingsCard(title: lang.t("settings.appearance.sessionListPart.title")) {
+        SettingsCard(
+            title: lang.t("settings.appearance.sessionListPart.title"),
+            footer: lang.t("settings.agents.sessionList.footer")
+        ) {
+            // The display whose list these options shape, as on Appearance.
+            AppearanceSyncControl(model: model)
+        } content: {
             SettingsPreviewStage(contentTopPadding: 20, contentBottomPadding: 24) {
                 SessionListPanelPreview(
                     sections: previewSessionSections,
@@ -632,23 +652,12 @@ struct AppearanceSettingsPane: View {
 
     // MARK: - Titles
 
-    private func title(for character: IslandCharacter) -> String {
-        character.title
-    }
-
     private func title(for option: IslandSessionStateIndicator) -> String {
         switch option {
         case .animatedDot: lang.t("settings.appearance.stateIndicator.animatedDot")
         case .bar:         lang.t("settings.appearance.stateIndicator.bar")
         case .glyph:       lang.t("settings.appearance.stateIndicator.glyph")
         case .tint:        lang.t("settings.appearance.stateIndicator.tint")
-        }
-    }
-
-    private func title(for option: IslandDensity) -> String {
-        switch option {
-        case .regular: lang.t("settings.appearance.density.regular")
-        case .compact: lang.t("settings.appearance.density.compact")
         }
     }
 

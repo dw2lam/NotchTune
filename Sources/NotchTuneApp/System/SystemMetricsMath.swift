@@ -1,0 +1,241 @@
+import Foundation
+
+/// Every calculation behind the System tab, as pure functions so each can be
+/// tested with fixed numbers (the reader only gathers raw values).
+enum SystemMetricsMath {
+    // MARK: CPU
+
+    /// Busy share (0...1) of the ticks between two readings. Nil when no
+    /// time passed or a counter went backwards (a wrapped or reset counter
+    /// must not show as a spike).
+    static func cpuLoad(previous: CPUTicks, current: CPUTicks) -> Double? {
+        guard current.total >= previous.total, current.busy >= previous.busy,
+              current.idle >= previous.idle else { return nil }
+        let total = current.total - previous.total
+        guard total > 0 else { return nil }
+        let busy = current.busy - previous.busy
+        return min(1, max(0, Double(busy) / Double(total)))
+    }
+
+    // MARK: Memory
+
+    /// "Used" the way Activity Monitor counts it: app memory (anonymous
+    /// pages minus purgeable) plus wired plus compressed. File cache isn't
+    /// counted: macOS hands it back the moment anything needs it.
+    static func memoryUsedBytes(_ pages: VMPageCounts, totalBytes: UInt64) -> UInt64 {
+        let appPages = pages.internal.subtractingClamped(pages.purgeable)
+        let usedPages = appPages + pages.wired + pages.compressed
+        return min(totalBytes, usedPages * pages.pageSize)
+    }
+
+    /// App, wired and compressed bytes, which add up to `memoryUsedBytes`.
+    static func memoryBreakdown(_ pages: VMPageCounts) -> (app: UInt64, wired: UInt64, compressed: UInt64) {
+        (
+            pages.internal.subtractingClamped(pages.purgeable) * pages.pageSize,
+            pages.wired * pages.pageSize,
+            pages.compressed * pages.pageSize
+        )
+    }
+
+    // MARK: Network
+
+    /// Bytes per second each way between two counter readings `seconds`
+    /// apart. A counter that went backwards (an interface reset or went
+    /// away) counts as zero for that direction instead of a huge spike.
+    static func networkRates(previous: NetworkCounters, current: NetworkCounters, seconds: Double) -> NetworkRates {
+        guard seconds > 0 else { return .zero }
+        func rate(_ old: UInt64, _ new: UInt64) -> Double {
+            new >= old ? Double(new - old) / seconds : 0
+        }
+        return NetworkRates(
+            bytesInPerSecond: rate(previous.bytesIn, current.bytesIn),
+            bytesOutPerSecond: rate(previous.bytesOut, current.bytesOut)
+        )
+    }
+
+    /// Interfaces whose traffic counts towards throughput: real links only.
+    /// Tunnels (`utun`) would double-count VPN traffic, and AirDrop/Wi-Fi
+    /// Aware (`awdl`, `llw`) and bridges carry nothing the user means by
+    /// "my network".
+    static func countsTowardsThroughput(name: String, isUp: Bool, isLoopback: Bool) -> Bool {
+        guard isUp, !isLoopback else { return false }
+        let excluded = ["lo", "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap"]
+        return !excluded.contains { name.hasPrefix($0) }
+    }
+
+    /// VPN tunnels by BSD name: their traffic also crosses a physical link.
+    static func isTunnelInterface(_ name: String) -> Bool {
+        ["utun", "ipsec", "ppp", "tun", "tap"].contains { name.hasPrefix($0) }
+    }
+
+    /// The IPv6 address worth showing: a global one, else a unique-local
+    /// one; link-local (`fe80::`, only valid on the wire) never.
+    static func preferredIPv6(_ candidates: [String]) -> String? {
+        let usable = candidates
+            .map { $0.split(separator: "%").first.map(String.init) ?? $0 }
+            .filter { !$0.lowercased().hasPrefix("fe80") && $0 != "::1" }
+        let isUniqueLocal: (String) -> Bool = { address in
+            let lower = address.lowercased()
+            return lower.hasPrefix("fc") || lower.hasPrefix("fd")
+        }
+        return usable.first { !isUniqueLocal($0) } ?? usable.first
+    }
+
+    // MARK: Temperature
+
+    /// Which HID temperature sensors measure the CPU die, by product name.
+    /// M1/M2 name them "pACC MTR Temp Sensor…" / "eACC MTR Temp Sensor…"
+    /// (performance / efficiency clusters); M3 and later "PMU tdie…".
+    /// Battery, NAND, GPU and skin sensors are left out.
+    static func isCPUDieSensor(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        if lower.hasPrefix("pacc mtr temp") || lower.hasPrefix("eacc mtr temp") { return true }
+        if lower.hasPrefix("pmu tdie") { return true }
+        return false
+    }
+
+    /// Average of the CPU die sensors among `readings`, ignoring values a
+    /// working sensor can't produce (unplugged sensors read 0 or -127).
+    static func cpuTemperature(from readings: [(name: String, celsius: Double)]) -> (celsius: Double, sensors: [String])? {
+        let picked = readings.filter { isCPUDieSensor($0.name) && isPlausibleCelsius($0.celsius) }
+        guard !picked.isEmpty else { return nil }
+        let mean = picked.map(\.celsius).reduce(0, +) / Double(picked.count)
+        // Each die sensor is listed once per PMU, so names repeat.
+        return (mean, Set(picked.map(\.name)).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
+
+    static func isPlausibleCelsius(_ value: Double) -> Bool {
+        value.isFinite && value > 1 && value < 150
+    }
+
+    // MARK: SMC
+
+    /// Decodes an SMC value by its four-character data type. Intel Macs
+    /// report fans as `fpe2` (unsigned 14.2 fixed point) and temperatures as
+    /// `sp78` (signed 7.8); Apple Silicon uses little-endian `flt ` floats.
+    static func decodeSMC(type: String, bytes: [UInt8]) -> Double? {
+        func bigEndian16() -> UInt16? {
+            guard bytes.count >= 2 else { return nil }
+            return UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+        }
+        switch type {
+        case "fpe2":
+            return bigEndian16().map { Double($0) / 4 }
+        case "sp78":
+            return bigEndian16().map { Double(Int16(bitPattern: $0)) / 256 }
+        case "flt ":
+            guard bytes.count >= 4 else { return nil }
+            let bits = UInt32(bytes[0]) | UInt32(bytes[1]) << 8 | UInt32(bytes[2]) << 16 | UInt32(bytes[3]) << 24
+            let value = Double(Float(bitPattern: bits))
+            return value.isFinite ? value : nil
+        case "ui8 ":
+            return bytes.first.map { Double($0) }
+        case "ui16":
+            return bigEndian16().map { Double($0) }
+        case "ui32":
+            guard bytes.count >= 4 else { return nil }
+            return Double(UInt32(bytes[0]) << 24 | UInt32(bytes[1]) << 16 | UInt32(bytes[2]) << 8 | UInt32(bytes[3]))
+        default:
+            return nil
+        }
+    }
+
+    /// A four-character SMC key ("F0Ac") as the 32-bit code the SMC expects.
+    static func fourCharCode(_ key: String) -> UInt32 {
+        key.utf8.prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    /// The reverse, for data types the SMC hands back.
+    static func fourCharString(_ code: UInt32) -> String {
+        let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> UInt32($0)) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    // MARK: Battery
+
+    /// Minutes from IOPowerSources' time field: -1 means "still
+    /// estimating", 0 means nothing to count down.
+    static func batteryMinutes(_ raw: Int?) -> Int? {
+        guard let raw, raw > 0 else { return nil }
+        return raw
+    }
+}
+
+/// Short, fixed-width-friendly strings for the System tab.
+enum SystemMetricsFormat {
+    /// "1.2 MB/s", "640 KB/s", "0 B/s" (decimal units, like Activity Monitor).
+    static func rate(_ bytesPerSecond: Double) -> String {
+        bytes(bytesPerSecond, fractionAboveKilo: true) + "/s"
+    }
+
+    /// "512 GB", "1.5 TB", "980 MB".
+    static func bytes(_ value: Double, fractionAboveKilo: Bool = true) -> String {
+        let units = ["B", "KB", "MB", "GB", "TB", "PB"]
+        var amount = max(0, value)
+        var unit = 0
+        while amount >= 1000, unit < units.count - 1 {
+            amount /= 1000
+            unit += 1
+        }
+        if unit == 0 { return "\(Int(amount.rounded())) B" }
+        // One decimal below 10 (1.2 MB) or for MB and up (12.4 GB); whole
+        // numbers otherwise (640 KB).
+        let showsFraction = fractionAboveKilo && (amount < 10 || unit >= 3) && amount < 100
+        if showsFraction {
+            return String(format: "%.1f %@", amount, units[unit])
+        }
+        return "\(Int(amount.rounded())) \(units[unit])"
+    }
+
+    static func bytes(_ value: UInt64) -> String { bytes(Double(value)) }
+    static func bytes(_ value: Int64) -> String { bytes(Double(max(0, value))) }
+
+    /// Memory in binary GB, the way macOS sells it ("12.4 / 24 GB").
+    static func gigabytes(_ value: UInt64) -> String {
+        let gb = Double(value) / 1_073_741_824
+        return gb >= 100 || gb == gb.rounded() ? "\(Int(gb.rounded()))" : String(format: "%.1f", gb)
+    }
+
+    /// "3d 4h", "5h 12m", "14m" (at least "1m").
+    static func uptime(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let days = total / 86_400
+        let hours = (total % 86_400) / 3_600
+        let minutes = (total % 3_600) / 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        return "\(max(1, minutes))m"
+    }
+
+    /// "52°C", or an em dash when unknown.
+    static func celsius(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))°C"
+    }
+
+    /// "2,140 rpm" (grouped, whole).
+    static func rpm(_ value: Double) -> String {
+        "\(Int(max(0, value).rounded()).formatted(.number.grouping(.automatic))) rpm"
+    }
+
+    /// "37%".
+    static func percent(_ fraction: Double) -> String {
+        "\(Int((min(1, max(0, fraction)) * 100).rounded()))%"
+    }
+
+    /// "1:28" (hours:minutes) for time left on the battery.
+    static func minutes(_ value: Int) -> String {
+        String(format: "%d:%02d", value / 60, value % 60)
+    }
+
+    /// "866 Mbps", "1.2 Gbps".
+    static func linkRate(_ mbps: Double) -> String {
+        mbps >= 1000 ? String(format: "%.1f Gbps", mbps / 1000) : "\(Int(mbps.rounded())) Mbps"
+    }
+}
+
+private extension UInt64 {
+    func subtractingClamped(_ other: UInt64) -> UInt64 {
+        self >= other ? self - other : 0
+    }
+}

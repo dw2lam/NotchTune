@@ -18,9 +18,67 @@ final class OverlayUICoordinator {
     private static let musicTrackNotificationDuration: TimeInterval = 2.5
     private static let pointerExitCollapseDelay: Duration = .milliseconds(160)
 
-    var notchStatus: NotchStatus = .closed
-    var notchOpenReason: NotchOpenReason?
-    var islandSurface: IslandSurface = .sessionList()
+    var notchStatus: NotchStatus = .closed {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+    var notchOpenReason: NotchOpenReason? {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+    var islandSurface: IslandSurface = .sessionList() {
+        didSet { endArrangingTabsIfBarGone() }
+    }
+
+    /// The open notch's tab bar is in arrange mode (press and hold a tab):
+    /// tabs jiggle, drag to reorder, badges turn them off and on. While it
+    /// lasts the notch never collapses on mouse-leave and the window keeps
+    /// its height (`OverlayPanelController.panelSize`).
+    var isArrangingTabs = false {
+        didSet {
+            guard isArrangingTabs != oldValue else { return }
+            if isArrangingTabs {
+                isArrangingVitals = false
+                cancelPendingPointerExitCollapse()
+            } else {
+                // Let go of the held height: the tab on screen may have
+                // changed while arranging.
+                DispatchQueue.main.async { [weak self] in
+                    self?.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// The Vitals tab's widgets are in arrange mode (press and hold a
+    /// widget). Same rules as the tab bar's: no collapse on mouse-leave,
+    /// and the window holds its height (`OverlayPanelController.panelSize`).
+    var isArrangingVitals = false {
+        didSet {
+            guard isArrangingVitals != oldValue else { return }
+            if isArrangingVitals {
+                isArrangingTabs = false
+                cancelPendingPointerExitCollapse()
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Arrange mode lives on the tab bar (or the Vitals tab under it), so it
+    /// ends whenever the bar goes: the notch closing, or turning into a
+    /// notification card, notice or file-drop target.
+    private func endArrangingTabsIfBarGone() {
+        guard isArrangingTabs || isArrangingVitals else { return }
+        let barGone = notchStatus != .opened
+            || notchOpenReason == .notification
+            || notchOpenReason == .drag
+            || islandSurface == .notice
+        if barGone {
+            isArrangingTabs = false
+            isArrangingVitals = false
+        }
+    }
     var isOverlayVisible: Bool { notchStatus != .closed }
 
     var overlayDisplayOptions: [OverlayDisplayOption] = []
@@ -347,6 +405,7 @@ final class OverlayUICoordinator {
             self.leaveMirrorOnClose()
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
+            self.deliverWhatsNew()
         }
     }
 
@@ -404,6 +463,11 @@ final class OverlayUICoordinator {
         let wasOpened = notchStatus == .opened
         let previousSurfaceSessionID = islandSurface.sessionID
         let leavesNoticeSurface = islandSurface == .notice && surface != .notice
+        // An agent's card took the notch from What's New: it comes back,
+        // on the same card, once the notch is free again.
+        if wasOpened, islandSurface == .whatsNew, surface.sessionID != nil {
+            appModel?.whatsNew.requeue()
+        }
         updateCloseMorph(wasOpened: wasOpened, status: status)
         islandSurface = surface
         notchOpenReason = reason
@@ -417,11 +481,14 @@ final class OverlayUICoordinator {
         // land on the player.
         // (Only on a real closed → open; a click inside an already-open
         // panel re-enters here to make it key and must keep the tab.)
-        if status == .opened, !wasOpened, reason == .hover || reason == .click,
-           surface.sessionID == nil,
-           let appModel,
-           appModel.agentsAreIdle,
-           appModel.hasClosedMusicPresence {
+        if let appModel, Self.opensOnMusic(
+            isFreshOpen: status == .opened && !wasOpened,
+            reason: reason,
+            isSessionSurface: surface.sessionID != nil,
+            agentsAreIdle: appModel.agentsAreIdle,
+            hasMusicPresence: appModel.hasClosedMusicPresence,
+            isMusicTabVisible: appModel.isTabVisible(.music)
+        ) {
             appModel.islandActiveTab = .music
         }
 
@@ -583,6 +650,7 @@ final class OverlayUICoordinator {
             appModel.isOverlayDisplayFullscreen = fullscreen
             reconcileOverlayVisibility()
             deliverNotice()
+            deliverWhatsNew()
         }
         // Runs on every desktop switch and its deferred re-checks.
         overlayPanelController.keepPanelOffDesktops()
@@ -620,11 +688,30 @@ final class OverlayUICoordinator {
     }
 
     /// Closing on Mirror (by hand, or hidden for a fullscreen app) lands back
-    /// on Agents, so the next hover never turns the camera on by itself.
+    /// on the fallback tab (never Mirror), so the next hover never turns the
+    /// camera on by itself.
     private func leaveMirrorOnClose() {
-        if appModel?.islandActiveTab == .mirror {
-            appModel?.islandActiveTab = .agents
-        }
+        guard let appModel, appModel.islandActiveTab == .mirror else { return }
+        appModel.islandActiveTab = appModel.fallbackTab
+    }
+
+    /// A hand-opened notch (a real closed → open, not a session card) lands
+    /// on Music while no agent needs anything and a track is on, unless the
+    /// user turned Music off.
+    nonisolated static func opensOnMusic(
+        isFreshOpen: Bool,
+        reason: NotchOpenReason?,
+        isSessionSurface: Bool,
+        agentsAreIdle: Bool,
+        hasMusicPresence: Bool,
+        isMusicTabVisible: Bool
+    ) -> Bool {
+        isFreshOpen
+            && (reason == .hover || reason == .click)
+            && !isSessionSurface
+            && agentsAreIdle
+            && hasMusicPresence
+            && isMusicTabVisible
     }
 
     // Legacy compatibility
@@ -684,6 +771,12 @@ final class OverlayUICoordinator {
             return false
         }
 
+        // Arranging the tabs or widgets: a drag may wander past the edge of
+        // the notch.
+        if isArrangingTabs || isArrangingVitals {
+            return false
+        }
+
         // A menu from the notch (the Mirror camera picker, a context menu)
         // hangs outside it: moving onto its items isn't leaving.
         if NotchMenuTracking.isActive {
@@ -695,6 +788,12 @@ final class OverlayUICoordinator {
         }
 
         guard notchStatus == .opened else {
+            return false
+        }
+
+        // What's New is read at the user's pace: only its close button, Done
+        // or a click elsewhere puts it away.
+        if islandSurface == .whatsNew {
             return false
         }
 
@@ -838,6 +937,37 @@ final class OverlayUICoordinator {
             // click would be its own annoyance.
             notchOpen(reason: .notification, surface: .notice)
         }
+    }
+
+    // MARK: - What's New
+
+    /// Puts a queued What's New walkthrough in the notch if it is free (see
+    /// `WhatsNewDelivery`). Runs again whenever that can have changed: a
+    /// close settling, leaving full screen. Opens passively, like an agent
+    /// notification: the user's app keeps the keyboard until the pointer
+    /// is on the notch.
+    // Swift 6.4.2's optimizer crashes on this function (SimplifyCFG:
+    // "cannot get borrow introducers for unknown guaranteed value") in
+    // release builds; it runs rarely, so it skips optimization.
+    @_optimize(none)
+    func deliverWhatsNew() {
+        guard let appModel, appModel.whatsNew.isPending else { return }
+        let fromLaunch = appModel.whatsNew.isFromLaunch
+        guard WhatsNewDelivery.canPresent(
+            status: notchStatus,
+            surface: islandSurface,
+            isClosing: closingPresentation != nil,
+            isFullscreen: appModel.isOverlayDisplayFullscreen,
+            hasNotice: appModel.notice != nil,
+            attentionCount: appModel.liveAttentionCount,
+            isTourActive: appModel.tour.isActive,
+            isReplay: !fromLaunch
+        ) else { return }
+        if fromLaunch, let version = appModel.whatsNew.entry?.version {
+            appModel.whatsNewStore.markSeen(version)
+        }
+        appModel.whatsNew.didPresent()
+        notchOpen(reason: .notification, surface: .whatsNew)
     }
 
     /// Closes the toast before the notice goes, so it stays on the panel

@@ -454,6 +454,8 @@ enum HarnessArtifactRecorder {
             "sessionList:actionable(\(sessionID))"
         case .notice:
             "notice"
+        case .whatsNew:
+            "whatsNew"
         }
     }
 

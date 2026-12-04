@@ -45,13 +45,7 @@ struct OnboardingWelcomeStep: View {
                     symbol: "square.grid.2x2.fill",
                     tint: .violet,
                     title: "Myspace",
-                    detail: "Drop files and jot down quick thoughts, always one hover away."
-                )
-                OnboardingFeatureRow(
-                    symbol: "bell.fill",
-                    tint: .rose,
-                    title: "Reminders",
-                    detail: "Timed nudges that appear right where you're already looking."
+                    detail: "Drop files, jot down thoughts and set timed reminders, always one hover away."
                 )
             }
             .frame(maxWidth: 440, alignment: .leading)

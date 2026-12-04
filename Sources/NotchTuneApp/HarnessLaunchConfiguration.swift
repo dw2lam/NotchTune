@@ -16,7 +16,7 @@ struct HarnessLaunchConfiguration {
     /// Seeds sample Claude + Codex usage so the header usage cycler renders
     /// (`NOTCHTUNE_HARNESS_SAMPLE_USAGE=1`).
     let seedsSampleUsage: Bool
-    /// Opens on this tab (`NOTCHTUNE_HARNESS_TAB=agents|music|myspace|reminders`).
+    /// Opens on this tab (`NOTCHTUNE_HARNESS_TAB=agents|music|mirror|system|myspace|gadgets`).
     let tab: IslandTab?
     /// Shows fixed doctor reports in Setup, so captures don't depend on this
     /// Mac's real configs (`NOTCHTUNE_HARNESS_SAMPLE_DOCTOR=1`).
