@@ -29,7 +29,8 @@ struct AirPodsModelView: View {
                 caseCharging: caseCharging,
                 isLive: isLive,
                 sways: isLive && !reduceMotion && !followsHead,
-                followsHead: followsHead
+                followsHead: followsHead,
+                animatesChanges: !reduceMotion
             )
         }
     }
@@ -56,9 +57,13 @@ private struct SceneHost: NSViewRepresentable {
     var isLive: Bool
     var sways: Bool
     var followsHead: Bool
+    var animatesChanges: Bool
 
     final class Coordinator {
         var lastEar: (Bool?, Bool?)?
+        /// Keeps the view drawing until a lid or bud move has played out.
+        var transitionUntil = Date.distantPast
+        var settleWork: DispatchWorkItem?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -78,27 +83,41 @@ private struct SceneHost: NSViewRepresentable {
         view.layer?.isOpaque = false
         scene.apply(leftInEar: leftInEar, rightInEar: rightInEar, animated: false)
         context.coordinator.lastEar = (leftInEar, rightInEar)
-        configure(view)
+        configure(view, coordinator: context.coordinator)
         return view
     }
 
     func updateNSView(_ view: SCNView, context: Context) {
-        if let last = context.coordinator.lastEar, last.0 != leftInEar || last.1 != rightInEar {
-            scene.apply(leftInEar: leftInEar, rightInEar: rightInEar, animated: true)
+        let coordinator = context.coordinator
+        if let last = coordinator.lastEar, last.0 != leftInEar || last.1 != rightInEar {
+            scene.apply(leftInEar: leftInEar, rightInEar: rightInEar, animated: animatesChanges)
+            coordinator.transitionUntil = Date().addingTimeInterval(1)
         }
-        context.coordinator.lastEar = (leftInEar, rightInEar)
-        configure(view)
+        coordinator.lastEar = (leftInEar, rightInEar)
+        configure(view, coordinator: coordinator)
     }
 
-    private func configure(_ view: SCNView) {
+    /// Draws continuously only while something moves (the sway, the head,
+    /// a transition); otherwise SceneKit redraws only when the scene changes.
+    private func configure(_ view: SCNView, coordinator: Coordinator? = nil) {
         // Head tracking wants 60 fps; the slow sway looks the same at 30.
         view.preferredFramesPerSecond = followsHead ? 60 : 30
-        view.isPlaying = isLive
         scene.setSwaying(sways)
         scene.setCaseCharging(caseCharging)
+        let transitioning = (coordinator?.transitionUntil ?? .distantPast) > Date()
+        view.isPlaying = isLive && (sways || followsHead || transitioning)
+        coordinator?.settleWork?.cancel()
+        if transitioning, !(sways || followsHead), let coordinator {
+            let work = DispatchWorkItem { [weak view] in
+                view?.isPlaying = false
+            }
+            coordinator.settleWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + coordinator.transitionUntil.timeIntervalSinceNow, execute: work)
+        }
     }
 
     static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
+        coordinator.settleWork?.cancel()
         view.isPlaying = false
     }
 }
