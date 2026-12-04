@@ -9,9 +9,8 @@ struct SettingsThemeTests {
             #expect(!tab.icon.hasSuffix(".fill"), "\(tab) uses a filled glyph: \(tab.icon)")
             #expect(!tab.icon.isEmpty)
         }
-        // Setup and Music share the island's own tab glyphs.
+        // Setup shares the island's own tab glyph.
         #expect(SettingsTab.setup.icon == "terminal")
-        #expect(SettingsTab.music.icon == "music.note")
         #expect(SettingsTab.fans.icon == "fan")
     }
 

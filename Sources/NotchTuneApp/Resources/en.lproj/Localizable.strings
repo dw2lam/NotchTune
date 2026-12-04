@@ -390,8 +390,7 @@
 /* Settings — pane hero headers */
 "settings.hero.setup" = "Connect your coding agents and keep their hooks healthy.";
 "settings.hero.display" = "Choose which screen the island lives on.";
-"settings.hero.sound" = "Alerts for agents that need you, and nudges for ones you forgot.";
-"settings.hero.music" = "Pick the player NotchTune controls from the notch.";
+"settings.hero.sound" = "Alerts for agents that need you, nudges for ones you forgot, and the music player the notch controls.";
 "settings.hero.appearance" = "Make the notch yours. Every change shows up live in the preview.";
 "settings.general.startup" = "Startup";
 "settings.display.chooseScreen" = "Island screen";
