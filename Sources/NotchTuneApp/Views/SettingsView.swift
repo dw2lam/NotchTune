@@ -6,23 +6,30 @@ import UniformTypeIdentifiers
 // MARK: - Settings tabs
 
 /// The settings sections, in toolbar order. About and Updates live at the
-/// top of General now; `resolving(_:)` still lands their old names there.
+/// top of General now, Music at the end of Sound; `resolving(_:)` still
+/// lands their old names there.
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case setup
     case appearance
     case display
     case sound
-    case music
     case fans
 
     var id: String { rawValue }
 
     /// The tab a raw name selects, retired names included ("about" and
-    /// "updates" → General).
+    /// "updates" → General, "music" → Sound).
     static func resolving(_ raw: String) -> SettingsTab? {
         if let tab = SettingsTab(rawValue: raw) { return tab }
+        if raw == SettingsAnchor.music { return .sound }
         return ["about", "updates"].contains(raw) ? .general : nil
+    }
+
+    /// The section a raw name scrolls to once its tab is up: the Music
+    /// player now sits at the bottom of Sound.
+    static func anchor(for raw: String) -> String? {
+        raw == SettingsAnchor.music ? SettingsAnchor.music : nil
     }
 
     func label(_ lang: LanguageManager) -> String {
@@ -32,13 +39,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: lang.t("settings.tab.appearance")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
-        case .music:      "Music"
         case .fans:       lang.t("settings.tab.fans")
         }
     }
 
     /// The section's glyph, in the island tab bar's outline style (Setup
-    /// shares the Agents tab's terminal, Music the Music tab's note).
+    /// shares the Agents tab's terminal).
     var icon: String {
         switch self {
         case .general:    "gearshape"
@@ -46,7 +52,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush.pointed"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
-        case .music:      "music.note"
         case .fans:       "fan"
         }
     }
@@ -59,7 +64,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .setup:      .grass
         case .display:    .sky
         case .sound:      .rose
-        case .music:      .ember
         case .appearance: .violet
         case .fans:       .teal
         }
@@ -69,7 +73,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general:                       .app
         case .setup, .appearance, .display: .island
-        case .sound, .music:                 .media
+        case .sound:                         .media
         case .fans:                          .system
         }
     }
@@ -93,6 +97,8 @@ enum SettingsSection: String, CaseIterable {
 struct SettingsView: View {
     var model: AppModel
     @State private var selectedTab: SettingsTab = .general
+    /// A section to bring into view on the selected tab (`SettingsAnchor`).
+    @State private var scrollAnchor: String?
     @State private var isWindowOnScreen = true
 
     private var lang: LanguageManager { model.lang }
@@ -134,12 +140,17 @@ struct SettingsView: View {
             .onWindowOnScreenChange { isWindowOnScreen = $0 }
             .frame(minWidth: 780, idealWidth: 860, maxWidth: 1240, minHeight: 540, idealHeight: 640)
             .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSetupTab)) { _ in
+                scrollAnchor = nil
                 selectedTab = .setup
             }
             .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSettingsTab)) { note in
-                if let raw = note.object as? String, let tab = SettingsTab.resolving(raw) {
-                    selectedTab = tab
-                }
+                // A raw tab name, a retired one ("music"), or "<tab>#<anchor>"
+                // to land on a section of it.
+                guard let raw = note.object as? String else { return }
+                let parts = raw.split(separator: "#", maxSplits: 1).map(String.init)
+                guard let name = parts.first, let tab = SettingsTab.resolving(name) else { return }
+                scrollAnchor = parts.count > 1 ? parts[1] : SettingsTab.anchor(for: name)
+                selectedTab = tab
             }
     }
 
@@ -166,7 +177,10 @@ struct SettingsView: View {
             title: { $0.label(lang) },
             selection: Binding(
                 get: { selectedTab },
-                set: { tab in withAnimation(.smooth(duration: 0.32, extraBounce: 0.08)) { selectedTab = tab } }
+                set: { tab in
+                    scrollAnchor = nil
+                    withAnimation(.smooth(duration: 0.32, extraBounce: 0.08)) { selectedTab = tab }
+                }
             )
         )
     }
@@ -187,13 +201,12 @@ struct SettingsView: View {
                 DisplaySettingsPane(model: model)
             case .sound:
                 SoundSettingsPane(model: model)
-            case .music:
-                MusicSettingsPane(model: model)
             case .fans:
                 FanSettingsPane(model: model)
             }
         }
         .environment(\.settingsTint, selectedTab.tint)
+        .environment(\.settingsScrollAnchor, scrollAnchor)
         .id(selectedTab)
         .transition(.opacity)
     }
@@ -398,6 +411,15 @@ struct GeneralSettingsPane: View {
                     )
                 )
             }
+
+            WhatsNewSettingsCard(
+                currentVersion: model.currentWhatsNewEntry?.version,
+                lang: lang,
+                canShowInNotch: !model.isOverlayDisplayFullscreen
+            ) { entry in
+                model.replayWhatsNew(entry)
+            }
+            .id(SettingsAnchor.whatsNew)
 
             SettingsCard(title: lang.t("settings.general.gettingStarted")) {
                 SettingsRow(
@@ -619,6 +641,10 @@ struct SoundSettingsPane: View {
             nudgeCard
 
             CalendarSettingsCard(model: model)
+
+            // What was the Music tab: the player NotchTune controls.
+            MusicPlayerSettingsCard(model: model)
+                .id(SettingsAnchor.music)
         }
         .onAppear {
             loadCustomSounds()
@@ -1347,11 +1373,11 @@ private struct AgentLogoTile: View {
 
 // MARK: - Music
 
-struct MusicSettingsPane: View {
+/// The music player NotchTune controls, at the bottom of Sound (it was a
+/// tab of its own).
+struct MusicPlayerSettingsCard: View {
     var model: AppModel
     @AppStorage("music.connectedApp") private var connectedApp: String = "none"
-
-    private var lang: LanguageManager { model.lang }
 
     /// Through LaunchServices (cached), like the rest of the music code: a
     /// Spotify installed outside /Applications (e.g. ~/Applications, where
@@ -1361,33 +1387,27 @@ struct MusicSettingsPane: View {
     }
 
     var body: some View {
-        SettingsPane(
-            title: "Music",
-            subtitle: lang.t("settings.hero.music"),
-            systemImage: SettingsTab.music.icon
+        SettingsCard(
+            title: "Music Player",
+            footer: "NotchTune will only connect to the selected app. Choose None to disable music controls entirely."
         ) {
-            SettingsCard(
-                title: "Music Player",
-                footer: "NotchTune will only connect to the selected app. Choose None to disable music controls entirely."
-            ) {
-                SettingsStackedRow("Player") {
-                    HStack(alignment: .top, spacing: 12) {
-                        playerTile(tag: "none", title: "None") {
-                            Image(systemName: "speaker.slash")
-                                .font(.system(size: 24, weight: .medium))
-                                .foregroundStyle(SettingsTheme.paper.opacity(0.55))
-                        }
-                        playerTile(tag: "appleMusic", title: "Apple Music") {
-                            appIcon(for: .appleMusic)
-                        }
-                        if spotifyInstalled {
-                            playerTile(tag: "spotify", title: "Spotify") {
-                                appIcon(for: .spotify)
-                            }
+            SettingsStackedRow("Player") {
+                HStack(alignment: .top, spacing: 12) {
+                    playerTile(tag: "none", title: "None") {
+                        Image(systemName: "speaker.slash")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(SettingsTheme.paper.opacity(0.55))
+                    }
+                    playerTile(tag: "appleMusic", title: "Apple Music") {
+                        appIcon(for: .appleMusic)
+                    }
+                    if spotifyInstalled {
+                        playerTile(tag: "spotify", title: "Spotify") {
+                            appIcon(for: .spotify)
                         }
                     }
-                    .frame(maxWidth: spotifyInstalled ? .infinity : 420, alignment: .leading)
                 }
+                .frame(maxWidth: spotifyInstalled ? .infinity : 420, alignment: .leading)
             }
         }
     }

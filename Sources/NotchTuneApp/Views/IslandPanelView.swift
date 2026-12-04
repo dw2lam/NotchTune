@@ -1168,6 +1168,18 @@ struct IslandPanelView: View {
             } else if model.overlay.presentedSurface == .notice {
                 noticeBanner
                     .transition(.opacity)
+            } else if model.overlay.presentedSurface == .whatsNew, let entry = model.whatsNew.entry {
+                WhatsNewCardView(
+                    entry: entry,
+                    pageIndex: model.whatsNew.pageIndex,
+                    onBack: { model.whatsNew.back() },
+                    onNext: { model.advanceWhatsNew() },
+                    onClose: { model.closeWhatsNew() },
+                    onSelectPage: { model.whatsNew.go(to: $0) },
+                    onAction: { model.performWhatsNewAction($0) }
+                )
+                .padding(.horizontal, sessionListSideInset)
+                .transition(.opacity)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     // Notifications are toasts, not a browsing surface: no

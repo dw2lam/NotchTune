@@ -99,6 +99,9 @@ final class AppModel {
     let hooks = HookInstallationCoordinator()
     let overlay = OverlayUICoordinator()
     let tour = OnboardingTourController()
+    /// The notch's What's New walkthrough after an update (`AppModel+WhatsNew`).
+    let whatsNew = WhatsNewController()
+    @ObservationIgnored var whatsNewStore = WhatsNewStore(defaults: .standard)
     let discovery = SessionDiscoveryCoordinator()
     let monitoring = ProcessMonitoringCoordinator()
     let codexAppServer = CodexAppServerCoordinator()
@@ -1985,6 +1988,9 @@ final class AppModel {
         ensureOverlayPanel()
         if shouldPerformBootAnimation {
             performBootAnimation()
+        }
+        if loadRuntimeState {
+            evaluateWhatsNewOnLaunch()
         }
         if let problem = myspaceStore.loadProblem {
             post(AppNotice(message: problem))

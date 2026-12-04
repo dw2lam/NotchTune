@@ -371,7 +371,7 @@ struct CompletionToastView: View {
 
 /// Toast actions. Liquid Glass capsules on a glass panel (Jump = paper-tinted
 /// prominent glass, Reply = plain glass); the original solid capsules otherwise.
-private struct ToastButtonStyle: ButtonStyle {
+struct ToastButtonStyle: ButtonStyle {
     enum Kind {
         case primary
         case secondary
@@ -448,7 +448,7 @@ private struct ToastButtonStyle: ButtonStyle {
 }
 
 /// Small circular toast controls (queue chevrons, cancel reply).
-private struct ToastIconButtonStyle: ButtonStyle {
+struct ToastIconButtonStyle: ButtonStyle {
     var haptic: HapticEvent = .buttons
 
     @Environment(\.islandControlGlass) private var usesGlass

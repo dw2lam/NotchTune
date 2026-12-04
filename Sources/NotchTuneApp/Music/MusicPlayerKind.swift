@@ -1,12 +1,12 @@
 import AppKit
 
-/// The two real players NotchTune can drive (the Settings → Music picker's
+/// The two real players NotchTune can drive (the Settings → Sound → Music Player picker's
 /// non-"None" choices). Raw values match the `music.connectedApp` default.
 enum MusicPlayerKind: String, CaseIterable, Codable, Sendable {
     case appleMusic
     case spotify
 
-    /// The player selected in Settings → Music, `nil` for None.
+    /// The player selected in Settings → Sound → Music Player, `nil` for None.
     static func selected(in defaults: UserDefaults = .standard) -> MusicPlayerKind? {
         MusicPlayerKind(rawValue: defaults.string(forKey: musicConnectedAppDefaultsKey) ?? "")
     }
