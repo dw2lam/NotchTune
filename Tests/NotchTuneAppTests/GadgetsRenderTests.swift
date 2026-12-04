@@ -66,7 +66,7 @@ struct GadgetsRenderTests {
 
     @Test
     func theAirPodsModelRendersOffscreen() throws {
-        for (name, left, right) in [("gadgets-model", true, true), ("gadgets-model-one-out", true, false)] {
+        for (name, left, right) in [("gadgets-model", true, true), ("gadgets-model-one-out", true, false), ("gadgets-model-in-case", false, false)] {
             let scene = AirPodsScene()
             scene.apply(leftInEar: left, rightInEar: right, animated: false)
             let image = try #require(scene.snapshot(size: Self.modelSize, scale: 3))
@@ -168,5 +168,30 @@ struct GadgetsRenderTests {
             highStereo: mic ?? .preview(state: .off, enabled: false, instantMic: false, headset: nil),
             defaults: defaults
         )
+    }
+}
+
+@MainActor
+struct AirPodsSceneTests {
+    @Test
+    func theCaseOpensWhenABudIsOutAndClosesWhenBothAreIn() {
+        let scene = AirPodsScene()
+        #expect(!scene.isCaseOpen)
+        scene.apply(leftInEar: true, rightInEar: false, animated: false)
+        #expect(scene.isCaseOpen)
+        scene.apply(leftInEar: false, rightInEar: false, animated: false)
+        #expect(scene.isCaseOpen)
+        // Unknown means in the ears: no lid flapping on missing data.
+        scene.apply(leftInEar: nil, rightInEar: nil, animated: false)
+        #expect(!scene.isCaseOpen)
+    }
+
+    @Test
+    func aSecondSceneIsCheap() {
+        _ = AirPodsScene()
+        let start = Date()
+        _ = AirPodsScene()
+        // The meshes are built once per launch; later cards only assemble nodes.
+        #expect(Date().timeIntervalSince(start) < 0.1)
     }
 }
