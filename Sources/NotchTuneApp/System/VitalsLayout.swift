@@ -202,15 +202,10 @@ struct VitalsLayout: Equatable, Sendable {
         order.filter { !hidden.contains($0) }
     }
 
-    /// The hidden widgets, in their saved order. Arrange mode shows them,
-    /// dimmed, after the shown ones.
+    /// The hidden widgets, in their saved order. Arrange mode lists them,
+    /// dimmed, under the shown ones.
     var off: [VitalsWidget] {
         order.filter(hidden.contains)
-    }
-
-    /// Everything arrange mode draws, in order.
-    var arranged: [VitalsWidget] {
-        shown + off
     }
 
     func isShown(_ widget: VitalsWidget) -> Bool {

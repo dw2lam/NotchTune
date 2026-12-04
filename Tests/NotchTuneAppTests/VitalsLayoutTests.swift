@@ -26,7 +26,6 @@ struct VitalsLayoutTests {
         layout.hide(.traffic)
         #expect(layout.shown == [.cpu, .fans, .memory, .battery, .storage, .network])
         #expect(layout.off == [.gpu, .traffic])
-        #expect(layout.arranged == [.cpu, .fans, .memory, .battery, .storage, .network, .gpu, .traffic])
         #expect(layout.order == VitalsLayout.defaultOrder)
     }
 
@@ -320,8 +319,8 @@ struct VitalsSamplingDemandTests {
         // at the next 30 s slot.
         layout.show(.storage)
         sampler.demand = layout.demand
-        try await waitUntil { reader.calls.contains("volumes") }
-        #expect(sampler.volumes.count == 1)
+        try await waitUntil { sampler.volumes.count == 1 }
+        #expect(reader.calls.contains("volumes"))
 
         // CPU off: its figures go, so a later return starts a fresh graph.
         layout.hide(.cpu)

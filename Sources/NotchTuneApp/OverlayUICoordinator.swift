@@ -36,6 +36,7 @@ final class OverlayUICoordinator {
         didSet {
             guard isArrangingTabs != oldValue else { return }
             if isArrangingTabs {
+                isArrangingVitals = false
                 cancelPendingPointerExitCollapse()
             } else {
                 // Let go of the held height: the tab on screen may have
@@ -47,17 +48,35 @@ final class OverlayUICoordinator {
         }
     }
 
-    /// Arrange mode lives on the tab bar, so it ends whenever the bar goes:
-    /// the notch closing, or turning into a notification card, notice or
-    /// file-drop target.
+    /// The Vitals tab's widgets are in arrange mode (press and hold a
+    /// widget). Same rules as the tab bar's: no collapse on mouse-leave,
+    /// and the window holds its height (`OverlayPanelController.panelSize`).
+    var isArrangingVitals = false {
+        didSet {
+            guard isArrangingVitals != oldValue else { return }
+            if isArrangingVitals {
+                isArrangingTabs = false
+                cancelPendingPointerExitCollapse()
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Arrange mode lives on the tab bar (or the Vitals tab under it), so it
+    /// ends whenever the bar goes: the notch closing, or turning into a
+    /// notification card, notice or file-drop target.
     private func endArrangingTabsIfBarGone() {
-        guard isArrangingTabs else { return }
+        guard isArrangingTabs || isArrangingVitals else { return }
         let barGone = notchStatus != .opened
             || notchOpenReason == .notification
             || notchOpenReason == .drag
             || islandSurface == .notice
         if barGone {
             isArrangingTabs = false
+            isArrangingVitals = false
         }
     }
     var isOverlayVisible: Bool { notchStatus != .closed }
@@ -752,8 +771,9 @@ final class OverlayUICoordinator {
             return false
         }
 
-        // Arranging the tabs: a drag may wander past the edge of the notch.
-        if isArrangingTabs {
+        // Arranging the tabs or widgets: a drag may wander past the edge of
+        // the notch.
+        if isArrangingTabs || isArrangingVitals {
             return false
         }
 

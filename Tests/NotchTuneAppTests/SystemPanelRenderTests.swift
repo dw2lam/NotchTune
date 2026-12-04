@@ -85,6 +85,109 @@ struct SystemPanelRenderTests {
         #expect(height <= Self.contentBudget)
     }
 
+    // MARK: - Custom layouts
+
+    @Test
+    func aCustomOrderWithHiddenWidgetsFitsAndIsShorter() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        let layout = VitalsLayout(order: [.network, .memory, .cpu, .storage, .traffic, .gpu, .fans, .battery], hidden: [.fans, .battery])
+        let height = try render(sampler, name: "vitals-custom-order", layout: layout)
+        #expect(height <= Self.contentBudget)
+        #expect(height < full - 60)
+    }
+
+    @Test
+    func anOddTileSpansItsRow() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        // Five tiles: the fifth (Battery) gets its row to itself, so the
+        // grid is as tall as with six.
+        let height = try render(sampler, name: "vitals-odd-tiles", layout: VitalsLayout(hidden: [.gpu]))
+        #expect(abs(height - full) < 0.5)
+    }
+
+    @Test
+    func everyWidgetAloneFitsAndLeavesAShortPanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        for widget in VitalsWidget.allCases {
+            let layout = VitalsLayout(hidden: Set(VitalsWidget.allCases).subtracting([widget]))
+            let name: String? = widget == .cpu || widget == .network ? "vitals-only-\(widget.rawValue)" : nil
+            let height = try render(sampler, name: name, layout: layout)
+            #expect(height > 60, "\(widget) alone")
+            #expect(height < 180, "\(widget) alone")
+        }
+    }
+
+    @Test
+    func compactTilesAreShorter() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        var layout = VitalsLayout(order: [.cpu, .gpu, .memory, .traffic, .fans, .battery, .storage, .network])
+        layout.showsGraphs = false
+        let compact = try render(sampler, name: "vitals-compact", layout: layout)
+        // Two of the three tile rows lose their graphs (Fans keeps its
+        // fan rows, so its row stays near full height).
+        #expect(compact < full - 40)
+    }
+
+    @Test
+    func aCompactTileShowsItsDetailFace() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: .cpu, rows: Self.processRows([
+            ("Google Chrome Helper (Renderer)", "142%"), ("Xcode", "38%"), ("WindowServer", "4.2%"),
+        ]))
+        var layout = VitalsLayout.default
+        layout.showsGraphs = false
+        let height = try render(sampler, name: "vitals-compact-top-cpu", layout: layout)
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func temperaturesCanReadInFahrenheit() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        var layout = VitalsLayout.default
+        layout.temperatureUnit = .fahrenheit
+        let height = try render(sampler, name: "vitals-fahrenheit", layout: layout)
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func storageAndNetworkOptionsTrimTheirCards() throws {
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false)
+        let full = try render(sampler, name: nil)
+        var layout = VitalsLayout.default
+        layout.storageVolumes = .startupOnly
+        for row in [VitalsNetworkRow.ipv6, .publicIP, .dns, .uptime] {
+            layout.setNetworkRow(row, shown: false)
+        }
+        let trimmed = try render(sampler, name: "vitals-trimmed-cards", layout: layout)
+        // One storage line and two network lines fewer.
+        #expect(trimmed < full - 50)
+    }
+
+    @Test
+    func arrangeModeShowsHiddenWidgetsAndFits() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .traffic, .battery, .storage, .network], hidden: [.gpu, .network])
+        let height = try render(sampler, name: "vitals-arrange", layout: layout, arranging: true)
+        #expect(height <= Self.contentBudget)
+        // Everything (hidden too) plus the Done line: taller than the tab.
+        #expect(height > (try render(sampler, name: nil, layout: layout)))
+    }
+
+    @Test
+    func theTallestOrderStillScrollsRatherThanClips() throws {
+        // Lone tiles before each card add a row: the worst order there is.
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 4, offline: false)
+        let layout = VitalsLayout(order: [.cpu, .storage, .gpu, .network, .fans, .memory, .traffic, .battery])
+        let height = try render(sampler, name: "vitals-worst-order", layout: layout)
+        // Taller than the default; past the cap the tab scrolls (the panel
+        // wraps it in a ScrollView), so this only records the figure.
+        #expect(height > (try render(sampler, name: nil)))
+        print("vitals worst-order height:", height, "budget:", Self.contentBudget)
+    }
+
     private static func processRows(_ rows: [(String, String)]) -> [TopProcessesMonitor.Row] {
         let icon = NSWorkspace.shared.icon(for: .applicationBundle)
         return rows.enumerated().map { index, row in
@@ -92,9 +195,15 @@ struct SystemPanelRenderTests {
         }
     }
 
-    private func render(_ sampler: SystemMetricsSampler, name: String?) throws -> CGFloat {
+    private func render(
+        _ sampler: SystemMetricsSampler,
+        name: String?,
+        layout: VitalsLayout = .default,
+        arranging: Bool = false
+    ) throws -> CGFloat {
         let width = OverlayPanelController.preferredNotchOpenedPanelWidth
-        let view = SystemPanelView(sampler: sampler, isLive: false)
+        let arrange = arranging ? VitalsArrangeControl(isArranging: true, setArranging: { _ in }) : nil
+        let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: layout), isLive: false, arrange: arrange)
             .frame(width: width)
             .padding(.top, 10)
             .background(Color(red: 0.035, green: 0.035, blue: 0.04))

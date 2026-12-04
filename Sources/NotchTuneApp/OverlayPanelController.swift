@@ -61,6 +61,9 @@ final class OverlayPanelController {
     var isHoldingFrameForClose = false
     /// The opened content height arrange mode holds the window at.
     private var arrangeHeldContentHeight: CGFloat?
+    /// The tallest opened content height seen while arranging the Vitals
+    /// widgets.
+    private var vitalsArrangeHeldContentHeight: CGFloat?
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
     /// Finger travel of the current two-finger swipe over the closed notch,
@@ -393,16 +396,18 @@ final class OverlayPanelController {
         }
     }
 
-    /// Esc leaves the tab bar's arrange mode (and goes no further).
+    /// Esc leaves the tab bar's or the Vitals widgets' arrange mode (and
+    /// goes no further).
     private func consumeArrangeEscape(_ event: NSEvent) -> Bool {
         guard let panel,
               event.window === panel,
               event.keyCode == 53, // kVK_Escape
               let model,
-              model.overlay.isArrangingTabs else {
+              model.overlay.isArrangingTabs || model.overlay.isArrangingVitals else {
             return false
         }
         model.endArrangingIslandTabs()
+        model.endArrangingVitals()
         return true
     }
 
@@ -1453,6 +1458,7 @@ final class OverlayPanelController {
         let closedHeight = screen.closedIslandHeight(density: model.islandDensity)
         var contentHeight = openedContentHeight(for: model, on: screen)
         contentHeight = heldContentHeightWhileArranging(contentHeight, isArranging: model.overlay.isArrangingTabs)
+        contentHeight = heldContentHeightWhileArrangingVitals(contentHeight, isArranging: model.overlay.isArrangingVitals)
         if !isNotification {
             // The window hangs from the top edge: a long session list must
             // not push it past the bottom of the screen (notifications have
@@ -1493,6 +1499,20 @@ final class OverlayPanelController {
         }
         arrangeHeldContentHeight = height
         return height
+    }
+
+    /// While the Vitals widgets are being arranged the window only grows:
+    /// arrange mode adds the hidden widgets (and Done) below the rest, and a
+    /// reorder can add or drop a row, but the panel mustn't shrink under a
+    /// drag. Leaving arrange mode re-places it at the new height.
+    private func heldContentHeightWhileArrangingVitals(_ height: CGFloat, isArranging: Bool) -> CGFloat {
+        guard isArranging else {
+            vitalsArrangeHeldContentHeight = nil
+            return height
+        }
+        let held = max(height, vitalsArrangeHeldContentHeight ?? 0)
+        vitalsArrangeHeldContentHeight = held
+        return held
     }
 
     /// Constant insets — always opened size since the window never shrinks.
