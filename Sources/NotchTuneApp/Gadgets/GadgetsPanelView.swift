@@ -350,6 +350,7 @@ private struct MicAudioCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .gadgetsCard()
+        .help(lang.t("island.gadgets.mic.help"))
         .animation(.spring(response: 0.35, dampingFraction: 0.88), value: controller.isEnabled)
         .animation(.easeInOut(duration: 0.2), value: controller.state)
     }
@@ -380,11 +381,12 @@ private struct MicAudioCard: View {
     private var stateText: String {
         switch controller.state {
         case .off:
-            return lang.t("island.gadgets.mic.state.off")
+            // Off, the line says which AirPods it works with.
+            return lang.t("island.gadgets.mic.state.supported")
         case .noSupportedDevice:
             // The card only shows for supported AirPods; before the first
             // CoreAudio scan lands, or while their audio device comes up.
-            return lang.t(controller.isEnabled ? "island.gadgets.mic.state.waiting" : "island.gadgets.mic.state.off")
+            return lang.t(controller.isEnabled ? "island.gadgets.mic.state.waiting" : "island.gadgets.mic.state.supported")
         case .enabling: return lang.t("island.gadgets.mic.state.switching")
         case .disabling: return lang.t("island.gadgets.mic.state.turningOff")
         case .activeHighStereo: return lang.t("island.gadgets.mic.state.high")

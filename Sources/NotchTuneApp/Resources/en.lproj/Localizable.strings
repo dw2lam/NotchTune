@@ -782,8 +782,10 @@
 "island.gadgets.mic.title" = "Better Mic Audio";
 "island.gadgets.mic.instant" = "Instant Mic";
 "island.gadgets.mic.instant.help" = "Keeps the AirPods mic ready, so it starts in under 100 ms. Nothing is recorded.";
+"island.gadgets.mic.help" = "Keeps your AirPods in 48 kHz stereo while an app uses the mic. Works with AirPods Pro 2 and later, AirPods 4, and AirPods Max 2.";
 "island.gadgets.mic.instant.denied" = "Instant Mic needs Microphone access. Allow it in System Settings → Privacy & Security → Microphone.";
 "island.gadgets.mic.state.off" = "Off";
+"island.gadgets.mic.state.supported" = "AirPods Pro 2 and later, AirPods 4, AirPods Max 2";
 "island.gadgets.mic.state.waiting" = "Waiting for your AirPods' audio";
 "island.gadgets.mic.state.switching" = "Switching…";
 "island.gadgets.mic.state.turningOff" = "Turning off…";
@@ -803,7 +805,7 @@
 "gadgets.spatial.fixed" = "Fixed";
 "gadgets.spatial.headTracked" = "Head Tracked";
 "settings.gadgets.mic.title" = "Better mic audio";
-"settings.gadgets.mic.subtitle" = "When an app uses your AirPods mic, macOS drops them into muffled call audio. This keeps them in full 48 kHz stereo instead.";
+"settings.gadgets.mic.subtitle" = "When an app uses your AirPods mic, macOS drops them into muffled call audio. This keeps them in full 48 kHz stereo instead. Works with AirPods Pro 2 and later, AirPods 4, and AirPods Max 2.";
 "settings.gadgets.mic.enable" = "Keep High Stereo while the mic is in use";
 "settings.gadgets.mic.enable.note" = "Holds supported AirPods in 48 kHz Stereo HFP, so calls, voice chat and dictation don't make everything else sound like a phone call. It waits for a pause in your audio before switching.";
 "settings.gadgets.mic.instant" = "Instant Mic";

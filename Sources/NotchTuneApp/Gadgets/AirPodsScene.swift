@@ -18,7 +18,8 @@ final class AirPodsScene {
     private var headTrackingActive = false
     /// How big the model's longest side is drawn, in scene units.
     private static let modelSize: Float = 6.5
-    private static let cameraAzimuth: Float = 0.42
+    /// Straight on and nearly level: the buds face you, side by side.
+    private static let cameraAzimuth: Float = 0
 
     /// The buds, when the model names them (see `Parts`); a model without
     /// them just holds its pose.
@@ -122,8 +123,9 @@ final class AirPodsScene {
         camera.screenSpaceAmbientOcclusionIntensity = 0.9
         camera.screenSpaceAmbientOcclusionRadius = 0.45
         cameraNode.camera = camera
-        let elevation: Float = 0.3
-        let distance: Float = 21
+        let elevation: Float = 0.1
+        // Close enough that the pair fills most of the card.
+        let distance: Float = 15
         let target = SIMD3<Float>(0, extent.y * scale / 2, 0)
         cameraNode.simdPosition = target + distance * SIMD3(
             sin(Self.cameraAzimuth) * cos(elevation), sin(elevation), cos(Self.cameraAzimuth) * cos(elevation)

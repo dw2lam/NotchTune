@@ -387,15 +387,23 @@ enum SpatialAudioReader {
     static let headTracking: AudioObjectPropertySelector = 0x6874_7374
     /// 'spav' SpatialCCIsAvailable (UInt32 0/1).
     static let available: AudioObjectPropertySelector = 0x7370_6176
+    /// 'spmd' the Spatial Audio mode in effect (UInt32, 0 when off). macOS
+    /// sets it to 0 while the AirPods are in Stereo HFP (airband's notes).
+    /// On AirPods Pro 2 with Chrome playing it read 1 while 'spen' and
+    /// 'spav' read 0, so it, not 'spen', says whether Spatial Audio is on.
+    static let mode: AudioObjectPropertySelector = 0x7370_6D64
 
     static func read(address: String) -> SpatialAudioMode? {
         guard let device = outputDevice(address: address) else { return nil }
-        let isAvailable = uint32(device, available)
-        let isEnabled = uint32(device, enabled)
+        let currentMode = uint32(device, mode)
         let tracking = uint32(device, headTracking)
-        log.debug("spatial raw: spav=\(isAvailable.map(String.init) ?? "-", privacy: .public) spen=\(isEnabled.map(String.init) ?? "-", privacy: .public) htst=\(tracking.map(String.init) ?? "-", privacy: .public)")
-        if let isAvailable, isAvailable == 0 { return nil }
-        guard let isEnabled else { return nil }
+        log.debug("spatial raw: spmd=\(currentMode.map(String.init) ?? "-", privacy: .public) htst=\(tracking.map(String.init) ?? "-", privacy: .public)")
+        if let currentMode {
+            return decode(enabled: currentMode, headTracking: tracking)
+        }
+        // Older systems without 'spmd': the switch, when it's available.
+        if let isAvailable = uint32(device, available), isAvailable == 0 { return nil }
+        guard let isEnabled = uint32(device, enabled) else { return nil }
         return decode(enabled: isEnabled, headTracking: tracking)
     }
 
