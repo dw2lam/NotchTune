@@ -42,7 +42,6 @@ final class AirPodsScene {
     /// How far the lid swings back when the case is open.
     private static let lidOpenAngle: Float = -1.78
 
-    private(set) var isSwaying = false
     private var headTrackingActive = false
     private(set) var isCaseOpen = false
 
@@ -65,8 +64,8 @@ final class AirPodsScene {
                 return g
             }())
             well.scale = SCNVector3(1, 1, 0.78)
-            let seat = Self.seatPosition(side)
-            well.position = SCNVector3(seat.x - 0.12 * Float(side.sign), Float(shape.seamY) + 0.006, seat.z + 0.05)
+            let seat = Self.seatedPose(side).position
+            well.position = SCNVector3(seat.x, Float(shape.seamY) + 0.006, seat.z + 0.05)
             caseNode.addChildNode(well)
         }
 
@@ -147,15 +146,32 @@ final class AirPodsScene {
 
     // MARK: State
 
-    /// Lays the pieces out for the buds' in-ear state, springing between
-    /// compositions when `animated`.
+    /// Lays the pieces out for the buds' in-ear state. Animated, the lid
+    /// springs open first and a bud lifts clear of the case before it flies
+    /// to its seat or out to the front, so nothing passes through the lid.
     func apply(leftInEar: Bool?, rightInEar: Bool?, animated: Bool) {
-        SCNTransaction.begin()
-        SCNTransaction.animationDuration = animated ? 0.75 : 0
-        // A soft spring: a little overshoot, then settle.
-        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.34, 1.32, 0.48, 1)
-        layout(leftInEar: leftInEar ?? true, rightInEar: rightInEar ?? true)
-        SCNTransaction.commit()
+        let left = leftInEar ?? true
+        let right = rightInEar ?? true
+        guard animated else {
+            for node in [leftBud, rightBud, lidHinge, seamNode, leftShadow, rightShadow] {
+                node.removeAllActions()
+            }
+            layout(leftInEar: left, rightInEar: right)
+            return
+        }
+        let open = !left || !right
+        if open != isCaseOpen {
+            isCaseOpen = open
+            lidHinge.removeAllActions()
+            let lid = SCNAction.rotateTo(x: open ? CGFloat(Self.lidOpenAngle) : 0, y: 0, z: 0, duration: open ? 0.62 : 0.45)
+            lid.timingFunction = open ? Motion.spring : Motion.easeInOut
+            // Closing waits for the buds to be up and out of the way.
+            lidHinge.runAction(open ? lid : .sequence([.wait(duration: 0.6), lid]))
+            seamNode.removeAllActions()
+            seamNode.runAction(open ? .fadeOut(duration: 0.08) : .sequence([.wait(duration: 1.02), .fadeIn(duration: 0.12)]))
+        }
+        move(leftBud, shadow: leftShadow, side: .left, inEar: left)
+        move(rightBud, shadow: rightShadow, side: .right, inEar: right)
     }
 
     private func layout(leftInEar: Bool, rightInEar: Bool) {
@@ -163,39 +179,83 @@ final class AirPodsScene {
         isCaseOpen = open
         lidHinge.eulerAngles = SCNVector3(open ? Self.lidOpenAngle : 0, 0, 0)
         seamNode.opacity = open ? 0 : 1
-        place(leftBud, shadow: leftShadow, side: .left, inEar: leftInEar)
-        place(rightBud, shadow: rightShadow, side: .right, inEar: rightInEar)
-    }
-
-    private func place(_ bud: SCNNode, shadow: SCNNode, side: Side, inEar: Bool) {
-        let s = Float(side.sign)
-        if inEar {
-            // Floating: a mirrored pair in front of and above the case, tips
-            // facing each other, turned a little toward the camera.
-            // Squared up to the camera, so the pair reads as a mirror image.
-            let right = SIMD3<Float>(cos(Self.cameraAzimuth), 0, -sin(Self.cameraAzimuth))
-            let centre = SIMD3<Float>(0.3, 2.55, 2.9)
-            bud.simdPosition = centre - right * 1.72 * s
-            bud.simdOrientation = simd_quatf(angle: Self.cameraAzimuth - 0.22 * s, axis: SIMD3(0, 1, 0))
-                * simd_quatf(angle: 0.1, axis: SIMD3(1, 0, 0))
-            let ground = centre - right * 1.9 * s
-            shadow.simdPosition = SIMD3(ground.x, Self.groundY + 0.006, ground.z)
-            shadow.opacity = 0.32
-        } else {
-            // Seated: the head above the deck, the stem down in its well, tip
-            // turned in toward the hinge.
-            bud.simdPosition = Self.seatPosition(side)
-            bud.simdOrientation = simd_quatf(angle: 1.05 * s, axis: SIMD3(0, 1, 0))
-                * simd_quatf(angle: -0.08, axis: SIMD3(1, 0, 0))
-            shadow.simdPosition = SIMD3(-1.3 * s, Self.groundY + 0.006, 0)
-            shadow.opacity = 0
+        for (bud, shadow, side, inEar) in [(leftBud, leftShadow, Side.left, leftInEar), (rightBud, rightShadow, Side.right, rightInEar)] {
+            let pose = inEar ? Self.floatingPose(side) : Self.seatedPose(side)
+            bud.simdPosition = pose.position
+            bud.simdOrientation = pose.orientation
+            shadow.simdPosition = Self.shadowPosition(side)
+            shadow.opacity = inEar ? Self.budShadowOpacity : 0
+            seated[side] = !inEar
         }
     }
 
-    /// Where a bud's head sits in the open case.
-    private static func seatPosition(_ side: Side) -> SIMD3<Float> {
-        SIMD3(-1.3 * Float(side.sign), Float(shape.seamY) + 0.18, -0.1)
+    private var seated: [Side: Bool] = [:]
+
+    private func move(_ bud: SCNNode, shadow: SCNNode, side: Side, inEar: Bool) {
+        guard seated[side] != !inEar else { return }
+        seated[side] = !inEar
+        bud.removeAllActions()
+        shadow.removeAllActions()
+        let seat = Self.seatedPose(side)
+        let float = Self.floatingPose(side)
+        // Moves go up, across, then down, so a bud never cuts through the
+        // case or the lid: high enough over the seat to clear the open lid.
+        let high = seat.position.y + 2.4
+        let overSeat = Pose(position: SIMD3(seat.position.x, high, seat.position.z + 0.5), orientation: seat.orientation)
+        if inEar {
+            let lift = Motion.go(to: overSeat, duration: 0.28, timing: Motion.easeInOut)
+            let across = Motion.go(to: Pose(position: SIMD3(float.position.x, high, float.position.z), orientation: float.orientation),
+                                   duration: 0.32, timing: Motion.easeInOut)
+            let settle = Motion.go(to: float, duration: 0.4, timing: Motion.spring)
+            bud.runAction(.sequence([lift, across, settle]))
+            shadow.runAction(.sequence([.wait(duration: 0.55), .fadeOpacity(to: Self.budShadowOpacity, duration: 0.4)]))
+        } else {
+            // Give the lid a head start, then up, over the seat and down in.
+            let here = bud.simdPosition
+            let rise = Motion.go(to: Pose(position: SIMD3(here.x, high, here.z), orientation: bud.simdOrientation),
+                                 duration: 0.24, timing: Motion.easeInOut)
+            let over = Motion.go(to: overSeat, duration: 0.3, timing: Motion.easeInOut)
+            let down = Motion.go(to: seat, duration: 0.32, timing: Motion.easeOut)
+            bud.runAction(.sequence([.wait(duration: 0.1), rise, over, down]))
+            shadow.runAction(.fadeOpacity(to: 0, duration: 0.25))
+        }
     }
+
+    struct Pose {
+        var position: SIMD3<Float>
+        var orientation: simd_quatf
+    }
+
+    /// Seated in the open case: stem down in its well, the head above the
+    /// deck, the tip turned in toward the middle and back toward the hinge.
+    private static func seatedPose(_ side: Side) -> Pose {
+        let s = Float(side.sign)
+        return Pose(
+            position: SIMD3(-1.38 * s, Float(shape.seamY) + 0.3, 0.05),
+            orientation: simd_quatf(angle: 1.25 * s, axis: SIMD3(0, 1, 0))
+                * simd_quatf(angle: 0.1 * s, axis: SIMD3(0, 0, 1))
+        )
+    }
+
+    /// In the ears: a mirrored pair floating in front of the closed case,
+    /// tips facing each other, turned a little toward the camera.
+    private static func floatingPose(_ side: Side) -> Pose {
+        let s = Float(side.sign)
+        let right = SIMD3<Float>(cos(cameraAzimuth), 0, -sin(cameraAzimuth))
+        let centre = SIMD3<Float>(0.05, 0.75, 3.1)
+        return Pose(
+            position: centre - right * 1.62 * s,
+            orientation: simd_quatf(angle: cameraAzimuth - 0.3 * s, axis: SIMD3(0, 1, 0))
+                * simd_quatf(angle: 0.08, axis: SIMD3(1, 0, 0))
+        )
+    }
+
+    private static func shadowPosition(_ side: Side) -> SIMD3<Float> {
+        let p = floatingPose(side).position
+        return SIMD3(p.x - 0.15 * Float(side.sign), groundY + 0.006, p.z - 0.2)
+    }
+
+    private static let budShadowOpacity: CGFloat = 0.34
 
     /// The case's status light glows green while it charges, as on the real
     /// one; otherwise it's dark.
@@ -204,25 +264,15 @@ final class AirPodsScene {
         statusLight.isHidden = !charging
     }
 
-    /// The slow idle sway: ±8° over 16 s. Off with Reduce Motion or while
-    /// the head drives the model.
-    func setSwaying(_ sway: Bool) {
-        guard sway != isSwaying else { return }
-        isSwaying = sway
-        turntable.removeAction(forKey: "sway")
-        if sway {
-            let amplitude: CGFloat = 0.14
-            let half = SCNAction.rotateTo(x: 0, y: amplitude, z: 0, duration: 8, usesShortestUnitArc: true)
-            half.timingMode = .easeInEaseOut
-            let back = SCNAction.rotateTo(x: 0, y: -amplitude, z: 0, duration: 8, usesShortestUnitArc: true)
-            back.timingMode = .easeInEaseOut
-            turntable.runAction(.repeatForever(.sequence([half, back])), forKey: "sway")
-        } else if !headTrackingActive {
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = 0.8
-            turntable.simdOrientation = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
-            SCNTransaction.commit()
-        }
+    /// Turns the model in to its resting three-quarter view as the card
+    /// appears, then holds still (and stops drawing).
+    func playIntro() {
+        guard !headTrackingActive else { return }
+        turntable.removeAction(forKey: "intro")
+        turntable.simdOrientation = simd_quatf(angle: -0.42, axis: SIMD3(0, 1, 0))
+        let turn = SCNAction.rotateTo(x: 0, y: 0, z: 0, duration: 1.25, usesShortestUnitArc: true)
+        turn.timingFunction = Motion.easeOut
+        turntable.runAction(turn, forKey: "intro")
     }
 
     /// Follows the wearer's head: `attitude` is the headphones' rotation
@@ -241,12 +291,35 @@ final class AirPodsScene {
         }
         if !headTrackingActive {
             headTrackingActive = true
-            turntable.removeAction(forKey: "sway")
-            isSwaying = false
+            turntable.removeAction(forKey: "intro")
         }
         let identity = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
         let damped = simd_slerp(identity, attitude, 0.65)
         turntable.simdOrientation = simd_slerp(turntable.simdOrientation, damped, 0.35)
+    }
+
+    /// Easing curves for SCNAction (time in, progress out).
+    private enum Motion {
+        nonisolated static func easeIn(_ t: Float) -> Float { t * t * t }
+        nonisolated static func easeOut(_ t: Float) -> Float { 1 - pow(1 - t, 3) }
+        nonisolated static func easeInOut(_ t: Float) -> Float {
+            t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        }
+        /// A damped spring: about 3% past the mark, then settled.
+        nonisolated static func spring(_ t: Float) -> Float {
+            t >= 1 ? 1 : 1 - exp(-5.6 * t) * cos(2 * .pi * 0.78 * t)
+        }
+
+        static func go(to pose: Pose, duration: TimeInterval, timing: @escaping SCNActionTimingFunction) -> SCNAction {
+            let move = SCNAction.move(to: SCNVector3(pose.position), duration: duration)
+            move.timingFunction = timing
+            let q = pose.orientation
+            let angle = q.angle
+            let axis = angle.magnitude < 1e-5 ? SIMD3<Float>(0, 1, 0) : q.axis
+            let turn = SCNAction.rotate(toAxisAngle: SCNVector4(axis.x, axis.y, axis.z, angle), duration: duration)
+            turn.timingFunction = timing
+            return .group([move, turn])
+        }
     }
 
     // MARK: Snapshot
@@ -413,118 +486,113 @@ final class AirPodsScene {
 
     // MARK: Geometry
 
-    fileprivate enum Side {
+    /// Builds the buds' meshes ahead of time on a background thread, so the
+    /// first Gadgets card doesn't wait on them.
+    nonisolated static func prepare() {
+        Task.detached(priority: .utility) {
+            _ = BudGeometry.leftBody
+            _ = BudGeometry.leftTip
+        }
+    }
+
+    fileprivate enum Side: Hashable {
         case left, right
         /// +1 for the left bud (its tip points to +x, toward the middle).
         var sign: CGFloat { self == .left ? 1 : -1 }
     }
 
-    /// One bud: a compact angled head, a soft silicone tip, a short
-    /// flat-sided stem canted off the head, and dark mesh insets.
+    /// One bud, modelled as a single smooth solid: a rounded head with a
+    /// flatter outer face, the stem flowing out of it through a wide fillet
+    /// (oval in section, a little canted), the nozzle under a soft silicone
+    /// tip, and dark mesh where the vents and microphone are. Built for the
+    /// left ear (tip toward +x) and mirrored for the right.
     @MainActor
     private enum BudGeometry {
-        static let head = Superellipsoid(a: 0.98, b: 0.84, c: 0.8, e1: 0.82, e2: 0.88)
-        /// Meshed once per launch and shared by both buds and every card.
-        static let headGeometry = head.mesh(material: Materials.gloss, rings: 64, segments: 96)
+        nonisolated static let tipAxis = simd_normalize(SIMD3<Float>(1, 0.16, 0.4))
+        nonisolated static let stemTop = SIMD3<Float>(-0.17, -0.48, 0.1)
+        nonisolated static let stemFoot = SIMD3<Float>(-0.33, -1.72, 0.27)
+        nonisolated static let ventDirection = simd_normalize(SIMD3<Float>(-0.6, 0.62, -0.5))
+        nonisolated static let frontVentDirection = simd_normalize(SIMD3<Float>(-0.5, -0.05, 0.86))
+
+        nonisolated static func body(_ p: SIMD3<Float>) -> Float {
+            var head = SDF.ellipsoid(p, radii: SIMD3(0.86, 0.95, 0.87))
+            // The outer face is flatter than the inner.
+            head = SDF.smoothIntersection(head, -(p.x + 0.68), 0.32)
+            let nozzle = SDF.taperedCapsule(p, from: tipAxis * 0.45, to: tipAxis * 0.98, radius: 0.33, 0.3, side: SIMD3(0, 1, 0), squash: 1)
+            let stem = SDF.taperedCapsule(p, from: stemTop, to: stemFoot, radius: 0.31, 0.27, side: SIMD3(1, 0, 0), squash: 0.78)
+            return SDF.smoothUnion(SDF.smoothUnion(head, nozzle, 0.22), stem, 0.55)
+        }
+
+        /// How dark the body is: the vents up top and at the front of the
+        /// head, and the microphone at the foot of the stem.
+        nonisolated static func bodyShade(_ p: SIMD3<Float>) -> Float {
+            let axis = simd_normalize(stemFoot - stemTop)
+            let length = simd_length(stemFoot - stemTop)
+            let mic = SDF.smoothstep(length + 0.1, length + 0.17, simd_dot(p - stemTop, axis))
+            guard p.y > -0.4 else { return mic }
+            let v = simd_normalize(p)
+            return max(mic, oval(v, around: ventDirection, size: SIMD2(0.26, 0.12)),
+                       oval(v, around: frontVentDirection, size: SIMD2(0.12, 0.06)))
+        }
+
+        nonisolated static func earTip(_ p: SIMD3<Float>) -> Float {
+            let cone = SDF.roundCone(p, tipAxis * 0.95, tipAxis * 1.3, 0.5, 0.33)
+            // Cut flat where it meets the head, with a soft rim.
+            return SDF.smoothIntersection(cone, 0.74 - simd_dot(p, tipAxis), 0.06)
+        }
+
+        /// The silicone tip's opening, a soft darker ring at its end.
+        nonisolated static func earTipShade(_ p: SIMD3<Float>) -> Float {
+            let along = simd_dot(p, tipAxis)
+            let radial = simd_length(p - tipAxis * along)
+            return SDF.smoothstep(1.47, 1.53, along) * (1 - SDF.smoothstep(0.1, 0.15, radial))
+        }
+
+        /// 1 inside an oval patch round `direction` (sizes in radians,
+        /// about), falling off softly to 0 at its edge.
+        nonisolated static func oval(_ v: SIMD3<Float>, around direction: SIMD3<Float>, size: SIMD2<Float>) -> Float {
+            guard simd_dot(v, direction) > 0.8 else { return 0 }
+            let u = simd_normalize(simd_cross(direction, SIMD3(0, 0, 1)))
+            let w = simd_cross(direction, u)
+            let a = simd_dot(v, u) / size.x
+            let b = simd_dot(v, w) / size.y
+            return 1 - SDF.smoothstep(0.7, 1, (a * a + b * b).squareRoot())
+        }
+
+        /// Meshed once per launch, off the main thread when `prepare()` runs
+        /// first (Swift initialises a static once, whichever thread asks).
+        nonisolated static let leftBody = SurfaceNets.mesh(
+            lower: SIMD3(-1.0, -2.1, -1.05), upper: SIMD3(1.15, 1.1, 1.2), cell: 0.036,
+            sdf: body, shade: bodyShade
+        )
+        nonisolated static let leftTip = SurfaceNets.mesh(
+            lower: tipAxis * 1.12 - SIMD3(repeating: 0.6), upper: tipAxis * 1.12 + SIMD3(repeating: 0.6), cell: 0.026,
+            sdf: earTip, shade: earTipShade
+        )
+
+        /// The left mesh reflected across x = 0, its triangles rewound.
+        nonisolated static func mirrored(_ mesh: SurfaceNets.Mesh) -> SurfaceNets.Mesh {
+            var m = mesh
+            let flip = SIMD3<Float>(-1, 1, 1)
+            m.vertices = mesh.vertices.map { $0 * flip }
+            m.normals = mesh.normals.map { $0 * flip }
+            for t in stride(from: 0, to: m.indices.count, by: 3) { m.indices.swapAt(t + 1, t + 2) }
+            return m
+        }
+
+        static let geometries: [Side: (body: SCNGeometry, tip: SCNGeometry)] = [
+            .left: (leftBody.geometry(material: Materials.gloss),
+                    leftTip.geometry(material: Materials.silicone, dark: SIMD3(repeating: 0.55))),
+            .right: (mirrored(leftBody).geometry(material: Materials.gloss),
+                     mirrored(leftTip).geometry(material: Materials.silicone, dark: SIMD3(repeating: 0.55))),
+        ]
 
         static func make(side: Side) -> SCNNode {
-            let s = Float(side.sign)
             let bud = SCNNode()
-
-            // The head, tilted forward and down at the tip a little.
-            let headNode = SCNNode(geometry: headGeometry)
-            headNode.simdOrientation = simd_quatf(angle: -0.22 * s, axis: SIMD3(0, 0, 1))
-            bud.addChildNode(headNode)
-
-            // The ear tip: a short nozzle, then a soft grey silicone cone
-            // narrowing toward the ear, with a rounded mouth.
-            let tipAxis = simd_normalize(SIMD3<Float>(s, 0.12, 0.3))
-            let tipBase = tipAxis * head.rayRadius(simd_act(headNode.simdOrientation.inverse, tipAxis)) * 0.92
-            let nozzle = SCNNode(geometry: {
-                let g = SCNCylinder(radius: 0.34, height: 0.34)
-                g.radialSegmentCount = 48
-                g.materials = [Materials.gloss]
-                return g
-            }())
-            orient(nozzle, along: tipAxis, centre: tipBase + tipAxis * 0.12)
-            bud.addChildNode(nozzle)
-
-            let cone = SCNNode(geometry: {
-                let g = SCNCone(topRadius: 0.4, bottomRadius: 0.6, height: 0.34)
-                g.radialSegmentCount = 64
-                g.materials = [Materials.silicone]
-                return g
-            }())
-            orient(cone, along: tipAxis, centre: tipBase + tipAxis * 0.4)
-            bud.addChildNode(cone)
-
-            let mouth = SCNNode(geometry: {
-                let g = SCNSphere(radius: 0.41)
-                g.segmentCount = 48
-                g.materials = [Materials.silicone]
-                return g
-            }())
-            orient(mouth, along: tipAxis, centre: tipBase + tipAxis * 0.56)
-            mouth.simdScale = SIMD3(1, 0.5, 1)
-            bud.addChildNode(mouth)
-
-            // The stem: short and flat-sided, canted about 17° out from the
-            // head and a touch forward.
-            let stemTilt = simd_quatf(angle: -0.3 * s, axis: SIMD3(0, 0, 1))
-                * simd_quatf(angle: 0.1, axis: SIMD3(1, 0, 0))
-            let stemLength: Float = 1.95
-            let attach = SIMD3<Float>(-0.34 * s, -0.5, 0.02)
-            let stemCentre = attach + simd_act(stemTilt, SIMD3(0, -stemLength / 2, 0))
-            let stem = SCNNode(geometry: {
-                let g = SCNBox(width: 0.6, height: CGFloat(stemLength), length: 0.48, chamferRadius: 0.235)
-                g.chamferSegmentCount = 14
-                g.materials = [Materials.gloss]
-                return g
-            }())
-            stem.simdPosition = stemCentre
-            stem.simdOrientation = stemTilt
-            bud.addChildNode(stem)
-
-            // Where the stem grows out of the head: a soft fillet.
-            let shoulder = SCNNode(geometry: {
-                let g = SCNSphere(radius: 0.36)
-                g.segmentCount = 48
-                g.materials = [Materials.gloss]
-                return g
-            }())
-            shoulder.simdPosition = attach + simd_act(stemTilt, SIMD3(0, -0.08, 0))
-            shoulder.simdScale = SIMD3(1, 1.25, 0.85)
-            bud.addChildNode(shoulder)
-
-            // Dark mesh insets: the vent up top on the outer face, and the
-            // microphone at the foot of the stem.
-            let ventAxis = simd_normalize(SIMD3<Float>(-0.55 * s, 0.7, 0.45))
-            let ventPoint = simd_act(headNode.simdOrientation, ventAxis * head.rayRadius(ventAxis))
-            bud.addChildNode(inset(at: ventPoint, normal: simd_act(headNode.simdOrientation, head.normal(at: ventAxis * head.rayRadius(ventAxis))), size: SIMD2(0.17, 0.1)))
-
-            let foot = stemCentre + simd_act(stemTilt, SIMD3(0, -stemLength / 2 + 0.02, 0.05))
-            bud.addChildNode(inset(at: foot, normal: simd_act(stemTilt, SIMD3(0, -1, 0)), size: SIMD2(0.19, 0.13)))
+            guard let pieces = geometries[side] else { return bud }
+            bud.addChildNode(SCNNode(geometry: pieces.body))
+            bud.addChildNode(SCNNode(geometry: pieces.tip))
             return bud
-        }
-
-        /// Points a SceneKit primitive's y axis along `axis`.
-        static func orient(_ node: SCNNode, along axis: SIMD3<Float>, centre: SIMD3<Float>) {
-            node.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: axis)
-            node.simdPosition = centre
-        }
-
-        /// A small dark oval set flush into the surface.
-        static func inset(at point: SIMD3<Float>, normal: SIMD3<Float>, size: SIMD2<Float>) -> SCNNode {
-            let node = SCNNode(geometry: {
-                let g = SCNSphere(radius: 1)
-                g.segmentCount = 32
-                g.materials = [Materials.mesh]
-                return g
-            }())
-            node.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(normal))
-            node.simdScale = SIMD3(size.x, 0.03, size.y)
-            node.simdPosition = point - simd_normalize(normal) * 0.012
-            return node
         }
     }
 }
@@ -769,9 +837,9 @@ enum Materials {
     static let mesh: SCNMaterial = {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
-        m.diffuse.contents = NSColor(white: 0.1, alpha: 1)
-        m.roughness.contents = 0.6
-        m.metalness.contents = 0.25
+        m.diffuse.contents = NSColor(white: 0.17, alpha: 1)
+        m.roughness.contents = 0.7
+        m.metalness.contents = 0.15
         return m
     }()
 

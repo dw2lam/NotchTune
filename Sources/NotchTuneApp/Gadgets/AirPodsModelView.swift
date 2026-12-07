@@ -2,8 +2,9 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// The AirPods card's live 3D model. Draws only while `isLive`; pauses
-/// (no frames, no GPU) otherwise. Renders pass `snapshot`, since
+/// The AirPods card's live 3D model. Turns in once as the card goes live,
+/// then holds still; it draws only while something moves (that turn, a bud
+/// coming out or going back, the wearer's head), so it costs no GPU at rest. Renders pass `snapshot`, since
 /// ImageRenderer can't draw an SCNView.
 struct AirPodsModelView: View {
     let holder: AirPodsSceneHolder
@@ -28,7 +29,6 @@ struct AirPodsModelView: View {
                 rightInEar: rightInEar,
                 caseCharging: caseCharging,
                 isLive: isLive,
-                sways: isLive && !reduceMotion && !followsHead,
                 followsHead: followsHead,
                 animatesChanges: !reduceMotion
             )
@@ -55,12 +55,12 @@ private struct SceneHost: NSViewRepresentable {
     var rightInEar: Bool?
     var caseCharging: Bool
     var isLive: Bool
-    var sways: Bool
     var followsHead: Bool
     var animatesChanges: Bool
 
     final class Coordinator {
         var lastEar: (Bool?, Bool?)?
+        var wasLive = false
         /// Keeps the view drawing until a lid or bud move has played out.
         var transitionUntil = Date.distantPast
         var settleWork: DispatchWorkItem?
@@ -91,23 +91,29 @@ private struct SceneHost: NSViewRepresentable {
         let coordinator = context.coordinator
         if let last = coordinator.lastEar, last.0 != leftInEar || last.1 != rightInEar {
             scene.apply(leftInEar: leftInEar, rightInEar: rightInEar, animated: animatesChanges)
-            coordinator.transitionUntil = Date().addingTimeInterval(1)
+            coordinator.transitionUntil = Date().addingTimeInterval(1.35)
         }
         coordinator.lastEar = (leftInEar, rightInEar)
         configure(view, coordinator: coordinator)
     }
 
-    /// Draws continuously only while something moves (the sway, the head,
-    /// a transition); otherwise SceneKit redraws only when the scene changes.
+    /// Draws continuously only while something moves (the turn-in, the
+    /// head, a bud's move); otherwise SceneKit redraws only when the scene
+    /// changes.
     private func configure(_ view: SCNView, coordinator: Coordinator? = nil) {
-        // Head tracking wants 60 fps; the slow sway looks the same at 30.
-        view.preferredFramesPerSecond = followsHead ? 60 : 30
-        scene.setSwaying(sways)
+        view.preferredFramesPerSecond = 60
         scene.setCaseCharging(caseCharging)
+        if let coordinator {
+            if isLive, !coordinator.wasLive, animatesChanges, !followsHead {
+                scene.playIntro()
+                coordinator.transitionUntil = max(coordinator.transitionUntil, Date().addingTimeInterval(1.35))
+            }
+            coordinator.wasLive = isLive
+        }
         let transitioning = (coordinator?.transitionUntil ?? .distantPast) > Date()
-        view.isPlaying = isLive && (sways || followsHead || transitioning)
+        view.isPlaying = isLive && (followsHead || transitioning)
         coordinator?.settleWork?.cancel()
-        if transitioning, !(sways || followsHead), let coordinator {
+        if transitioning, !followsHead, let coordinator {
             let work = DispatchWorkItem { [weak view] in
                 view?.isPlaying = false
             }

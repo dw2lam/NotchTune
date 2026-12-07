@@ -72,6 +72,9 @@ struct GadgetsPanelView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.86), value: monitor.devices.map(\.id))
         .task(id: isLive) {
             if isLive {
+                // The AirPods model's meshes, built off the main thread while
+                // the monitor looks for devices.
+                AirPodsScene.prepare()
                 monitor.start(owner: monitorOwner)
                 // One CoreAudio scan off the main thread, for Better mic audio's state line.
                 feature.highStereo.refreshDevices()
