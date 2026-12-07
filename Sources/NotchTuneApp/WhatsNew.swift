@@ -1,0 +1,307 @@
+import Foundation
+import Observation
+
+// MARK: - Registry
+
+/// One card of a release's walkthrough in the notch.
+struct WhatsNewPage: Identifiable, Equatable, Sendable {
+    /// What the card's picture shows: a small mock of the feature, drawn
+    /// with the notch's own pieces, or one symbol.
+    enum Visual: Equatable, Sendable {
+        case vitals
+        case tabs
+        case fans
+        case symbol(String, Tint)
+    }
+
+    /// The symbol's colour, from the island's status palette.
+    enum Tint: Equatable, Sendable {
+        case running
+        case completed
+        case attention
+        case answer
+    }
+
+    /// Where the card's button takes the user.
+    enum Action: Equatable, Sendable {
+        /// Switch the open notch to that tab (turning it on if it was off).
+        case openIslandTab(IslandTab)
+        /// Open Settings on a tab, optionally at a section (`SettingsAnchor`).
+        case openSettings(SettingsTab, anchor: String? = nil)
+    }
+
+    struct Button: Equatable, Sendable {
+        let title: String
+        let action: Action
+    }
+
+    let id: String
+    let visual: Visual
+    let title: String
+    let body: String
+    var button: Button? = nil
+
+    /// The glyph the release notes list shows for this card.
+    var listSymbol: String {
+        switch visual {
+        case .vitals: IslandTab.system.systemImage
+        case .tabs: "rectangle.3.group"
+        case .fans: "fan"
+        case let .symbol(name, _): name
+        }
+    }
+}
+
+/// A release's walkthrough: the cards shown once after updating to it.
+struct WhatsNewEntry: Identifiable, Equatable, Sendable {
+    /// `CFBundleShortVersionString`, no "v" (tags are `v2.4.0`, this is "2.4.0").
+    let version: String
+    let pages: [WhatsNewPage]
+
+    var id: String { version }
+}
+
+enum WhatsNew {
+    /// Every release with a walkthrough, newest first. Add the next release
+    /// at the top; keep copy short, plain and friendly.
+    static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.4.0", pages: [
+            WhatsNewPage(
+                id: "vitals",
+                visual: .vitals,
+                title: "Meet the Vitals tab",
+                body: "CPU, GPU, memory, network, storage and battery, live in the notch. Click a tile for the top apps, and pick which widgets show.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "tabs",
+                visual: .tabs,
+                title: "Your tabs, your order",
+                body: "Turn notch tabs on or off and put them in any order. Press and hold a tab to rearrange or hide tabs.",
+                button: .init(title: "Choose Tabs", action: .openSettings(.agents, anchor: SettingsAnchor.notchTabs))
+            ),
+            WhatsNewPage(
+                id: "fans",
+                visual: .fans,
+                title: "Fan control",
+                body: "Auto, Max, a timed Boost, or your own curves and presets. A small helper installs once to set fan speeds.",
+                button: .init(title: "Open Fan Settings", action: .openSettings(.vitals, anchor: SettingsAnchor.fanControl))
+            ),
+            WhatsNewPage(
+                id: "reopen",
+                visual: .symbol("arrow.clockwise", .completed),
+                title: "Back on its own",
+                body: "If NotchTune ever quits unexpectedly, it opens again by itself. You can turn this off in General settings."
+            ),
+            WhatsNewPage(
+                id: "launch",
+                visual: .symbol("bolt.fill", .answer),
+                title: "Quicker to start",
+                body: "NotchTune launches faster and does less work while it waits for you."
+            ),
+        ]),
+    ]
+
+    static func entry(for version: String, in entries: [WhatsNewEntry] = entries) -> WhatsNewEntry? {
+        entries.first { compare($0.version, version) == .orderedSame }
+    }
+
+    /// The newest entry at or below `version` (a patch release with no notes
+    /// of its own shows its minor release's), or the newest of all when the
+    /// version is unknown (a dev build).
+    static func latest(atOrBelow version: String?, in entries: [WhatsNewEntry] = entries) -> WhatsNewEntry? {
+        let sorted = entries.sorted { compare($0.version, $1.version) == .orderedDescending }
+        guard let version else { return sorted.first }
+        return sorted.first { compare($0.version, version) != .orderedDescending }
+    }
+
+    // MARK: Versions
+
+    /// Numeric, dot by dot ("2.10.0" > "2.9.3", "2.4" == "2.4.0"). Anything
+    /// after a component's leading digits ("0-beta") is ignored.
+    static func compare(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let a = components(lhs)
+        let b = components(rhs)
+        for index in 0..<max(a.count, b.count) {
+            let x = index < a.count ? a[index] : 0
+            let y = index < b.count ? b[index] : 0
+            if x != y { return x < y ? .orderedAscending : .orderedDescending }
+        }
+        return .orderedSame
+    }
+
+    private static func components(_ version: String) -> [Int] {
+        let trimmed = version.trimmingCharacters(in: .whitespaces)
+        let bare = trimmed.hasPrefix("v") ? String(trimmed.dropFirst()) : trimmed
+        return bare.split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+    }
+
+    // MARK: Launch decision
+
+    struct LaunchDecision: Equatable, Sendable {
+        /// The entry to walk through once the notch is free.
+        var show: String?
+        /// The version to store as seen right away (when nothing shows).
+        var recordNow: String?
+    }
+
+    /// What a launch does: after an update, the newest walkthrough the user
+    /// hasn't seen (stored as seen once it is on screen); on a fresh install
+    /// (onboarding's tour runs instead), nothing, the version only recorded;
+    /// on the same version or a downgrade, nothing at all.
+    static func launchDecision(
+        currentVersion: String?,
+        lastSeenVersion: String?,
+        isFreshInstall: Bool,
+        entries: [WhatsNewEntry] = entries
+    ) -> LaunchDecision {
+        guard let current = currentVersion?.trimmingCharacters(in: .whitespaces), !current.isEmpty else {
+            return LaunchDecision()
+        }
+        if let lastSeen = lastSeenVersion {
+            guard compare(current, lastSeen) == .orderedDescending else { return LaunchDecision() }
+            let unseen = entries
+                .filter { compare($0.version, lastSeen) == .orderedDescending && compare($0.version, current) != .orderedDescending }
+                .sorted { compare($0.version, $1.version) == .orderedDescending }
+                .first
+            return unseen.map { LaunchDecision(show: $0.version) } ?? LaunchDecision(recordNow: current)
+        }
+        // Nothing stored: a fresh install, or an update from a build that
+        // predates What's New.
+        if isFreshInstall { return LaunchDecision(recordNow: current) }
+        return latest(atOrBelow: current, in: entries).map { LaunchDecision(show: $0.version) }
+            ?? LaunchDecision(recordNow: current)
+    }
+}
+
+/// "Last seen What's New version", in UserDefaults.
+struct WhatsNewStore {
+    static let lastSeenVersionKey = "whatsNew.lastSeenVersion"
+
+    let defaults: UserDefaults
+
+    var lastSeenVersion: String? {
+        get { defaults.string(forKey: Self.lastSeenVersionKey) }
+        nonmutating set {
+            if let newValue {
+                defaults.set(newValue, forKey: Self.lastSeenVersionKey)
+            } else {
+                defaults.removeObject(forKey: Self.lastSeenVersionKey)
+            }
+        }
+    }
+
+    /// Stores `version` as seen unless a newer one already is (a downgrade
+    /// must not bring an old walkthrough back on the next upgrade).
+    func markSeen(_ version: String) {
+        if let lastSeen = lastSeenVersion, WhatsNew.compare(lastSeen, version) != .orderedAscending { return }
+        lastSeenVersion = version
+    }
+}
+
+// MARK: - Walkthrough state
+
+/// The What's New walkthrough the notch shows (`IslandSurface.whatsNew`):
+/// which release, which card, and whether it is still waiting for the
+/// notch to be free. Holds no timers; `OverlayUICoordinator` delivers it.
+@MainActor
+@Observable
+final class WhatsNewController {
+    private(set) var entry: WhatsNewEntry?
+    private(set) var pageIndex = 0
+    /// Queued, waiting for the notch to be free (`deliverWhatsNew`).
+    private(set) var isPending = false
+    /// Queued by a launch after an update (rather than replayed from
+    /// Settings): the version is stored as seen once it is on screen, and
+    /// it only ever takes a closed notch.
+    @ObservationIgnored private(set) var isFromLaunch = false
+
+    var page: WhatsNewPage? {
+        guard let entry, entry.pages.indices.contains(pageIndex) else { return nil }
+        return entry.pages[pageIndex]
+    }
+
+    var isFirstPage: Bool { pageIndex == 0 }
+    var isLastPage: Bool { pageIndex >= (entry?.pages.count ?? 1) - 1 }
+
+    func queue(_ entry: WhatsNewEntry, page: Int = 0, fromLaunch: Bool = false) {
+        self.entry = entry
+        pageIndex = min(max(0, page), max(0, entry.pages.count - 1))
+        isFromLaunch = fromLaunch
+        isPending = true
+    }
+
+    /// An agent's card took the notch mid-walkthrough: come back after it,
+    /// on the same card.
+    func requeue() {
+        guard entry != nil else { return }
+        isPending = true
+    }
+
+    func didPresent() {
+        isPending = false
+        isFromLaunch = false
+    }
+
+    func next() {
+        guard !isLastPage else { return }
+        pageIndex += 1
+    }
+
+    func back() {
+        guard pageIndex > 0 else { return }
+        pageIndex -= 1
+    }
+
+    func go(to index: Int) {
+        guard let entry, entry.pages.indices.contains(index) else { return }
+        pageIndex = index
+    }
+}
+
+/// When a queued walkthrough may take the notch.
+enum WhatsNewDelivery {
+    /// Only into a free notch: closed and settled, nothing full screen, no
+    /// notice waiting, no agent needing an answer, no guided tour. A replay
+    /// from Settings may also take over a notch the user opened, unless an
+    /// agent's card is on it.
+    static func canPresent(
+        status: NotchStatus,
+        surface: IslandSurface,
+        isClosing: Bool,
+        isFullscreen: Bool,
+        hasNotice: Bool,
+        attentionCount: Int,
+        isTourActive: Bool,
+        isReplay: Bool
+    ) -> Bool {
+        if isFullscreen || isClosing || hasNotice || attentionCount > 0 || isTourActive { return false }
+        switch status {
+        case .closed:
+            return true
+        case .popping:
+            return false
+        case .opened:
+            return isReplay && surface.sessionID == nil && surface != .notice
+        }
+    }
+}
+
+/// The walkthrough's keys (no modifiers): ← / → move between cards,
+/// Return goes on (Done on the last), Esc closes.
+enum WhatsNewKey: Equatable {
+    case back
+    case next
+    case advance
+    case close
+
+    init?(keyCode: UInt16) {
+        switch keyCode {
+        case 123: self = .back      // kVK_LeftArrow
+        case 124: self = .next      // kVK_RightArrow
+        case 36, 76: self = .advance // kVK_Return, kVK_ANSI_KeypadEnter
+        case 53: self = .close      // kVK_Escape
+        default: return nil
+        }
+    }
+}

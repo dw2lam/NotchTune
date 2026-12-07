@@ -597,10 +597,12 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
         proposal.replacingUnspecifiedDimensions()
     }
 
-    /// The pull-down's menu. Its first item is the button's own title (a
-    /// pull-down never lists it); then the first `inlineSections` sections
+    /// The pull-down's menu. Its first item is the button's own title,
+    /// hidden: a pull-down is meant to skip it, but newer macOS lists it, so
+    /// the choice showed twice in a row. Then the first `inlineSections` sections
     /// under their headers, then the rest as submenus. The choice is
     /// checked; every choice item's tag indexes the flattened `sections`.
+    @MainActor
     static func menu(
         title: String,
         selection: Value,
@@ -610,17 +612,22 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
     ) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isHidden = true
         var tag = 0
+        // Main-actor and a loop, not `map`: a closure capturing `selection`
+        // tripped strict concurrency checking ("sending 'selection' risks
+        // causing data races") on CI's Swift.
         func items(_ segments: [SettingsSegment<Value>]) -> [NSMenuItem] {
-            segments.map { segment in
+            var result: [NSMenuItem] = []
+            for segment in segments {
                 let item = NSMenuItem(title: segment.title, action: #selector(Coordinator.pick(_:)), keyEquivalent: "")
                 item.target = target
                 item.tag = tag
                 item.state = segment.value == selection ? .on : .off
                 tag += 1
-                return item
+                result.append(item)
             }
+            return result
         }
         for (index, section) in sections.enumerated() {
             if index < inlineSections {

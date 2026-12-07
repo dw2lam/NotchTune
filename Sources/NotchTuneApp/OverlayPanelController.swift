@@ -59,6 +59,11 @@ final class OverlayPanelController {
     /// would yank the morph's start out from under it. The coordinator sets
     /// this and places the panel once the close has settled.
     var isHoldingFrameForClose = false
+    /// The opened content height arrange mode holds the window at.
+    private var arrangeHeldContentHeight: CGFloat?
+    /// The tallest opened content height seen while arranging the Vitals
+    /// widgets.
+    private var vitalsArrangeHeldContentHeight: CGFloat?
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
     /// Finger travel of the current two-finger swipe over the closed notch,
@@ -384,10 +389,26 @@ final class OverlayPanelController {
             // Local monitors run on the main thread.
             nonisolated(unsafe) let keyEvent = event
             let consumed = MainActor.assumeIsolated {
-                self?.consumeNotificationCardKey(keyEvent) ?? false
+                (self?.consumeArrangeEscape(keyEvent) ?? false)
+                    || (self?.consumeNotificationCardKey(keyEvent) ?? false)
             }
             return consumed ? nil : event
         }
+    }
+
+    /// Esc leaves the tab bar's or the Vitals widgets' arrange mode (and
+    /// goes no further).
+    private func consumeArrangeEscape(_ event: NSEvent) -> Bool {
+        guard let panel,
+              event.window === panel,
+              event.keyCode == 53, // kVK_Escape
+              let model,
+              model.overlay.isArrangingTabs || model.overlay.isArrangingVitals else {
+            return false
+        }
+        model.endArrangingIslandTabs()
+        model.endArrangingVitals()
+        return true
     }
 
     /// Returns `true` when the key ran a card command and must not reach
@@ -396,8 +417,13 @@ final class OverlayPanelController {
         guard let panel,
               event.window === panel,
               panel.isKeyWindow,
-              let model,
-              let card = model.keyboardNotificationCard else {
+              let model else {
+            return false
+        }
+        if model.notchStatus == .opened, model.islandSurface == .whatsNew {
+            return consumeWhatsNewKey(event, model: model)
+        }
+        guard let card = model.keyboardNotificationCard else {
             return false
         }
 
@@ -423,6 +449,20 @@ final class OverlayPanelController {
 
         if command == .openReply {
             focusFirstTextFieldSoon()
+        }
+        return true
+    }
+
+    /// What's New, once the pointer or a click has made the notch key:
+    /// ← / → between cards, Return for Next / Done, Esc to close.
+    private func consumeWhatsNewKey(_ event: NSEvent, model: AppModel) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        switch WhatsNewKey(keyCode: event.keyCode) {
+        case .back?: model.whatsNew.back()
+        case .next?: model.whatsNew.next()
+        case .advance?: model.advanceWhatsNew()
+        case .close?: model.closeWhatsNew()
+        case nil: return false
         }
         return true
     }
@@ -499,6 +539,12 @@ final class OverlayPanelController {
     ) -> OverlayPlacementDiagnostics? {
         guard let screen = resolveTargetScreen(preferredScreenID: preferredScreenID) else {
             return nil
+        }
+        // Harness runs and tests size the notch the same on any display.
+        let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
+            && AppModel.isSmallDisplay(screen.frame.size)
+        if let model, model.isOverlayDisplaySmall != isSmall {
+            model.isOverlayDisplaySmall = isSmall
         }
 
         var windowFrame = panelFrame(for: model, on: screen)
@@ -925,7 +971,8 @@ final class OverlayPanelController {
     }
 
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
-        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs else { return false }
+        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs,
+              Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return false }
 
         if model.notchStatus == .opened,
            model.notchOpenReason != .drag,
@@ -1014,7 +1061,7 @@ final class OverlayPanelController {
     }
 
     func presentFileDragTarget() {
-        guard let model else { return }
+        guard let model, Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return }
         if fileDragPresentationSnapshot == nil {
             fileDragPresentationSnapshot = FileDragPresentationSnapshot(
                 notchStatus: model.notchStatus,
@@ -1043,7 +1090,27 @@ final class OverlayPanelController {
 
     var canAcceptDroppedFileURLs: Bool {
         guard let model else { return false }
-        return model.notchOpenReason == .drag || model.islandActiveTab == .myspace
+        return Self.canAcceptDroppedFiles(
+            isMyspaceVisible: model.isTabVisible(.myspace),
+            openReason: model.notchOpenReason,
+            activeTab: model.islandActiveTab
+        )
+    }
+
+    /// Dropped files are held in Myspace, so with Myspace turned off the
+    /// notch doesn't catch file drags at all: no opening, no hint, no hold.
+    nonisolated static func catchesFileDrops(isMyspaceVisible: Bool) -> Bool {
+        isMyspaceVisible
+    }
+
+    /// A drop lands while the notch is open for the drag, or on Myspace.
+    nonisolated static func canAcceptDroppedFiles(
+        isMyspaceVisible: Bool,
+        openReason: NotchOpenReason?,
+        activeTab: IslandTab
+    ) -> Bool {
+        catchesFileDrops(isMyspaceVisible: isMyspaceVisible)
+            && (openReason == .drag || activeTab == .myspace)
     }
 
     fileprivate func acceptDroppedFileURLs(_ urls: [URL]) -> Bool {
@@ -1388,12 +1455,16 @@ final class OverlayPanelController {
             )
         }
 
-        let isNotification = isNotificationMode(model)
+        // What's New keeps the toast width whether it opened by itself or
+        // a click inside made it the user's.
+        let isNotification = isNotificationMode(model) || model.islandSurface == .whatsNew
         let panelWidth = isNotification
             ? notificationPanelWidth(for: screen)
             : openedPanelWidth(for: screen)
         let closedHeight = screen.closedIslandHeight(density: model.islandDensity)
         var contentHeight = openedContentHeight(for: model, on: screen)
+        contentHeight = heldContentHeightWhileArranging(contentHeight, isArranging: model.overlay.isArrangingTabs)
+        contentHeight = heldContentHeightWhileArrangingVitals(contentHeight, isArranging: model.overlay.isArrangingVitals)
         if !isNotification {
             // The window hangs from the top edge: a long session list must
             // not push it past the bottom of the screen (notifications have
@@ -1418,6 +1489,36 @@ final class OverlayPanelController {
             width: panelWidth + Self.openedContentWidthPadding + (insets.horizontal * 2),
             height: height
         )
+    }
+
+    /// While the tabs are being arranged the window keeps the height it had
+    /// when arrange mode began: hiding the tab on screen swaps in another
+    /// tab's content, and the panel mustn't jump mid-drag. Arrange mode
+    /// ending re-places the panel at the new tab's height.
+    private func heldContentHeightWhileArranging(_ height: CGFloat, isArranging: Bool) -> CGFloat {
+        guard isArranging else {
+            arrangeHeldContentHeight = nil
+            return height
+        }
+        if let held = arrangeHeldContentHeight {
+            return held
+        }
+        arrangeHeldContentHeight = height
+        return height
+    }
+
+    /// While the Vitals widgets are being arranged the window only grows:
+    /// arrange mode adds the hidden widgets (and Done) below the rest, and a
+    /// reorder can add or drop a row, but the panel mustn't shrink under a
+    /// drag. Leaving arrange mode re-places it at the new height.
+    private func heldContentHeightWhileArrangingVitals(_ height: CGFloat, isArranging: Bool) -> CGFloat {
+        guard isArranging else {
+            vitalsArrangeHeldContentHeight = nil
+            return height
+        }
+        let held = max(height, vitalsArrangeHeldContentHeight ?? 0)
+        vitalsArrangeHeldContentHeight = held
+        return held
     }
 
     /// Constant insets — always opened size since the window never shrinks.
@@ -1484,6 +1585,9 @@ final class OverlayPanelController {
     private func openedContentHeight(for model: AppModel, on screen: NSScreen) -> CGFloat {
         if model.islandSurface == .notice {
             return NoticeBanner.height + Self.noticeToastBottomInset
+        }
+        if model.islandSurface == .whatsNew {
+            return WhatsNewCardView.height + WhatsNewCardView.bottomInset
         }
         let banner = model.notice == nil || isNotificationMode(model) || model.notchOpenReason == .drag
             ? 0
@@ -1561,12 +1665,29 @@ final class OverlayPanelController {
             return 250
         }
 
-        if model.islandActiveTab == .reminders {
+        if model.islandActiveTab == .system {
             let tabBarHeight: CGFloat = 36
-            if model.measuredRemindersContentHeight > 0 {
-                return min(520, model.measuredRemindersContentHeight + tabBarHeight + 8)
+            if model.measuredSystemContentHeight > 0 {
+                // Vitals is a dashboard: let it grow past the other tabs' cap
+                // when the screen has room for it.
+                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                return min(cap, model.measuredSystemContentHeight + tabBarHeight + 8)
             }
-            return 230
+            // First open, before SwiftUI has measured it: the usual layout
+            // (four vitals tiles, two fans, one or two disks).
+            return 440
+        }
+
+        if model.islandActiveTab == .gadgets {
+            let tabBarHeight: CGFloat = 36
+            if model.measuredGadgetsContentHeight > 0 {
+                // Vitals' cap: a desk full of devices can use a tall screen.
+                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                return min(cap, model.measuredGadgetsContentHeight + tabBarHeight + 8)
+            }
+            // First open, before SwiftUI has measured it: the AirPods card,
+            // Better mic audio and a few devices.
+            return 360
         }
 
         let now = Date.now

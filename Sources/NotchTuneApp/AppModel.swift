@@ -26,11 +26,16 @@ final class AppModel {
     private static let hapticFeedbackEnabledDefaultsKey = "app.hapticFeedbackEnabled"
     private static let hapticFeelsDefaultsKey = "app.hapticFeels"
     private static let islandTabOrderDefaultsKey = "island.tabOrder"
+    /// Since Reminders joined Myspace; the list before that is read once
+    /// through `IslandTab.hidden(legacyStored:)` until this one is saved.
+    private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs.v2"
+    private static let legacyIslandHiddenTabsDefaultsKey = "island.hiddenTabs"
     private static let islandRightSlotDefaultsKey = "appearance.island.v6.rightSlot"
     private static let islandCenterLabelDefaultsKey = "appearance.island.v6.centerLabel"
     private static let showCodexUsageDefaultsKey = "app.showCodexUsage"
     private static let completionReplyEnabledDefaultsKey = "feature.completionReply.enabled"
     private static let suppressFrontmostNotificationsDefaultsKey = "app.suppressFrontmostNotifications"
+    private static let hideOnSmallDisplaysDefaultsKey = "display.hideOnSmallDisplays"
     private static let legacyIslandSessionStateIndicatorDefaultsKey = "appearance.island.v8.stateIndicator"
     private static let legacyIslandSessionGroupDefaultsKey = "appearance.island.v8.sessionGroup"
     private static let legacyIslandSessionSortDefaultsKey = "appearance.island.v8.sessionSort"
@@ -84,6 +89,10 @@ final class AppModel {
     var selectedSessionID: String?
     var islandActiveTab: IslandTab = .agents {
         didSet {
+            // A tab the user turned off is never shown, whoever asks for it.
+            if !isTabVisible(islandActiveTab) {
+                islandActiveTab = fallbackTab
+            }
             if islandActiveTab != oldValue {
                 DispatchQueue.main.async { [weak self] in
                     self?.refreshOverlayPlacementIfVisible()
@@ -94,12 +103,27 @@ final class AppModel {
     let hooks = HookInstallationCoordinator()
     let overlay = OverlayUICoordinator()
     let tour = OnboardingTourController()
+    /// The notch's What's New walkthrough after an update (`AppModel+WhatsNew`).
+    let whatsNew = WhatsNewController()
+    @ObservationIgnored var whatsNewStore = WhatsNewStore(defaults: .standard)
     let discovery = SessionDiscoveryCoordinator()
     let monitoring = ProcessMonitoringCoordinator()
     let codexAppServer = CodexAppServerCoordinator()
     let playerManager = MusicPlayerManager()
     let myspaceStore = MyspaceStore.forLaunch()
     let mirror = MirrorCamera()
+    /// The System tab's live metrics; samples only while that tab is open.
+    let systemMetrics = SystemMetricsSampler()
+    /// Which Vitals widgets show, in what order (`AppModel+VitalsArrangement`).
+    let vitalsLayout = VitalsLayoutStore(defaults: .standard)
+    /// Fan control through the privileged helper. Idle in Automatic.
+    let fans = FanController.live(
+        bundleID: Bundle.main.bundleIdentifier ?? "app.notchtune.dev",
+        prompt: "NotchTune wants to install its fan helper so it can set your Mac's fan speeds."
+    )
+    /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
+    /// the tab shows), plus Better mic audio (off unless turned on).
+    let gadgets = GadgetsFeature()
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -360,11 +384,46 @@ final class AppModel {
             UserDefaults.standard.set(hapticFeedbackEnabled, forKey: Self.hapticFeedbackEnabledDefaultsKey)
         }
     }
-    /// The notch's tabs, left to right (Settings → Personalization).
+    /// The notch's tabs, left to right (the Settings sidebar's Notch Tabs).
     var islandTabOrder: [IslandTab] = IslandTab.allCases {
         didSet {
+            leaveHiddenTab()
             guard hasFinishedInit, islandTabOrder != oldValue else { return }
             UserDefaults.standard.set(islandTabOrder.map(\.rawValue), forKey: Self.islandTabOrderDefaultsKey)
+        }
+    }
+    /// The notch's tabs the user turned off (each tab's Settings page).
+    /// Never holds Agents: approval cards open there.
+    var islandHiddenTabs: Set<IslandTab> = [] {
+        didSet {
+            if islandHiddenTabs.contains(where: { !$0.canBeTurnedOff }) {
+                islandHiddenTabs = islandHiddenTabs.filter(\.canBeTurnedOff)
+            }
+            leaveHiddenTab()
+            guard hasFinishedInit, islandHiddenTabs != oldValue else { return }
+            UserDefaults.standard.set(
+                IslandTab.allCases.filter(islandHiddenTabs.contains).map(\.rawValue),
+                forKey: Self.islandHiddenTabsDefaultsKey
+            )
+        }
+    }
+    /// The tabs the notch shows, left to right.
+    var islandVisibleTabs: [IslandTab] {
+        IslandTab.visible(order: islandTabOrder, hidden: islandHiddenTabs)
+    }
+    func isTabVisible(_ tab: IslandTab) -> Bool {
+        !tab.canBeTurnedOff || !islandHiddenTabs.contains(tab)
+    }
+    /// Where the notch opens when nothing else picks a tab: the first visible
+    /// tab in the user's order (skipping Mirror, so the camera never starts
+    /// by itself).
+    var fallbackTab: IslandTab {
+        IslandTab.resting(order: islandTabOrder, hidden: islandHiddenTabs)
+    }
+    /// Turning off the tab on screen moves the notch to the fallback tab.
+    private func leaveHiddenTab() {
+        if !isTabVisible(islandActiveTab) {
+            islandActiveTab = fallbackTab
         }
     }
     /// The feel of each haptic (Settings → Personalization → Haptics).
@@ -402,6 +461,24 @@ final class AppModel {
             CrashRelauncher.setEnabled(relaunchAfterCrash)
         }
     }
+    /// Keep the closed notch tucked away on a small display, where its
+    /// wings would cover the menu bar's menus and icons; pointing at it
+    /// still peeks it out, and alerts still open it.
+    var hideOnSmallDisplays: Bool = true {
+        didSet {
+            guard hasFinishedInit, hideOnSmallDisplays != oldValue else { return }
+            UserDefaults.standard.set(hideOnSmallDisplays, forKey: Self.hideOnSmallDisplaysDefaultsKey)
+        }
+    }
+    /// The notch's display is narrower than `smallDisplayWidth`.
+    var isOverlayDisplaySmall = false
+    /// Below this width (points) a menu bar has no room to spare beside
+    /// the notch: 1280 × 800, 1366 × 768 or smaller.
+    nonisolated static let smallDisplayWidth: CGFloat = 1400
+    nonisolated static func isSmallDisplay(_ size: CGSize) -> Bool {
+        size.width > 0 && size.width < smallDisplayWidth
+    }
+
     var suppressFrontmostNotifications: Bool = true {
         didSet {
             guard hasFinishedInit, suppressFrontmostNotifications != oldValue else { return }
@@ -1155,6 +1232,7 @@ final class AppModel {
             Self.hapticFeedbackEnabledDefaultsKey: false,
             Self.completionReplyEnabledDefaultsKey: false,
             Self.suppressFrontmostNotificationsDefaultsKey: true,
+            Self.hideOnSmallDisplaysDefaultsKey: true,
         ])
         isSoundMuted = UserDefaults.standard.bool(forKey: Self.soundMutedDefaultsKey)
         selectedSoundName = NotificationSoundService.selectedSoundName
@@ -1166,10 +1244,20 @@ final class AppModel {
         islandTabOrder = IslandTab.order(
             stored: UserDefaults.standard.stringArray(forKey: Self.islandTabOrderDefaultsKey) ?? []
         )
+        if let stored = UserDefaults.standard.stringArray(forKey: Self.islandHiddenTabsDefaultsKey) {
+            islandHiddenTabs = IslandTab.hidden(stored: stored)
+        } else {
+            islandHiddenTabs = IslandTab.hidden(
+                legacyStored: UserDefaults.standard.stringArray(forKey: Self.legacyIslandHiddenTabsDefaultsKey) ?? []
+            )
+        }
+        // The notch first opens on the first tab in the user's order.
+        islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(
             rawValue: UserDefaults.standard.string(forKey: Self.hoverOpenModeDefaultsKey) ?? ""
         ) ?? .normal
         suppressFrontmostNotifications = UserDefaults.standard.bool(forKey: Self.suppressFrontmostNotificationsDefaultsKey)
+        hideOnSmallDisplays = UserDefaults.standard.bool(forKey: Self.hideOnSmallDisplaysDefaultsKey)
         if UserDefaults.standard.object(forKey: Self.showCodexUsageDefaultsKey) != nil {
             showCodexUsage = UserDefaults.standard.bool(forKey: Self.showCodexUsageDefaultsKey)
         } else {
@@ -1307,6 +1395,15 @@ final class AppModel {
         // banner; the panel is placed for a height, so place it again.
         calendar.onHeadsUpChange = { [weak self] in self?.refreshOverlayPlacementIfVisible() }
         calendar.start()
+        fans.openSettings = { [weak self] in
+            self?.showSettings()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                NotificationCenter.default.post(
+                    name: .notchTuneSelectSettingsTab,
+                    object: "\(SettingsTab.vitals.rawValue)#\(SettingsAnchor.fanControl)"
+                )
+            }
+        }
         connectUpdateChecker()
         hasFinishedInit = true
         reconcileCompactMusicView()
@@ -1408,9 +1505,11 @@ final class AppModel {
         appearancePreferences(for: activeAppearanceProfile).autoHideWhenInactive && isIslandInactive
     }
 
-    /// True when the closed pill should slide off-screen (empty state or user pref).
+    /// True when the closed pill should slide off-screen (empty state, user
+    /// pref, or a display too small to spare the menu bar's room).
     var shouldCollapseClosedNotch: Bool {
         isOverlayDisplayFullscreen || shouldHideClosedNotch || shouldAutoHideIsland
+            || (hideOnSmallDisplays && isOverlayDisplaySmall)
     }
 
     var isPeeking: Bool {
@@ -1480,11 +1579,23 @@ final class AppModel {
         }
     }
 
-    /// Measured by SwiftUI from the Reminders tab's natural content height.
-    var measuredRemindersContentHeight: CGFloat = 0 {
+    /// Measured by SwiftUI from the System tab's natural content height.
+    var measuredSystemContentHeight: CGFloat = 0 {
         didSet {
-            let delta = abs(measuredRemindersContentHeight - oldValue)
-            if delta >= 2, measuredRemindersContentHeight > 0 {
+            let delta = abs(measuredSystemContentHeight - oldValue)
+            if delta >= 2, measuredSystemContentHeight > 0 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.overlay.refreshOverlayPlacementIfVisible()
+                }
+            }
+        }
+    }
+
+    /// Measured by SwiftUI from the Gadgets tab's natural content height.
+    var measuredGadgetsContentHeight: CGFloat = 0 {
+        didSet {
+            let delta = abs(measuredGadgetsContentHeight - oldValue)
+            if delta >= 2, measuredGadgetsContentHeight > 0 {
                 DispatchQueue.main.async { [weak self] in
                     self?.overlay.refreshOverlayPlacementIfVisible()
                 }
@@ -1902,6 +2013,8 @@ final class AppModel {
             hooks.refreshGeminiUsageState()
             hooks.startClaudeUsageMonitoringIfNeeded()
             hooks.startGeminiUsageMonitoringIfNeeded()
+            // Re-applies a saved fan setting; does nothing in Automatic.
+            fans.start()
             if showCodexUsage {
                 hooks.refreshCodexUsageState()
                 hooks.startCodexUsageMonitoringIfNeeded()
@@ -1913,6 +2026,9 @@ final class AppModel {
         ensureOverlayPanel()
         if shouldPerformBootAnimation {
             performBootAnimation()
+        }
+        if loadRuntimeState {
+            evaluateWhatsNewOnLaunch()
         }
         if let problem = myspaceStore.loadProblem {
             post(AppNotice(message: problem))

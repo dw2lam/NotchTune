@@ -5,12 +5,16 @@ enum IslandSurface: Equatable {
     case sessionList(actionableSessionID: String? = nil)
     /// `AppModel.notice` on its own: a toast that opened the closed notch.
     case notice
+    /// The What's New walkthrough (`AppModel.whatsNew`). Not a notification
+    /// card: it never times out or closes on pointer exit, only when the
+    /// user closes it or clicks elsewhere.
+    case whatsNew
 
     var sessionID: String? {
         switch self {
         case let .sessionList(actionableSessionID):
             actionableSessionID
-        case .notice:
+        case .notice, .whatsNew:
             nil
         }
     }

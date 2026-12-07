@@ -1,0 +1,1089 @@
+import SwiftUI
+
+struct SystemContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// The Vitals tab: the widgets the user keeps (`VitalsLayout`), in their
+/// order: half-width tiles (CPU, GPU, Fans, Memory, Traffic, Battery) two
+/// to a row, Storage and Network as full-width cards. Press and hold a
+/// widget to arrange them (`VitalsWidgetGrid`). Sampling runs only while
+/// this view is on screen in the open notch, and only for the widgets shown.
+struct SystemPanelView: View {
+    var sampler: SystemMetricsSampler
+    /// Which widgets show, in what order, and their options.
+    var layoutStore: VitalsLayoutStore
+    /// The notch is open on this tab; the sampler runs only then.
+    var isLive: Bool
+    var horizontalPadding: CGFloat = 16
+    var lang: LanguageManager = .shared
+    /// Arrange mode; nil where widgets can't be arranged (renders).
+    var arrange: VitalsArrangeControl? = nil
+
+    /// This view's claim on the sampler (see `SystemMetricsSampler.start(owner:)`).
+    @State private var samplerOwner = UUID()
+    /// The Vitals tile under the pointer (its outline brightens).
+    @State private var hoveredTile: VitalsFocus?
+    /// The volume being ejected, and the one that refused (by path).
+    @State private var ejectingVolume: String?
+    @State private var ejectFailedVolume: String?
+    @State private var ejectFailureReset: Task<Void, Never>?
+
+    /// Rows the storage card has room for. Past that the last row becomes
+    /// "+N more", so a desk full of drives can't push the panel past its
+    /// height cap.
+    static let maxVolumeRows = 4
+
+    /// The volumes to list, and how many fold into "+N more".
+    static func visibleVolumes(_ volumes: [VolumeReading]) -> (shown: [VolumeReading], hidden: Int) {
+        guard volumes.count > maxVolumeRows else { return (volumes, 0) }
+        let shown = Array(volumes.prefix(maxVolumeRows - 1))
+        return (shown, volumes.count - shown.count)
+    }
+
+    private var layout: VitalsLayout { layoutStore.layout }
+    private var isArranging: Bool { arrange?.isArranging == true }
+    private var showsGraphs: Bool { layout.showsGraphs }
+
+    /// Arrange mode shows the hidden widgets too (dimmed), so it reads
+    /// everything while it lasts; otherwise only what's on screen.
+    private var demand: SystemMetricsDemand {
+        isArranging ? .all : layout.demand
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, onClick: click) { widget in
+                widgetView(widget)
+            }
+        }
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, 2)
+        .padding(.bottom, 14)
+        .fixedSize(horizontal: false, vertical: true)
+        .background {
+            // In arrange mode a click on empty space leaves it.
+            if isArranging {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { setArranging(false) }
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: SystemContentHeightKey.self, value: geometry.size.height)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: isArranging)
+        .onChange(of: demand, initial: true) { _, demand in
+            sampler.demand = demand
+        }
+        .task(id: isLive) {
+            if isLive {
+                sampler.start(owner: samplerOwner)
+            } else {
+                sampler.stop(owner: samplerOwner)
+            }
+        }
+        // The process list samples only while it shows in the open notch.
+        .task(id: ProcessSamplingKey(isLive: isLive, kind: sampler.vitalsDetail.focus?.processKind)) {
+            guard isLive, let kind = sampler.vitalsDetail.focus?.processKind else { return }
+            await sampler.vitalsDetail.run(kind)
+        }
+        .onChange(of: isLive) { _, live in
+            // Reopening the notch shows the graphs again.
+            if !live {
+                sampler.vitalsDetail.focus = nil
+                setArranging(false)
+            }
+        }
+        .onChange(of: isArranging) { _, arranging in
+            // Arranging moves widgets, not their faces.
+            if arranging { sampler.vitalsDetail.focus = nil }
+        }
+        .onChange(of: layout.hidden) { _, hidden in
+            // A hidden tile's detail face (and its process sampling) goes too.
+            if let focus = sampler.vitalsDetail.focus, hidden.contains(focus.widget) {
+                sampler.vitalsDetail.focus = nil
+            }
+        }
+        .onDisappear {
+            sampler.stop(owner: samplerOwner)
+            ejectFailureReset?.cancel()
+            // Arrange mode belongs to the tab on screen.
+            setArranging(false)
+        }
+    }
+
+    private func setArranging(_ arranging: Bool) {
+        guard let arrange, arrange.isArranging != arranging else { return }
+        withAnimation(.smooth(duration: 0.25)) { arrange.setArranging(arranging) }
+    }
+
+    /// A click on a widget outside arrange mode: CPU, Memory and Battery
+    /// flip to their detail face.
+    private func click(_ widget: VitalsWidget) {
+        let focus: VitalsFocus? = switch widget {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .battery: sampler.battery == nil ? nil : .battery
+        default: nil
+        }
+        guard let focus else { return }
+        withAnimation(.easeInOut(duration: 0.18)) { sampler.vitalsDetail.toggle(focus) }
+    }
+
+    @ViewBuilder
+    private func widgetView(_ widget: VitalsWidget) -> some View {
+        switch widget {
+        case .cpu:
+            cpuTile
+        case .gpu:
+            gpuTile
+        case .fans:
+            if let thermal = sampler.thermal, thermal.fans.isEmpty {
+                passiveThermalTile(thermal)
+            } else {
+                SystemThermalCard(thermal: sampler.thermal, lang: lang)
+            }
+        case .memory:
+            memoryTile
+        case .traffic:
+            trafficTile
+        case .battery:
+            if let battery = sampler.battery {
+                batteryTile(battery)
+            } else {
+                uptimeTile
+            }
+        case .storage:
+            storageCard
+        case .network:
+            networkCard
+        }
+    }
+
+    private struct ProcessSamplingKey: Equatable {
+        var isLive: Bool
+        var kind: TopProcessKind?
+    }
+
+    // MARK: Chrome
+
+    /// A full-width card's title line, like a tile's label: the card names
+    /// itself wherever it sits in the user's order (there are no section
+    /// headers to lean on). Ends in an arrow that opens the full tool.
+    private func cardHeader(_ key: String, opens tool: SystemActions.Tool, help: String) -> some View {
+        HStack(spacing: 6) {
+            label(lang.t(key))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            SystemHeaderLink(help: lang.t(help)) {
+                SystemActions.open(tool)
+            }
+            .frame(height: 10)
+        }
+    }
+
+    private func card<Content: View>(
+        highlighted: Bool = false,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        content()
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.white.opacity(0.035))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(.white.opacity(highlighted ? 0.18 : 0.08), lineWidth: 0.5)
+                    )
+            )
+            .animation(.easeOut(duration: 0.12), value: highlighted)
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .bold, design: .monospaced))
+            .tracking(0.6)
+            .foregroundStyle(.white.opacity(0.42))
+            .lineLimit(1)
+    }
+
+    private func value(_ text: String, tint: Color = .white.opacity(0.9), size: CGFloat = 13) -> some View {
+        Text(text)
+            .font(.system(size: size, weight: .bold, design: .monospaced))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .contentTransition(.numericText())
+    }
+
+    private func meta(_ text: String, tint: Color = .white.opacity(0.4)) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    private static let placeholder = "—"
+
+    // MARK: Vitals
+
+    private func tile<Body: View>(
+        _ titleKey: String,
+        value text: String,
+        tint: Color = .white.opacity(0.9),
+        temperature: TileTemperature? = nil,
+        @ViewBuilder graphic: () -> Body,
+        footer: String,
+        footerTint: Color = .white.opacity(0.4)
+    ) -> some View {
+        tileCard(titleKey, value: text, tint: tint, temperature: temperature, showsDetail: false, highlighted: false,
+                 graphic: graphic, footer: footer, footerTint: footerTint) {
+            EmptyView()
+        }
+    }
+
+    /// A tile that flips to a detail face on click (top processes, battery
+    /// health; the click comes from `VitalsWidgetGrid`). With graphs on, the
+    /// face lays over the graph and footer, which keep their space, so the
+    /// panel's height never changes; compact tiles grow to the full tile's
+    /// height while the face shows.
+    @ViewBuilder
+    private func focusableTile<Body: View, Detail: View>(
+        _ focus: VitalsFocus,
+        _ titleKey: String,
+        value text: String,
+        tint: Color = .white.opacity(0.9),
+        temperature: TileTemperature? = nil,
+        help: String,
+        menu: [(title: String, action: () -> Void)],
+        @ViewBuilder graphic: () -> Body,
+        footer: String,
+        footerTint: Color = .white.opacity(0.4),
+        @ViewBuilder detail: () -> Detail
+    ) -> some View {
+        let detailModel = sampler.vitalsDetail
+        let showsDetail = detailModel.focus == focus
+        tileCard(
+            titleKey,
+            value: text,
+            tint: tint,
+            temperature: temperature,
+            showsDetail: showsDetail,
+            highlighted: hoveredTile == focus && !isArranging,
+            graphic: graphic,
+            footer: footer,
+            footerTint: footerTint,
+            detail: detail
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onHover { inside in
+            if inside {
+                hoveredTile = focus
+            } else if hoveredTile == focus {
+                hoveredTile = nil
+            }
+        }
+        .help(help)
+        .contextMenu {
+            ForEach(Array(menu.enumerated()), id: \.offset) { _, item in
+                Button(item.title, action: item.action)
+            }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            withAnimation(.easeInOut(duration: 0.18)) { detailModel.toggle(focus) }
+        }
+    }
+
+    private func tileCard<Body: View, Detail: View>(
+        _ titleKey: String,
+        value text: String,
+        tint: Color,
+        temperature: TileTemperature? = nil,
+        showsDetail: Bool,
+        highlighted: Bool,
+        @ViewBuilder graphic: () -> Body,
+        footer: String,
+        footerTint: Color = .white.opacity(0.4),
+        @ViewBuilder detail: () -> Detail
+    ) -> some View {
+        card(highlighted: highlighted) {
+            VStack(alignment: .leading, spacing: showsGraphs || showsDetail ? 6 : 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    label(lang.t(titleKey))
+                    if let temperature {
+                        temperatureBadge(temperature)
+                    }
+                    Spacer(minLength: 4)
+                    value(text, tint: tint)
+                }
+                if showsGraphs {
+                    VStack(alignment: .leading, spacing: 6) {
+                        graphic()
+                            .frame(height: Self.graphHeight)
+                        meta(footer, tint: footerTint)
+                    }
+                    .opacity(showsDetail ? 0 : 1)
+                    .accessibilityHidden(showsDetail)
+                    .overlay(alignment: .topLeading) {
+                        if showsDetail {
+                            detail()
+                                .transition(.opacity)
+                        }
+                    }
+                } else if showsDetail {
+                    detail()
+                        .frame(height: Self.graphHeight + 6 + Self.footerHeight)
+                        .transition(.opacity)
+                } else {
+                    // Compact: the figure and its footer. A tile stretched
+                    // to a taller neighbour keeps its footer at the bottom.
+                    Spacer(minLength: 5)
+                    meta(footer, tint: footerTint)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static let graphHeight: CGFloat = 22
+    /// One `meta` line.
+    private static let footerHeight: CGFloat = 13
+
+    /// Context menu entries for a tile: flip it, and open the full tool.
+    private func tileMenu(
+        _ focus: VitalsFocus,
+        show showKey: String,
+        hide hideKey: String,
+        open tool: SystemActions.Tool,
+        openKey: String
+    ) -> [(title: String, action: () -> Void)] {
+        let detailModel = sampler.vitalsDetail
+        return [
+            (lang.t(detailModel.focus == focus ? hideKey : showKey), {
+                withAnimation(.easeInOut(duration: 0.18)) { detailModel.toggle(focus) }
+            }),
+            (lang.t(openKey), { SystemActions.open(tool) }),
+        ]
+    }
+
+    /// A temperature shown beside a tile's label ("CPU  54°C"), so load
+    /// and heat read together.
+    struct TileTemperature {
+        var celsius: Double?
+        var help: String
+    }
+
+    private func temperatureBadge(_ temperature: TileTemperature) -> some View {
+        Text(layout.temperatureUnit.format(temperature.celsius))
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(SystemThermalCard.temperatureTint(temperature.celsius).opacity(temperature.celsius == nil ? 1 : 0.9))
+            .lineLimit(1)
+            .fixedSize()
+            .contentTransition(.numericText())
+            .help(temperature.help)
+    }
+
+    private var cpuTemperature: TileTemperature? {
+        guard let thermal = sampler.thermal else { return nil }
+        return TileTemperature(
+            celsius: thermal.cpuCelsius,
+            help: thermal.cpuCelsius == nil
+                ? lang.t("island.system.temperature.unavailable")
+                : lang.t("island.system.temperature.help", thermal.sensorNames.joined(separator: ", "))
+        )
+    }
+
+    /// "15 cores", or the thermal state when macOS is throttling.
+    private var cpuFooter: (text: String, tint: Color) {
+        let cores = lang.t("island.system.cpu.cores", ProcessInfo.processInfo.activeProcessorCount)
+        guard let state = sampler.thermal?.thermalState, state != .nominal, state != .fair else {
+            return (cores, .white.opacity(0.4))
+        }
+        return ("\(cores) · \(SystemThermalCard.stateText(state, lang: lang))", SystemThermalCard.stateTint(state))
+    }
+
+    private var gpuTile: some View {
+        let gpu = sampler.gpu
+        let tint = gpu.map { IslandDesignPalette.Usage.tint(for: $0.utilization * 100) } ?? .white.opacity(0.6)
+        var footer: [String] = []
+        if let cores = gpu?.coreCount { footer.append(lang.t("island.system.gpu.cores", cores)) }
+        if let bytes = gpu?.memoryInUseBytes, bytes > 0 {
+            footer.append(lang.t("island.system.gpu.memory", SystemMetricsFormat.bytes(bytes)))
+        }
+        return tile(
+            "island.system.gpu",
+            value: gpu.map { SystemMetricsFormat.percent($0.utilization) } ?? Self.placeholder,
+            tint: gpu == nil ? .white.opacity(0.4) : tint,
+            temperature: sampler.thermal.map {
+                TileTemperature(celsius: $0.gpuCelsius, help: $0.gpuCelsius == nil
+                    ? lang.t("island.system.temperature.unavailable") : (gpu?.name ?? lang.t("island.system.gpu")))
+            },
+            graphic: {
+                Sparkline(values: sampler.gpuHistory, tint: tint.opacity(0.85), ceiling: 1)
+            },
+            footer: footer.isEmpty ? (gpu?.name ?? Self.placeholder) : footer.joined(separator: " · ")
+        )
+        .help(lang.t("island.system.gpu.help"))
+        .contextMenu {
+            Button(lang.t("island.system.open.activityMonitor")) { SystemActions.open(.activityMonitor) }
+        }
+    }
+
+    /// Fanless Macs: macOS's thermal state where the fans would be.
+    private func passiveThermalTile(_ thermal: ThermalReading) -> some View {
+        tile(
+            "island.system.thermal",
+            value: SystemThermalCard.stateText(thermal.thermalState, lang: lang),
+            tint: SystemThermalCard.stateTint(thermal.thermalState),
+            graphic: {
+                Image(systemName: "leaf")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.24))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            },
+            footer: lang.t("island.system.thermal.passive")
+        )
+    }
+
+    private var cpuTile: some View {
+        let load = sampler.cpuLoad
+        let tint = load.map { IslandDesignPalette.Usage.tint(for: $0 * 100) } ?? .white.opacity(0.6)
+        return focusableTile(
+            .cpu,
+            "island.system.cpu",
+            value: load.map(SystemMetricsFormat.percent) ?? Self.placeholder,
+            tint: load == nil ? .white.opacity(0.4) : tint,
+            temperature: cpuTemperature,
+            help: lang.t("island.system.cpu.topHelp"),
+            menu: tileMenu(.cpu, show: "island.system.processes.show", hide: "island.system.processes.hide",
+                           open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
+            graphic: {
+                Sparkline(values: sampler.cpuHistory, tint: tint.opacity(0.85), ceiling: 1)
+            },
+            footer: cpuFooter.text,
+            footerTint: cpuFooter.tint,
+            detail: {
+                SystemProcessList(rows: sampler.vitalsDetail.rows(for: .cpu), lang: lang)
+            }
+        )
+    }
+
+    private var memoryTile: some View {
+        let memory = sampler.memory
+        let fraction = memory?.usedFraction ?? 0
+        let text = memory.map {
+            "\(SystemMetricsFormat.gigabytes($0.usedBytes)) / \(SystemMetricsFormat.gigabytes($0.totalBytes)) GB"
+        } ?? Self.placeholder
+        return focusableTile(
+            .memory,
+            "island.system.memory",
+            value: text,
+            help: lang.t("island.system.memory.topHelp"),
+            menu: tileMenu(.memory, show: "island.system.processes.show", hide: "island.system.processes.hide",
+                           open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
+            graphic: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Spacer(minLength: 0)
+                    if let memory, memory.appBytes + memory.wiredBytes + memory.compressedBytes > 0 {
+                        StackedMetricBar(parts: [
+                            (memory.appFraction, pressureTint(memory.pressure, fraction: fraction)),
+                            (memory.wiredFraction, Self.wiredTint),
+                            (memory.compressedFraction, Self.compressedTint),
+                        ], height: 5)
+                        HStack(spacing: 9) {
+                            memoryLegend("island.system.memory.app", memory.appBytes, tint: pressureTint(memory.pressure, fraction: fraction))
+                            memoryLegend("island.system.memory.wired", memory.wiredBytes, tint: Self.wiredTint)
+                            memoryLegend("island.system.memory.compressed", memory.compressedBytes, tint: Self.compressedTint)
+                        }
+                    } else {
+                        MetricBar(fraction: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
+                    }
+                    Spacer(minLength: 0)
+                }
+            },
+            footer: memory.map(memoryFooter) ?? Self.placeholder,
+            // Pressure is the real worry, so its footer takes the bar's colour
+            // once it's above normal.
+            footerTint: memory.map { $0.pressure == .normal ? .white.opacity(0.4) : pressureTint($0.pressure, fraction: fraction) }
+                ?? .white.opacity(0.4),
+            detail: {
+                SystemProcessList(rows: sampler.vitalsDetail.rows(for: .memory), lang: lang)
+            }
+        )
+    }
+
+    private static let wiredTint = Color.white.opacity(0.55)
+    private static let compressedTint = Color(red: 0.62, green: 0.55, blue: 0.98).opacity(0.9)
+
+    private func memoryLegend(_ key: String, _ bytes: UInt64, tint: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(tint).frame(width: 5, height: 5)
+            Text(lang.t(key))
+                .foregroundStyle(.white.opacity(0.4))
+            Text(SystemMetricsFormat.gigabytes(bytes))
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .font(.system(size: 9, weight: .medium))
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    /// "Pressure normal · Swap 0 MB": swap is the other half of the story,
+    /// since memory spills to disk before pressure turns red.
+    private func memoryFooter(_ memory: MemoryReading) -> String {
+        let pressure = pressureText(memory.pressure)
+        guard let swap = memory.swapUsedBytes else { return pressure }
+        guard swap > 0 else { return "\(pressure) · \(lang.t("island.system.memory.noSwap"))" }
+        return "\(pressure) · \(lang.t("island.system.memory.swap", SystemMetricsFormat.bytes(swap)))"
+    }
+
+    private func pressureTint(_ pressure: MemoryPressure, fraction: Double) -> Color {
+        switch pressure {
+        case .normal: IslandDesignPalette.Usage.tint(for: min(fraction * 100, 69))
+        case .warning: .orange.opacity(0.95)
+        case .critical: .red.opacity(0.95)
+        }
+    }
+
+    private func pressureText(_ pressure: MemoryPressure) -> String {
+        switch pressure {
+        case .normal: lang.t("island.system.memory.pressure.normal")
+        case .warning: lang.t("island.system.memory.pressure.warning")
+        case .critical: lang.t("island.system.memory.pressure.critical")
+        }
+    }
+
+    private static let downloadTint = Color.white.opacity(0.78)
+    private static let uploadTint = IslandDesignPalette.Status.running.opacity(0.9)
+
+    private var trafficTile: some View {
+        let rates = sampler.networkRates
+        // One scale for both lines, never below 1 KB/s so an idle link
+        // stays a flat line instead of magnifying noise.
+        let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
+        return card {
+            VStack(alignment: .leading, spacing: showsGraphs ? 6 : 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    label(lang.t("island.system.traffic"))
+                    Spacer(minLength: 4)
+                    HStack(spacing: 8) {
+                        rateText("arrow.down", rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) }, tint: Self.downloadTint)
+                        rateText("arrow.up", rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) }, tint: Self.uploadTint)
+                    }
+                }
+                if showsGraphs {
+                    ZStack {
+                        Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
+                        Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
+                    }
+                    .frame(height: Self.graphHeight)
+                    meta(interfaceSummary)
+                } else {
+                    Spacer(minLength: 5)
+                    meta(interfaceSummary)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lang.t(
+            "island.system.traffic.accessibility",
+            rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) } ?? Self.placeholder,
+            rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) } ?? Self.placeholder
+        ))
+    }
+
+    private func rateText(_ symbol: String, _ text: String?, tint: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .heavy))
+                .foregroundStyle(tint)
+            Text(text ?? Self.placeholder)
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(text == nil ? 0.4 : 0.9))
+                .lineLimit(1)
+                .contentTransition(.numericText())
+        }
+    }
+
+    private var interfaceSummary: String {
+        guard let network = sampler.network, let name = network.interfaceName else {
+            return lang.t("island.system.net.offline.title")
+        }
+        return "\(kindText(network.kind)) · \(name)"
+    }
+
+    private func batteryTile(_ battery: BatteryReading) -> some View {
+        let fraction = Double(battery.percent) / 100
+        // Low charge is the worry here, so the scale runs the other way.
+        let tint: Color = battery.isCharging || battery.isPluggedIn
+            ? IslandDesignPalette.Status.completed
+            : IslandDesignPalette.Usage.tint(for: (1 - fraction) * 100 + (battery.percent <= 20 ? 30 : 0))
+        let needsService = battery.health?.condition == .serviceRecommended
+        return focusableTile(
+            .battery,
+            "island.system.battery",
+            value: "\(battery.percent)%",
+            help: lang.t("island.system.battery.detailsHelp"),
+            menu: tileMenu(.battery, show: "island.system.battery.showDetails", hide: "island.system.battery.hideDetails",
+                           open: .batterySettings, openKey: "island.system.open.batterySettings"),
+            graphic: {
+                HStack(spacing: 6) {
+                    MetricBar(fraction: fraction, tint: tint, height: 5)
+                    if battery.isCharging {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(tint)
+                    }
+                    if let power = sampler.batteryPower {
+                        batteryPowerReadings(power, isPluggedIn: battery.isPluggedIn)
+                    } else if battery.isPluggedIn, let watts = battery.health?.adapterWatts {
+                        Text(lang.t("island.system.battery.watts", watts))
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .fixedSize()
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            },
+            footer: needsService ? lang.t("island.system.battery.serviceRecommended") : batteryFooter(battery),
+            footerTint: needsService ? .orange.opacity(0.9) : .white.opacity(0.4),
+            detail: {
+                SystemBatteryDetails(battery: battery, lang: lang)
+            }
+        )
+    }
+
+    /// Live, beside the bar: watts in from the charger (plugged in only),
+    /// watts the Mac is using, and the battery's temperature.
+    private func batteryPowerReadings(_ power: BatteryPower, isPluggedIn: Bool) -> some View {
+        HStack(spacing: 7) {
+            if isPluggedIn, let input = power.inputWatts {
+                powerReading("powerplug.fill", SystemMetricsFormat.watts(input), help: "island.system.battery.inHelp")
+            }
+            if let system = power.systemWatts {
+                powerReading("laptopcomputer", SystemMetricsFormat.watts(system), help: "island.system.battery.usingHelp")
+            }
+            if let celsius = power.celsius {
+                powerReading("thermometer.medium", SystemMetricsFormat.celsius(celsius), help: "island.system.battery.temperatureHelp")
+            }
+        }
+        .fixedSize()
+    }
+
+    private func powerReading(_ symbol: String, _ text: String, help: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
+            Text(text)
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.62))
+                .contentTransition(.numericText())
+        }
+        .help(lang.t(help))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(lang.t(help)): \(text)")
+    }
+
+    private func batteryFooter(_ battery: BatteryReading) -> String {
+        let state = battery.isCharging
+            ? lang.t("island.system.battery.charging")
+            : lang.t(battery.isPluggedIn ? "island.system.battery.pluggedIn" : "island.system.battery.onBattery")
+        guard let minutes = battery.minutesRemaining else { return state }
+        let time = SystemMetricsFormat.minutes(minutes)
+        let countdown = battery.isCharging
+            ? lang.t("island.system.battery.toFull", time)
+            : lang.t("island.system.battery.left", time)
+        return "\(state) · \(countdown)"
+    }
+
+    private var uptimeTile: some View {
+        tile(
+            "island.system.uptime",
+            value: uptimeText,
+            graphic: {
+                Image(systemName: "power")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.24))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            },
+            footer: sampler.bootTime.map {
+                lang.t("island.system.uptime.since", $0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+            } ?? Self.placeholder
+        )
+    }
+
+    private var uptimeText: String {
+        sampler.bootTime.map { SystemMetricsFormat.uptime(Date().timeIntervalSince($0)) } ?? Self.placeholder
+    }
+
+    // MARK: Thermal
+
+    // `SystemThermalCard` (its own file): temperature, fans, fan control.
+
+    // MARK: Storage
+
+    private var storageCard: some View {
+        let volumes = Self.visibleVolumes(layout.storageVolumes.filter(sampler.volumes))
+        // Two drives a line; a lone drive (the startup disk only, say) gets
+        // the whole line.
+        let columns = volumes.shown.count + (volumes.hidden > 0 ? 1 : 0) > 1
+            ? [GridItem(.flexible(), spacing: 18), GridItem(.flexible())]
+            : [GridItem(.flexible())]
+        return card {
+            VStack(alignment: .leading, spacing: 8) {
+                cardHeader("island.system.section.storage", opens: .storageSettings, help: "island.system.open.storageSettings")
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    if volumes.shown.isEmpty {
+                        meta(sampler.hasReadSlowMetrics ? lang.t("island.system.storage.empty") : Self.placeholder)
+                    }
+                    ForEach(volumes.shown) { volume in
+                        volumeRow(volume)
+                    }
+                    if volumes.hidden > 0 {
+                        meta(lang.t("island.system.storage.more", volumes.hidden))
+                    }
+                }
+            }
+        }
+        .contextMenu {
+            Button(lang.t("island.system.open.storageSettings")) { SystemActions.open(.storageSettings) }
+            Button(lang.t("island.system.open.diskUtility")) { SystemActions.open(.diskUtility) }
+        }
+    }
+
+    /// Click shows the volume in Finder; external and ejectable volumes get
+    /// an eject button. A refused eject says so in place of the free space
+    /// for a few seconds (no extra line, so the card keeps its height).
+    private func volumeRow(_ volume: VolumeReading) -> some View {
+        let isEjecting = ejectingVolume == volume.path
+        let ejectFailed = ejectFailedVolume == volume.path
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: volume.isStartupDisk ? "internaldrive" : "externaldrive")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.4))
+                Text(volume.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Group {
+                    if ejectFailed {
+                        Text(lang.t("island.system.storage.ejectFailed"))
+                            .foregroundStyle(.orange.opacity(0.9))
+                    } else if isEjecting {
+                        Text(lang.t("island.system.storage.ejecting"))
+                            .foregroundStyle(.white.opacity(0.45))
+                    } else {
+                        Text(lang.t("island.system.storage.free", SystemMetricsFormat.bytes(volume.availableBytes)))
+                            .foregroundStyle(.white.opacity(0.72))
+                    }
+                }
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .fixedSize()
+                if volume.canEject {
+                    ejectButton(volume, isEjecting: isEjecting)
+                }
+            }
+            MetricBar(
+                fraction: volume.usedFraction,
+                tint: IslandDesignPalette.Usage.tint(for: volume.usedFraction * 100).opacity(0.85),
+                height: 3
+            )
+        }
+        .contentShape(Rectangle())
+        // A tap rather than a Button, so the eject button inside keeps its
+        // own clicks.
+        .onTapGesture { SystemActions.reveal(volume) }
+        .help(ejectFailed
+            ? lang.t("island.system.storage.ejectFailedHelp", volume.name)
+            : "\(lang.t("island.system.storage.usedOf", SystemMetricsFormat.bytes(volume.usedBytes), SystemMetricsFormat.bytes(volume.totalBytes))) · \(lang.t("island.system.storage.clickToReveal"))")
+        .contextMenu {
+            Button(lang.t("island.system.storage.reveal")) { SystemActions.reveal(volume) }
+            if volume.canEject {
+                Button(lang.t("island.system.storage.eject")) { eject(volume) }
+                    .disabled(isEjecting)
+            }
+            Divider()
+            Button(lang.t("island.system.open.storageSettings")) { SystemActions.open(.storageSettings) }
+            Button(lang.t("island.system.open.diskUtility")) { SystemActions.open(.diskUtility) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: lang.t("island.system.storage.reveal")) { SystemActions.reveal(volume) }
+    }
+
+    private func ejectButton(_ volume: VolumeReading, isEjecting: Bool) -> some View {
+        Button {
+            eject(volume)
+        } label: {
+            Image(systemName: "eject.fill")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.white.opacity(isEjecting ? 0.25 : 0.5))
+                .frame(width: 14, height: 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .disabled(isEjecting)
+        .help(lang.t("island.system.storage.ejectHelp", volume.name))
+        .accessibilityLabel(lang.t("island.system.storage.ejectHelp", volume.name))
+    }
+
+    private func eject(_ volume: VolumeReading) {
+        guard volume.canEject, ejectingVolume == nil else { return }
+        ejectingVolume = volume.path
+        ejectFailedVolume = nil
+        Task { @MainActor in
+            do {
+                try await SystemActions.eject(volume)
+                ejectingVolume = nil
+                await sampler.refreshVolumes()
+            } catch {
+                ejectingVolume = nil
+                ejectFailedVolume = volume.path
+                ejectFailureReset?.cancel()
+                ejectFailureReset = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled, ejectFailedVolume == volume.path else { return }
+                    ejectFailedVolume = nil
+                }
+            }
+        }
+    }
+
+    // MARK: Network
+
+    private var networkCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 8) {
+                cardHeader("island.system.section.network", opens: .networkSettings, help: "island.system.open.networkSettings")
+                networkContent
+            }
+        }
+        .contextMenu {
+            if let network = sampler.network, network.interfaceName != nil {
+                Button(lang.t("island.system.net.copyAll")) {
+                    SystemActions.copy(networkSummary(network))
+                }
+            }
+            Button(lang.t("island.system.open.networkSettings")) { SystemActions.open(.networkSettings) }
+        }
+    }
+
+    @ViewBuilder
+    private var networkContent: some View {
+        if let network = sampler.network, network.interfaceName != nil {
+            let cells = networkCells
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        networkCell(cells[start], network)
+                        if start + 1 < cells.count {
+                            networkCell(cells[start + 1], network)
+                        } else {
+                            Color.clear.frame(height: 1)
+                        }
+                    }
+                }
+            }
+        } else if sampler.network == nil {
+            meta(Self.placeholder)
+        } else {
+            offlineState
+        }
+    }
+
+    /// The card's lines, two to a row in reading order, less the ones the
+    /// user turned off (the interface always shows).
+    private var networkCells: [NetworkCell] {
+        NetworkCell.allCases.filter { cell in
+            cell.row.map(layout.showsNetworkRow) ?? true
+        }
+    }
+
+    private enum NetworkCell: CaseIterable {
+        case interface, signal, ipv4, router, ipv6, dns, publicIP, uptime
+
+        var row: VitalsNetworkRow? {
+            switch self {
+            case .interface: nil
+            case .signal: .signal
+            case .ipv4: .ipv4
+            case .router: .router
+            case .ipv6: .ipv6
+            case .dns: .dns
+            case .publicIP: .publicIP
+            case .uptime: .uptime
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func networkCell(_ cell: NetworkCell, _ network: NetworkDetails) -> some View {
+        switch cell {
+        case .interface:
+            detail("island.system.net.interface", interfaceSummary, copy: network.interfaceName)
+        case .signal:
+            detail("island.system.net.signal", signalText(network))
+        case .ipv4:
+            detail("island.system.net.ipv4", network.ipv4, copy: network.ipv4)
+        case .router:
+            detail("island.system.net.router", network.router, copy: network.router)
+        case .ipv6:
+            detail("island.system.net.ipv6", network.ipv6, copy: network.ipv6)
+        case .dns:
+            detail("island.system.net.dns", network.dnsServers.isEmpty
+                ? nil
+                : network.dnsServers.prefix(2).joined(separator: ", "),
+                copy: SystemCopyFormat.dnsServers(network.dnsServers))
+        case .publicIP:
+            publicIPDetail
+        case .uptime:
+            detail("island.system.uptime", sampler.bootTime == nil ? nil : uptimeText)
+        }
+    }
+
+    private func signalText(_ network: NetworkDetails) -> String? {
+        var parts: [String] = []
+        if let rssi = network.rssi { parts.append("\(rssi) dBm") }
+        if let rate = network.transmitRateMbps { parts.append(SystemMetricsFormat.linkRate(rate)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func kindText(_ kind: NetworkInterfaceKind) -> String {
+        switch kind {
+        case .wifi: lang.t("island.system.net.kind.wifi")
+        case .ethernet: lang.t("island.system.net.kind.ethernet")
+        case .vpn: lang.t("island.system.net.kind.vpn")
+        case .other: lang.t("island.system.net.kind.other")
+        }
+    }
+
+    /// One "LABEL value" cell. A missing value shows a dash, so the grid
+    /// keeps its shape instead of rows jumping around. With `copy`, a click
+    /// on the value puts that on the clipboard.
+    @ViewBuilder
+    private func detail(_ key: String, _ text: String?, copy: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            label(lang.t(key))
+                .frame(width: 58, alignment: .leading)
+            if let text, let copy {
+                SystemCopyableValue(text: text, copyText: copy == text ? nil : copy, lang: lang)
+            } else {
+                Text(text ?? Self.placeholder)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(text == nil ? 0.3 : 0.86))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(text ?? "")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Everything the card shows, as "Label: value" lines.
+    private func networkSummary(_ network: NetworkDetails) -> String {
+        var publicAddress: String?
+        if case .shown(let address) = sampler.publicIP.state { publicAddress = address }
+        let lines: [(row: VitalsNetworkRow?, label: String, value: String?)] = [
+            (nil, lang.t("island.system.net.interface"), SystemCopyFormat.interface(kind: kindText(network.kind), name: network.interfaceName)),
+            (.signal, lang.t("island.system.net.signal"), signalText(network)),
+            (.ipv4, lang.t("island.system.net.ipv4"), network.ipv4),
+            (.ipv6, lang.t("island.system.net.ipv6"), network.ipv6),
+            (.router, lang.t("island.system.net.router"), network.router),
+            (.dns, lang.t("island.system.net.dns"), SystemCopyFormat.dnsServers(network.dnsServers)),
+            (.publicIP, lang.t("island.system.net.publicIP"), publicAddress),
+        ]
+        return SystemCopyFormat.summary(lines
+            .filter { $0.row.map(layout.showsNetworkRow) ?? true }
+            .map { ($0.label, $0.value) })
+    }
+
+    private var publicIPDetail: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            label(lang.t("island.system.net.publicIP"))
+                .frame(width: 58, alignment: .leading)
+            switch sampler.publicIP.state {
+            case .hidden:
+                pillButton(lang.t("island.system.net.show"), help: lang.t("island.system.net.showHelp")) {
+                    sampler.publicIP.show()
+                }
+            case .loading:
+                Text(lang.t("island.system.net.loading"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.4))
+            case .shown(let address):
+                SystemCopyableValue(text: address, lang: lang)
+                pillButton(lang.t("island.system.net.hide"), help: nil) {
+                    sampler.publicIP.clear()
+                }
+            case .failed:
+                Text(lang.t("island.system.net.failed"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.orange.opacity(0.85))
+                    .lineLimit(1)
+                pillButton(lang.t("island.system.net.retry"), help: lang.t("island.system.net.showHelp")) {
+                    sampler.publicIP.show()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeInOut(duration: 0.15), value: sampler.publicIP.state)
+    }
+
+    private func pillButton(_ title: String, help: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.82))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(.white.opacity(0.09)))
+                .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .help(help ?? "")
+    }
+
+    /// Styled like Myspace's empty states.
+    private var offlineState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(.white.opacity(0.24))
+            Text(lang.t("island.system.net.offline.title"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.56))
+            Text(lang.t("island.system.net.offline.detail"))
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.3))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: 60)
+    }
+}
+
+extension VitalsFocus {
+    /// The widget whose detail face this is.
+    var widget: VitalsWidget {
+        switch self {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .battery: .battery
+        }
+    }
+}

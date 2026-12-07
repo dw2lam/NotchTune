@@ -1,0 +1,288 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import NotchTuneApp
+
+/// Renders the System tab offscreen with fixed sample data at the opened
+/// notch's width, and checks it fits under the panel's height cap. Set
+/// `NOTCHTUNE_SYSTEM_RENDER_DIR` to also write the PNGs for a look.
+@MainActor
+struct SystemPanelRenderTests {
+    /// The opened panel's cap, less the tab bar and margin the controller
+    /// adds around the measured content.
+    private static let contentBudget: CGFloat = 600 - 36 - 8
+
+    @Test
+    func aLaptopWithFansFitsThePanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let height = try render(sampler, name: "system-panel-laptop")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func aFanlessDesktopWithManyDisksFitsThePanel() async throws {
+        // No battery (uptime tile), no fans, unreadable temperature, more
+        // volumes than are listed, and a public IP on show.
+        let lookup = PublicIPLookup(fetch: { "203.0.113.7" })
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false, publicIP: lookup)
+        lookup.show()
+        for _ in 0..<100 where lookup.state == .loading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(lookup.state == .shown("203.0.113.7"))
+        let height = try render(sampler, name: "system-panel-desktop")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func anOfflineMacFitsThePanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 1, offline: true)
+        let height = try render(sampler, name: "system-panel-offline")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func topProcessesFitInTheCPUTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: .cpu, rows: Self.processRows([
+            ("Google Chrome Helper (Renderer)", "142%"), ("Xcode", "38%"), ("WindowServer helper", "4.2%"),
+        ]))
+        let height = try render(sampler, name: "system-panel-top-cpu")
+        #expect(height <= Self.contentBudget)
+        #expect(abs(height - (try render(Self.sampler(battery: true, fans: 2, volumes: 2, offline: false), name: nil))) < 0.5)
+    }
+
+    @Test
+    func topMemoryProcessesFitInTheMemoryTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .memory, kind: .memory, rows: Self.processRows([
+            ("Safari", "2.4 GB"), ("Slack Helper", "812 MB"),
+        ]))
+        let height = try render(sampler, name: "system-panel-top-memory")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func measuringProcessesShowsAPlaceholder() throws {
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: nil, rows: [])
+        let height = try render(sampler, name: "system-panel-top-measuring")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func batteryHealthFitsTheBatteryTile() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
+        let height = try render(sampler, name: "system-panel-battery-health")
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func aBatteryNeedingServiceSaysSo() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, needsService: true)
+        let height = try render(sampler, name: "system-panel-battery-service")
+        #expect(height <= Self.contentBudget)
+    }
+
+    // MARK: - Custom layouts
+
+    @Test
+    func aCustomOrderWithHiddenWidgetsFitsAndIsShorter() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        let layout = VitalsLayout(order: [.network, .memory, .cpu, .storage, .traffic, .gpu, .fans, .battery], hidden: [.fans, .battery])
+        let height = try render(sampler, name: "vitals-custom-order", layout: layout)
+        #expect(height <= Self.contentBudget)
+        #expect(height < full - 60)
+    }
+
+    @Test
+    func anOddTileSpansItsRow() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        // Five tiles: the fifth (Battery) gets its row to itself, so the
+        // grid is as tall as with six.
+        let height = try render(sampler, name: "vitals-odd-tiles", layout: VitalsLayout(hidden: [.gpu]))
+        #expect(abs(height - full) < 0.5)
+    }
+
+    @Test
+    func everyWidgetAloneFitsAndLeavesAShortPanel() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        for widget in VitalsWidget.allCases {
+            let layout = VitalsLayout(hidden: Set(VitalsWidget.allCases).subtracting([widget]))
+            let name: String? = widget == .cpu || widget == .network ? "vitals-only-\(widget.rawValue)" : nil
+            let height = try render(sampler, name: name, layout: layout)
+            #expect(height > 60, "\(widget) alone")
+            #expect(height < 180, "\(widget) alone")
+        }
+    }
+
+    @Test
+    func compactTilesAreShorter() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: nil)
+        var layout = VitalsLayout(order: [.cpu, .gpu, .memory, .traffic, .fans, .battery, .storage, .network])
+        layout.showsGraphs = false
+        let compact = try render(sampler, name: "vitals-compact", layout: layout)
+        // Two of the three tile rows lose their graphs (Fans keeps its
+        // fan rows, so its row stays near full height).
+        #expect(compact < full - 40)
+    }
+
+    @Test
+    func aCompactTileShowsItsDetailFace() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.vitalsDetail.load(focus: .cpu, kind: .cpu, rows: Self.processRows([
+            ("Google Chrome Helper (Renderer)", "142%"), ("Xcode", "38%"), ("WindowServer", "4.2%"),
+        ]))
+        var layout = VitalsLayout.default
+        layout.showsGraphs = false
+        let height = try render(sampler, name: "vitals-compact-top-cpu", layout: layout)
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func temperaturesCanReadInFahrenheit() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        var layout = VitalsLayout.default
+        layout.temperatureUnit = .fahrenheit
+        let height = try render(sampler, name: "vitals-fahrenheit", layout: layout)
+        #expect(height <= Self.contentBudget)
+    }
+
+    @Test
+    func storageAndNetworkOptionsTrimTheirCards() throws {
+        let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false)
+        let full = try render(sampler, name: nil)
+        var layout = VitalsLayout.default
+        layout.storageVolumes = .startupOnly
+        for row in [VitalsNetworkRow.ipv6, .publicIP, .dns, .uptime] {
+            layout.setNetworkRow(row, shown: false)
+        }
+        let trimmed = try render(sampler, name: "vitals-trimmed-cards", layout: layout)
+        // One storage line and two network lines fewer.
+        #expect(trimmed < full - 50)
+    }
+
+    @Test
+    func arrangeModeShowsHiddenWidgetsAndFits() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .traffic, .battery, .storage, .network], hidden: [.gpu, .network])
+        let height = try render(sampler, name: "vitals-arrange", layout: layout, arranging: true)
+        #expect(height <= Self.contentBudget)
+        // Everything (hidden too) plus the Done line: taller than the tab.
+        #expect(height > (try render(sampler, name: nil, layout: layout)))
+    }
+
+    @Test
+    func theTallestOrderStillScrollsRatherThanClips() throws {
+        // Lone tiles before each card add a row: the worst order there is.
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 4, offline: false)
+        let layout = VitalsLayout(order: [.cpu, .storage, .gpu, .network, .fans, .memory, .traffic, .battery])
+        let height = try render(sampler, name: "vitals-worst-order", layout: layout)
+        // Taller than the default; past the cap the tab scrolls (the panel
+        // wraps it in a ScrollView), so this only records the figure.
+        #expect(height > (try render(sampler, name: nil)))
+        print("vitals worst-order height:", height, "budget:", Self.contentBudget)
+    }
+
+    private static func processRows(_ rows: [(String, String)]) -> [TopProcessesMonitor.Row] {
+        let icon = NSWorkspace.shared.icon(for: .applicationBundle)
+        return rows.enumerated().map { index, row in
+            TopProcessesMonitor.Row(pid: pid_t(100 + index), name: row.0, valueText: row.1, icon: index == 2 ? nil : icon)
+        }
+    }
+
+    private func render(
+        _ sampler: SystemMetricsSampler,
+        name: String?,
+        layout: VitalsLayout = .default,
+        arranging: Bool = false
+    ) throws -> CGFloat {
+        let width = OverlayPanelController.preferredNotchOpenedPanelWidth
+        let arrange = arranging ? VitalsArrangeControl(isArranging: true, setArranging: { _ in }) : nil
+        let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: layout), isLive: false, arrange: arrange)
+            .frame(width: width)
+            .padding(.top, 10)
+            .background(Color(red: 0.035, green: 0.035, blue: 0.04))
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        if let name, let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_SYSTEM_RENDER_DIR"],
+           let tiff = image.tiffRepresentation,
+           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+        }
+        // Less the 10pt top padding added above for the picture.
+        return image.size.height - 10
+    }
+
+    private static func sampler(
+        battery: Bool,
+        fans: Int,
+        volumes: Int,
+        offline: Bool,
+        temperature: Bool = true,
+        needsService: Bool = false,
+        publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) })
+    ) -> SystemMetricsSampler {
+        let sampler = SystemMetricsSampler(reader: FakeSystemMetricsReader(), publicIP: publicIP)
+        let cpu = (0..<60).map { 0.18 + 0.12 * sin(Double($0) / 5) + ($0 % 7 == 0 ? 0.2 : 0) }
+        let down = (0..<60).map { 400_000 + 300_000 * sin(Double($0) / 4) + ($0 > 50 ? 900_000 : 0) }
+        let up = (0..<60).map { 60_000 + 40_000 * cos(Double($0) / 3) }
+        let gb: Int64 = 1_000_000_000
+        let allVolumes = [
+            VolumeReading(name: "Macintosh HD", path: "/", totalBytes: 995 * gb, availableBytes: 415 * gb, isStartupDisk: true),
+            VolumeReading(name: "512", path: "/Volumes/512", totalBytes: 500 * gb, availableBytes: 100 * gb, isStartupDisk: false,
+                          isInternal: false, isEjectable: true),
+            VolumeReading(name: "Backup", path: "/Volumes/Backup", totalBytes: 4_000 * gb, availableBytes: 200 * gb, isStartupDisk: false),
+            VolumeReading(name: "Photos Library Archive 2024", path: "/Volumes/P", totalBytes: 2_000 * gb, availableBytes: 1_500 * gb, isStartupDisk: false),
+            VolumeReading(name: "Installer", path: "/Volumes/I", totalBytes: 1 * gb, availableBytes: 0, isStartupDisk: false,
+                          isEjectable: true),
+        ]
+        sampler.load(
+            cpuLoad: cpu.last,
+            cpuHistory: cpu,
+            memory: MemoryReading(
+                totalBytes: 24 * 1_073_741_824, usedBytes: UInt64(11.8 * 1_073_741_824), pressure: .normal,
+                appBytes: UInt64(7.9 * 1_073_741_824), wiredBytes: UInt64(2.6 * 1_073_741_824),
+                compressedBytes: UInt64(1.3 * 1_073_741_824), swapUsedBytes: 1_288_490_189, swapTotalBytes: 2 * 1_073_741_824
+            ),
+            networkRates: NetworkRates(bytesInPerSecond: down.last!, bytesOutPerSecond: up.last!),
+            downloadHistory: down,
+            uploadHistory: up,
+            thermal: ThermalReading(
+                cpuCelsius: temperature ? 56.4 : nil,
+                sensorNames: ["PMU tdie1", "PMU tdie2"],
+                fans: (0..<fans).map { FanReading(index: $0, rpm: [2894, 3130][$0], minRPM: 2317, maxRPM: 7826) },
+                thermalState: temperature ? .nominal : .fair,
+                gpuCelsius: temperature ? 49.8 : nil
+            ),
+            volumes: Array(allVolumes.prefix(volumes)),
+            battery: battery ? BatteryReading(
+                percent: 61, isCharging: true, isPluggedIn: true, minutesRemaining: 76,
+                health: BatteryHealth(
+                    capacityPercent: needsService ? 71 : 94, fullChargeCapacity: 5_844, designCapacity: 6_249,
+                    cycleCount: 175, condition: needsService ? .serviceRecommended : .normal, adapterWatts: 96
+                )
+            ) : nil,
+            network: offline ? .offline : NetworkDetails(
+                interfaceName: "en0",
+                kind: .wifi,
+                ipv4: "192.168.2.21",
+                ipv6: "2607:fea8:4e1:9a00:1c2d:3e4f:5a6b:7c8d",
+                router: "192.168.2.1",
+                dnsServers: ["192.168.2.1", "207.164.234.193"],
+                rssi: -61,
+                transmitRateMbps: 866
+            ),
+            bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600)),
+            gpu: GPUReading(utilization: 0.18, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 1_127_350_272),
+            gpuHistory: (0..<60).map { 0.12 + 0.08 * cos(Double($0) / 6) }
+        )
+        return sampler
+    }
+}

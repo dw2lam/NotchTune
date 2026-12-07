@@ -1,0 +1,447 @@
+import Foundation
+
+/// How a Mac's SMC takes manual fan speeds. Probed from which keys exist,
+/// never from the model name, so new Macs work if they keep a known scheme.
+public enum FanControlStrategy: String, Codable, Sendable, Equatable {
+    /// Apple Silicon and T2 Intel Macs: a per-fan mode key (`F%dMd`, or
+    /// lowercase `F%dmd` on M5) set to 1 (manual) or 0 (automatic), then the
+    /// target in `F%dTg`. M3/M4 Pro/Max first need `Ftst` = 1.
+    case modeKey
+    /// Intel Macs before the T2: the `FS! ` bitmask (bit n forces fan n),
+    /// then the target in `F%dTg` (fpe2).
+    case forceBitmask
+    /// The oldest Intel Macs: no forced mode, so the minimum `F%dMn` is
+    /// raised as a floor and Apple's own control stays above it.
+    case minimumFloor
+    /// Fans the SMC won't let anyone drive: speeds are read-only.
+    case unsupported
+    /// No fans at all.
+    case fanless
+
+    public var canControl: Bool {
+        switch self {
+        case .modeKey, .forceBitmask, .minimumFloor: true
+        case .unsupported, .fanless: false
+        }
+    }
+}
+
+/// What probing found.
+public struct FanHardwareProfile: Codable, Sendable, Equatable {
+    public var fanCount: Int
+    public var strategy: FanControlStrategy
+    /// "F%dmd" or "F%dMd" for `.modeKey`.
+    public var modeKeyFormat: String?
+    /// `Ftst` exists: unlock before manual mode (M3/M4 Pro/Max).
+    public var needsUnlock: Bool
+
+    public init(fanCount: Int, strategy: FanControlStrategy, modeKeyFormat: String? = nil, needsUnlock: Bool = false) {
+        self.fanCount = fanCount
+        self.strategy = strategy
+        self.modeKeyFormat = modeKeyFormat
+        self.needsUnlock = needsUnlock
+    }
+}
+
+/// One fan, as the helper last read it.
+public struct FanStatus: Codable, Sendable, Equatable, Identifiable {
+    public var index: Int
+    public var actualRPM: Double
+    public var minRPM: Double
+    public var maxRPM: Double
+    /// The speed the SMC aims for (or, on floor-only Macs, the floor).
+    public var targetRPM: Double?
+    public var isManual: Bool
+
+    public var id: Int { index }
+
+    public init(index: Int, actualRPM: Double, minRPM: Double, maxRPM: Double, targetRPM: Double?, isManual: Bool) {
+        self.index = index
+        self.actualRPM = actualRPM
+        self.minRPM = minRPM
+        self.maxRPM = maxRPM
+        self.targetRPM = targetRPM
+        self.isManual = isManual
+    }
+}
+
+public struct FanSnapshot: Codable, Sendable, Equatable {
+    public var strategy: FanControlStrategy
+    public var fans: [FanStatus]
+
+    public init(strategy: FanControlStrategy, fans: [FanStatus]) {
+        self.strategy = strategy
+        self.fans = fans
+    }
+
+    public var canControl: Bool { strategy.canControl && !fans.isEmpty }
+}
+
+public enum FanControlError: Error, Sendable, Equatable, CustomStringConvertible {
+    case smc(SMCError, key: String)
+    case noSuchFan(Int)
+    case notSupported(FanControlStrategy)
+    /// Min/max couldn't be read, so no safe target exists.
+    case rangeUnknown(fan: Int)
+    case modeNotAccepted(fan: Int, readBack: Double?)
+    case unlockTimedOut(fan: Int)
+    case targetNotApplied(fan: Int, wrote: Double, readBack: Double?)
+
+    public var description: String {
+        switch self {
+        case .smc(let error, let key): "\(error) [\(key)]"
+        case .noSuchFan(let fan): "No fan \(fan + 1)"
+        case .notSupported(let strategy): "This Mac's fans can't be controlled (\(strategy.rawValue))"
+        case .rangeUnknown(let fan): "Fan \(fan + 1)'s speed range can't be read"
+        case .modeNotAccepted(let fan, let readBack):
+            "Fan \(fan + 1) didn't switch to manual (mode reads \(readBack.map { String(Int($0)) } ?? "nothing"))"
+        case .unlockTimedOut(let fan): "Fan \(fan + 1) stayed locked by the system (Ftst unlock timed out)"
+        case .targetNotApplied(let fan, let wrote, let readBack):
+            "Fan \(fan + 1) didn't take \(Int(wrote)) rpm (reads \(readBack.map { String(Int($0)) } ?? "nothing"))"
+        }
+    }
+
+    /// Writes need root: the helper isn't the one running this.
+    public var isNotPrivileged: Bool {
+        if case .smc(let error, _) = self { return error.isNotPrivileged }
+        return false
+    }
+}
+
+/// Where floor-only Macs keep each fan's original minimum, so a crash or
+/// restart can still put it back. The helper keeps it in a root-owned file.
+public protocol FanFloorStore: AnyObject {
+    func load() -> [Int: Double]
+    func save(_ floors: [Int: Double])
+}
+
+public enum FanControlMath {
+    /// The speed to write for `rpm`: inside [min, max], never below the
+    /// fan's own minimum and never 0. Nil when the range is unknown.
+    public static func clampTarget(_ rpm: Double, minRPM: Double, maxRPM: Double) -> Double? {
+        guard minRPM.isFinite, maxRPM.isFinite, minRPM > 0, maxRPM > minRPM else { return nil }
+        guard rpm.isFinite else { return maxRPM }
+        return min(maxRPM, max(minRPM, rpm.rounded()))
+    }
+
+    /// Close enough to count as applied: the SMC may round (fpe2 steps are
+    /// a quarter rpm; floats lose nothing at these magnitudes).
+    public static func matches(_ readBack: Double?, _ wrote: Double) -> Bool {
+        guard let readBack else { return false }
+        return abs(readBack - wrote) <= max(2, wrote * 0.005)
+    }
+}
+
+/// Drives a Mac's fans through an `SMCTransport`. Not thread-safe: the
+/// helper's `FanCommandHandler` serialises every call. Every write is read
+/// back, since the SMC can silently drop writes it doesn't like.
+public final class FanControlEngine {
+    private let smc: SMCTransport
+    private let floorStore: FanFloorStore?
+    private let unlockTimeout: TimeInterval
+    private let retryInterval: TimeInterval
+    private let sleep: (TimeInterval) -> Void
+    private let now: () -> Date
+
+    /// Fans this engine switched to manual (and hasn't returned).
+    public private(set) var manualFans: Set<Int> = []
+    private var cachedProfile: FanHardwareProfile?
+    private var isUnlocked = false
+    /// Floor-only Macs: each fan's minimum before it was raised.
+    private var originalFloors: [Int: Double]
+
+    public init(
+        smc: SMCTransport,
+        floorStore: FanFloorStore? = nil,
+        unlockTimeout: TimeInterval = 10,
+        retryInterval: TimeInterval = 0.1,
+        sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.smc = smc
+        self.floorStore = floorStore
+        self.unlockTimeout = unlockTimeout
+        self.retryInterval = retryInterval
+        self.sleep = sleep
+        self.now = now
+        self.originalFloors = floorStore?.load() ?? [:]
+    }
+
+    // MARK: Probing
+
+    public var profile: FanHardwareProfile {
+        if let cachedProfile { return cachedProfile }
+        let profile = Self.probe(smc)
+        cachedProfile = profile
+        return profile
+    }
+
+    /// Which scheme this Mac uses, by which keys exist. Mode keys win over
+    /// `FS! ` (T2 Macs may carry both); the minimum floor is the last resort
+    /// and only where `F0Mn` says it's writable.
+    public static func probe(_ smc: SMCTransport) -> FanHardwareProfile {
+        let count = min(8, max(0, Int(smc.value("FNum") ?? 0)))
+        guard count > 0 else { return FanHardwareProfile(fanCount: 0, strategy: .fanless) }
+        let needsUnlock = smc.exists("Ftst")
+        let hasTarget = smc.exists("F0Tg")
+        if let format = modeKeyFormat(smc), hasTarget {
+            return FanHardwareProfile(fanCount: count, strategy: .modeKey, modeKeyFormat: format, needsUnlock: needsUnlock)
+        }
+        if smc.exists("FS! "), hasTarget {
+            return FanHardwareProfile(fanCount: count, strategy: .forceBitmask)
+        }
+        if let info = try? smc.keyInfo("F0Mn"), info.isWritable {
+            return FanHardwareProfile(fanCount: count, strategy: .minimumFloor)
+        }
+        return FanHardwareProfile(fanCount: count, strategy: .unsupported)
+    }
+
+    /// M5 Macs name the mode key in lowercase (`F0md`); M1–M4 and T2 Intel
+    /// use `F0Md`. SMC keys are case-sensitive, so ask for each.
+    public static func modeKeyFormat(_ smc: SMCTransport) -> String? {
+        if smc.exists("F0md") { return "F%dmd" }
+        if smc.exists("F0Md") { return "F%dMd" }
+        return nil
+    }
+
+    private func key(_ format: String, _ fan: Int) -> String {
+        format.replacingOccurrences(of: "%d", with: String(fan))
+    }
+
+    private func modeKey(_ fan: Int) -> String {
+        key(profile.modeKeyFormat ?? "F%dMd", fan)
+    }
+
+    // MARK: Reading
+
+    public func snapshot() -> FanSnapshot {
+        let profile = profile
+        let mask = profile.strategy == .forceBitmask ? UInt16(smc.value("FS! ") ?? 0) : 0
+        let fans = (0..<profile.fanCount).compactMap { fan -> FanStatus? in
+            guard let actual = smc.value("F\(fan)Ac") else { return nil }
+            let range = self.range(fan)
+            let isManual: Bool
+            let target: Double?
+            switch profile.strategy {
+            case .modeKey:
+                isManual = smc.value(modeKey(fan)) == 1
+                target = smc.value("F\(fan)Tg")
+            case .forceBitmask:
+                isManual = mask & (1 << UInt16(fan)) != 0
+                target = smc.value("F\(fan)Tg")
+            case .minimumFloor:
+                isManual = manualFans.contains(fan)
+                target = smc.value("F\(fan)Mn")
+            case .unsupported, .fanless:
+                isManual = false
+                target = smc.value("F\(fan)Tg")
+            }
+            return FanStatus(
+                index: fan,
+                actualRPM: max(0, actual),
+                minRPM: range.min,
+                maxRPM: range.max,
+                targetRPM: target,
+                isManual: isManual
+            )
+        }
+        return FanSnapshot(strategy: profile.strategy, fans: fans)
+    }
+
+    /// The fan's own range. On floor-only Macs the minimum is the one from
+    /// before it was raised.
+    private func range(_ fan: Int) -> (min: Double, max: Double) {
+        let minimum = originalFloors[fan] ?? smc.value("F\(fan)Mn") ?? 0
+        return (minimum, smc.value("F\(fan)Mx") ?? 0)
+    }
+
+    // MARK: Writing
+
+    /// Takes the fan out of Apple's hands. On Macs with `Ftst`, unlocks
+    /// first and retries the mode write every `retryInterval` until it
+    /// sticks or `unlockTimeout` passes (thermalmonitord lets go slowly,
+    /// 5–6 s the first time).
+    public func setManual(fan: Int) throws(FanControlError) {
+        let profile = profile
+        guard profile.strategy.canControl else { throw .notSupported(profile.strategy) }
+        guard fan >= 0, fan < profile.fanCount else { throw .noSuchFan(fan) }
+        switch profile.strategy {
+        case .modeKey:
+            try setModeKeyManual(fan: fan, profile: profile)
+        case .forceBitmask:
+            let mask = UInt16(smc.value("FS! ") ?? 0) | (1 << UInt16(fan))
+            try write("FS! ", Double(mask))
+            let readBack = smc.value("FS! ").map { UInt16($0) }
+            guard let readBack, readBack & (1 << UInt16(fan)) != 0 else {
+                throw .modeNotAccepted(fan: fan, readBack: readBack.map(Double.init))
+            }
+        case .minimumFloor:
+            if originalFloors[fan] == nil {
+                guard let floor = smc.value("F\(fan)Mn"), floor > 0 else { throw .rangeUnknown(fan: fan) }
+                originalFloors[fan] = floor
+                floorStore?.save(originalFloors)
+            }
+        case .unsupported, .fanless:
+            throw .notSupported(profile.strategy)
+        }
+        manualFans.insert(fan)
+    }
+
+    private func setModeKeyManual(fan: Int, profile: FanHardwareProfile) throws(FanControlError) {
+        let key = modeKey(fan)
+        if profile.needsUnlock, !isUnlocked {
+            try write("Ftst", 1)
+            isUnlocked = true
+        }
+        // Without Ftst a refusal is final; a few quick tries only cover a
+        // write reported as 0x87 that lands a beat later.
+        let deadline = now().addingTimeInterval(profile.needsUnlock ? unlockTimeout : retryInterval * 3)
+        var lastError: SMCError?
+        while true {
+            do {
+                try smc.write(key, value: 1)
+            } catch {
+                if error.isNotPrivileged {
+                    relockIfIdle()
+                    throw .smc(error, key: key)
+                }
+                lastError = error
+            }
+            let readBack = smc.value(key)
+            if readBack == 1 { return }
+            if now() >= deadline {
+                relockIfIdle()
+                if profile.needsUnlock { throw .unlockTimedOut(fan: fan) }
+                if let lastError, lastError != .smc(SMCError.mayStillApply) { throw .smc(lastError, key: key) }
+                throw .modeNotAccepted(fan: fan, readBack: readBack)
+            }
+            sleep(retryInterval)
+        }
+    }
+
+    /// Sets the fan's speed, clamped to its own [min, max], switching it to
+    /// manual first if needed. Returns the speed actually written.
+    @discardableResult
+    public func setTarget(fan: Int, rpm: Double) throws(FanControlError) -> Double {
+        let profile = profile
+        guard profile.strategy.canControl else { throw .notSupported(profile.strategy) }
+        guard fan >= 0, fan < profile.fanCount else { throw .noSuchFan(fan) }
+        let range = range(fan)
+        guard let target = FanControlMath.clampTarget(rpm, minRPM: range.min, maxRPM: range.max) else {
+            throw .rangeUnknown(fan: fan)
+        }
+        // Asked of the hardware, not remembered: after sleep, or when
+        // thermalmonitord takes a fan back (mode 3), it has to be retaken.
+        if !isManualInHardware(fan, profile: profile) {
+            try setManual(fan: fan)
+        }
+        manualFans.insert(fan)
+        let key = profile.strategy == .minimumFloor ? "F\(fan)Mn" : "F\(fan)Tg"
+        try write(key, target)
+        let readBack = smc.value(key)
+        guard FanControlMath.matches(readBack, target) else {
+            throw .targetNotApplied(fan: fan, wrote: target, readBack: readBack)
+        }
+        return target
+    }
+
+    private func isManualInHardware(_ fan: Int, profile: FanHardwareProfile) -> Bool {
+        switch profile.strategy {
+        case .modeKey:
+            return smc.value(modeKey(fan)) == 1
+        case .forceBitmask:
+            return UInt16(smc.value("FS! ") ?? 0) & (1 << UInt16(fan)) != 0
+        case .minimumFloor:
+            return manualFans.contains(fan)
+        case .unsupported, .fanless:
+            return false
+        }
+    }
+
+    /// Hands the fan back to Apple. On `Ftst` Macs the unlock is dropped
+    /// once no fan is manual any more.
+    public func setAutomatic(fan: Int) throws(FanControlError) {
+        let profile = profile
+        guard profile.strategy.canControl else { throw .notSupported(profile.strategy) }
+        guard fan >= 0, fan < profile.fanCount else { throw .noSuchFan(fan) }
+        defer { manualFans.remove(fan) }
+        switch profile.strategy {
+        case .modeKey:
+            let key = modeKey(fan)
+            try write(key, 0)
+            manualFans.remove(fan)
+            relockIfIdle()
+            let readBack = smc.value(key)
+            // 0 (automatic) or 3 (thermalmonitord) both mean Apple's in charge.
+            if readBack == 1 { throw .modeNotAccepted(fan: fan, readBack: readBack) }
+        case .forceBitmask:
+            let mask = UInt16(smc.value("FS! ") ?? 0) & ~(1 << UInt16(fan))
+            try write("FS! ", Double(mask))
+        case .minimumFloor:
+            if let floor = originalFloors[fan] {
+                try write("F\(fan)Mn", floor)
+                originalFloors[fan] = nil
+                floorStore?.save(originalFloors)
+            }
+        case .unsupported, .fanless:
+            break
+        }
+    }
+
+    /// Every fan back to automatic, best effort: carries on past failures
+    /// and returns them. Writes only what isn't automatic already, so it's
+    /// safe to call on every start.
+    @discardableResult
+    public func resetAll() -> [FanControlError] {
+        let profile = profile
+        var errors: [FanControlError] = []
+        switch profile.strategy {
+        case .modeKey:
+            for fan in 0..<profile.fanCount {
+                let key = modeKey(fan)
+                guard manualFans.contains(fan) || smc.value(key) == 1 else { continue }
+                do { try write(key, 0) } catch { errors.append(error) }
+            }
+            manualFans = []
+            if profile.needsUnlock, isUnlocked || (smc.value("Ftst") ?? 0) != 0 {
+                do { try write("Ftst", 0) } catch { errors.append(error) }
+            }
+            isUnlocked = false
+        case .forceBitmask:
+            if (smc.value("FS! ") ?? 0) != 0 {
+                do { try write("FS! ", 0) } catch { errors.append(error) }
+            }
+            manualFans = []
+        case .minimumFloor:
+            for (fan, floor) in originalFloors.sorted(by: { $0.key < $1.key }) {
+                do {
+                    try write("F\(fan)Mn", floor)
+                    originalFloors[fan] = nil
+                } catch {
+                    errors.append(error)
+                }
+            }
+            floorStore?.save(originalFloors)
+            manualFans = []
+        case .unsupported, .fanless:
+            break
+        }
+        return errors
+    }
+
+    private func relockIfIdle() {
+        guard profile.needsUnlock, isUnlocked, manualFans.isEmpty else { return }
+        if (try? write("Ftst", 0)) != nil { isUnlocked = false }
+    }
+
+    /// Writes in the key's own type. 0x87 ("may still apply") isn't an
+    /// error here: the caller reads back.
+    private func write(_ key: String, _ value: Double) throws(FanControlError) {
+        do {
+            try smc.write(key, value: value)
+        } catch {
+            if error == .smc(SMCError.mayStillApply) { return }
+            throw .smc(error, key: key)
+        }
+    }
+}

@@ -405,6 +405,18 @@ private struct WelcomeUpdateRow: View {
         HStack(spacing: 12) {
             statusLine(status)
             Spacer(minLength: 0)
+            // This release's walkthrough, again, in the notch.
+            Button {
+                model.replayWhatsNew()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(lang.t("settings.general.whatsNew"))
+                }
+            }
+            .disabled(model.currentWhatsNewEntry == nil || model.isOverlayDisplayFullscreen)
+            .help(lang.t("settings.general.whatsNew.help"))
             if case .ready = status {
                 Button(lang.t("settings.updates.restart")) {
                     checker.installAndRelaunch()

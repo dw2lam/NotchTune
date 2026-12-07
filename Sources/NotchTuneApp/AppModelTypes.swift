@@ -218,11 +218,13 @@ enum IslandUsageDisplay: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable, Sendable {
+    // Declaration order is the default tab order (and Reset's).
     case agents
     case music
-    case myspace
-    case reminders
     case mirror
+    case system
+    case myspace
+    case gadgets
 
     var id: String { rawValue }
 
@@ -231,8 +233,9 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .agents: "Agents"
         case .music: "Music"
         case .myspace: "Myspace"
-        case .reminders: "Reminders"
         case .mirror: "Mirror"
+        case .system: "Vitals"
+        case .gadgets: "Gadgets"
         }
     }
 
@@ -241,20 +244,40 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .agents: "terminal"
         case .music: "music.note"
         case .myspace: "square.grid.2x2"
-        case .reminders: "bell"
         case .mirror: "camera"
+        case .system: "waveform.path.ecg"
+        case .gadgets: "airpodspro"
         }
     }
 
     /// The saved tab order, made whole: unknown names are dropped, repeats
     /// keep their first place, and a tab added since it was saved goes last.
+    /// Reminders, now part of Myspace, hands Myspace its place if it came
+    /// first.
     static func order(stored: [String]) -> [IslandTab] {
+        // Never rearranged: follow the current default rather than the one
+        // that shipped when it was saved.
+        if Self.formerDefaultOrders.contains(stored) { return allCases }
+        let names = stored.map { $0 == Self.retiredRemindersName ? IslandTab.myspace.rawValue : $0 }
         var order: [IslandTab] = []
-        for tab in stored.compactMap(IslandTab.init(rawValue:)) where !order.contains(tab) {
+        for tab in names.compactMap(IslandTab.init(rawValue:)) where !order.contains(tab) {
             order.append(tab)
         }
         return order + allCases.filter { !order.contains($0) }
     }
+
+    /// Earlier defaults, as saved: before the System/Vitals tab, with it
+    /// appended last, the Mirror-and-Vitals-first order before Gadgets, and
+    /// that order with Gadgets, before Reminders joined Myspace.
+    static let formerDefaultOrders: [[String]] = [
+        ["agents", "music", "myspace", "reminders", "mirror"],
+        ["agents", "music", "myspace", "reminders", "mirror", "system"],
+        ["agents", "music", "mirror", "system", "myspace", "reminders"],
+        ["agents", "music", "mirror", "system", "myspace", "reminders", "gadgets"],
+    ]
+
+    /// The old Reminders tab's saved name. Its reminders live in Myspace now.
+    static let retiredRemindersName = "reminders"
 
     /// `tab` takes `target`'s place, the way a dragged item does.
     static func order(_ order: [IslandTab], moving tab: IslandTab, onto target: IslandTab) -> [IslandTab] {
@@ -270,6 +293,38 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         guard let from = order.firstIndex(of: tab) else { return order }
         let to = min(max(from + offset, 0), order.count - 1)
         return Self.order(order, moving: tab, onto: order[to])
+    }
+
+    /// Approval and question cards open on Agents, so it is always on.
+    var canBeTurnedOff: Bool { self != .agents }
+
+    /// The saved list of tabs turned off: unknown names are dropped, and so is
+    /// Agents, which can't be turned off.
+    static func hidden(stored: [String]) -> Set<IslandTab> {
+        Set(stored.compactMap(IslandTab.init(rawValue:)).filter(\.canBeTurnedOff))
+    }
+
+    /// The list saved before Reminders joined Myspace. Myspace now holds the
+    /// reminders too, so it stays off only if both tabs were off.
+    static func hidden(legacyStored stored: [String]) -> Set<IslandTab> {
+        var hidden = Self.hidden(stored: stored)
+        if !stored.contains(Self.retiredRemindersName) {
+            hidden.remove(.myspace)
+        }
+        return hidden
+    }
+
+    /// The tabs the notch shows, in order. A hidden mark on Agents is ignored,
+    /// so the result is never empty.
+    static func visible(order: [IslandTab], hidden: Set<IslandTab>) -> [IslandTab] {
+        let visible = order.filter { !$0.canBeTurnedOff || !hidden.contains($0) }
+        return visible.isEmpty ? [.agents] : visible
+    }
+
+    /// Where the notch rests: the first visible tab, never Mirror, since the
+    /// camera only turns on from a click on its tab.
+    static func resting(order: [IslandTab], hidden: Set<IslandTab>) -> IslandTab {
+        visible(order: order, hidden: hidden).first { $0 != .mirror } ?? .agents
     }
 }
 
