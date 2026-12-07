@@ -70,8 +70,22 @@ enum WhatsNew {
                 id: "vitals",
                 visual: .vitals,
                 title: "Meet the Vitals tab",
-                body: "CPU, GPU, memory, network, storage and battery, live in the notch. Click a tile for the top apps, and pick which widgets show.",
+                body: "CPU, GPU, memory, network, storage and battery, down to the watts your Mac draws. Click a tile for top apps; pick your widgets.",
                 button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "gadgets",
+                visual: .symbol("airpodspro", .running),
+                title: "Gadgets for your AirPods",
+                body: "Battery for each bud and the case, noise control and spatial audio, without opening Control Center.",
+                button: .init(title: "Open Gadgets", action: .openIslandTab(.gadgets))
+            ),
+            WhatsNewPage(
+                id: "reminders",
+                visual: .symbol("bell.fill", .attention),
+                title: "Reminders live in Myspace",
+                body: "Tap the bell as you jot something down to make it a reminder, with a time if you like. What's next stays pinned at the top.",
+                button: .init(title: "Open Myspace", action: .openIslandTab(.myspace))
             ),
             WhatsNewPage(
                 id: "tabs",
@@ -84,20 +98,14 @@ enum WhatsNew {
                 id: "fans",
                 visual: .fans,
                 title: "Fan control",
-                body: "Auto, Max, a timed Boost, or your own curves and presets. A small helper installs once to set fan speeds.",
+                body: "Automatic, Full speed, a timed Boost, or presets with your own curves. A small helper installs once to set fan speeds.",
                 button: .init(title: "Open Fan Settings", action: .openSettings(.vitals, anchor: SettingsAnchor.fanControl))
-            ),
-            WhatsNewPage(
-                id: "reopen",
-                visual: .symbol("arrow.clockwise", .completed),
-                title: "Back on its own",
-                body: "If NotchTune ever quits unexpectedly, it opens again by itself. You can turn this off in General settings."
             ),
             WhatsNewPage(
                 id: "launch",
                 visual: .symbol("bolt.fill", .answer),
                 title: "Quicker to start",
-                body: "NotchTune launches faster and does less work while it waits for you."
+                body: "NotchTune launches faster, does less work while it waits for you, and stays out of the menu bar on small displays."
             ),
         ]),
     ]
