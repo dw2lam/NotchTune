@@ -430,13 +430,18 @@ enum SpatialAudioReader {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else {
             return nil
         }
+        // The AirPods publish two devices, "<address>:input" and
+        // "<address>:output"; the Spatial Audio properties live only on the
+        // output one, and the input one can come first.
+        var fallback: AudioObjectID?
         for id in ids {
             guard uint32(id, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeBluetooth,
                   let uid = string(id, kAudioDevicePropertyDeviceUID),
                   uid.lowercased().filter(\.isHexDigit).hasPrefix(wanted) else { continue }
-            return id
+            if uid.lowercased().hasSuffix(":output") { return id }
+            if fallback == nil, !uid.lowercased().hasSuffix(":input") { fallback = id }
         }
-        return nil
+        return fallback
     }
 
     private static func uint32(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
