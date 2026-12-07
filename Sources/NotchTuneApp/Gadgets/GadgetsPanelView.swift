@@ -402,13 +402,15 @@ private struct MicAudioCard: View {
             case .locked: return lang.t("island.gadgets.mic.state.pausedLocked")
             case .idle: return lang.t("island.gadgets.mic.state.pausedIdle")
             }
+        case .blockedByBluetoothHID:
+            return lang.t("island.gadgets.mic.state.blockedByHID")
         }
     }
 
     private var stateTint: Color {
         switch controller.state {
         case .activeHighStereo: Color(red: 0.36, green: 0.86, blue: 0.48)
-        case .activeLowOrDegraded: Color(red: 1.0, green: 0.74, blue: 0.3)
+        case .activeLowOrDegraded, .blockedByBluetoothHID: Color(red: 1.0, green: 0.74, blue: 0.3)
         default: .white.opacity(0.45)
         }
     }

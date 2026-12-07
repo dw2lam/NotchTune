@@ -797,6 +797,7 @@
 "island.gadgets.mic.state.pausedSleep" = "Paused while the Mac sleeps";
 "island.gadgets.mic.state.pausedLocked" = "Paused while the screen is locked";
 "island.gadgets.mic.state.pausedIdle" = "Paused while you're away";
+"island.gadgets.mic.state.blockedByHID" = "Off while a Bluetooth keyboard or mouse is connected";
 "gadgets.noise.off" = "Off";
 "gadgets.noise.anc" = "Noise Cancellation";
 "gadgets.noise.transparency" = "Transparency";
