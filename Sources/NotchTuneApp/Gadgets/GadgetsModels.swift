@@ -38,6 +38,15 @@ enum GadgetKind: String, Equatable, Sendable, CaseIterable {
     }
 
     /// Order in the device list: what you hold first, then what you hear.
+    /// Something you listen through. The tab lists only these: a phone or a
+    /// mouse being connected says nothing about your audio.
+    var isAudio: Bool {
+        switch self {
+        case .airpods, .headphones, .speaker: true
+        default: false
+        }
+    }
+
     var sortRank: Int {
         switch self {
         case .mouse: 0
@@ -285,7 +294,7 @@ enum GadgetsDeviceList {
         hidBatteries: [HIDBatteryReading],
         excluding airPodsID: String?
     ) -> [GadgetDevice] {
-        var devices = connected.filter { $0.id != airPodsID }
+        var devices = connected.filter { $0.id != airPodsID && $0.kind.isAudio }
         var usedHID = Set<Int>()
         for index in devices.indices where devices[index].battery == nil {
             if let match = hidBatteries.indices.first(where: { !usedHID.contains($0) && hidBatteries[$0].matches(devices[index]) }) {
@@ -295,7 +304,7 @@ enum GadgetsDeviceList {
         }
         // HID devices with a battery that IOBluetooth didn't list (some LE
         // keyboards and mice) still count as connected.
-        for (index, reading) in hidBatteries.enumerated() where !usedHID.contains(index) {
+        for (index, reading) in hidBatteries.enumerated() where !usedHID.contains(index) && reading.kind.isAudio {
             guard !devices.contains(where: { reading.matches($0) }) else { continue }
             devices.append(GadgetDevice(
                 id: reading.address ?? "hid-\(reading.name)",

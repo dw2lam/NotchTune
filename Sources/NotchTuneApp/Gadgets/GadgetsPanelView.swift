@@ -25,7 +25,6 @@ struct GadgetsPanelView: View {
 
     @State private var monitorOwner = UUID()
     @State private var sceneHolder = AirPodsSceneHolder()
-    @State private var showsNotConnected = false
 
     private var monitor: GadgetsMonitor { feature.monitor }
 
@@ -53,10 +52,6 @@ struct GadgetsPanelView: View {
                 }
             } else if monitor.airPods == nil, monitor.hasLoaded {
                 emptyState
-            }
-
-            if !monitor.notConnected.isEmpty {
-                notConnectedLine
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -100,35 +95,6 @@ struct GadgetsPanelView: View {
         }
         .padding(.vertical, 4)
         .gadgetsCard()
-    }
-
-    private var notConnectedLine: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { showsNotConnected.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(lang.t("island.gadgets.notConnected", monitor.notConnected.count))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
-                        .rotationEffect(.degrees(showsNotConnected ? 90 : 0))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.white.opacity(0.4))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(NotchPlainButtonStyle())
-            if showsNotConnected {
-                Text(monitor.notConnected.joined(separator: " · "))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.32))
-                    .lineLimit(2)
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, 4)
     }
 
     private var emptyState: some View {
@@ -175,13 +141,20 @@ private struct AirPodsCard: View {
         feature.followHead && (tracker?.isRunning ?? false)
     }
 
+    /// Following the head goes with Spatial Audio: it's offered, and runs,
+    /// only while Spatial Audio is on (Fixed or Head Tracked).
+    private var spatialAudioIsOn: Bool {
+        switch airPods.spatialMode {
+        case .fixed, .headTracked: true
+        case .off, nil: false
+        }
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            AirPodsModelView(
+            AirPodsArtwork(
+                airPods: airPods,
                 holder: sceneHolder,
-                leftInEar: airPods.leftInEar,
-                rightInEar: airPods.rightInEar,
-                caseCharging: airPods.caseBattery?.isCharging == true,
                 isLive: isLive,
                 followsHead: followsHead,
                 snapshot: modelSnapshot
@@ -203,12 +176,13 @@ private struct AirPodsCard: View {
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .gadgetsCard()
-        .task(id: TrackingKey(isLive: isLive, follow: feature.followHead)) {
-            guard let tracker else { return }
-            tracker.onAttitude = { [weak scene = sceneHolder.scene] attitude in
+        .task(id: TrackingKey(isLive: isLive, follow: feature.followHead && spatialAudioIsOn, hasModel: sceneHolder.scene(for: airPods.productID) != nil)) {
+            // Only a 3D model follows the head; glyphs never ask for Motion access.
+            guard let tracker, sceneHolder.scene(for: airPods.productID) != nil else { return }
+            tracker.onAttitude = { [weak scene = sceneHolder.scene(for: airPods.productID)] attitude in
                 scene?.follow(attitude: attitude)
             }
-            if isLive && feature.followHead {
+            if isLive && feature.followHead && spatialAudioIsOn {
                 tracker.start()
             } else {
                 tracker.stop()
@@ -220,6 +194,8 @@ private struct AirPodsCard: View {
     private struct TrackingKey: Equatable {
         var isLive: Bool
         var follow: Bool
+        /// The model loads after the card appears.
+        var hasModel: Bool
     }
 
     // MARK: Header
@@ -232,32 +208,7 @@ private struct AirPodsCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            if let spatial = airPods.spatialMode {
-                spatialBadge(spatial)
-            }
         }
-    }
-
-    /// Spatial Audio, read-only: macOS doesn't let other apps switch it, so
-    /// the badge says what it is and opens Bluetooth settings.
-    private func spatialBadge(_ mode: SpatialAudioMode) -> some View {
-        Button {
-            GadgetsFeature.openBluetoothSettings()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: mode.systemImage)
-                    .font(.system(size: 9, weight: .semibold))
-                Text(lang.t(mode.titleKey))
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .foregroundStyle(.white.opacity(0.55))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(.white.opacity(0.07)))
-        }
-        .buttonStyle(NotchPlainButtonStyle())
-        .help(lang.t("island.gadgets.spatial.help"))
-        .accessibilityLabel(lang.t("island.gadgets.spatial.accessibility", lang.t(mode.titleKey)))
     }
 
     // MARK: Batteries
@@ -300,18 +251,50 @@ private struct AirPodsCard: View {
 
     @ViewBuilder
     private var followHeadButton: some View {
-        if let tracker, tracker.access != .unavailable {
+        // Head tracking moves the 3D model; the glyphs have nothing to turn.
+        if let tracker, tracker.access != .unavailable, spatialAudioIsOn,
+           sceneHolder.scene(for: airPods.productID) != nil {
             let on = feature.followHead
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { feature.followHead.toggle() }
-            } label: {
-                Image(systemName: "move.3d")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(on ? .black : .white.opacity(0.7))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(on ? Color.white : Color.white.opacity(0.1)))
+            let denied = tracker.access == .denied
+            // A labelled pill, not a bare icon: what it does is written on it.
+            // On, it fills white; while following, a tap re-centres the model
+            // on where you're looking, and the × turns it off.
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        if on, tracker.isRunning { tracker.recenter() } else { feature.followHead = true }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: denied ? "exclamationmark.triangle.fill" : "person.and.background.dotted")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(lang.t(on && tracker.isRunning ? "island.gadgets.followHead.recenter" : "island.gadgets.followHead"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 9)
+                    .padding(.trailing, on ? 4 : 10)
+                    .frame(height: 24)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(NotchPlainButtonStyle())
+                .help(lang.t(denied ? "island.gadgets.followHead.denied" : "island.gadgets.followHead.help"))
+                if on {
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { feature.followHead = false }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .frame(width: 20, height: 24)
+                            .padding(.trailing, 3)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(NotchPlainButtonStyle())
+                    .accessibilityLabel(lang.t("island.gadgets.followHead.stop"))
+                }
             }
-            .buttonStyle(NotchPlainButtonStyle())
+            .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
+            .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
             .padding(8)
             .help(lang.t(tracker.access == .denied ? "island.gadgets.followHead.denied" : "island.gadgets.followHead.help"))
             .accessibilityLabel(lang.t("island.gadgets.followHead"))
@@ -352,6 +335,7 @@ private struct MicAudioCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .gadgetsCard()
+        .help(lang.t("island.gadgets.mic.help"))
         .animation(.spring(response: 0.35, dampingFraction: 0.88), value: controller.isEnabled)
         .animation(.easeInOut(duration: 0.2), value: controller.state)
     }
@@ -382,11 +366,12 @@ private struct MicAudioCard: View {
     private var stateText: String {
         switch controller.state {
         case .off:
-            return lang.t("island.gadgets.mic.state.off")
+            // Off, the line says which AirPods it works with.
+            return lang.t("island.gadgets.mic.state.supported")
         case .noSupportedDevice:
             // The card only shows for supported AirPods; before the first
             // CoreAudio scan lands, or while their audio device comes up.
-            return lang.t(controller.isEnabled ? "island.gadgets.mic.state.waiting" : "island.gadgets.mic.state.off")
+            return lang.t(controller.isEnabled ? "island.gadgets.mic.state.waiting" : "island.gadgets.mic.state.supported")
         case .enabling: return lang.t("island.gadgets.mic.state.switching")
         case .disabling: return lang.t("island.gadgets.mic.state.turningOff")
         case .activeHighStereo: return lang.t("island.gadgets.mic.state.high")
@@ -402,13 +387,15 @@ private struct MicAudioCard: View {
             case .locked: return lang.t("island.gadgets.mic.state.pausedLocked")
             case .idle: return lang.t("island.gadgets.mic.state.pausedIdle")
             }
+        case .blockedByBluetoothHID:
+            return lang.t("island.gadgets.mic.state.blockedByHID")
         }
     }
 
     private var stateTint: Color {
         switch controller.state {
         case .activeHighStereo: Color(red: 0.36, green: 0.86, blue: 0.48)
-        case .activeLowOrDegraded: Color(red: 1.0, green: 0.74, blue: 0.3)
+        case .activeLowOrDegraded, .blockedByBluetoothHID: Color(red: 1.0, green: 0.74, blue: 0.3)
         default: .white.opacity(0.45)
         }
     }

@@ -235,7 +235,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .myspace: "Myspace"
         case .mirror: "Mirror"
         case .system: "Vitals"
-        case .gadgets: "Gadgets"
+        case .gadgets: "Audio"
         }
     }
 

@@ -1,6 +1,7 @@
 import CoreMotion
 import Foundation
 import Observation
+import OSLog
 import simd
 
 /// Follows the wearer's head through the AirPods' motion sensors
@@ -32,6 +33,8 @@ final class HeadTracker {
     @ObservationIgnored private let manager = CMHeadphoneMotionManager()
     @ObservationIgnored private let delegate = Delegate()
     @ObservationIgnored private var reference: simd_quatf?
+    @ObservationIgnored private var samples = 0
+    nonisolated static let log = Logger(subsystem: "app.notchtune.dev", category: "headtracking")
 
     static var hasUsageDescription: Bool {
         Bundle.main.object(forInfoDictionaryKey: "NSMotionUsageDescription") != nil
@@ -44,6 +47,7 @@ final class HeadTracker {
             Task { @MainActor in
                 guard let self else { return }
                 self.isConnected = connected
+                Self.log.notice("headphones \(connected ? "connected" : "disconnected", privacy: .public)")
                 // A new pair (or the same one back) starts from straight ahead.
                 self.reference = nil
                 if !connected { self.onAttitude?(nil) }
@@ -64,20 +68,26 @@ final class HeadTracker {
     /// Starts motion updates (and, the first time, the Motion prompt).
     func start() {
         access = Self.currentAccess()
+        Self.log.notice("start: access=\(String(describing: self.access), privacy: .public) available=\(self.manager.isDeviceMotionAvailable) active=\(self.manager.isDeviceMotionActive) running=\(self.isRunning)")
         guard !isRunning, access == .allowed || access == .notDetermined,
               manager.isDeviceMotionAvailable else { return }
         isRunning = true
         reference = nil
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+        samples = 0
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             MainActor.assumeIsolated {
                 guard let self, self.isRunning else { return }
                 if self.access != .allowed { self.access = Self.currentAccess() }
+                if let error {
+                    Self.log.error("motion error: \(String(describing: error), privacy: .public)")
+                }
                 guard let motion else { return }
-                let q = motion.attitude.quaternion
-                // CoreMotion's headphone frame to SceneKit's: x right, y up,
-                // z toward the viewer (the model faces the user, so yaw and
-                // roll mirror).
-                let current = simd_quatf(ix: Float(q.x), iy: Float(-q.z), iz: Float(-q.y), r: Float(q.w)).normalized
+                self.samples += 1
+                if self.samples == 1 || self.samples % 250 == 0 {
+                    let q = motion.attitude.quaternion
+                    Self.log.notice("sample \(self.samples): q=(\(q.x, format: .fixed(precision: 3)), \(q.y, format: .fixed(precision: 3)), \(q.z, format: .fixed(precision: 3)), \(q.w, format: .fixed(precision: 3))) location=\(motion.sensorLocation.rawValue)")
+                }
+                let current = Self.sceneRotation(motion.attitude.quaternion)
                 let reference = self.reference ?? current
                 self.reference = reference
                 self.isConnected = true
@@ -86,8 +96,25 @@ final class HeadTracker {
         }
     }
 
+    /// CoreMotion's headphone attitude as a rotation of the model, which
+    /// faces the wearer like a mirror. The headphone frame is x to the
+    /// wearer's right, y forward, z up; seen in the mirror those become
+    /// SceneKit's x, z (toward the viewer) and y. A reflection turns every
+    /// rotation the other way, so all three axes flip: nod up and the model
+    /// looks up, turn left and it turns to the screen's left, tilt right and
+    /// it tilts to the screen's right.
+    nonisolated static func sceneRotation(_ q: CMQuaternion) -> simd_quatf {
+        simd_quatf(ix: Float(-q.x), iy: Float(-q.z), iz: Float(-q.y), r: Float(q.w)).normalized
+    }
+
+    /// Makes where the head points now the new straight ahead.
+    func recenter() {
+        reference = nil
+    }
+
     func stop() {
         guard isRunning else { return }
+        Self.log.notice("stop after \(self.samples) samples")
         isRunning = false
         manager.stopDeviceMotionUpdates()
         reference = nil

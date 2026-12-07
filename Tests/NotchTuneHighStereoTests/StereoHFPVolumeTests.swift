@@ -40,6 +40,7 @@ final class MockBluetoothAudioHardware: BluetoothAudioHardwareProviding, @unchec
     func relatedDevices(_ deviceID: AudioDeviceID) -> [AudioDeviceID] { [101] }
     func stereoHFPSupported(_ deviceID: AudioDeviceID) -> Bool { true }
     func stereoHFPEnabled(_ deviceID: AudioDeviceID) -> Bool { true }
+    func stereoHFPAllowed(_ deviceID: AudioDeviceID) -> Bool? { true }
     func isFormatSettable(_ deviceID: AudioDeviceID) -> Bool { true }
 
     func currentAudioProfile(_ deviceID: AudioDeviceID) -> UInt32? {

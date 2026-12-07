@@ -2,13 +2,12 @@ import CoreAudio
 import Foundation
 import IOBluetooth
 import IOKit
+import OSLog
 
 /// What one look at Bluetooth found.
 struct BluetoothSnapshot: Equatable, Sendable {
     var airPods: AirPodsStatus?
     var connected: [GadgetDevice] = []
-    /// Paired devices that aren't connected, for the collapsed line.
-    var notConnected: [String] = []
 }
 
 /// The Gadgets tab's readers, behind a protocol so tests and renders use
@@ -60,10 +59,7 @@ final class LiveGadgetsReader: NSObject, GadgetsReading {
         var snapshot = BluetoothSnapshot()
         for device in paired {
             let name = device.name ?? device.nameOrAddress ?? "Bluetooth device"
-            guard device.isConnected() else {
-                snapshot.notConnected.append(name)
-                continue
-            }
+            guard device.isConnected() else { continue }
             let id = HIDBatteryReading.normalizeAddress(device.addressString) ?? (device.addressString ?? name)
             let isAppleAudio = PrivateBT.bool(device, "isAdvancedAppleAudioDevice") ?? false
             let kind = GadgetKind.classify(
@@ -384,18 +380,31 @@ enum HIDBatteryRegistry {
 /// written: Control Center's own switch ('spcs') takes a per-app struct whose
 /// layout isn't known, so NotchTune shows the state and links out instead.
 enum SpatialAudioReader {
+    private static let log = Logger(subsystem: "app.notchtune.dev", category: "spatial")
     /// 'spen' kBluetoothAudioDevicePropertySpatialAudioEnabled (UInt32 0/1).
     static let enabled: AudioObjectPropertySelector = 0x7370_656E
     /// 'htst' kBluetoothAudioDevicePropertyHeadTrackingStatus (UInt32, non-zero when tracking).
     static let headTracking: AudioObjectPropertySelector = 0x6874_7374
     /// 'spav' SpatialCCIsAvailable (UInt32 0/1).
     static let available: AudioObjectPropertySelector = 0x7370_6176
+    /// 'spmd' the Spatial Audio mode in effect (UInt32, 0 when off). macOS
+    /// sets it to 0 while the AirPods are in Stereo HFP (airband's notes).
+    /// On AirPods Pro 2 with Chrome playing it read 1 while 'spen' and
+    /// 'spav' read 0, so it, not 'spen', says whether Spatial Audio is on.
+    static let mode: AudioObjectPropertySelector = 0x7370_6D64
 
     static func read(address: String) -> SpatialAudioMode? {
         guard let device = outputDevice(address: address) else { return nil }
-        if let available = uint32(device, available), available == 0 { return nil }
-        guard let enabled = uint32(device, enabled) else { return nil }
-        return decode(enabled: enabled, headTracking: uint32(device, headTracking))
+        let currentMode = uint32(device, mode)
+        let tracking = uint32(device, headTracking)
+        log.debug("spatial raw: spmd=\(currentMode.map(String.init) ?? "-", privacy: .public) htst=\(tracking.map(String.init) ?? "-", privacy: .public)")
+        if let currentMode {
+            return decode(enabled: currentMode, headTracking: tracking)
+        }
+        // Older systems without 'spmd': the switch, when it's available.
+        if let isAvailable = uint32(device, available), isAvailable == 0 { return nil }
+        guard let isEnabled = uint32(device, enabled) else { return nil }
+        return decode(enabled: isEnabled, headTracking: tracking)
     }
 
     /// The mapping NotchTune assumes (to verify on hardware): Spatial Audio
@@ -421,13 +430,18 @@ enum SpatialAudioReader {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else {
             return nil
         }
+        // The AirPods publish two devices, "<address>:input" and
+        // "<address>:output"; the Spatial Audio properties live only on the
+        // output one, and the input one can come first.
+        var fallback: AudioObjectID?
         for id in ids {
             guard uint32(id, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeBluetooth,
                   let uid = string(id, kAudioDevicePropertyDeviceUID),
                   uid.lowercased().filter(\.isHexDigit).hasPrefix(wanted) else { continue }
-            return id
+            if uid.lowercased().hasSuffix(":output") { return id }
+            if fallback == nil, !uid.lowercased().hasSuffix(":input") { fallback = id }
         }
-        return nil
+        return fallback
     }
 
     private static func uint32(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {

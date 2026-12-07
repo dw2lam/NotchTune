@@ -35,6 +35,10 @@ public enum HighStereoState: Equatable, Sendable {
     /// Output is playing; btfo=1 now would land in 24 kHz Low Stereo, so wait for a pause.
     case pendingAudioPause
     case paused(HighStereoPauseReason)
+    /// The headset supports Stereo HFP but BTAudioHALPlugin reports 'shal' = 0
+    /// because a Bluetooth keyboard, mouse or controller is connected. Picks
+    /// up again on its own once 'shal' returns to 1 (Airband 2026-12-04).
+    case blockedByBluetoothHID
 
     /// CoreAudio/Bluetooth is mid-switch.
     public var isTransitioning: Bool {
@@ -48,7 +52,8 @@ public enum HighStereoState: Equatable, Sendable {
         switch self {
         case .enabling, .activeHighStereo, .activeLowOrDegraded:
             return true
-        case .off, .disabling, .noSupportedDevice, .pendingMicReset, .pendingAudioPause, .paused:
+        case .off, .disabling, .noSupportedDevice, .pendingMicReset, .pendingAudioPause, .paused,
+             .blockedByBluetoothHID:
             return false
         }
     }
@@ -102,7 +107,9 @@ public final class HighStereoController {
                 sampleRate: $0.nominalSampleRate,
                 profile: BluetoothAudioProfile.fourCCString($0.currentProfileRaw ?? 0),
                 isInSCO: $0.isInSCO,
-                supportsHighStereo: $0.canUseStereoHFP
+                // The capability, not whether it can switch right now: a
+                // Bluetooth keyboard or mouse only blocks it for a while.
+                supportsHighStereo: $0.stereoHFPSupported
             )
         }
     }
@@ -207,6 +214,7 @@ public final class HighStereoController {
     /// InputKeeper was skipped because 'avcp' hadn't reached 'tsco'; start it once discovery sees 'tsco'.
     @ObservationIgnored private var keeperDeferredUntilSCO = false
     @ObservationIgnored private var lowStereoRecoveryUsed = false
+    @ObservationIgnored private var wasBlockedByHID = false
     @ObservationIgnored private var lowStereoLoggedForGeneration: UInt64?
 
     @ObservationIgnored private var discoveryInFlight = false
@@ -417,9 +425,12 @@ public final class HighStereoController {
         let registry = listenerRegistry
         let observes = isActive
         discoveryQueue.async { [weak self] in
-            let discovered = hw.discoverBluetoothHeadsets()
-            if observes {
-                registry.observe(Self.resolveSelection(in: discovered))
+            let discovered = autoreleasepool {
+                let found = hw.discoverBluetoothHeadsets()
+                if observes {
+                    registry.observe(Self.resolveSelection(in: found))
+                }
+                return found
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -463,6 +474,8 @@ public final class HighStereoController {
             isKeeperHolding = false
             engine.forget(outputID: goneID)
         }
+
+        handleHIDBlocking()
 
         guard isEnabled, !isPausedForSystemEvent,
               let headset = selectedHeadset, headset.canUseStereoHFP
@@ -778,6 +791,31 @@ public final class HighStereoController {
         engage(headset: headset)
     }
 
+    // MARK: - Bluetooth HID blocking
+
+    /// A connected Bluetooth keyboard or mouse clears 'shal'. Release Stereo
+    /// HFP while blocked, so the next scan after 'shal' returns to 1 runs a
+    /// clean engage (Airband 2026-12-04).
+    private func handleHIDBlocking() {
+        let headset = selectedHeadset
+        let blocked = headset?.isBlockedByHID ?? false
+        if blocked != wasBlockedByHID {
+            wasBlockedByHID = blocked
+            if let headset {
+                HighStereoLog.log(
+                    blocked
+                        ? "Stereo HFP blocked on \(headset.name): a Bluetooth keyboard/mouse is connected (shal=0)"
+                        : "Stereo HFP allowed again on \(headset.name) (shal=1)"
+                )
+            }
+            if !blocked { lowStereoRecoveryUsed = false }
+        }
+        if blocked, isEnabled,
+           activeBtfoDeviceID != 0 || pendingDeviceID != 0 || pendingAudioPauseDeviceID != 0 {
+            disengage(reason: "Stereo HFP blocked by Bluetooth HID")
+        }
+    }
+
     private func recomputeState() {
         let next = computeState()
         if next != state { state = next }
@@ -785,6 +823,9 @@ public final class HighStereoController {
     }
 
     private func computeState() -> HighStereoState {
+        if let headset = selectedHeadset, headset.isBlockedByHID {
+            return .blockedByBluetoothHID
+        }
         guard let headset = selectedHeadset, headset.canUseStereoHFP else {
             return .noSupportedDevice
         }
@@ -1013,6 +1054,9 @@ private final class DeviceListenerRegistry: @unchecked Sendable {
         if outID != 0 {
             for sel in [
                 BluetoothAudioProperty.currentAudioProfile,
+                BluetoothAudioProperty.stereoHFPSupported,
+                BluetoothAudioProperty.stereoHFPAllowed,
+                BluetoothAudioProperty.stereoHFPEnabled,
                 kAudioDevicePropertyNominalSampleRate,
                 kAudioDevicePropertyDeviceIsRunningSomewhere,
                 kAudioDevicePropertyDeviceIsAlive,

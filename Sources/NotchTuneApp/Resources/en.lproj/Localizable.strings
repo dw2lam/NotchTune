@@ -591,6 +591,13 @@
 "island.system.battery.inHelp" = "Power coming in from the charger";
 "island.system.battery.usingHelp" = "Power your Mac is using";
 "island.system.battery.temperatureHelp" = "Battery temperature";
+"island.system.battery.power.charger" = "Charger";
+"island.system.battery.power.mac" = "Mac uses";
+"island.system.battery.power.battery" = "Battery";
+"island.system.battery.power.rated" = "%d W max";
+"island.system.battery.ratedHelp" = "The most your charger can supply";
+"island.system.battery.intoHelp" = "Power going into the battery";
+"island.system.battery.outOfHelp" = "Power the battery is giving, on top of the charger";
 "island.system.open.activityMonitor" = "Open Activity Monitor";
 "island.system.open.diskUtility" = "Open Disk Utility";
 "island.system.open.storageSettings" = "Open Storage Settings";
@@ -759,11 +766,10 @@
 "settings.fans.curve.accessibility" = "Fan curve";
 
 /* Gadgets tab */
-"settings.notchTab.gadgets.hero" = "Your AirPods and other Bluetooth devices: battery, noise control, and better mic audio.";
-"island.gadgets.section.devices" = "Devices";
-"island.gadgets.notConnected" = "Not connected · %d";
-"island.gadgets.empty.title" = "No Bluetooth devices connected";
-"island.gadgets.empty.subtitle" = "Connect your AirPods, a mouse or a keyboard and they show up here.";
+"settings.notchTab.gadgets.hero" = "Your AirPods and other headphones and speakers: battery, noise control, and better mic audio.";
+"island.gadgets.section.devices" = "Other Audio";
+"island.gadgets.empty.title" = "No headphones connected";
+"island.gadgets.empty.subtitle" = "Connect your AirPods, headphones or a speaker and they show up here.";
 "island.gadgets.openBluetooth" = "Bluetooth Settings";
 "island.gadgets.connected" = "Connected";
 "island.gadgets.left" = "Left";
@@ -773,16 +779,18 @@
 "island.gadgets.noiseControl" = "Noise Control";
 "island.gadgets.on" = "On";
 "island.gadgets.off" = "Off";
-"island.gadgets.spatial.help" = "Spatial Audio, as macOS has it set. Change it from Sound in Control Center while audio plays.";
-"island.gadgets.spatial.accessibility" = "Spatial Audio: %@";
-"island.gadgets.followHead" = "Follow my head";
-"island.gadgets.followHead.help" = "Turn the model with your head, using your AirPods' motion sensors.";
+"island.gadgets.followHead" = "Follow Head";
+"island.gadgets.followHead.recenter" = "Recenter";
+"island.gadgets.followHead.stop" = "Stop following head";
+"island.gadgets.followHead.help" = "Turns the model as you move your head, using your AirPods' motion sensors. Tap Recenter to make where you're looking straight ahead.";
 "island.gadgets.followHead.denied" = "NotchTune can't read your AirPods' motion. Allow it in System Settings → Privacy & Security → Motion & Fitness.";
 "island.gadgets.mic.title" = "Better Mic Audio";
 "island.gadgets.mic.instant" = "Instant Mic";
 "island.gadgets.mic.instant.help" = "Keeps the AirPods mic ready, so it starts in under 100 ms. Nothing is recorded.";
+"island.gadgets.mic.help" = "Keeps your AirPods in 48 kHz stereo while an app uses the mic. Works with AirPods Pro 2 and later, AirPods 4, and AirPods Max 2.";
 "island.gadgets.mic.instant.denied" = "Instant Mic needs Microphone access. Allow it in System Settings → Privacy & Security → Microphone.";
 "island.gadgets.mic.state.off" = "Off";
+"island.gadgets.mic.state.supported" = "AirPods Pro 2 and later, AirPods 4, AirPods Max 2";
 "island.gadgets.mic.state.waiting" = "Waiting for your AirPods' audio";
 "island.gadgets.mic.state.switching" = "Switching…";
 "island.gadgets.mic.state.turningOff" = "Turning off…";
@@ -794,6 +802,7 @@
 "island.gadgets.mic.state.pausedSleep" = "Paused while the Mac sleeps";
 "island.gadgets.mic.state.pausedLocked" = "Paused while the screen is locked";
 "island.gadgets.mic.state.pausedIdle" = "Paused while you're away";
+"island.gadgets.mic.state.blockedByHID" = "Off while a Bluetooth keyboard or mouse is connected";
 "gadgets.noise.off" = "Off";
 "gadgets.noise.anc" = "Noise Cancellation";
 "gadgets.noise.transparency" = "Transparency";
@@ -802,7 +811,7 @@
 "gadgets.spatial.fixed" = "Fixed";
 "gadgets.spatial.headTracked" = "Head Tracked";
 "settings.gadgets.mic.title" = "Better mic audio";
-"settings.gadgets.mic.subtitle" = "When an app uses your AirPods mic, macOS drops them into muffled call audio. This keeps them in full 48 kHz stereo instead.";
+"settings.gadgets.mic.subtitle" = "When an app uses your AirPods mic, macOS drops them into muffled call audio. This keeps them in full 48 kHz stereo instead. Works with AirPods Pro 2 and later, AirPods 4, and AirPods Max 2.";
 "settings.gadgets.mic.enable" = "Keep High Stereo while the mic is in use";
 "settings.gadgets.mic.enable.note" = "Holds supported AirPods in 48 kHz Stereo HFP, so calls, voice chat and dictation don't make everything else sound like a phone call. It waits for a pause in your audio before switching.";
 "settings.gadgets.mic.instant" = "Instant Mic";
@@ -814,9 +823,9 @@
 "settings.gadgets.mic.idle.minutes" = "%d min";
 "settings.gadgets.mic.sleep" = "Release when the Mac sleeps";
 "settings.gadgets.mic.lock" = "Release when the screen locks";
-"settings.gadgets.mic.footer" = "Works with AirPods Pro 2 or later and AirPods 4. While it's on, a single stem press mutes the mic instead of playing or pausing, bass is a little lighter, and Spatial Audio is off. It switches back when you turn it off or quit NotchTune. Ported from Airband by Kaeden Murphy (MIT).";
+"settings.gadgets.mic.footer" = "Works with AirPods Pro 2 or later, AirPods 4 and AirPods Max 2. While it's on, a single stem press mutes the mic instead of playing or pausing, bass is a little lighter, and Spatial Audio is off. It switches back when you turn it off or quit NotchTune. Ported from Airband by Kaeden Murphy (MIT).";
 "settings.gadgets.mic.unsupported" = "Needs macOS 26 or later on a Mac with Apple silicon.";
 "settings.gadgets.model.title" = "AirPods model";
 "settings.gadgets.followHead" = "Follow my head";
-"settings.gadgets.followHead.note" = "Turns the 3D AirPods with your head while the Gadgets tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
-"settings.gadgets.model.footer" = "Battery, noise control and Spatial Audio are read from macOS on your Mac. Nothing leaves it.";
+"settings.gadgets.followHead.note" = "While Spatial Audio is on, turns the 3D AirPods with your head when the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
+"settings.gadgets.model.footer" = "Battery and noise control are read from macOS on your Mac. Nothing leaves it.";
