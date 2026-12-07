@@ -585,7 +585,7 @@
 "island.system.battery.condition.normal" = "Normal";
 "island.system.battery.condition.service" = "Service";
 "island.system.battery.serviceRecommended" = "Service recommended";
-"island.system.battery.adapter" = "Power";
+"island.system.battery.adapter" = "Charger";
 "island.system.battery.watts" = "%d W";
 "island.system.battery.noAdapter" = "Battery";
 "island.system.battery.inHelp" = "Power coming in from the charger";
