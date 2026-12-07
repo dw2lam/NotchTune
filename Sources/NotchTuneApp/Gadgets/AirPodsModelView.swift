@@ -1,5 +1,6 @@
 import AppKit
 import SceneKit
+import Observation
 import SwiftUI
 
 /// The AirPods card's live 3D model. Turns in once as the card goes live,
@@ -37,23 +38,41 @@ struct AirPodsModelView: View {
 }
 
 /// Builds the scene once per card, however often SwiftUI re-creates the
-/// view, from the model file for that AirPods model if one ships.
+/// view, from the model file for that AirPods model if one ships. The file
+/// is read off the main thread; until it's ready the card shows glyphs.
 @MainActor
+@Observable
 final class AirPodsSceneHolder {
-    private var productID: UInt32??
-    private var storage: AirPodsScene?
+    @ObservationIgnored private var requested: UInt32??
+    private(set) var current: AirPodsScene?
 
-    /// The model for `productID`, or nil when none ships (the card draws
-    /// glyphs instead).
+    /// The model for `productID`, or nil while it loads or when none ships
+    /// (the card draws glyphs instead).
     func scene(for productID: UInt32?) -> AirPodsScene? {
-        if self.productID == .some(productID) { return storage }
-        self.productID = .some(productID)
-        storage = AirPodsModelAsset.url(for: productID).flatMap(AirPodsScene.init(modelURL:))
-        return storage
+        if requested != .some(productID) {
+            requested = .some(productID)
+            if current != nil { current = nil }
+            if let url = AirPodsModelAsset.url(for: productID) {
+                load(url, for: productID)
+            }
+        }
+        return current
     }
 
-    /// The scene last built, for head tracking.
-    var current: AirPodsScene? { storage }
+    private func load(_ url: URL, for productID: UInt32?) {
+        Task { [weak self] in
+            let file = await Task.detached(priority: .userInitiated) { LoadedFile(scene: AirPodsScene.read(url)) }.value
+            guard let self, self.requested == .some(productID), let loaded = file.scene,
+                  let scene = AirPodsScene(loaded: loaded) else { return }
+            withAnimation(.easeOut(duration: 0.35)) { self.current = scene }
+        }
+    }
+
+    /// A freshly read scene handed from the loading thread to the main one;
+    /// nothing else touches it in between.
+    private struct LoadedFile: @unchecked Sendable {
+        let scene: SCNScene?
+    }
 }
 
 private struct SceneHost: NSViewRepresentable {

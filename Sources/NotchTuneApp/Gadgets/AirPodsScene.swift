@@ -20,22 +20,72 @@ final class AirPodsScene {
     private static let modelSize: Float = 6.5
     private static let cameraAzimuth: Float = 0.42
 
-    /// The buds' last in-ear state (the model's parts aren't animated yet).
-    private(set) var leftInEar: Bool?
-    private(set) var rightInEar: Bool?
+    /// The lid on its hinge and the buds, when the model names them (see
+    /// `Parts`); a model without them just holds its pose.
+    private let parts: Parts?
+    private(set) var isCaseOpen = true
+    private var seated: [Side: Bool] = [:]
 
-    init?(modelURL: URL) {
-        guard let loaded = try? SCNScene(url: modelURL, options: [.convertToYUp: true]) else { return nil }
+    enum Side: Hashable { case left, right }
+
+    /// The model's moving parts and where they go. A model file opts in by
+    /// naming its nodes: `LidHinge` (the lid's parent, at the hinge) and
+    /// `LidClosed` (a sibling holding the hinge's closed rotation);
+    /// `LeftBud`/`RightBud`, with sibling anchors `<Bud>Seat` (in its well)
+    /// and `<Bud>Worn` (floating, in the ear).
+    struct Parts {
+        let lidHinge: SCNNode
+        let lidOpen: simd_quatf
+        let lidClosed: simd_quatf
+        let buds: [Side: (node: SCNNode, seat: simd_float4x4, worn: simd_float4x4)]
+
+        init?(_ root: SCNNode) {
+            func node(_ name: String) -> SCNNode? { root.childNode(withName: name, recursively: true) }
+            guard let hinge = node("LidHinge"), let closed = node("LidClosed") else { return nil }
+            var buds: [Side: (SCNNode, simd_float4x4, simd_float4x4)] = [:]
+            for (side, name) in [(Side.left, "LeftBud"), (.right, "RightBud")] {
+                guard let bud = node(name), let seat = node(name + "Seat"), let worn = node(name + "Worn") else { return nil }
+                buds[side] = (bud, seat.simdTransform, worn.simdTransform)
+            }
+            lidHinge = hinge
+            lidOpen = hinge.simdOrientation
+            lidClosed = closed.simdOrientation
+            self.buds = buds
+        }
+    }
+
+    /// Reads a model file; safe off the main thread (the slow part, ~150 ms
+    /// for a detailed model).
+    nonisolated static func read(_ url: URL) -> SCNScene? {
+        try? SCNScene(url: url, options: [.convertToYUp: true])
+    }
+
+    convenience init?(modelURL: URL) {
+        guard let loaded = Self.read(modelURL) else { return nil }
+        self.init(loaded: loaded)
+    }
+
+    init?(loaded: SCNScene) {
         let model = SCNNode()
         for child in loaded.rootNode.childNodes {
             model.addChildNode(child)
         }
-        let (low, high) = model.boundingBox
-        let extent = SIMD3<Float>(Float(high.x - low.x), Float(high.y - low.y), Float(high.z - low.z))
+        parts = Parts(model)
+        // Frame every pose the model takes, not just the one it was saved in.
+        var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+        for (left, right) in [(true, true), (false, false), (true, false)] {
+            if let parts { Self.pose(parts, leftInEar: left, rightInEar: right) }
+            let (a, b) = model.boundingBox
+            low = simd_min(low, SIMD3(Float(a.x), Float(a.y), Float(a.z)))
+            high = simd_max(high, SIMD3(Float(b.x), Float(b.y), Float(b.z)))
+            if parts == nil { break }
+        }
+        let extent = high - low
         let longest = max(extent.x, extent.y, extent.z)
         guard longest > 0 else { return nil }
         let scale = Self.modelSize / longest
-        let centre = SIMD3<Float>(Float(low.x + high.x) / 2, Float(low.y), Float(low.z + high.z) / 2)
+        let centre = SIMD3<Float>((low.x + high.x) / 2, low.y, (low.z + high.z) / 2)
         let fitted = SCNNode()
         fitted.addChildNode(model)
         model.simdPosition = -centre
@@ -58,6 +108,11 @@ final class AirPodsScene {
         scene.rootNode.addChildNode(shadow)
 
         Self.addLights(to: scene.rootNode)
+        if let parts {
+            Self.pose(parts, leftInEar: true, rightInEar: true)
+            isCaseOpen = false
+            seated = [.left: false, .right: false]
+        }
 
         let camera = SCNCamera()
         camera.fieldOfView = 26
@@ -76,11 +131,68 @@ final class AirPodsScene {
         scene.rootNode.addChildNode(cameraNode)
     }
 
-    /// Records the buds' in-ear state. Moving the model's lid and buds needs
-    /// its parts named; until then the model holds its pose.
+    /// Lays the model out for the buds' in-ear state: in the ears, the buds
+    /// float above the closed case; out, the lid opens and that bud sits in
+    /// its well. Animated, the lid springs open first and a bud moves up,
+    /// across, then down, so nothing passes through the case or the lid.
     func apply(leftInEar: Bool?, rightInEar: Bool?, animated: Bool) {
-        self.leftInEar = leftInEar
-        self.rightInEar = rightInEar
+        guard let parts else { return }
+        let left = leftInEar ?? true
+        let right = rightInEar ?? true
+        guard animated else {
+            parts.lidHinge.removeAllActions()
+            for (_, bud) in parts.buds { bud.node.removeAllActions() }
+            Self.pose(parts, leftInEar: left, rightInEar: right)
+            isCaseOpen = !left || !right
+            seated = [.left: !left, .right: !right]
+            return
+        }
+        let open = !left || !right
+        if open != isCaseOpen {
+            isCaseOpen = open
+            parts.lidHinge.removeAllActions()
+            let target = open ? parts.lidOpen : parts.lidClosed
+            let timing: SCNActionTimingFunction = open ? { Motion.spring($0) } : { Motion.easeInOut($0) }
+            let lid = Motion.turn(to: target, duration: open ? 0.62 : 0.45, timing: timing)
+            // Closing waits for the buds to be up and out of the way.
+            parts.lidHinge.runAction(open ? lid : .sequence([.wait(duration: 0.6), lid]))
+        }
+        for (side, inEar) in [(Side.left, left), (.right, right)] {
+            move(side, inEar: inEar, parts: parts)
+        }
+    }
+
+    private static func pose(_ parts: Parts, leftInEar: Bool, rightInEar: Bool) {
+        parts.lidHinge.simdOrientation = (leftInEar && rightInEar) ? parts.lidClosed : parts.lidOpen
+        for (side, inEar) in [(Side.left, leftInEar), (.right, rightInEar)] {
+            guard let bud = parts.buds[side] else { continue }
+            bud.node.simdTransform = inEar ? bud.worn : bud.seat
+        }
+    }
+
+    private func move(_ side: Side, inEar: Bool, parts: Parts) {
+        guard let bud = parts.buds[side], seated[side] != !inEar else { return }
+        seated[side] = !inEar
+        let node = bud.node
+        node.removeAllActions()
+        // "Up" in the bud's parent's own units: a quarter of the frame.
+        var up = SIMD3<Float>(0, 1, 0)
+        if let parent = node.parent {
+            up = parent.simdConvertVector(SIMD3<Float>(0, Self.modelSize / 3, 0), from: nil)
+        }
+        let seat = Motion.Pose(bud.seat)
+        let worn = Motion.Pose(bud.worn)
+        let overSeat = Motion.Pose(position: seat.position + up, orientation: seat.orientation)
+        if inEar {
+            let lift = Motion.go(to: overSeat, duration: 0.3, timing: { Motion.easeInOut($0) })
+            let away = Motion.go(to: worn, duration: 0.55, timing: { Motion.spring($0) })
+            node.runAction(.sequence([lift, away]))
+        } else {
+            // Give the lid a head start, then over the well and down in.
+            let over = Motion.go(to: overSeat, duration: 0.45, timing: { Motion.easeInOut($0) })
+            let down = Motion.go(to: seat, duration: 0.34, timing: { Motion.easeOut($0) })
+            node.runAction(.sequence([.wait(duration: 0.12), over, down]))
+        }
     }
 
     func setCaseCharging(_ charging: Bool) {}
@@ -92,7 +204,7 @@ final class AirPodsScene {
         turntable.removeAction(forKey: "intro")
         turntable.simdOrientation = simd_quatf(angle: -0.42, axis: SIMD3(0, 1, 0))
         let turn = SCNAction.rotateTo(x: 0, y: 0, z: 0, duration: 1.25, usesShortestUnitArc: true)
-        turn.timingFunction = Motion.easeOut
+        turn.timingFunction = { Motion.easeOut($0) }
         turntable.runAction(turn, forKey: "intro")
     }
 
@@ -126,9 +238,52 @@ final class AirPodsScene {
         return simd_quatf(angle: limit, axis: q.axis)
     }
 
-    /// Easing for SCNAction (time in, progress out).
+    /// Easing for SCNAction (time in, progress out), and moves to a pose.
     private enum Motion {
         nonisolated static func easeOut(_ t: Float) -> Float { 1 - pow(1 - t, 3) }
+        nonisolated static func easeInOut(_ t: Float) -> Float {
+            t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        }
+        /// A damped spring: about 3% past the mark, then settled.
+        nonisolated static func spring(_ t: Float) -> Float {
+            t >= 1 ? 1 : 1 - exp(-5.6 * t) * cos(2 * .pi * 0.78 * t)
+        }
+
+        struct Pose {
+            var position: SIMD3<Float>
+            var orientation: simd_quatf
+
+            init(position: SIMD3<Float>, orientation: simd_quatf) {
+                self.position = position
+                self.orientation = orientation
+            }
+
+            /// From a node transform (rigid, uniform scale).
+            init(_ m: simd_float4x4) {
+                position = SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+                let scale = simd_length(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z))
+                let r = simd_float3x3(
+                    SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z) / scale,
+                    SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z) / scale,
+                    SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z) / scale
+                )
+                orientation = simd_quatf(r)
+            }
+        }
+
+        static func turn(to orientation: simd_quatf, duration: TimeInterval, timing: @escaping SCNActionTimingFunction) -> SCNAction {
+            let angle = orientation.angle
+            let axis = angle.magnitude < 1e-5 ? SIMD3<Float>(1, 0, 0) : orientation.axis
+            let action = SCNAction.rotate(toAxisAngle: SCNVector4(axis.x, axis.y, axis.z, angle), duration: duration)
+            action.timingFunction = timing
+            return action
+        }
+
+        static func go(to pose: Pose, duration: TimeInterval, timing: @escaping SCNActionTimingFunction) -> SCNAction {
+            let move = SCNAction.move(to: SCNVector3(pose.position), duration: duration)
+            move.timingFunction = timing
+            return .group([move, turn(to: pose.orientation, duration: duration, timing: timing)])
+        }
     }
 
     // MARK: Snapshot

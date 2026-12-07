@@ -11,7 +11,16 @@ struct AirPodsArtwork: View {
     var snapshot: NSImage?
 
     var body: some View {
-        if holder.scene(for: airPods.productID) != nil {
+        ZStack {
+            if holder.scene(for: airPods.productID) != nil {
+                model.transition(.opacity)
+            } else {
+                glyphs.transition(.opacity)
+            }
+        }
+    }
+
+    private var model: some View {
             AirPodsModelView(
                 holder: holder,
                 leftInEar: airPods.leftInEar,
@@ -21,17 +30,19 @@ struct AirPodsArtwork: View {
                 followsHead: followsHead,
                 snapshot: snapshot
             )
-        } else {
+    }
+
+    private var glyphs: some View {
             AirPodsGlyphArt(
                 family: .forProduct(airPods.productID),
                 leftInEar: airPods.leftInEar,
                 rightInEar: airPods.rightInEar
             )
-        }
     }
 }
 
-/// A 3D model of an AirPods model, bundled as Resources/AirPods/<name>.usdz
+/// A 3D model of an AirPods model: added by the user under Application
+/// Support/NotchTune/AirPods, or bundled as Resources/AirPods/<name>.usdz
 /// (or .scn, .usdc, .usda, .dae, .obj). Without one the card draws glyphs.
 enum AirPodsModelAsset {
     static let fileExtensions = ["usdz", "scn", "usdc", "usda", "dae", "obj"]
@@ -45,8 +56,22 @@ enum AirPodsModelAsset {
         }
     }
 
-    static func url(for productID: UInt32?, in bundle: Bundle = .appResources) -> URL? {
+    /// Where a model can be added without shipping it in the app:
+    /// ~/Library/Application Support/NotchTune/AirPods/<name>.usdz.
+    static var userDirectory: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("NotchTune/AirPods", isDirectory: true)
+    }
+
+    /// A model the user added comes first, then one in the app.
+    static func url(for productID: UInt32?, in bundle: Bundle = .appResources, userDirectory: URL? = userDirectory) -> URL? {
         for name in names(for: productID) {
+            if let userDirectory {
+                for ext in fileExtensions {
+                    let url = userDirectory.appendingPathComponent(name).appendingPathExtension(ext)
+                    if FileManager.default.fileExists(atPath: url.path) { return url }
+                }
+            }
             for ext in fileExtensions {
                 if let url = bundle.url(forResource: name, withExtension: ext, subdirectory: "AirPods")
                     ?? bundle.url(forResource: name, withExtension: ext) {

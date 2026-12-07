@@ -87,11 +87,27 @@ struct GadgetsRenderTests {
     }
 
     @Test
-    func withoutAModelFileTheCardDrawsGlyphs() {
-        let holder = AirPodsSceneHolder()
-        if AirPodsModelAsset.url(for: 0x2027) == nil {
-            #expect(holder.scene(for: 0x2027) == nil)
+    func withoutAModelFileTheCardDrawsGlyphs() throws {
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        // No model in the app, none added: glyphs.
+        #expect(AirPodsModelAsset.url(for: 0x2027, userDirectory: empty) == nil)
+        // The holder reads a file off the main thread, so it starts on glyphs either way.
+        #expect(AirPodsSceneHolder().scene(for: 0x2027) == nil)
+    }
+
+    @Test
+    func aModelTheUserAddedIsFoundForEveryPro() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("AirPodsPro.usdz")
+        try Data().write(to: file)
+        for id: UInt32 in [0x200E, 0x2014, 0x2024, 0x2027] {
+            #expect(AirPodsModelAsset.url(for: id, userDirectory: directory) == file)
         }
+        #expect(AirPodsModelAsset.url(for: 0x201B, userDirectory: directory) == nil)
     }
 
     // MARK: Rendering
@@ -100,7 +116,8 @@ struct GadgetsRenderTests {
 
     private func render(_ feature: GadgetsFeature, airPods: AirPodsStatus?, name: String) throws -> CGFloat {
         // The 3D model when one ships for these AirPods; otherwise the card's glyphs.
-        let scene = AirPodsSceneHolder().scene(for: airPods?.productID)
+        // Only a model in the app, not one added on this Mac, so renders stay the same everywhere.
+        let scene = AirPodsModelAsset.url(for: airPods?.productID, userDirectory: nil).flatMap(AirPodsScene.init(modelURL:))
         scene?.apply(leftInEar: airPods?.leftInEar, rightInEar: airPods?.rightInEar, animated: false)
         let still = airPods == nil ? nil : scene?.snapshot(size: Self.modelSize)
         let width = OverlayPanelController.preferredNotchOpenedPanelWidth
