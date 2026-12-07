@@ -42,6 +42,18 @@ struct OnboardingWelcomeStep: View {
                     detail: "Artwork, progress, and playback controls for Apple Music or Spotify."
                 )
                 OnboardingFeatureRow(
+                    symbol: "waveform.path.ecg",
+                    tint: .teal,
+                    title: "Vitals",
+                    detail: "CPU, GPU, memory, battery and temperatures at a glance, with fan control."
+                )
+                OnboardingFeatureRow(
+                    symbol: "airpodspro",
+                    tint: .sky,
+                    title: "Gadgets",
+                    detail: "AirPods battery, noise control and spatial audio, plus your other Bluetooth devices."
+                )
+                OnboardingFeatureRow(
                     symbol: "square.grid.2x2.fill",
                     tint: .violet,
                     title: "Myspace",
@@ -49,7 +61,7 @@ struct OnboardingWelcomeStep: View {
                 )
             }
             .frame(maxWidth: 440, alignment: .leading)
-            .padding(.top, 32)
+            .padding(.top, 28)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
@@ -361,6 +373,56 @@ struct OnboardingMusicStep: View {
             return nil
         }
         return NSWorkspace.shared.icon(forFile: url.path)
+    }
+}
+
+// MARK: - Tabs
+
+/// Which tabs the open notch shows, in the user's order. The same switches
+/// as each tab's Show in Notch in Settings; Agents stays on, since approval
+/// cards open there.
+struct OnboardingTabsStep: View {
+    var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 24) {
+            OnboardingStepHeader(
+                symbol: "rectangle.topthird.inset.filled",
+                tint: .sky,
+                title: "Choose Your Tabs",
+                detail: "Pick what the notch shows when you open it. Later, press and hold a tab in the notch to rearrange it."
+            )
+
+            OnboardingGroup {
+                ForEach(Array(model.islandTabOrder.enumerated()), id: \.element) { index, tab in
+                    if index > 0 { OnboardingRowDivider() }
+                    OnboardingRow(
+                        icon: tab.systemImage,
+                        tint: SettingsTab(islandTab: tab).tint,
+                        title: tab.title,
+                        detail: Self.detail(for: tab)
+                    ) {
+                        if tab.canBeTurnedOff {
+                            Toggle(tab.title, isOn: NotchTabSettings.showInNotch(tab, model: model))
+                                .labelsHidden()
+                        } else {
+                            OnboardingStatusLabel(text: "Always On")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static func detail(for tab: IslandTab) -> String {
+        switch tab {
+        case .agents: "Sessions, approvals and questions from your AI tools."
+        case .music: "What's playing, with artwork and playback controls."
+        case .mirror: "A quick look before a call. The camera turns on only when you open it."
+        case .system: "CPU, GPU, memory, network and battery, plus fan control."
+        case .myspace: "Notes, files and reminders, close at hand."
+        case .gadgets: "AirPods battery, noise control and spatial audio."
+        }
     }
 }
 

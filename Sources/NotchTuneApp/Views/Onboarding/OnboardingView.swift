@@ -11,6 +11,7 @@ struct OnboardingView: View {
         case agents
         case permissions
         case music
+        case tabs
         case personalize
         case keepRunning
         case tryLive
@@ -23,6 +24,7 @@ struct OnboardingView: View {
             case .agents: "Agents"
             case .permissions: "Permissions"
             case .music: "Music"
+            case .tabs: "Tabs"
             case .personalize: "Style"
             case .keepRunning: "Startup"
             case .tryLive: "Tour"
@@ -37,6 +39,7 @@ struct OnboardingView: View {
             case .agents: .grass
             case .permissions: .indigo
             case .music: .ember
+            case .tabs: .sky
             case .personalize: .violet
             case .keepRunning: .teal
             case .tryLive: .rose
@@ -135,6 +138,8 @@ struct OnboardingView: View {
             )
         case .music:
             OnboardingMusicStep(model: model)
+        case .tabs:
+            OnboardingTabsStep(model: model)
         case .personalize:
             OnboardingPersonalizeStep(model: model)
         case .keepRunning:
