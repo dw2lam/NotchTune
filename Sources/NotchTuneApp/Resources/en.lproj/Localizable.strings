@@ -775,8 +775,10 @@
 "island.gadgets.off" = "Off";
 "island.gadgets.spatial.help" = "Spatial Audio, as macOS has it set. Change it from Sound in Control Center while audio plays.";
 "island.gadgets.spatial.accessibility" = "Spatial Audio: %@";
-"island.gadgets.followHead" = "Follow my head";
-"island.gadgets.followHead.help" = "Turn the model with your head, using your AirPods' motion sensors.";
+"island.gadgets.followHead" = "Follow Head";
+"island.gadgets.followHead.recenter" = "Recenter";
+"island.gadgets.followHead.stop" = "Stop following head";
+"island.gadgets.followHead.help" = "Turns the model as you move your head, using your AirPods' motion sensors. Tap Recenter to make where you're looking straight ahead.";
 "island.gadgets.followHead.denied" = "NotchTune can't read your AirPods' motion. Allow it in System Settings → Privacy & Security → Motion & Fitness.";
 "island.gadgets.mic.title" = "Better Mic Audio";
 "island.gadgets.mic.instant" = "Instant Mic";

@@ -72,9 +72,6 @@ struct GadgetsPanelView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.86), value: monitor.devices.map(\.id))
         .task(id: isLive) {
             if isLive {
-                // The AirPods model's meshes, built off the main thread while
-                // the monitor looks for devices.
-                AirPodsScene.prepare()
                 monitor.start(owner: monitorOwner)
                 // One CoreAudio scan off the main thread, for Better mic audio's state line.
                 feature.highStereo.refreshDevices()
@@ -180,11 +177,9 @@ private struct AirPodsCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            AirPodsModelView(
+            AirPodsArtwork(
+                airPods: airPods,
                 holder: sceneHolder,
-                leftInEar: airPods.leftInEar,
-                rightInEar: airPods.rightInEar,
-                caseCharging: airPods.caseBattery?.isCharging == true,
                 isLive: isLive,
                 followsHead: followsHead,
                 snapshot: modelSnapshot
@@ -207,8 +202,9 @@ private struct AirPodsCard: View {
         .padding(.vertical, 8)
         .gadgetsCard()
         .task(id: TrackingKey(isLive: isLive, follow: feature.followHead)) {
-            guard let tracker else { return }
-            tracker.onAttitude = { [weak scene = sceneHolder.scene] attitude in
+            // Only a 3D model follows the head; glyphs never ask for Motion access.
+            guard let tracker, sceneHolder.scene(for: airPods.productID) != nil else { return }
+            tracker.onAttitude = { [weak scene = sceneHolder.scene(for: airPods.productID)] attitude in
                 scene?.follow(attitude: attitude)
             }
             if isLive && feature.followHead {
@@ -303,18 +299,49 @@ private struct AirPodsCard: View {
 
     @ViewBuilder
     private var followHeadButton: some View {
-        if let tracker, tracker.access != .unavailable {
+        // Head tracking moves the 3D model; the glyphs have nothing to turn.
+        if let tracker, tracker.access != .unavailable, sceneHolder.scene(for: airPods.productID) != nil {
             let on = feature.followHead
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { feature.followHead.toggle() }
-            } label: {
-                Image(systemName: "move.3d")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(on ? .black : .white.opacity(0.7))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(on ? Color.white : Color.white.opacity(0.1)))
+            let denied = tracker.access == .denied
+            // A labelled pill, not a bare icon: what it does is written on it.
+            // On, it fills white; while following, a tap re-centres the model
+            // on where you're looking, and the × turns it off.
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        if on, tracker.isRunning { tracker.recenter() } else { feature.followHead = true }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: denied ? "exclamationmark.triangle.fill" : "person.and.background.dotted")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(lang.t(on && tracker.isRunning ? "island.gadgets.followHead.recenter" : "island.gadgets.followHead"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 9)
+                    .padding(.trailing, on ? 4 : 10)
+                    .frame(height: 24)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(NotchPlainButtonStyle())
+                .help(lang.t(denied ? "island.gadgets.followHead.denied" : "island.gadgets.followHead.help"))
+                if on {
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { feature.followHead = false }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .frame(width: 20, height: 24)
+                            .padding(.trailing, 3)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(NotchPlainButtonStyle())
+                    .accessibilityLabel(lang.t("island.gadgets.followHead.stop"))
+                }
             }
-            .buttonStyle(NotchPlainButtonStyle())
+            .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
+            .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
             .padding(8)
             .help(lang.t(tracker.access == .denied ? "island.gadgets.followHead.denied" : "island.gadgets.followHead.help"))
             .accessibilityLabel(lang.t("island.gadgets.followHead"))

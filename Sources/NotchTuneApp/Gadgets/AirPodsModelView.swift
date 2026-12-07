@@ -22,9 +22,9 @@ struct AirPodsModelView: View {
             Image(nsImage: snapshot)
                 .resizable()
                 .interpolation(.high)
-        } else {
+        } else if let scene = holder.current {
             SceneHost(
-                scene: holder.scene,
+                scene: scene,
                 leftInEar: leftInEar,
                 rightInEar: rightInEar,
                 caseCharging: caseCharging,
@@ -36,17 +36,24 @@ struct AirPodsModelView: View {
     }
 }
 
-/// Builds the scene once per card, however often SwiftUI re-creates the view.
+/// Builds the scene once per card, however often SwiftUI re-creates the
+/// view, from the model file for that AirPods model if one ships.
 @MainActor
 final class AirPodsSceneHolder {
+    private var productID: UInt32??
     private var storage: AirPodsScene?
 
-    var scene: AirPodsScene {
-        if let storage { return storage }
-        let scene = AirPodsScene()
-        storage = scene
-        return scene
+    /// The model for `productID`, or nil when none ships (the card draws
+    /// glyphs instead).
+    func scene(for productID: UInt32?) -> AirPodsScene? {
+        if self.productID == .some(productID) { return storage }
+        self.productID = .some(productID)
+        storage = AirPodsModelAsset.url(for: productID).flatMap(AirPodsScene.init(modelURL:))
+        return storage
     }
+
+    /// The scene last built, for head tracking.
+    var current: AirPodsScene? { storage }
 }
 
 private struct SceneHost: NSViewRepresentable {

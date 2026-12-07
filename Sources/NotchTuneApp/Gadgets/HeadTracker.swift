@@ -73,17 +73,29 @@ final class HeadTracker {
                 guard let self, self.isRunning else { return }
                 if self.access != .allowed { self.access = Self.currentAccess() }
                 guard let motion else { return }
-                let q = motion.attitude.quaternion
-                // CoreMotion's headphone frame to SceneKit's: x right, y up,
-                // z toward the viewer (the model faces the user, so yaw and
-                // roll mirror).
-                let current = simd_quatf(ix: Float(q.x), iy: Float(-q.z), iz: Float(-q.y), r: Float(q.w)).normalized
+                let current = Self.sceneRotation(motion.attitude.quaternion)
                 let reference = self.reference ?? current
                 self.reference = reference
                 self.isConnected = true
                 self.onAttitude?(reference.inverse * current)
             }
         }
+    }
+
+    /// CoreMotion's headphone attitude as a rotation of the model, which
+    /// faces the wearer like a mirror. The headphone frame is x to the
+    /// wearer's right, y forward, z up; seen in the mirror those become
+    /// SceneKit's x, z (toward the viewer) and y. A reflection turns every
+    /// rotation the other way, so all three axes flip: nod up and the model
+    /// looks up, turn left and it turns to the screen's left, tilt right and
+    /// it tilts to the screen's right.
+    nonisolated static func sceneRotation(_ q: CMQuaternion) -> simd_quatf {
+        simd_quatf(ix: Float(-q.x), iy: Float(-q.z), iz: Float(-q.y), r: Float(q.w)).normalized
+    }
+
+    /// Makes where the head points now the new straight ahead.
+    func recenter() {
+        reference = nil
     }
 
     func stop() {
