@@ -779,8 +779,6 @@
 "island.gadgets.noiseControl" = "Noise Control";
 "island.gadgets.on" = "On";
 "island.gadgets.off" = "Off";
-"island.gadgets.spatial.help" = "Spatial Audio, as macOS has it set. Change it from Sound in Control Center while audio plays.";
-"island.gadgets.spatial.accessibility" = "Spatial Audio: %@";
 "island.gadgets.followHead" = "Follow Head";
 "island.gadgets.followHead.recenter" = "Recenter";
 "island.gadgets.followHead.stop" = "Stop following head";

@@ -208,32 +208,7 @@ private struct AirPodsCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            if let spatial = airPods.spatialMode {
-                spatialBadge(spatial)
-            }
         }
-    }
-
-    /// Spatial Audio, read-only: macOS doesn't let other apps switch it, so
-    /// the badge says what it is and opens Bluetooth settings.
-    private func spatialBadge(_ mode: SpatialAudioMode) -> some View {
-        Button {
-            GadgetsFeature.openBluetoothSettings()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: mode.systemImage)
-                    .font(.system(size: 9, weight: .semibold))
-                Text(lang.t(mode.titleKey))
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .foregroundStyle(.white.opacity(0.55))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(.white.opacity(0.07)))
-        }
-        .buttonStyle(NotchPlainButtonStyle())
-        .help(lang.t("island.gadgets.spatial.help"))
-        .accessibilityLabel(lang.t("island.gadgets.spatial.accessibility", lang.t(mode.titleKey)))
     }
 
     // MARK: Batteries
