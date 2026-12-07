@@ -597,8 +597,9 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
         proposal.replacingUnspecifiedDimensions()
     }
 
-    /// The pull-down's menu. Its first item is the button's own title (a
-    /// pull-down never lists it); then the first `inlineSections` sections
+    /// The pull-down's menu. Its first item is the button's own title,
+    /// hidden: a pull-down is meant to skip it, but newer macOS lists it, so
+    /// the choice showed twice in a row. Then the first `inlineSections` sections
     /// under their headers, then the rest as submenus. The choice is
     /// checked; every choice item's tag indexes the flattened `sections`.
     static func menu(
@@ -610,7 +611,7 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
     ) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isHidden = true
         var tag = 0
         func items(_ segments: [SettingsSegment<Value>]) -> [NSMenuItem] {
             segments.map { segment in

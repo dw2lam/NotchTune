@@ -713,6 +713,7 @@
 "settings.fans.mode" = "Mode";
 "settings.fans.mode.automatic" = "Automatic";
 "settings.fans.mode.fullSpeed" = "Full speed";
+"settings.fans.mode.presets" = "Presets";
 "settings.fans.boost" = "Boost";
 "settings.fans.boost.detail" = "Full speed for a while, then back to the mode above.";
 "settings.fans.boost.minutes" = "%d min";

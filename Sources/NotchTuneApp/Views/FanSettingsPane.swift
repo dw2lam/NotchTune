@@ -149,12 +149,17 @@ struct FanSettingsContent: View {
 
     private var modeCard: some View {
         SettingsCard(title: lang.t("settings.fans.mode.title"), footer: lang.t("settings.fans.safety.footer")) {
-            SettingsPickerRow(
-                lang.t("settings.fans.mode"),
-                subtitle: liveSummary,
-                selection: Binding(get: { fans.selection }, set: { fans.select($0) }),
-                segments: modeSegments
-            )
+            SettingsRow {
+                SettingsRowLabel(title: lang.t("settings.fans.mode"), subtitle: liveSummary)
+                    .accessibilityHidden(true)
+            } accessory: {
+                SettingsMenuPicker(
+                    lang.t("settings.fans.mode"),
+                    selection: Binding(get: { fans.selection }, set: { fans.select($0) }),
+                    sections: modeSections
+                )
+                .accessibilityHint(liveSummary)
+            }
             .disabled(!isReady)
             SettingsRowDivider()
             SettingsRow(lang.t("settings.fans.boost"), subtitle: lang.t("settings.fans.boost.detail")) {
@@ -171,11 +176,17 @@ struct FanSettingsContent: View {
         }
     }
 
-    private var modeSegments: [SettingsSegment<FanSelection>] {
-        [
+    /// macOS's own control and full speed, then a line, then the presets
+    /// under their own header.
+    var modeSections: [(title: String?, segments: [SettingsSegment<FanSelection>])] {
+        let builtIn = [
             SettingsSegment(FanSelection.automatic, lang.t("settings.fans.mode.automatic")),
             SettingsSegment(FanSelection.fullSpeed, lang.t("settings.fans.mode.fullSpeed")),
-        ] + fans.presets.map { SettingsSegment(FanSelection.preset($0.id), $0.name) }
+        ]
+        let presets = fans.presets.map { SettingsSegment(FanSelection.preset($0.id), $0.name) }
+        return presets.isEmpty
+            ? [(nil, builtIn)]
+            : [(nil, builtIn), (lang.t("settings.fans.mode.presets"), presets)]
     }
 
     /// "CPU 56°C · Fan 1 2,894 rpm · Fan 2 3,130 rpm".
