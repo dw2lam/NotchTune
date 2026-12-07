@@ -287,6 +287,42 @@ struct IslandLiveActivityModelTests {
     }
 
     @Test
+    func aSmallDisplayKeepsTheClosedNotchOutOfTheMenuBar() {
+        let model = AppModel()
+        let profile = model.activeAppearanceProfile
+        let original = model.appearancePreferences(for: profile).keepVisibleWhenIdle
+        let originalHide = model.hideOnSmallDisplays
+        defer {
+            model.updateAppearancePreferences(for: profile) { $0.keepVisibleWhenIdle = original }
+            model.hideOnSmallDisplays = originalHide
+        }
+        model.notchStatus = .closed
+        // Something would otherwise keep it out.
+        model.updateAppearancePreferences(for: profile) { $0.keepVisibleWhenIdle = true }
+        #expect(!model.shouldCollapseClosedNotch)
+
+        model.isOverlayDisplaySmall = true
+        model.hideOnSmallDisplays = true
+        #expect(model.shouldCollapseClosedNotch)
+        // Pointing at it still peeks it out.
+        model.notePointerInsideClosedArea()
+        #expect(model.isPeeking)
+        model.notePointerExitedClosedArea()
+
+        model.hideOnSmallDisplays = false
+        #expect(!model.shouldCollapseClosedNotch)
+    }
+
+    @Test
+    func smallMeansNarrowerThanFourteenHundredPoints() {
+        #expect(AppModel.isSmallDisplay(CGSize(width: 1280, height: 800)))
+        #expect(AppModel.isSmallDisplay(CGSize(width: 1366, height: 768)))
+        #expect(!AppModel.isSmallDisplay(CGSize(width: 1440, height: 900)))
+        #expect(!AppModel.isSmallDisplay(CGSize(width: 1512, height: 982)))
+        #expect(!AppModel.isSmallDisplay(.zero))
+    }
+
+    @Test
     func keepVisibleWhenIdleStopsTheIdleNotchTuckingAway() {
         let model = AppModel()
         let profile = model.activeAppearanceProfile

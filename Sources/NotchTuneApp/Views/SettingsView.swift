@@ -439,6 +439,12 @@ struct DisplaySettingsPane: View {
                         }
                     }
                 }
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    lang.t("settings.display.hideOnSmall"),
+                    subtitle: lang.t("settings.display.hideOnSmall.detail"),
+                    isOn: Binding(get: { model.hideOnSmallDisplays }, set: { model.hideOnSmallDisplays = $0 })
+                )
             }
 
             if let diag = model.overlay.overlayPlacementDiagnostics {

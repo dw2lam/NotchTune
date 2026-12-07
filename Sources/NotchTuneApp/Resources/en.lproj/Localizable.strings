@@ -346,6 +346,8 @@
 "settings.general.tour.replay" = "Replay Tour";
 "settings.general.tour.end" = "End Tour";
 "settings.display.position.footer" = "Automatic places the island on the display you're currently working on.";
+"settings.display.hideOnSmall" = "Hide on small displays";
+"settings.display.hideOnSmall.detail" = "On a display narrower than 1,400 points, the notch stays out of the menu bar until you point at it.";
 "settings.sound.preview" = "Play sound";
 "settings.sound.delete" = "Delete sound";
 "settings.sound.customSounds.footer" = "Custom sounds can be used for notifications and for the idle nudge.";

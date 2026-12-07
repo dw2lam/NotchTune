@@ -540,6 +540,12 @@ final class OverlayPanelController {
         guard let screen = resolveTargetScreen(preferredScreenID: preferredScreenID) else {
             return nil
         }
+        // Harness runs and tests size the notch the same on any display.
+        let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
+            && AppModel.isSmallDisplay(screen.frame.size)
+        if let model, model.isOverlayDisplaySmall != isSmall {
+            model.isOverlayDisplaySmall = isSmall
+        }
 
         var windowFrame = panelFrame(for: model, on: screen)
         if HarnessHeadless.isActive {

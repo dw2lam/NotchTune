@@ -35,6 +35,7 @@ final class AppModel {
     private static let showCodexUsageDefaultsKey = "app.showCodexUsage"
     private static let completionReplyEnabledDefaultsKey = "feature.completionReply.enabled"
     private static let suppressFrontmostNotificationsDefaultsKey = "app.suppressFrontmostNotifications"
+    private static let hideOnSmallDisplaysDefaultsKey = "display.hideOnSmallDisplays"
     private static let legacyIslandSessionStateIndicatorDefaultsKey = "appearance.island.v8.stateIndicator"
     private static let legacyIslandSessionGroupDefaultsKey = "appearance.island.v8.sessionGroup"
     private static let legacyIslandSessionSortDefaultsKey = "appearance.island.v8.sessionSort"
@@ -460,6 +461,24 @@ final class AppModel {
             CrashRelauncher.setEnabled(relaunchAfterCrash)
         }
     }
+    /// Keep the closed notch tucked away on a small display, where its
+    /// wings would cover the menu bar's menus and icons; pointing at it
+    /// still peeks it out, and alerts still open it.
+    var hideOnSmallDisplays: Bool = true {
+        didSet {
+            guard hasFinishedInit, hideOnSmallDisplays != oldValue else { return }
+            UserDefaults.standard.set(hideOnSmallDisplays, forKey: Self.hideOnSmallDisplaysDefaultsKey)
+        }
+    }
+    /// The notch's display is narrower than `smallDisplayWidth`.
+    var isOverlayDisplaySmall = false
+    /// Below this width (points) a menu bar has no room to spare beside
+    /// the notch: 1280 × 800, 1366 × 768 or smaller.
+    nonisolated static let smallDisplayWidth: CGFloat = 1400
+    nonisolated static func isSmallDisplay(_ size: CGSize) -> Bool {
+        size.width > 0 && size.width < smallDisplayWidth
+    }
+
     var suppressFrontmostNotifications: Bool = true {
         didSet {
             guard hasFinishedInit, suppressFrontmostNotifications != oldValue else { return }
@@ -1213,6 +1232,7 @@ final class AppModel {
             Self.hapticFeedbackEnabledDefaultsKey: false,
             Self.completionReplyEnabledDefaultsKey: false,
             Self.suppressFrontmostNotificationsDefaultsKey: true,
+            Self.hideOnSmallDisplaysDefaultsKey: true,
         ])
         isSoundMuted = UserDefaults.standard.bool(forKey: Self.soundMutedDefaultsKey)
         selectedSoundName = NotificationSoundService.selectedSoundName
@@ -1237,6 +1257,7 @@ final class AppModel {
             rawValue: UserDefaults.standard.string(forKey: Self.hoverOpenModeDefaultsKey) ?? ""
         ) ?? .normal
         suppressFrontmostNotifications = UserDefaults.standard.bool(forKey: Self.suppressFrontmostNotificationsDefaultsKey)
+        hideOnSmallDisplays = UserDefaults.standard.bool(forKey: Self.hideOnSmallDisplaysDefaultsKey)
         if UserDefaults.standard.object(forKey: Self.showCodexUsageDefaultsKey) != nil {
             showCodexUsage = UserDefaults.standard.bool(forKey: Self.showCodexUsageDefaultsKey)
         } else {
@@ -1484,9 +1505,11 @@ final class AppModel {
         appearancePreferences(for: activeAppearanceProfile).autoHideWhenInactive && isIslandInactive
     }
 
-    /// True when the closed pill should slide off-screen (empty state or user pref).
+    /// True when the closed pill should slide off-screen (empty state, user
+    /// pref, or a display too small to spare the menu bar's room).
     var shouldCollapseClosedNotch: Bool {
         isOverlayDisplayFullscreen || shouldHideClosedNotch || shouldAutoHideIsland
+            || (hideOnSmallDisplays && isOverlayDisplaySmall)
     }
 
     var isPeeking: Bool {
