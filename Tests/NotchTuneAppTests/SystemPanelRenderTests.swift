@@ -13,6 +13,17 @@ struct SystemPanelRenderTests {
     private static let contentBudget: CGFloat = 600 - 36 - 8
 
     @Test
+    func theBatteryTileLabelsEachWattage() throws {
+        let charging = BatteryPower(inputWatts: 62.4, systemWatts: 18.2, batteryWatts: 43.6, celsius: 31.2)
+        let height = try render(Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, power: charging),
+                                name: "system-panel-battery-charging")
+        #expect(height <= Self.contentBudget)
+        let draining = BatteryPower(inputWatts: nil, systemWatts: 11.6, batteryWatts: -11.6, celsius: 29.8)
+        _ = try render(Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, charging: false, power: draining),
+                       name: "system-panel-battery-draining")
+    }
+
+    @Test
     func aLaptopWithFansFitsThePanel() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
         let height = try render(sampler, name: "system-panel-laptop")
@@ -227,6 +238,8 @@ struct SystemPanelRenderTests {
         offline: Bool,
         temperature: Bool = true,
         needsService: Bool = false,
+        charging: Bool = true,
+        power: BatteryPower? = nil,
         publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) })
     ) -> SystemMetricsSampler {
         let sampler = SystemMetricsSampler(reader: FakeSystemMetricsReader(), publicIP: publicIP)
@@ -263,7 +276,7 @@ struct SystemPanelRenderTests {
             ),
             volumes: Array(allVolumes.prefix(volumes)),
             battery: battery ? BatteryReading(
-                percent: 61, isCharging: true, isPluggedIn: true, minutesRemaining: 76,
+                percent: 61, isCharging: charging, isPluggedIn: charging, minutesRemaining: charging ? 76 : 312,
                 health: BatteryHealth(
                     capacityPercent: needsService ? 71 : 94, fullChargeCapacity: 5_844, designCapacity: 6_249,
                     cycleCount: 175, condition: needsService ? .serviceRecommended : .normal, adapterWatts: 96
@@ -281,7 +294,8 @@ struct SystemPanelRenderTests {
             ),
             bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600)),
             gpu: GPUReading(utilization: 0.18, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 1_127_350_272),
-            gpuHistory: (0..<60).map { 0.12 + 0.08 * cos(Double($0) / 6) }
+            gpuHistory: (0..<60).map { 0.12 + 0.08 * cos(Double($0) / 6) },
+            batteryPower: power
         )
         return sampler
     }

@@ -638,23 +638,12 @@ struct SystemPanelView: View {
             menu: tileMenu(.battery, show: "island.system.battery.showDetails", hide: "island.system.battery.hideDetails",
                            open: .batterySettings, openKey: "island.system.open.batterySettings"),
             graphic: {
-                HStack(spacing: 6) {
+                // The bar spans the tile; under it, each wattage says what it is.
+                VStack(alignment: .leading, spacing: 5) {
                     MetricBar(fraction: fraction, tint: tint, height: 5)
-                    if battery.isCharging {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(tint)
-                    }
-                    if let power = sampler.batteryPower {
-                        batteryPowerReadings(power, isPluggedIn: battery.isPluggedIn)
-                    } else if battery.isPluggedIn, let watts = battery.health?.adapterWatts {
-                        Text(lang.t("island.system.battery.watts", watts))
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .fixedSize()
-                    }
+                    batteryPowerRow(battery)
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxHeight: .infinity, alignment: .top)
             },
             footer: needsService ? lang.t("island.system.battery.serviceRecommended") : batteryFooter(battery),
             footerTint: needsService ? .orange.opacity(0.9) : .white.opacity(0.4),
@@ -664,48 +653,104 @@ struct SystemPanelView: View {
         )
     }
 
-    /// Live, beside the bar: watts in from the charger (plugged in only),
-    /// watts the Mac is using, and the battery's temperature.
-    private func batteryPowerReadings(_ power: BatteryPower, isPluggedIn: Bool) -> some View {
-        HStack(spacing: 7) {
-            if isPluggedIn, let input = power.inputWatts {
-                powerReading("powerplug.fill", SystemMetricsFormat.watts(input), help: "island.system.battery.inHelp")
-            }
-            if let system = power.systemWatts {
-                powerReading("laptopcomputer", SystemMetricsFormat.watts(system), help: "island.system.battery.usingHelp")
-            }
-            if let celsius = power.celsius {
-                powerReading("thermometer.medium", SystemMetricsFormat.celsius(celsius), help: "island.system.battery.temperatureHelp")
+    /// Where the power goes, each figure with its own label: in from the
+    /// charger, what the Mac is using, and into (+) or out of (−) the
+    /// battery. Without live readings, the charger's rating.
+    @ViewBuilder
+    private func batteryPowerRow(_ battery: BatteryReading) -> some View {
+        let readings = batteryPowerReadings(battery)
+        if readings.isEmpty {
+            Color.clear.frame(height: 12)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                powerReadings(readings, spacing: 12)
+                powerReadings(readings, spacing: 7)
+                powerReadings(Array(readings.prefix(2)), spacing: 7)
             }
         }
-        .fixedSize()
     }
 
-    private func powerReading(_ symbol: String, _ text: String, help: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol)
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
-            Text(text)
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.62))
-                .contentTransition(.numericText())
+    private struct PowerReading: Identifiable {
+        let label: String
+        let value: String
+        let help: String
+        var tint: Color = .white.opacity(0.88)
+        var id: String { label }
+    }
+
+    private func batteryPowerReadings(_ battery: BatteryReading) -> [PowerReading] {
+        guard let power = sampler.batteryPower else {
+            guard battery.isPluggedIn, let rated = battery.health?.adapterWatts else { return [] }
+            return [PowerReading(
+                label: lang.t("island.system.battery.power.charger"),
+                value: lang.t("island.system.battery.power.rated", rated),
+                help: lang.t("island.system.battery.ratedHelp")
+            )]
         }
-        .help(lang.t(help))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(lang.t(help)): \(text)")
+        var readings: [PowerReading] = []
+        if battery.isPluggedIn, let input = power.inputWatts {
+            readings.append(PowerReading(
+                label: lang.t("island.system.battery.power.charger"),
+                value: SystemMetricsFormat.watts(input),
+                help: lang.t("island.system.battery.inHelp")
+            ))
+        }
+        if let system = power.systemWatts {
+            readings.append(PowerReading(
+                label: lang.t("island.system.battery.power.mac"),
+                value: SystemMetricsFormat.watts(system),
+                help: lang.t("island.system.battery.usingHelp")
+            ))
+        }
+        // Into or out of the battery, signed. On battery alone it's the
+        // same figure as the Mac's, so it only shows while plugged in.
+        if battery.isPluggedIn, let flow = power.batteryWatts, abs(flow) >= 0.5 {
+            let charging = flow > 0
+            readings.append(PowerReading(
+                label: lang.t("island.system.battery.power.battery"),
+                value: (charging ? "+" : "−") + SystemMetricsFormat.watts(abs(flow)),
+                help: lang.t(charging ? "island.system.battery.intoHelp" : "island.system.battery.outOfHelp"),
+                tint: charging ? IslandDesignPalette.Status.completed : .orange.opacity(0.9)
+            ))
+        }
+        return readings
+    }
+
+    private func powerReadings(_ readings: [PowerReading], spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(readings) { reading in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(reading.label)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.42))
+                    Text(reading.value)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(reading.tint)
+                        .contentTransition(.numericText())
+                }
+                .fixedSize()
+                .help(reading.help)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(reading.help): \(reading.value)")
+            }
+        }
     }
 
     private func batteryFooter(_ battery: BatteryReading) -> String {
         let state = battery.isCharging
             ? lang.t("island.system.battery.charging")
             : lang.t(battery.isPluggedIn ? "island.system.battery.pluggedIn" : "island.system.battery.onBattery")
-        guard let minutes = battery.minutesRemaining else { return state }
-        let time = SystemMetricsFormat.minutes(minutes)
-        let countdown = battery.isCharging
-            ? lang.t("island.system.battery.toFull", time)
-            : lang.t("island.system.battery.left", time)
-        return "\(state) · \(countdown)"
+        var parts = [state]
+        if let minutes = battery.minutesRemaining {
+            let time = SystemMetricsFormat.minutes(minutes)
+            parts.append(battery.isCharging
+                ? lang.t("island.system.battery.toFull", time)
+                : lang.t("island.system.battery.left", time))
+        }
+        if let celsius = sampler.batteryPower?.celsius {
+            parts.append(SystemMetricsFormat.celsius(celsius))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var uptimeTile: some View {

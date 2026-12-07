@@ -591,6 +591,13 @@
 "island.system.battery.inHelp" = "Power coming in from the charger";
 "island.system.battery.usingHelp" = "Power your Mac is using";
 "island.system.battery.temperatureHelp" = "Battery temperature";
+"island.system.battery.power.charger" = "Charger";
+"island.system.battery.power.mac" = "Mac uses";
+"island.system.battery.power.battery" = "Battery";
+"island.system.battery.power.rated" = "%d W max";
+"island.system.battery.ratedHelp" = "The most your charger can supply";
+"island.system.battery.intoHelp" = "Power going into the battery";
+"island.system.battery.outOfHelp" = "Power the battery is giving, on top of the charger";
 "island.system.open.activityMonitor" = "Open Activity Monitor";
 "island.system.open.diskUtility" = "Open Disk Utility";
 "island.system.open.storageSettings" = "Open Storage Settings";
