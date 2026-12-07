@@ -822,5 +822,5 @@
 "settings.gadgets.mic.unsupported" = "Needs macOS 26 or later on a Mac with Apple silicon.";
 "settings.gadgets.model.title" = "AirPods model";
 "settings.gadgets.followHead" = "Follow my head";
-"settings.gadgets.followHead.note" = "Turns the 3D AirPods with your head while the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
+"settings.gadgets.followHead.note" = "While Spatial Audio is on, turns the 3D AirPods with your head when the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
 "settings.gadgets.model.footer" = "Battery, noise control and Spatial Audio are read from macOS on your Mac. Nothing leaves it.";

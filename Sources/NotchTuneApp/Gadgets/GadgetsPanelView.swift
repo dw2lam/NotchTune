@@ -141,6 +141,15 @@ private struct AirPodsCard: View {
         feature.followHead && (tracker?.isRunning ?? false)
     }
 
+    /// Following the head goes with Spatial Audio: it's offered, and runs,
+    /// only while Spatial Audio is on (Fixed or Head Tracked).
+    private var spatialAudioIsOn: Bool {
+        switch airPods.spatialMode {
+        case .fixed, .headTracked: true
+        case .off, nil: false
+        }
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             AirPodsArtwork(
@@ -167,13 +176,13 @@ private struct AirPodsCard: View {
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .gadgetsCard()
-        .task(id: TrackingKey(isLive: isLive, follow: feature.followHead, hasModel: sceneHolder.scene(for: airPods.productID) != nil)) {
+        .task(id: TrackingKey(isLive: isLive, follow: feature.followHead && spatialAudioIsOn, hasModel: sceneHolder.scene(for: airPods.productID) != nil)) {
             // Only a 3D model follows the head; glyphs never ask for Motion access.
             guard let tracker, sceneHolder.scene(for: airPods.productID) != nil else { return }
             tracker.onAttitude = { [weak scene = sceneHolder.scene(for: airPods.productID)] attitude in
                 scene?.follow(attitude: attitude)
             }
-            if isLive && feature.followHead {
+            if isLive && feature.followHead && spatialAudioIsOn {
                 tracker.start()
             } else {
                 tracker.stop()
@@ -268,7 +277,8 @@ private struct AirPodsCard: View {
     @ViewBuilder
     private var followHeadButton: some View {
         // Head tracking moves the 3D model; the glyphs have nothing to turn.
-        if let tracker, tracker.access != .unavailable, sceneHolder.scene(for: airPods.productID) != nil {
+        if let tracker, tracker.access != .unavailable, spatialAudioIsOn,
+           sceneHolder.scene(for: airPods.productID) != nil {
             let on = feature.followHead
             let denied = tracker.access == .denied
             // A labelled pill, not a bare icon: what it does is written on it.
