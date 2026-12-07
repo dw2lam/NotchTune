@@ -51,7 +51,7 @@ struct OnboardingWelcomeStep: View {
                     symbol: "airpodspro",
                     tint: .sky,
                     title: "Audio",
-                    detail: "AirPods battery, noise control and spatial audio, plus your other headphones and speakers."
+                    detail: "AirPods battery, noise control and better mic audio, plus your other headphones and speakers."
                 )
                 OnboardingFeatureRow(
                     symbol: "square.grid.2x2.fill",
@@ -421,7 +421,7 @@ struct OnboardingTabsStep: View {
         case .mirror: "A quick look before a call. The camera turns on only when you open it."
         case .system: "CPU, GPU, memory, network and battery, plus fan control."
         case .myspace: "Notes, files and reminders, close at hand."
-        case .gadgets: "AirPods battery, noise control and spatial audio."
+        case .gadgets: "AirPods battery, noise control and better mic audio."
         }
     }
 }

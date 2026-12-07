@@ -77,7 +77,7 @@ enum WhatsNew {
                 id: "gadgets",
                 visual: .symbol("airpodspro", .running),
                 title: "Your AirPods, in the notch",
-                body: "Battery for each bud and the case, noise control and spatial audio, without opening Control Center.",
+                body: "Battery for each bud and the case, noise control and clearer mic audio for calls, without opening Control Center.",
                 button: .init(title: "Open Audio", action: .openIslandTab(.gadgets))
             ),
             WhatsNewPage(

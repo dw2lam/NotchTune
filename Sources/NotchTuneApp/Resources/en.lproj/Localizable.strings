@@ -823,9 +823,9 @@
 "settings.gadgets.mic.idle.minutes" = "%d min";
 "settings.gadgets.mic.sleep" = "Release when the Mac sleeps";
 "settings.gadgets.mic.lock" = "Release when the screen locks";
-"settings.gadgets.mic.footer" = "Works with AirPods Pro 2 or later and AirPods 4. While it's on, a single stem press mutes the mic instead of playing or pausing, bass is a little lighter, and Spatial Audio is off. It switches back when you turn it off or quit NotchTune. Ported from Airband by Kaeden Murphy (MIT).";
+"settings.gadgets.mic.footer" = "Works with AirPods Pro 2 or later, AirPods 4 and AirPods Max 2. While it's on, a single stem press mutes the mic instead of playing or pausing, bass is a little lighter, and Spatial Audio is off. It switches back when you turn it off or quit NotchTune. Ported from Airband by Kaeden Murphy (MIT).";
 "settings.gadgets.mic.unsupported" = "Needs macOS 26 or later on a Mac with Apple silicon.";
 "settings.gadgets.model.title" = "AirPods model";
 "settings.gadgets.followHead" = "Follow my head";
 "settings.gadgets.followHead.note" = "While Spatial Audio is on, turns the 3D AirPods with your head when the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
-"settings.gadgets.model.footer" = "Battery, noise control and Spatial Audio are read from macOS on your Mac. Nothing leaves it.";
+"settings.gadgets.model.footer" = "Battery and noise control are read from macOS on your Mac. Nothing leaves it.";
