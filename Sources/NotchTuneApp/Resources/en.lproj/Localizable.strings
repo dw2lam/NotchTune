@@ -586,6 +586,9 @@
 "island.system.battery.adapter" = "Power";
 "island.system.battery.watts" = "%d W";
 "island.system.battery.noAdapter" = "Battery";
+"island.system.battery.inHelp" = "Power coming in from the charger";
+"island.system.battery.usingHelp" = "Power your Mac is using";
+"island.system.battery.temperatureHelp" = "Battery temperature";
 "island.system.open.activityMonitor" = "Open Activity Monitor";
 "island.system.open.diskUtility" = "Open Disk Utility";
 "island.system.open.storageSettings" = "Open Storage Settings";

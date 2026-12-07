@@ -213,6 +213,12 @@ enum SystemMetricsFormat {
         return "\(Int(value.rounded()))°C"
     }
 
+    /// "4.1 W" under 10 W, "84 W" from there.
+    static func watts(_ value: Double) -> String {
+        let watts = max(0, value)
+        return watts < 9.95 ? String(format: "%.1f W", watts) : "\(Int(watts.rounded())) W"
+    }
+
     /// "2,140 rpm" (grouped, whole).
     static func rpm(_ value: Double) -> String {
         "\(Int(max(0, value).rounded()).formatted(.number.grouping(.automatic))) rpm"

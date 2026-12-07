@@ -44,7 +44,7 @@ enum VitalsWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .memory: [.memory]
         // The footer names the interface the traffic goes over.
         case .traffic: [.traffic, .networkDetails]
-        case .battery: [.battery]
+        case .battery: [.battery, .batteryPower]
         case .storage: [.volumes]
         case .network: [.networkDetails, .wifiSignal]
         }
@@ -75,10 +75,12 @@ struct SystemMetricsDemand: OptionSet, Hashable, Sendable {
     static let wifiSignal = SystemMetricsDemand(rawValue: 1 << 8)
     static let volumes = SystemMetricsDemand(rawValue: 1 << 9)
     static let battery = SystemMetricsDemand(rawValue: 1 << 10)
+    /// Live watts and the battery's temperature (registry + HID sensors).
+    static let batteryPower = SystemMetricsDemand(rawValue: 1 << 11)
 
     static let all: SystemMetricsDemand = [
         .cpu, .gpu, .memory, .traffic, .cpuTemperature, .gpuTemperature, .fans,
-        .networkDetails, .wifiSignal, .volumes, .battery,
+        .networkDetails, .wifiSignal, .volumes, .battery, .batteryPower,
     ]
     /// Read together in one `readVitals` call every second.
     static let vitals: SystemMetricsDemand = [.cpu, .gpu, .memory, .traffic]

@@ -645,7 +645,9 @@ struct SystemPanelView: View {
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(tint)
                     }
-                    if battery.isPluggedIn, let watts = battery.health?.adapterWatts {
+                    if let power = sampler.batteryPower {
+                        batteryPowerReadings(power, isPluggedIn: battery.isPluggedIn)
+                    } else if battery.isPluggedIn, let watts = battery.health?.adapterWatts {
                         Text(lang.t("island.system.battery.watts", watts))
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.55))
@@ -660,6 +662,38 @@ struct SystemPanelView: View {
                 SystemBatteryDetails(battery: battery, lang: lang)
             }
         )
+    }
+
+    /// Live, beside the bar: watts in from the charger (plugged in only),
+    /// watts the Mac is using, and the battery's temperature.
+    private func batteryPowerReadings(_ power: BatteryPower, isPluggedIn: Bool) -> some View {
+        HStack(spacing: 7) {
+            if isPluggedIn, let input = power.inputWatts {
+                powerReading("powerplug.fill", SystemMetricsFormat.watts(input), help: "island.system.battery.inHelp")
+            }
+            if let system = power.systemWatts {
+                powerReading("laptopcomputer", SystemMetricsFormat.watts(system), help: "island.system.battery.usingHelp")
+            }
+            if let celsius = power.celsius {
+                powerReading("thermometer.medium", SystemMetricsFormat.celsius(celsius), help: "island.system.battery.temperatureHelp")
+            }
+        }
+        .fixedSize()
+    }
+
+    private func powerReading(_ symbol: String, _ text: String, help: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
+            Text(text)
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.62))
+                .contentTransition(.numericText())
+        }
+        .help(lang.t(help))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(lang.t(help)): \(text)")
     }
 
     private func batteryFooter(_ battery: BatteryReading) -> String {

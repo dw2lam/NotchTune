@@ -26,6 +26,8 @@ protocol SystemMetricsReading: Sendable {
     func readVolumes() -> [VolumeReading]
     /// Nil on Macs without a battery.
     func readBattery() -> BatteryReading?
+    /// Live watts and the battery's temperature; nil without a battery.
+    func readBatteryPower() -> BatteryPower?
     func readNetworkDetails(_ demand: SystemMetricsDemand) -> NetworkDetails
     func readBootTime() -> Date?
 }
@@ -35,6 +37,7 @@ extension SystemMetricsReading {
     func readVitals() -> VitalsSample { readVitals(.all) }
     func readThermal() -> ThermalReading { readThermal(.all) }
     func readNetworkDetails() -> NetworkDetails { readNetworkDetails(.all) }
+    func readBatteryPower() -> BatteryPower? { nil }
 }
 
 /// Reads everything from public, permission-free system calls (plus the SMC
@@ -334,6 +337,18 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             )
         }
         return nil
+    }
+
+    func readBatteryPower() -> BatteryPower? {
+        let properties = BatteryPower.readSmartBatteryProperties()
+        guard !properties.isEmpty else { return nil }
+        lock.lock()
+        if hidSensors == nil { hidSensors = .some(HIDTemperatureSensors()) }
+        let sensors = (hidSensors ?? nil)?.readings()
+            .filter { BatteryPower.isBatterySensor($0.name) }
+            .map(\.celsius) ?? []
+        lock.unlock()
+        return BatteryPower.parse(smartBattery: properties, batterySensors: sensors)
     }
 
     // MARK: Network details

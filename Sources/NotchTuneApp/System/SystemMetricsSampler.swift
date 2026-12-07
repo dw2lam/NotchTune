@@ -5,7 +5,7 @@ import Foundation
 /// nothing. Readings happen off the main actor; results land here.
 ///
 /// Cadence, in ticks of `interval` (1 s): vitals every tick, temperature and
-/// fans every 2, network details every 5 (a cheap read, published only when
+/// fans and battery power every 2, network details every 5 (a cheap read, published only when
 /// something changed), storage and battery every 30. Only what `demand`
 /// asks for is read: the tab sets it from the widgets it shows.
 @MainActor
@@ -27,6 +27,7 @@ final class SystemMetricsSampler {
     private(set) var thermal: ThermalReading?
     private(set) var volumes: [VolumeReading] = []
     private(set) var battery: BatteryReading?
+    private(set) var batteryPower: BatteryPower?
     /// True once storage and battery have been read, so "no battery" or
     /// "no disks" can be told apart from "not read yet".
     private(set) var hasReadSlowMetrics = false
@@ -135,6 +136,11 @@ final class SystemMetricsSampler {
             guard isCurrent else { return }
             if volumes != self.volumes { self.volumes = volumes }
         }
+        if due(.batteryPower, every: 2) {
+            let power = await Self.offMain { reader.readBatteryPower() }
+            guard isCurrent else { return }
+            if power != batteryPower { batteryPower = power }
+        }
         if due(.battery, every: 30) {
             let battery = await Self.offMain { reader.readBattery() }
             guard isCurrent else { return }
@@ -160,6 +166,9 @@ final class SystemMetricsSampler {
         }
         if parts.contains(.memory) {
             memory = nil
+        }
+        if parts.contains(.batteryPower) {
+            batteryPower = nil
         }
         if parts.contains(.traffic) {
             networkRates = nil
@@ -256,8 +265,10 @@ final class SystemMetricsSampler {
         network: NetworkDetails?,
         bootTime: Date?,
         gpu: GPUReading? = nil,
-        gpuHistory: [Double] = []
+        gpuHistory: [Double] = [],
+        batteryPower: BatteryPower? = nil
     ) {
+        self.batteryPower = batteryPower
         self.gpu = gpu
         self.gpuHistory = Array(gpuHistory.suffix(Self.historyLength))
         self.cpuLoad = cpuLoad

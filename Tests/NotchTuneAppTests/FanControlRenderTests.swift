@@ -174,7 +174,8 @@ struct FanControlRenderTests {
             ),
             bootTime: Date().addingTimeInterval(-86_400),
             gpu: GPUReading(utilization: 0.42, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 2_100_000_000),
-            gpuHistory: (0..<60).map { 0.35 + 0.1 * sin(Double($0) / 4) }
+            gpuHistory: (0..<60).map { 0.35 + 0.1 * sin(Double($0) / 4) },
+            batteryPower: BatteryPower(inputWatts: 83.7, systemWatts: 78.7, batteryWatts: 4.1, celsius: 30.9)
         )
         let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: .default), isLive: false)
             .environment(fans)
