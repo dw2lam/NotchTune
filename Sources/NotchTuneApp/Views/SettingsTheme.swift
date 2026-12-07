@@ -602,6 +602,7 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
     /// the choice showed twice in a row. Then the first `inlineSections` sections
     /// under their headers, then the rest as submenus. The choice is
     /// checked; every choice item's tag indexes the flattened `sections`.
+    @MainActor
     static func menu(
         title: String,
         selection: Value,
@@ -613,15 +614,20 @@ struct SettingsPopUpMenu<Value: Hashable>: NSViewRepresentable {
         menu.autoenablesItems = false
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isHidden = true
         var tag = 0
+        // Main-actor and a loop, not `map`: a closure capturing `selection`
+        // tripped strict concurrency checking ("sending 'selection' risks
+        // causing data races") on CI's Swift.
         func items(_ segments: [SettingsSegment<Value>]) -> [NSMenuItem] {
-            segments.map { segment in
+            var result: [NSMenuItem] = []
+            for segment in segments {
                 let item = NSMenuItem(title: segment.title, action: #selector(Coordinator.pick(_:)), keyEquivalent: "")
                 item.target = target
                 item.tag = tag
                 item.state = segment.value == selection ? .on : .off
                 tag += 1
-                return item
+                result.append(item)
             }
+            return result
         }
         for (index, section) in sections.enumerated() {
             if index < inlineSections {
