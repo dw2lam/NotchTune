@@ -14,7 +14,6 @@ import Observation
 final class GadgetsMonitor {
     private(set) var airPods: AirPodsStatus?
     private(set) var devices: [GadgetDevice] = []
-    private(set) var notConnected: [String] = []
     /// True after the first look, so "nothing connected" isn't shown before it.
     private(set) var hasLoaded = false
     private(set) var isRunning = false
@@ -136,7 +135,6 @@ final class GadgetsMonitor {
         if status != airPods { airPods = status }
         let list = GadgetsDeviceList.build(connected: snapshot.connected, hidBatteries: hidBatteries, excluding: status?.id)
         if list != devices { devices = list }
-        if snapshot.notConnected != notConnected { notConnected = snapshot.notConnected }
         hasLoaded = true
     }
 
@@ -156,10 +154,9 @@ final class GadgetsMonitor {
     // MARK: Previews and tests
 
     /// Puts fixed state in place (renders and tests).
-    func load(airPods: AirPodsStatus?, devices: [GadgetDevice], notConnected: [String] = []) {
+    func load(airPods: AirPodsStatus?, devices: [GadgetDevice]) {
         self.airPods = airPods
         self.devices = devices
-        self.notConnected = notConnected
         hasLoaded = true
     }
 }

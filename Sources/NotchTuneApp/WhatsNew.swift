@@ -76,9 +76,9 @@ enum WhatsNew {
             WhatsNewPage(
                 id: "gadgets",
                 visual: .symbol("airpodspro", .running),
-                title: "Gadgets for your AirPods",
+                title: "Your AirPods, in the notch",
                 body: "Battery for each bud and the case, noise control and spatial audio, without opening Control Center.",
-                button: .init(title: "Open Gadgets", action: .openIslandTab(.gadgets))
+                button: .init(title: "Open Audio", action: .openIslandTab(.gadgets))
             ),
             WhatsNewPage(
                 id: "reminders",

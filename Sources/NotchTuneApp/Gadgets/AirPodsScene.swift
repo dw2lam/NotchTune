@@ -20,39 +20,39 @@ final class AirPodsScene {
     private static let modelSize: Float = 6.5
     private static let cameraAzimuth: Float = 0.42
 
-    /// The lid on its hinge and the buds, when the model names them (see
-    /// `Parts`); a model without them just holds its pose.
+    /// The buds, when the model names them (see `Parts`); a model without
+    /// them just holds its pose.
     private let parts: Parts?
-    private(set) var isCaseOpen = true
-    private var seated: [Side: Bool] = [:]
+    private var outOfEar: [Side: Bool] = [:]
 
     enum Side: Hashable { case left, right }
 
-    /// The model's moving parts and where they go. A model file opts in by
-    /// naming its nodes: `LidHinge` (the lid's parent, at the hinge) and
-    /// `LidClosed` (a sibling holding the hinge's closed rotation);
-    /// `LeftBud`/`RightBud`, with sibling anchors `<Bud>Seat` (in its well)
-    /// and `<Bud>Worn` (floating, in the ear).
+    /// A model file opts in to moving buds by naming them `LeftBud` and
+    /// `RightBud`. Each one's pose in the file is its in-ear pose; out of
+    /// the ear it drops a little and dims, as the card's glyphs do.
     struct Parts {
-        let lidHinge: SCNNode
-        let lidOpen: simd_quatf
-        let lidClosed: simd_quatf
-        let buds: [Side: (node: SCNNode, seat: simd_float4x4, worn: simd_float4x4)]
+        let buds: [Side: (node: SCNNode, worn: simd_float4x4, out: simd_float4x4)]
 
-        init?(_ root: SCNNode) {
-            func node(_ name: String) -> SCNNode? { root.childNode(withName: name, recursively: true) }
-            guard let hinge = node("LidHinge"), let closed = node("LidClosed") else { return nil }
+        init?(_ root: SCNNode, drop: Float) {
             var buds: [Side: (SCNNode, simd_float4x4, simd_float4x4)] = [:]
             for (side, name) in [(Side.left, "LeftBud"), (.right, "RightBud")] {
-                guard let bud = node(name), let seat = node(name + "Seat"), let worn = node(name + "Worn") else { return nil }
-                buds[side] = (bud, seat.simdTransform, worn.simdTransform)
+                guard let bud = root.childNode(withName: name, recursively: true) else { return nil }
+                let worn = bud.simdTransform
+                // "Down" in the bud's parent's own units.
+                var down = SIMD3<Float>(0, -drop, 0)
+                if let parent = bud.parent { down = parent.simdConvertVector(down, from: nil) }
+                var out = worn
+                out.columns.3 += SIMD4(down, 0)
+                buds[side] = (bud, worn, out)
             }
-            lidHinge = hinge
-            lidOpen = hinge.simdOrientation
-            lidClosed = closed.simdOrientation
             self.buds = buds
         }
     }
+
+    /// How far an out-of-ear bud drops, as a share of the pair's height,
+    /// and how faint it gets.
+    private static let dropShare: Float = 0.22
+    private static let outOpacity: CGFloat = 0.3
 
     /// Reads a model file; safe off the main thread (the slow part, ~150 ms
     /// for a detailed model).
@@ -70,11 +70,13 @@ final class AirPodsScene {
         for child in loaded.rootNode.childNodes {
             model.addChildNode(child)
         }
-        parts = Parts(model)
+        let (restLow, restHigh) = model.boundingBox
+        let restHeight = Float(restHigh.y - restLow.y)
+        parts = Parts(model, drop: restHeight * Self.dropShare)
         // Frame every pose the model takes, not just the one it was saved in.
         var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
-        for (left, right) in [(true, true), (false, false), (true, false)] {
+        for (left, right) in [(true, true), (false, false)] {
             if let parts { Self.pose(parts, leftInEar: left, rightInEar: right) }
             let (a, b) = model.boundingBox
             low = simd_min(low, SIMD3(Float(a.x), Float(a.y), Float(a.z)))
@@ -110,8 +112,7 @@ final class AirPodsScene {
         Self.addLights(to: scene.rootNode)
         if let parts {
             Self.pose(parts, leftInEar: true, rightInEar: true)
-            isCaseOpen = false
-            seated = [.left: false, .right: false]
+            outOfEar = [.left: false, .right: false]
         }
 
         let camera = SCNCamera()
@@ -131,31 +132,18 @@ final class AirPodsScene {
         scene.rootNode.addChildNode(cameraNode)
     }
 
-    /// Lays the model out for the buds' in-ear state: in the ears, the buds
-    /// float above the closed case; out, the lid opens and that bud sits in
-    /// its well. Animated, the lid springs open first and a bud moves up,
-    /// across, then down, so nothing passes through the case or the lid.
+    /// Lays the buds out for their in-ear state: in the ear, as the model
+    /// was saved; out, dropped a little and dimmed. Animated, a bud falls
+    /// out with a soft ease and springs back up when it goes in.
     func apply(leftInEar: Bool?, rightInEar: Bool?, animated: Bool) {
         guard let parts else { return }
         let left = leftInEar ?? true
         let right = rightInEar ?? true
         guard animated else {
-            parts.lidHinge.removeAllActions()
             for (_, bud) in parts.buds { bud.node.removeAllActions() }
             Self.pose(parts, leftInEar: left, rightInEar: right)
-            isCaseOpen = !left || !right
-            seated = [.left: !left, .right: !right]
+            outOfEar = [.left: !left, .right: !right]
             return
-        }
-        let open = !left || !right
-        if open != isCaseOpen {
-            isCaseOpen = open
-            parts.lidHinge.removeAllActions()
-            let target = open ? parts.lidOpen : parts.lidClosed
-            let timing: SCNActionTimingFunction = open ? { Motion.spring($0) } : { Motion.easeInOut($0) }
-            let lid = Motion.turn(to: target, duration: open ? 0.62 : 0.45, timing: timing)
-            // Closing waits for the buds to be up and out of the way.
-            parts.lidHinge.runAction(open ? lid : .sequence([.wait(duration: 0.6), lid]))
         }
         for (side, inEar) in [(Side.left, left), (.right, right)] {
             move(side, inEar: inEar, parts: parts)
@@ -163,39 +151,24 @@ final class AirPodsScene {
     }
 
     private static func pose(_ parts: Parts, leftInEar: Bool, rightInEar: Bool) {
-        parts.lidHinge.simdOrientation = (leftInEar && rightInEar) ? parts.lidClosed : parts.lidOpen
         for (side, inEar) in [(Side.left, leftInEar), (.right, rightInEar)] {
             guard let bud = parts.buds[side] else { continue }
-            bud.node.simdTransform = inEar ? bud.worn : bud.seat
+            bud.node.simdTransform = inEar ? bud.worn : bud.out
+            bud.node.opacity = inEar ? 1 : outOpacity
         }
     }
 
     private func move(_ side: Side, inEar: Bool, parts: Parts) {
-        guard let bud = parts.buds[side], seated[side] != !inEar else { return }
-        seated[side] = !inEar
+        guard let bud = parts.buds[side], outOfEar[side] != !inEar else { return }
+        outOfEar[side] = !inEar
         let node = bud.node
         node.removeAllActions()
-        // "Up" in the bud's parent's own units: a quarter of the frame.
-        var up = SIMD3<Float>(0, 1, 0)
-        if let parent = node.parent {
-            up = parent.simdConvertVector(SIMD3<Float>(0, Self.modelSize / 3, 0), from: nil)
-        }
-        let seat = Motion.Pose(bud.seat)
-        let worn = Motion.Pose(bud.worn)
-        let overSeat = Motion.Pose(position: seat.position + up, orientation: seat.orientation)
-        if inEar {
-            let lift = Motion.go(to: overSeat, duration: 0.3, timing: { Motion.easeInOut($0) })
-            let away = Motion.go(to: worn, duration: 0.55, timing: { Motion.spring($0) })
-            node.runAction(.sequence([lift, away]))
-        } else {
-            // Give the lid a head start, then over the well and down in.
-            let over = Motion.go(to: overSeat, duration: 0.45, timing: { Motion.easeInOut($0) })
-            let down = Motion.go(to: seat, duration: 0.34, timing: { Motion.easeOut($0) })
-            node.runAction(.sequence([.wait(duration: 0.12), over, down]))
-        }
+        let target = Motion.Pose(inEar ? bud.worn : bud.out)
+        let timing: SCNActionTimingFunction = inEar ? { Motion.spring($0) } : { Motion.easeInOut($0) }
+        let duration: TimeInterval = inEar ? 0.55 : 0.45
+        let fade = SCNAction.fadeOpacity(to: inEar ? 1 : Self.outOpacity, duration: inEar ? 0.25 : 0.45)
+        node.runAction(.group([Motion.go(to: target, duration: duration, timing: timing), fade]))
     }
-
-    func setCaseCharging(_ charging: Bool) {}
 
     /// Turns the model in to its resting three-quarter view as the card
     /// appears, then holds still (and stops drawing).

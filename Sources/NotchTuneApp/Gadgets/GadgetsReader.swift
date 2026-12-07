@@ -2,13 +2,12 @@ import CoreAudio
 import Foundation
 import IOBluetooth
 import IOKit
+import OSLog
 
 /// What one look at Bluetooth found.
 struct BluetoothSnapshot: Equatable, Sendable {
     var airPods: AirPodsStatus?
     var connected: [GadgetDevice] = []
-    /// Paired devices that aren't connected, for the collapsed line.
-    var notConnected: [String] = []
 }
 
 /// The Gadgets tab's readers, behind a protocol so tests and renders use
@@ -60,10 +59,7 @@ final class LiveGadgetsReader: NSObject, GadgetsReading {
         var snapshot = BluetoothSnapshot()
         for device in paired {
             let name = device.name ?? device.nameOrAddress ?? "Bluetooth device"
-            guard device.isConnected() else {
-                snapshot.notConnected.append(name)
-                continue
-            }
+            guard device.isConnected() else { continue }
             let id = HIDBatteryReading.normalizeAddress(device.addressString) ?? (device.addressString ?? name)
             let isAppleAudio = PrivateBT.bool(device, "isAdvancedAppleAudioDevice") ?? false
             let kind = GadgetKind.classify(
@@ -384,6 +380,7 @@ enum HIDBatteryRegistry {
 /// written: Control Center's own switch ('spcs') takes a per-app struct whose
 /// layout isn't known, so NotchTune shows the state and links out instead.
 enum SpatialAudioReader {
+    private static let log = Logger(subsystem: "app.notchtune.dev", category: "spatial")
     /// 'spen' kBluetoothAudioDevicePropertySpatialAudioEnabled (UInt32 0/1).
     static let enabled: AudioObjectPropertySelector = 0x7370_656E
     /// 'htst' kBluetoothAudioDevicePropertyHeadTrackingStatus (UInt32, non-zero when tracking).
@@ -393,9 +390,13 @@ enum SpatialAudioReader {
 
     static func read(address: String) -> SpatialAudioMode? {
         guard let device = outputDevice(address: address) else { return nil }
-        if let available = uint32(device, available), available == 0 { return nil }
-        guard let enabled = uint32(device, enabled) else { return nil }
-        return decode(enabled: enabled, headTracking: uint32(device, headTracking))
+        let isAvailable = uint32(device, available)
+        let isEnabled = uint32(device, enabled)
+        let tracking = uint32(device, headTracking)
+        log.debug("spatial raw: spav=\(isAvailable.map(String.init) ?? "-", privacy: .public) spen=\(isEnabled.map(String.init) ?? "-", privacy: .public) htst=\(tracking.map(String.init) ?? "-", privacy: .public)")
+        if let isAvailable, isAvailable == 0 { return nil }
+        guard let isEnabled else { return nil }
+        return decode(enabled: isEnabled, headTracking: tracking)
     }
 
     /// The mapping NotchTune assumes (to verify on hardware): Spatial Audio

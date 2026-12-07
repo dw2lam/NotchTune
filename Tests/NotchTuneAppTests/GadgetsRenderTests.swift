@@ -18,7 +18,7 @@ struct GadgetsRenderTests {
     @Test
     func airPodsWithNoiseCancellationBothInAndTheCaseCharging() throws {
         let airPods = Self.airPods(left: 82, right: 79, case: 46, caseCharging: true, leftIn: true, rightIn: true, mode: .noiseCancellation)
-        let feature = Self.feature(airPods: airPods, devices: Self.desk, notConnected: Self.paired,
+        let feature = Self.feature(airPods: airPods, devices: Self.desk,
                                    mic: .preview(state: .activeHighStereo, enabled: true, instantMic: true, headset: Self.headset(48_000)))
         let height = try render(feature, airPods: airPods, name: "gadgets-airpods-anc")
         #expect(height <= Self.contentBudget)
@@ -28,7 +28,7 @@ struct GadgetsRenderTests {
     func oneBudOutOfTheEar() throws {
         let airPods = Self.airPods(left: 64, right: 18, case: 90, caseCharging: false, leftIn: true, rightIn: false, mode: .transparency,
                                    spatial: .headTracked)
-        let feature = Self.feature(airPods: airPods, devices: [Self.desk[0]], notConnected: Self.paired,
+        let feature = Self.feature(airPods: airPods, devices: [Self.desk[0]],
                                    mic: .preview(state: .off, enabled: false, instantMic: false, headset: Self.headset(48_000)))
         let height = try render(feature, airPods: airPods, name: "gadgets-airpods-one-out")
         #expect(height <= Self.contentBudget)
@@ -36,14 +36,14 @@ struct GadgetsRenderTests {
 
     @Test
     func noAirPodsButAMouseAndKeyboard() throws {
-        let feature = Self.feature(airPods: nil, devices: Self.desk, notConnected: Self.paired, mic: nil)
+        let feature = Self.feature(airPods: nil, devices: Self.desk, mic: nil)
         let height = try render(feature, airPods: nil, name: "gadgets-mouse-keyboard")
         #expect(height <= Self.contentBudget)
     }
 
     @Test
     func nothingConnected() throws {
-        let feature = Self.feature(airPods: nil, devices: [], notConnected: Self.paired, mic: nil)
+        let feature = Self.feature(airPods: nil, devices: [], mic: nil)
         let height = try render(feature, airPods: nil, name: "gadgets-nothing")
         #expect(height <= Self.contentBudget)
     }
@@ -53,11 +53,11 @@ struct GadgetsRenderTests {
         let airPods = Self.airPods(left: 100, right: 100, case: 12, caseCharging: false, leftIn: true, rightIn: true, mode: .adaptive,
                                    spatial: .fixed)
         let devices = Self.desk + [
-            GadgetDevice(id: "c", name: "Pro Controller", kind: .gamepad, battery: GadgetBattery(percent: 55)),
+            GadgetDevice(id: "c", name: "Beats Studio Pro", kind: .headphones, battery: GadgetBattery(percent: 55)),
             GadgetDevice(id: "d", name: "SRS-XB100", kind: .speaker, battery: nil),
-            GadgetDevice(id: "e", name: "AULA SC580", kind: .mouse, battery: GadgetBattery(percent: 90, isCharging: true)),
+            GadgetDevice(id: "e", name: "HomePod mini", kind: .speaker, battery: GadgetBattery(percent: 90, isCharging: true)),
         ]
-        let feature = Self.feature(airPods: airPods, devices: devices, notConnected: Self.paired,
+        let feature = Self.feature(airPods: airPods, devices: devices,
                                    mic: .preview(state: .pendingAudioPause, enabled: true, instantMic: false, headset: Self.headset(48_000)))
         let height = try render(feature, airPods: airPods, name: "gadgets-full-desk")
         // Five other devices besides AirPods: the taller screens' cap.
@@ -143,11 +143,10 @@ struct GadgetsRenderTests {
     // MARK: Fixtures
 
     static let desk = [
-        GadgetDevice(id: "a", name: "MX Master 3S", kind: .mouse, battery: GadgetBattery(percent: 72)),
-        GadgetDevice(id: "b", name: "Keychron K17 Pro", kind: .keyboard, battery: GadgetBattery(percent: 17)),
+        GadgetDevice(id: "a", name: "WH-1000XM5", kind: .headphones, battery: GadgetBattery(percent: 72)),
+        GadgetDevice(id: "b", name: "Beats Pill", kind: .speaker, battery: GadgetBattery(percent: 17)),
     ]
 
-    static let paired = ["Flow84", "Pro Controller", "SRS-XB100", "AULA SC580", "MX Master 4"]
 
     static func airPods(
         left: Int, right: Int, case casePercent: Int, caseCharging: Bool,
@@ -176,14 +175,13 @@ struct GadgetsRenderTests {
     static func feature(
         airPods: AirPodsStatus?,
         devices: [GadgetDevice],
-        notConnected: [String],
         mic: HighStereoController?
     ) -> GadgetsFeature {
         let suite = "GadgetsRenderTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let monitor = GadgetsMonitor(reader: FakeGadgetsReader())
-        monitor.load(airPods: airPods, devices: devices, notConnected: notConnected)
+        monitor.load(airPods: airPods, devices: devices)
         return GadgetsFeature(
             monitor: monitor,
             highStereo: mic ?? .preview(state: .off, enabled: false, instantMic: false, headset: nil),

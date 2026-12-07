@@ -25,7 +25,6 @@ struct GadgetsPanelView: View {
 
     @State private var monitorOwner = UUID()
     @State private var sceneHolder = AirPodsSceneHolder()
-    @State private var showsNotConnected = false
 
     private var monitor: GadgetsMonitor { feature.monitor }
 
@@ -53,10 +52,6 @@ struct GadgetsPanelView: View {
                 }
             } else if monitor.airPods == nil, monitor.hasLoaded {
                 emptyState
-            }
-
-            if !monitor.notConnected.isEmpty {
-                notConnectedLine
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -100,35 +95,6 @@ struct GadgetsPanelView: View {
         }
         .padding(.vertical, 4)
         .gadgetsCard()
-    }
-
-    private var notConnectedLine: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { showsNotConnected.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(lang.t("island.gadgets.notConnected", monitor.notConnected.count))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
-                        .rotationEffect(.degrees(showsNotConnected ? 90 : 0))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.white.opacity(0.4))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(NotchPlainButtonStyle())
-            if showsNotConnected {
-                Text(monitor.notConnected.joined(separator: " · "))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.32))
-                    .lineLimit(2)
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, 4)
     }
 
     private var emptyState: some View {

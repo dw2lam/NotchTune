@@ -1,6 +1,7 @@
 import CoreMotion
 import Foundation
 import Observation
+import OSLog
 import simd
 
 /// Follows the wearer's head through the AirPods' motion sensors
@@ -32,6 +33,8 @@ final class HeadTracker {
     @ObservationIgnored private let manager = CMHeadphoneMotionManager()
     @ObservationIgnored private let delegate = Delegate()
     @ObservationIgnored private var reference: simd_quatf?
+    @ObservationIgnored private var samples = 0
+    nonisolated static let log = Logger(subsystem: "app.notchtune.dev", category: "headtracking")
 
     static var hasUsageDescription: Bool {
         Bundle.main.object(forInfoDictionaryKey: "NSMotionUsageDescription") != nil
@@ -44,6 +47,7 @@ final class HeadTracker {
             Task { @MainActor in
                 guard let self else { return }
                 self.isConnected = connected
+                Self.log.notice("headphones \(connected ? "connected" : "disconnected", privacy: .public)")
                 // A new pair (or the same one back) starts from straight ahead.
                 self.reference = nil
                 if !connected { self.onAttitude?(nil) }
@@ -64,15 +68,25 @@ final class HeadTracker {
     /// Starts motion updates (and, the first time, the Motion prompt).
     func start() {
         access = Self.currentAccess()
+        Self.log.notice("start: access=\(String(describing: self.access), privacy: .public) available=\(self.manager.isDeviceMotionAvailable) active=\(self.manager.isDeviceMotionActive) running=\(self.isRunning)")
         guard !isRunning, access == .allowed || access == .notDetermined,
               manager.isDeviceMotionAvailable else { return }
         isRunning = true
         reference = nil
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+        samples = 0
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             MainActor.assumeIsolated {
                 guard let self, self.isRunning else { return }
                 if self.access != .allowed { self.access = Self.currentAccess() }
+                if let error {
+                    Self.log.error("motion error: \(String(describing: error), privacy: .public)")
+                }
                 guard let motion else { return }
+                self.samples += 1
+                if self.samples == 1 || self.samples % 250 == 0 {
+                    let q = motion.attitude.quaternion
+                    Self.log.notice("sample \(self.samples): q=(\(q.x, format: .fixed(precision: 3)), \(q.y, format: .fixed(precision: 3)), \(q.z, format: .fixed(precision: 3)), \(q.w, format: .fixed(precision: 3))) location=\(motion.sensorLocation.rawValue)")
+                }
                 let current = Self.sceneRotation(motion.attitude.quaternion)
                 let reference = self.reference ?? current
                 self.reference = reference
@@ -100,6 +114,7 @@ final class HeadTracker {
 
     func stop() {
         guard isRunning else { return }
+        Self.log.notice("stop after \(self.samples) samples")
         isRunning = false
         manager.stopDeviceMotionUpdates()
         reference = nil

@@ -11,7 +11,6 @@ struct AirPodsModelView: View {
     let holder: AirPodsSceneHolder
     var leftInEar: Bool?
     var rightInEar: Bool?
-    var caseCharging = false
     var isLive: Bool
     var followsHead: Bool
     var snapshot: NSImage?
@@ -28,7 +27,6 @@ struct AirPodsModelView: View {
                 scene: scene,
                 leftInEar: leftInEar,
                 rightInEar: rightInEar,
-                caseCharging: caseCharging,
                 isLive: isLive,
                 followsHead: followsHead,
                 animatesChanges: !reduceMotion
@@ -79,7 +77,6 @@ private struct SceneHost: NSViewRepresentable {
     let scene: AirPodsScene
     var leftInEar: Bool?
     var rightInEar: Bool?
-    var caseCharging: Bool
     var isLive: Bool
     var followsHead: Bool
     var animatesChanges: Bool
@@ -128,7 +125,6 @@ private struct SceneHost: NSViewRepresentable {
     /// changes.
     private func configure(_ view: SCNView, coordinator: Coordinator? = nil) {
         view.preferredFramesPerSecond = 60
-        scene.setCaseCharging(caseCharging)
         if let coordinator {
             if isLive, !coordinator.wasLive, animatesChanges, !followsHead {
                 scene.playIntro()

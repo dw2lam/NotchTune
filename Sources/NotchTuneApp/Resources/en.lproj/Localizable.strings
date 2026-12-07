@@ -759,11 +759,10 @@
 "settings.fans.curve.accessibility" = "Fan curve";
 
 /* Gadgets tab */
-"settings.notchTab.gadgets.hero" = "Your AirPods and other Bluetooth devices: battery, noise control, and better mic audio.";
-"island.gadgets.section.devices" = "Devices";
-"island.gadgets.notConnected" = "Not connected · %d";
-"island.gadgets.empty.title" = "No Bluetooth devices connected";
-"island.gadgets.empty.subtitle" = "Connect your AirPods, a mouse or a keyboard and they show up here.";
+"settings.notchTab.gadgets.hero" = "Your AirPods and other headphones and speakers: battery, noise control, and better mic audio.";
+"island.gadgets.section.devices" = "Other Audio";
+"island.gadgets.empty.title" = "No headphones connected";
+"island.gadgets.empty.subtitle" = "Connect your AirPods, headphones or a speaker and they show up here.";
 "island.gadgets.openBluetooth" = "Bluetooth Settings";
 "island.gadgets.connected" = "Connected";
 "island.gadgets.left" = "Left";
@@ -820,5 +819,5 @@
 "settings.gadgets.mic.unsupported" = "Needs macOS 26 or later on a Mac with Apple silicon.";
 "settings.gadgets.model.title" = "AirPods model";
 "settings.gadgets.followHead" = "Follow my head";
-"settings.gadgets.followHead.note" = "Turns the 3D AirPods with your head while the Gadgets tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
+"settings.gadgets.followHead.note" = "Turns the 3D AirPods with your head while the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
 "settings.gadgets.model.footer" = "Battery, noise control and Spatial Audio are read from macOS on your Mac. Nothing leaves it.";

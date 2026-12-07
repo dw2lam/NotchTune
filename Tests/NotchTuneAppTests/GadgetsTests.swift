@@ -171,12 +171,14 @@ struct GadgetsDeviceListTests {
     }
 
     @Test
-    func theListMergesHIDBatteriesSortsAndLeavesTheAirPodsOut() {
+    func theListKeepsOnlyAudioMergesHIDBatteriesAndLeavesTheAirPodsOut() {
         let connected = [
             GadgetDevice(id: "aa-aa-aa-aa-aa-aa", name: "SRS-XB100", kind: .speaker, battery: nil),
             GadgetDevice(id: "bb-bb-bb-bb-bb-bb", name: "Keychron K17 Pro", kind: .keyboard, battery: nil),
             GadgetDevice(id: "cc-cc-cc-cc-cc-cc", name: "David’s AirPods Pro", kind: .airpods, battery: nil),
             GadgetDevice(id: "dd-dd-dd-dd-dd-dd", name: "MX Master 3", kind: .mouse, battery: GadgetBattery(percent: 50)),
+            GadgetDevice(id: "ff-ff-ff-ff-ff-ff", name: "David’s iPhone", kind: .phone, battery: nil),
+            GadgetDevice(id: "11-11-11-11-11-11", name: "WH-1000XM5", kind: .headphones, battery: GadgetBattery(percent: 44)),
         ]
         let hid = [
             HIDBatteryReading(name: "Keychron K17 Pro", address: "bb-bb-bb-bb-bb-bb", kind: .keyboard, battery: GadgetBattery(percent: 80)),
@@ -186,8 +188,9 @@ struct GadgetsDeviceListTests {
             HIDBatteryReading(name: "srs-xb100", address: nil, kind: .speaker, battery: GadgetBattery(percent: 61)),
         ]
         let list = GadgetsDeviceList.build(connected: connected, hidBatteries: hid, excluding: "cc-cc-cc-cc-cc-cc")
-        #expect(list.map(\.name) == ["MX Master 3", "MX Master 4", "Keychron K17 Pro", "SRS-XB100"])
-        #expect(list.map { $0.battery?.percent } == [50, 33, 80, 61])
+        // Mice, keyboards and phones aren't audio: left out, LE-only ones too.
+        #expect(list.map(\.name) == ["WH-1000XM5", "SRS-XB100"])
+        #expect(list.map { $0.battery?.percent } == [44, 61])
     }
 }
 
@@ -224,10 +227,9 @@ struct GadgetsMonitorTests {
         let reader = FakeGadgetsReader()
         reader.snapshot = BluetoothSnapshot(
             airPods: Self.airPods(),
-            connected: [GadgetDevice(id: "bb-bb-bb-bb-bb-bb", name: "K17", kind: .keyboard, battery: nil)],
-            notConnected: ["Flow84"]
+            connected: [GadgetDevice(id: "bb-bb-bb-bb-bb-bb", name: "SRS-XB100", kind: .speaker, battery: nil)]
         )
-        reader.hid = [HIDBatteryReading(name: "K17", address: "bb-bb-bb-bb-bb-bb", kind: .keyboard, battery: GadgetBattery(percent: 9))]
+        reader.hid = [HIDBatteryReading(name: "SRS-XB100", address: "bb-bb-bb-bb-bb-bb", kind: .speaker, battery: GadgetBattery(percent: 9))]
         reader.hints = AirPodsChargingHints(left: false, right: false, caseCharging: true)
         reader.spatial = .headTracked
         let monitor = GadgetsMonitor(reader: reader)
@@ -236,7 +238,6 @@ struct GadgetsMonitorTests {
         #expect(monitor.airPods?.left == GadgetBattery(percent: 80, isCharging: false))
         #expect(monitor.airPods?.spatialMode == .headTracked)
         #expect(monitor.devices.first?.battery == GadgetBattery(percent: 9))
-        #expect(monitor.notConnected == ["Flow84"])
         #expect(monitor.hasLoaded)
     }
 
@@ -291,7 +292,7 @@ struct GadgetsTabTests {
     func gadgetsIsTheLastTabAndCanBeTurnedOff() {
         #expect(IslandTab.allCases.last == .gadgets)
         #expect(IslandTab.gadgets.canBeTurnedOff)
-        #expect(IslandTab.gadgets.title == "Gadgets")
+        #expect(IslandTab.gadgets.title == "Audio")
         #expect(SettingsTab(islandTab: .gadgets) == .gadgets)
         #expect(SettingsTab.gadgets.islandTab == .gadgets)
     }

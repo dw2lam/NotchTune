@@ -50,8 +50,8 @@ struct OnboardingWelcomeStep: View {
                 OnboardingFeatureRow(
                     symbol: "airpodspro",
                     tint: .sky,
-                    title: "Gadgets",
-                    detail: "AirPods battery, noise control and spatial audio, plus your other Bluetooth devices."
+                    title: "Audio",
+                    detail: "AirPods battery, noise control and spatial audio, plus your other headphones and speakers."
                 )
                 OnboardingFeatureRow(
                     symbol: "square.grid.2x2.fill",

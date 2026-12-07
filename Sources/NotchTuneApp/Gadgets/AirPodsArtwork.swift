@@ -25,7 +25,6 @@ struct AirPodsArtwork: View {
                 holder: holder,
                 leftInEar: airPods.leftInEar,
                 rightInEar: airPods.rightInEar,
-                caseCharging: airPods.caseBattery?.isCharging == true,
                 isLive: isLive,
                 followsHead: followsHead,
                 snapshot: snapshot
