@@ -628,7 +628,10 @@ struct SystemPanelView: View {
                     battery: battery,
                     power: sampler.batteryPower,
                     page: sampler.vitalsDetail.batteryPage,
-                    lang: lang
+                    lang: lang,
+                    onLayout: { [detail = sampler.vitalsDetail] wide in
+                        if detail.batteryShowsBothPages != wide { detail.batteryShowsBothPages = wide }
+                    }
                 )
             }
         )

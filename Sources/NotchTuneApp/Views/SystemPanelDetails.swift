@@ -135,6 +135,12 @@ struct SystemBatteryDetails: View {
     var power: BatteryPower?
     var page: BatteryDetailPage = .battery
     var lang: LanguageManager = .shared
+    /// Told whether the tile is wide enough for both pages at once.
+    var onLayout: (Bool) -> Void = { _ in }
+
+    /// From this width (a tile with its row to itself) both pages show
+    /// side by side, battery on the left, power on the right.
+    static let bothPagesWidth: CGFloat = 440
 
     enum Glyph {
         /// A ring filled to `fraction` (0...1).
@@ -152,24 +158,42 @@ struct SystemBatteryDetails: View {
     }
 
     var body: some View {
-        let items = page == .battery ? batteryItems : powerItems
-        HStack(alignment: .center, spacing: 8) {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
-                ForEach(0..<3, id: \.self) { row in
-                    GridRow {
-                        ForEach(items.dropFirst(row * 2).prefix(2)) { item in
-                            cell(item)
-                        }
+        GeometryReader { proxy in
+            let both = proxy.size.width >= Self.bothPagesWidth
+            Group {
+                if both {
+                    HStack(spacing: 18) {
+                        grid(batteryItems, spacing: 14)
+                        Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                        grid(powerItems, spacing: 14)
                     }
-                    .frame(maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .center, spacing: 8) {
+                        grid(page == .battery ? batteryItems : powerItems)
+                        pageDots
+                    }
+                    .id(page)
+                    .transition(.opacity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            pageDots
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .onAppear { onLayout(both) }
+            .onChange(of: both) { _, wide in onLayout(wide) }
+        }
+    }
+
+    private func grid(_ items: [Item], spacing: CGFloat = 10) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: spacing, verticalSpacing: 0) {
+            ForEach(0..<3, id: \.self) { row in
+                GridRow {
+                    ForEach(items.dropFirst(row * 2).prefix(2)) { item in
+                        cell(item)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .id(page)
-        .transition(.opacity)
     }
 
     // MARK: Pages

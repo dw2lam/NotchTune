@@ -94,18 +94,23 @@ struct SystemPanelRenderTests {
         let charging = BatteryPower(inputWatts: 73.3, systemWatts: 23.2, batteryWatts: 49.9, celsius: 34.1,
                                     volts: 12.51, milliamps: 3_986, inputVolts: 19.34, inputAmps: 3.79)
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, power: charging)
+        // Battery has its row to itself: both pages side by side.
         sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
-        #expect(try render(sampler, name: "system-panel-battery-page1") <= Self.contentBudget)
+        #expect(try render(sampler, name: "system-panel-battery-wide") <= Self.contentBudget)
+        // Beside Fans, half the width: one page at a time.
+        let half = VitalsLayout(order: [.cpu, .gpu, .memory, .storage, .fans, .battery, .network])
+        #expect(try render(sampler, name: "system-panel-battery-page1", layout: half) <= Self.contentBudget)
         sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [], batteryPage: .power)
-        #expect(try render(sampler, name: "system-panel-battery-page2") <= Self.contentBudget)
+        #expect(try render(sampler, name: "system-panel-battery-page2", layout: half) <= Self.contentBudget)
 
         let draining = BatteryPower(inputWatts: nil, systemWatts: 11.6, batteryWatts: -11.6, celsius: 41.2,
                                     volts: 11.92, milliamps: -973)
         let onBattery = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, charging: false, power: draining)
         onBattery.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
-        _ = try render(onBattery, name: "system-panel-battery-page1-draining")
+        _ = try render(onBattery, name: "system-panel-battery-wide-draining")
+        _ = try render(onBattery, name: "system-panel-battery-page1-draining", layout: half)
         onBattery.vitalsDetail.load(focus: .battery, kind: nil, rows: [], batteryPage: .power)
-        _ = try render(onBattery, name: "system-panel-battery-page2-draining")
+        _ = try render(onBattery, name: "system-panel-battery-page2-draining", layout: half)
     }
 
     @Test
@@ -120,6 +125,11 @@ struct SystemPanelRenderTests {
         detail.toggle(.battery)
         detail.toggle(.cpu)
         #expect(detail.focus == .cpu && detail.batteryPage == .battery)
+        // A wide tile shows both pages at once: the next click flips back.
+        detail.batteryShowsBothPages = true
+        detail.toggle(.battery)
+        detail.toggle(.battery)
+        #expect(detail.focus == nil)
     }
 
     @Test

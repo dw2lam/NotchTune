@@ -191,6 +191,9 @@ final class TopProcessesMonitor {
     /// The battery tile's back has two pages (battery, then power): a
     /// click moves on to the next, and the last one flips the tile back.
     var batteryPage: BatteryDetailPage = .battery
+    /// A wide battery tile lays both pages side by side, so a click on
+    /// its back flips straight to the face. Set by the view.
+    var batteryShowsBothPages = false
     private(set) var rows: [Row] = []
     /// What `rows` were ranked by (rows from the other list never show).
     private(set) var rowsKind: TopProcessKind?
@@ -205,7 +208,7 @@ final class TopProcessesMonitor {
     }
 
     func toggle(_ focus: VitalsFocus) {
-        if focus == .battery, self.focus == .battery, batteryPage == .battery {
+        if focus == .battery, self.focus == .battery, batteryPage == .battery, !batteryShowsBothPages {
             batteryPage = .power
             return
         }
