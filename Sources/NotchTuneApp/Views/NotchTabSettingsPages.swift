@@ -34,7 +34,7 @@ struct NotchTabSettingsPage: View {
             case .gadgets:
                 GadgetsSettingsContent(feature: model.gadgets, lang: lang)
             case .mirror, .myspace,
-                 .general, .setup, .appearance, .display, .sound:
+                 .general, .setup, .appearance, .tabBar, .display, .sound:
                 EmptyView()
             }
         }
@@ -43,7 +43,8 @@ struct NotchTabSettingsPage: View {
 
 /// "Show in Notch": the tab's on/off switch, over the same state the
 /// sidebar dims and the notch's press-and-hold arranging edits. Fixed on for
-/// Agents, where approval cards open.
+/// Agents, where approval cards open. The bar as a whole (layout, every
+/// tab's order) is Settings › Tab Bar.
 struct NotchTabVisibilityCard: View {
     var model: AppModel
     let tab: IslandTab

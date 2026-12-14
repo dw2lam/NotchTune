@@ -65,6 +65,7 @@ struct SettingsTint: Equatable, Sendable {
     static let ember = SettingsTint(top: Color(red: 1.0, green: 0.69, blue: 0.36), bottom: Color(red: 0.94, green: 0.40, blue: 0.15))
     static let violet = SettingsTint(top: Color(red: 0.74, green: 0.56, blue: 1.0), bottom: Color(red: 0.45, green: 0.30, blue: 0.93))
     static let indigo = SettingsTint(top: Color(red: 0.52, green: 0.60, blue: 1.0), bottom: Color(red: 0.27, green: 0.34, blue: 0.89))
+    static let amber = SettingsTint(top: Color(red: 1.0, green: 0.82, blue: 0.36), bottom: Color(red: 0.91, green: 0.58, blue: 0.10))
     static let teal = SettingsTint(top: Color(red: 0.33, green: 0.84, blue: 0.86), bottom: Color(red: 0.07, green: 0.58, blue: 0.66))
 }
 

@@ -230,8 +230,11 @@ enum SystemMetricsFormat {
     }
 
     /// "1:28" (hours:minutes) for time left on the battery.
-    static func minutes(_ value: Int) -> String {
-        String(format: "%d:%02d", value / 60, value % 60)
+    /// "1h 16m", "45m", "3h": a span of time that can't be read as a clock.
+    static func duration(_ minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest)m" }
+        return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
     }
 
     /// "866 Mbps", "1.2 Gbps".

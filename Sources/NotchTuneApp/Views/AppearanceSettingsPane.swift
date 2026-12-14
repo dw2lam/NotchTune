@@ -273,6 +273,7 @@ struct AppearanceSettingsPane: View {
 
             SettingsRowDivider()
 
+
             SettingsToggleRow(
                 lang.t("settings.appearance.topCurve.title"),
                 subtitle: lang.t("settings.appearance.topCurve.note"),

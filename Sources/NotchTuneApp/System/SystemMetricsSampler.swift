@@ -48,6 +48,11 @@ final class SystemMetricsSampler {
     }
 
     let publicIP: PublicIPLookup
+    /// The Network card's on-demand speed test (`networkQuality`).
+    let speedTest: NetworkSpeedTest
+    /// The Network card is turned over to IPv6, DNS and uptime (its
+    /// detail face, like `vitalsDetail.focus` for the tiles).
+    var networkShowsBack = false
     /// The Vitals tiles' detail faces (top processes, battery details).
     let vitalsDetail = TopProcessesMonitor()
 
@@ -62,10 +67,12 @@ final class SystemMetricsSampler {
     init(
         reader: any SystemMetricsReading = SystemMetricsReader(),
         publicIP: PublicIPLookup = PublicIPLookup(),
+        speedTest: NetworkSpeedTest = NetworkSpeedTest(),
         interval: Duration = .seconds(1)
     ) {
         self.reader = reader
         self.publicIP = publicIP
+        self.speedTest = speedTest
         self.interval = interval
     }
 

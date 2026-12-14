@@ -146,6 +146,27 @@ struct BatteryHealthTests {
     }
 
     @Test
+    func healthCarriesChargeRatedCyclesAndTheAdaptersRating() throws {
+        var registry = Self.appleSilicon
+        registry["DesignCycleCount9C"] = 1000
+        var data = registry["BatteryData"] as? [String: Any] ?? [:]
+        data["AppleRawCurrentCapacity"] = 3551
+        registry["BatteryData"] = data
+        registry["CurrentCapacity"] = 65
+        let health = try #require(BatteryHealth.parse(
+            smartBattery: registry,
+            adapter: ["Watts": 100, "Current": 5000, "AdapterVoltage": 20000]
+        ))
+        #expect(health.currentCapacity == 3551)
+        #expect(health.designCycleCount == 1000)
+        #expect(health.adapterVolts == 20)
+        #expect(health.adapterAmps == 5)
+        // Apple Silicon's CurrentCapacity is a percentage, never taken for mAh.
+        registry["BatteryData"] = nil
+        #expect(BatteryHealth.parse(smartBattery: registry)?.currentCapacity == nil)
+    }
+
+    @Test
     func intelControllersReportMaxCapacityInMilliampHours() throws {
         let health = try #require(BatteryHealth.parse(smartBattery: [
             "CycleCount": NSNumber(value: 812),

@@ -21,6 +21,13 @@ struct BatteryHealth: Sendable, Equatable {
     var condition: Condition
     /// The connected power adapter's rating, when it reports one.
     var adapterWatts: Int?
+    /// Charge left right now, in mAh (the battery's own figure).
+    var currentCapacity: Int? = nil
+    /// The cycles the battery is rated for (1000 on recent MacBooks).
+    var designCycleCount: Int? = nil
+    /// The adapter's rated voltage and current (V, A).
+    var adapterVolts: Double? = nil
+    var adapterAmps: Double? = nil
 
     /// Builds the reading from the `AppleSmartBattery` registry entry's
     /// properties, the battery's IOPowerSources description and the power
@@ -65,6 +72,14 @@ struct BatteryHealth: Sendable, Equatable {
 
         let wattsRaw = adapter[kIOPSPowerAdapterWattsKey]
         let watts = ((wattsRaw as? NSNumber)?.intValue ?? wattsRaw as? Int).flatMap { $0 > 0 ? $0 : nil }
+        func adapterNumber(_ key: String) -> Double? {
+            let raw = adapter[key]
+            return ((raw as? NSNumber)?.doubleValue ?? (raw as? Int).map(Double.init)).flatMap { $0 > 0 ? $0 / 1000 : nil }
+        }
+        // Apple Silicon's `CurrentCapacity` is a percentage; Intel's is mAh.
+        let current = (integer("AppleRawCurrentCapacity") ?? (legacyMax == nil ? nil : integer("CurrentCapacity")))
+            .flatMap { $0 > 0 ? $0 : nil }
+        let ratedCycles = integer("DesignCycleCount9C").flatMap { $0 > 0 ? $0 : nil }
 
         guard percent != nil || cycles != nil || watts != nil || condition != .normal else { return nil }
         return BatteryHealth(
@@ -73,7 +88,11 @@ struct BatteryHealth: Sendable, Equatable {
             designCapacity: design,
             cycleCount: cycles,
             condition: condition,
-            adapterWatts: watts
+            adapterWatts: watts,
+            currentCapacity: current,
+            designCycleCount: ratedCycles,
+            adapterVolts: adapterNumber("AdapterVoltage"),
+            adapterAmps: adapterNumber(kIOPSPowerAdapterCurrentKey)
         )
     }
 
@@ -85,7 +104,8 @@ struct BatteryHealth: Sendable, Equatable {
         defer { IOObjectRelease(service) }
         let keys = [
             "CycleCount", "DesignCapacity", "NominalChargeCapacity", "AppleRawMaxCapacity",
-            "MaxCapacity", "PermanentFailureStatus",
+            "MaxCapacity", "PermanentFailureStatus", "AppleRawCurrentCapacity", "CurrentCapacity",
+            "DesignCycleCount9C",
         ]
         var properties: [String: Any] = [:]
         for key in keys {
@@ -95,10 +115,13 @@ struct BatteryHealth: Sendable, Equatable {
             }
         }
         // Apple Silicon keeps the capacities in this sub-dictionary only.
-        if properties["DesignCapacity"] == nil || properties["NominalChargeCapacity"] == nil,
+        if properties["DesignCapacity"] == nil || properties["NominalChargeCapacity"] == nil
+            || properties["AppleRawCurrentCapacity"] == nil,
            let data = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString, kCFAllocatorDefault, 0)?
             .takeRetainedValue() as? [String: Any] {
-            properties["BatteryData"] = data.filter { ["DesignCapacity", "NominalChargeCapacity", "AppleRawMaxCapacity"].contains($0.key) }
+            properties["BatteryData"] = data.filter { [
+                "DesignCapacity", "NominalChargeCapacity", "AppleRawMaxCapacity", "AppleRawCurrentCapacity",
+            ].contains($0.key) }
         }
         return properties
     }

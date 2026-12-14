@@ -169,7 +169,8 @@ struct VitalsWidgetsSettingsCard: View {
     private var networkLines: some View {
         VStack(alignment: .leading, spacing: 8) {
             ChipFlowLayout(spacing: 6) {
-                ForEach(VitalsNetworkRow.allCases, id: \.self) { row in
+                // The card's front lines, then its back's.
+                ForEach(VitalsNetworkRow.allCases.filter { !$0.isOnBack } + VitalsNetworkRow.allCases.filter(\.isOnBack), id: \.self) { row in
                     lineChip(row)
                 }
             }
@@ -217,6 +218,7 @@ struct VitalsWidgetsSettingsCard: View {
         case .dns: "island.system.net.dns"
         case .publicIP: "island.system.net.publicIP"
         case .uptime: "island.system.uptime"
+        case .speedTest: "island.system.net.speedTest.title"
         }
     }
 

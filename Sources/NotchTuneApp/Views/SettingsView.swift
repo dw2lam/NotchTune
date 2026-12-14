@@ -15,6 +15,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case appearance
     case display
     case sound
+    /// The Notch Tabs section's own page, at its head: the tab bar's
+    /// layout, and every tab's order and switch.
+    case tabBar
     // One page per notch tab. Raw values match `IslandTab`'s, except
     // Vitals (`IslandTab.system`).
     case agents
@@ -32,7 +35,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// The notch tab this page configures, `nil` for an app-wide page.
     var islandTab: IslandTab? {
         switch self {
-        case .general, .setup, .appearance, .display, .sound: nil
+        case .general, .setup, .appearance, .tabBar, .display, .sound: nil
         case .agents: .agents
         case .music: .music
         case .mirror: .mirror
@@ -86,7 +89,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case (.sound, SettingsAnchor.music?):
             return (.music, nil)
         case (.appearance, SettingsAnchor.notchTabs?):
-            return (.agents, SettingsAnchor.notchTabs)
+            return (.tabBar, SettingsAnchor.notchTabs)
         default:
             return (tab, anchor ?? Self.anchor(for: name))
         }
@@ -97,6 +100,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general:    lang.t("settings.tab.general")
         case .setup:      lang.t("settings.tab.setup")
         case .appearance: lang.t("settings.tab.appearance")
+        case .tabBar:     lang.t("settings.tab.tabBar")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
         case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
@@ -111,6 +115,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general:    "gearshape"
         case .setup:      "terminal"
         case .appearance: "paintbrush.pointed"
+        case .tabBar:     "rectangle.topthird.inset.filled"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
         case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
@@ -127,6 +132,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .display:    .sky
         case .sound:      .rose
         case .appearance: .violet
+        case .tabBar:     .amber
         case .agents:     .ember
         case .music:      .rose
         case .mirror:     .sky
@@ -207,6 +213,8 @@ struct SettingsView: View {
                 SetupSettingsPane(model: model)
             case .appearance:
                 AppearanceSettingsPane(model: model)
+            case .tabBar:
+                TabBarSettingsPane(model: model)
             case .display:
                 DisplaySettingsPane(model: model)
             case .sound:

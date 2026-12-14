@@ -32,7 +32,8 @@ struct SettingsSidebarTests {
     @Test
     func theSidebarListsTheAppPagesThenANotchTabPagePerTab() {
         #expect(SettingsTab.appPages == [.general, .setup, .appearance, .display, .sound])
-        #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages)
+        // Tab Bar heads the Notch Tabs section instead.
+        #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages + [.tabBar])
         // Every notch tab has exactly one page, and back.
         for tab in IslandTab.allCases {
             #expect(SettingsTab(islandTab: tab).islandTab == tab)
@@ -97,12 +98,13 @@ struct SettingsSidebarTests {
         #expect(SettingsTab.route("sound")?.tab == .sound)
     }
 
-    /// The tabs card left Appearance: its old link opens the Agents page at
-    /// the Show in Notch card, next to the sidebar's Notch Tabs.
+    /// The tabs card left Appearance: its old link opens the Tab Bar page
+    /// at its list of tabs.
     @Test
-    func theOldTabsCardLinkOpensTheShowInNotchCard() {
-        #expect(SettingsTab.route("appearance#tabs")?.tab == .agents)
-        #expect(SettingsTab.route("personalization#tabs")?.tab == .agents)
+    func theOldTabsCardLinkOpensTheTabBarPage() {
+        #expect(SettingsTab.route("appearance#tabs")?.tab == .tabBar)
+        #expect(SettingsTab.route("personalization#tabs")?.tab == .tabBar)
+        #expect(SettingsTab.route("tabBar#tab-layout")?.anchor == SettingsAnchor.tabLayout)
         #expect(SettingsTab.route("appearance#tabs")?.anchor == SettingsAnchor.notchTabs)
         #expect(SettingsTab.route("appearance#character")?.tab == .appearance)
         #expect(SettingsTab.route("appearance#character")?.anchor == "character")
@@ -119,7 +121,8 @@ struct SettingsSidebarTests {
             #expect(SettingsTab.route(target)?.anchor == anchor)
         }
         #expect(actions.contains(.openSettings(.vitals, anchor: SettingsAnchor.fanControl)))
-        #expect(actions.contains(.openSettings(.agents, anchor: SettingsAnchor.notchTabs)))
+        #expect(actions.contains(.openSettings(.tabBar, anchor: SettingsAnchor.notchTabs)))
+        #expect(actions.contains(.openSettings(.tabBar, anchor: SettingsAnchor.tabLayout)))
     }
 
     // MARK: - Notch tab order and on/off
