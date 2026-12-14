@@ -13,6 +13,14 @@ import Testing
 struct IslandTabBarInteractionTests {
     private static let barSize = CGSize(width: OverlayPanelController.preferredNotchOpenedPanelWidth - 32, height: 30)
 
+    /// The hosted bar's laid-out tab frames, kept current.
+    @MainActor
+    final class FramesBox {
+        var frames: [IslandTab: CGRect] = [:]
+    }
+
+    private let framesBox = FramesBox()
+
     @Test
     func aClickSwitchesTabs() async throws {
         try await withHostedBar { model, window, frames in
@@ -127,20 +135,80 @@ struct IslandTabBarInteractionTests {
         }
     }
 
+    /// Centred and full width: a click lands on the tab drawn there, and a
+    /// drag in arrange mode reorders (the drag math measures from the row's
+    /// start, which isn't the bar's left edge when centred).
+    @Test(arguments: [IslandTabBarLayout.centered, .fullWidth])
+    func otherLayoutsClickAndDrag(layout: IslandTabBarLayout) async throws {
+        try await withHostedBar(layout: layout) { model, window, _ in
+            var frames = Self.liveTabFrames(framesBox)
+            let music = try #require(frames[.music])
+            let agents = try #require(frames[.agents])
+            if layout == .centered {
+                let last = try #require(frames[.system])
+                // Centred: equal margins either side of the group.
+                #expect(abs(agents.minX - (Self.barSize.width - last.maxX)) < 1.5)
+            } else {
+                // Full width: equal shares from edge to edge.
+                #expect(abs(agents.width - music.width) < 1)
+                #expect(agents.minX < 1)
+                #expect(try #require(frames[.system]).maxX > Self.barSize.width - 1)
+            }
+
+            await click(window, at: CGPoint(x: music.midX, y: music.midY))
+            #expect(model.islandActiveTab == .music)
+
+            model.beginArrangingIslandTabs()
+            await settle(seconds: 0.4)
+            frames = Self.liveTabFrames(framesBox)
+            let start = try #require(frames[.agents])
+            let target = try #require(frames[.mirror])
+            var point = CGPoint(x: start.midX, y: start.midY)
+            send(.leftMouseDown, at: point, in: window)
+            // A small nudge lifts the pill but doesn't pass Music yet: the
+            // lifted pill stays under the pointer, wherever the row starts.
+            point.x += 12
+            send(.leftMouseDragged, at: point, in: window)
+            await settle(seconds: 0.05)
+            #expect(model.islandTabOrder.first == .agents)
+            while point.x < target.midX {
+                point.x += 12
+                send(.leftMouseDragged, at: point, in: window)
+                await settle(seconds: 0.01)
+            }
+            send(.leftMouseUp, at: point, in: window)
+            await settle(seconds: 0.1)
+            #expect(model.islandTabOrder.first == .music)
+            #expect(model.islandTabOrder.firstIndex(of: .agents)! >= 3)
+            #expect(model.isArrangingIslandTabs)
+            model.endArrangingIslandTabs()
+        }
+    }
+
+    /// The tabs' frames as the bar last laid them out (its own preference),
+    /// in window coordinates (bottom-left origin, like `tabFrames`).
+    private static func liveTabFrames(_ box: FramesBox) -> [IslandTab: CGRect] {
+        box.frames.mapValues { frame in
+            CGRect(x: frame.minX, y: barSize.height - frame.maxY, width: frame.width, height: frame.height)
+        }
+    }
+
     // MARK: - Hosting
 
     private func withHostedBar(
+        layout: IslandTabBarLayout = .leading,
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
         try await OffscreenGestureLock.shared.run {
-            try await hostBar(body)
+            try await hostBar(layout: layout, body)
         }
     }
 
     private func hostBar(
+        layout: IslandTabBarLayout,
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.tabBarLayout"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {
@@ -153,13 +221,18 @@ struct IslandTabBarInteractionTests {
         let model = AppModel()
         // A fixed order (not the default) so the drags' expectations hold.
         model.islandTabOrder = [.agents, .music, .myspace, .gadgets, .mirror, .system]
+        model.islandTabBarLayout = layout
         model.notchStatus = .opened
         model.notchOpenReason = .click
         model.islandActiveTab = .agents
 
         // The panel's 10pt over the bar, where the badges overhang.
         let windowSize = CGSize(width: Self.barSize.width, height: Self.barSize.height + 10)
+        let box = framesBox
         let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: false)
+            .onPreferenceChange(IslandTabFramesKey.self) { frames in
+                MainActor.assumeIsolated { box.frames = frames }
+            }
             .frame(width: Self.barSize.width, height: Self.barSize.height)
             .padding(.top, 10))
         host.frame = CGRect(origin: .zero, size: windowSize)

@@ -408,6 +408,11 @@
 "settings.notchTab.showInNotch.note" = "Turn it off to take this tab out of the notch. Its settings stay here.";
 "settings.notchTab.show" = "Show in Notch";
 "settings.notchTab.hide" = "Hide from Notch";
+"settings.notchTab.layout" = "Tab Layout";
+"settings.notchTab.layout.note" = "How the tabs sit across the top of the notch.";
+"settings.notchTab.layout.leading" = "Leading";
+"settings.notchTab.layout.centered" = "Centered";
+"settings.notchTab.layout.fullWidth" = "Full Width";
 "settings.notchTab.order.footer" = "Drag a tab in the sidebar to move it in the notch, or press and hold a tab in the notch.";
 "settings.notchTab.agents.hero" = "Your coding agents' sessions, approvals and questions, and how the list shows them.";
 "settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";

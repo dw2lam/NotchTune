@@ -30,6 +30,7 @@ final class AppModel {
     /// through `IslandTab.hidden(legacyStored:)` until this one is saved.
     private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs.v2"
     private static let legacyIslandHiddenTabsDefaultsKey = "island.hiddenTabs"
+    private static let islandTabBarLayoutDefaultsKey = "island.tabBarLayout"
     private static let islandRightSlotDefaultsKey = "appearance.island.v6.rightSlot"
     private static let islandCenterLabelDefaultsKey = "appearance.island.v6.centerLabel"
     private static let showCodexUsageDefaultsKey = "app.showCodexUsage"
@@ -405,6 +406,14 @@ final class AppModel {
                 IslandTab.allCases.filter(islandHiddenTabs.contains).map(\.rawValue),
                 forKey: Self.islandHiddenTabsDefaultsKey
             )
+        }
+    }
+    /// How the open notch's tab bar lays its tabs out: from the left,
+    /// centred, or stretched across the bar.
+    var islandTabBarLayout: IslandTabBarLayout = .leading {
+        didSet {
+            guard hasFinishedInit, islandTabBarLayout != oldValue else { return }
+            UserDefaults.standard.set(islandTabBarLayout.rawValue, forKey: Self.islandTabBarLayoutDefaultsKey)
         }
     }
     /// The tabs the notch shows, left to right.
@@ -1251,6 +1260,9 @@ final class AppModel {
                 legacyStored: UserDefaults.standard.stringArray(forKey: Self.legacyIslandHiddenTabsDefaultsKey) ?? []
             )
         }
+        islandTabBarLayout = IslandTabBarLayout(
+            rawValue: UserDefaults.standard.string(forKey: Self.islandTabBarLayoutDefaultsKey) ?? ""
+        ) ?? .leading
         // The notch first opens on the first tab in the user's order.
         islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(

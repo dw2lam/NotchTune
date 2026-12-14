@@ -67,13 +67,22 @@ struct IslandTabBar: View {
 
         let tabs = arranging ? arrangement.bar : arrangement.shown
         let crowded = arrangement.bar.count >= Self.crowdedCount
+        let layout = model.islandTabBarLayout
 
-        HStack(spacing: Self.spacing) {
+        let container = layout == .centered
+            ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: arranging))
+            : AnyLayout(HStackLayout(spacing: Self.spacing))
+
+        container {
             ForEach(tabs) { tab in
-                tabItem(tab, arrangement: arrangement, arranging: arranging, crowded: crowded)
+                tabItem(tab, arrangement: arrangement, arranging: arranging, crowded: crowded, layout: layout)
             }
 
-            Spacer(minLength: 0)
+            // Leading: the spare room sits after the tabs. Full width: the
+            // pills soak it up themselves. Centred: the layout splits it.
+            if layout == .leading {
+                Spacer(minLength: 0)
+            }
 
             if arranging {
                 doneButton(crowded: crowded)
@@ -106,13 +115,27 @@ struct IslandTabBar: View {
     // MARK: - Tab
 
     @ViewBuilder
-    private func tabItem(_ tab: IslandTab, arrangement: IslandTabArrangement, arranging: Bool, crowded: Bool) -> some View {
+    private func tabItem(
+        _ tab: IslandTab,
+        arrangement: IslandTabArrangement,
+        arranging: Bool,
+        crowded: Bool,
+        layout: IslandTabBarLayout
+    ) -> some View {
         let isOff = arrangement.isOff(tab)
         let isSelected = model.islandActiveTab == tab && !isOff
         let isDragged = drag?.tab == tab
         let seed = IslandTab.allCases.firstIndex(of: tab) ?? 0
 
-        pill(tab, isSelected: isSelected, isOff: isOff, arranging: arranging, isDragged: isDragged, crowded: crowded)
+        pill(
+            tab,
+            isSelected: isSelected,
+            isOff: isOff,
+            arranging: arranging,
+            isDragged: isDragged,
+            crowded: crowded,
+            fills: layout == .fullWidth
+        )
             .background {
                 GeometryReader { geometry in
                     Color.clear.preference(
@@ -180,7 +203,8 @@ struct IslandTabBar: View {
         isOff: Bool,
         arranging: Bool,
         isDragged: Bool,
-        crowded: Bool = false
+        crowded: Bool = false,
+        fills: Bool = false
     ) -> some View {
         indicator(
             HStack(spacing: Self.iconGap(crowded: crowded)) {
@@ -195,7 +219,9 @@ struct IslandTabBar: View {
             .opacity(isOff ? 0.45 : 1)
             .padding(.horizontal, Self.pillPadding(crowded: crowded))
             .padding(.vertical, 4)
-            .frame(minHeight: IslandPanelView.tabHitTargetHeight)
+            // Full width: each pill stretches to an equal share of the bar,
+            // label centred, so the selection pill and outlines span it too.
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: IslandPanelView.tabHitTargetHeight)
             .background {
                 // Arrange mode outlines every pill so each reads as a thing
                 // to pick up (with Reduce Motion, the outline is the whole
@@ -398,7 +424,7 @@ struct IslandTabBar: View {
         let shown = model.islandTabArrangement.shown
         guard let from = shown.firstIndex(of: tab), let width = frames[tab]?.width else { return }
         let others = shown.filter { $0 != tab }.map { frames[$0]?.width ?? 0 }
-        let left = clampedLeft(drag, width: width, shown: shown)
+        let left = rowLeft(drag, width: width, shown: shown)
         let to = IslandTabArrangement.dropIndex(
             centerX: left + width / 2,
             width: width,
@@ -420,20 +446,86 @@ struct IslandTabBar: View {
         guard let index = shown.firstIndex(of: tab) else { return 0 }
         let widths = shown.map { frames[$0]?.width ?? 0 }
         let slot = IslandTabArrangement.slotMinX(index: index, widths: widths, spacing: Self.spacing)
-        return clampedLeft(drag, width: width, shown: shown) - slot
+        return rowLeft(drag, width: width, shown: shown) - slot
     }
 
-    private func clampedLeft(_ drag: Drag, width: CGFloat, shown: [IslandTab]) -> CGFloat {
+    /// The lifted pill's left edge measured from the start of the shown
+    /// tabs' row (not the bar: centred, the row starts further in), kept
+    /// within that row.
+    private func rowLeft(_ drag: Drag, width: CGFloat, shown: [IslandTab]) -> CGFloat {
         let widths = shown.map { frames[$0]?.width ?? 0 }
         let rowWidth = IslandTabArrangement.slotMinX(index: widths.count, widths: widths, spacing: Self.spacing)
             - Self.spacing
-        return min(max(drag.pointerX - drag.grab, 0), max(0, rowWidth - width))
+        let origin = shown.compactMap { frames[$0]?.minX }.min() ?? 0
+        return min(max(drag.pointerX - drag.grab - origin, 0), max(0, rowWidth - width))
     }
 }
 
 // MARK: - Pieces
 
-private struct IslandTabFramesKey: PreferenceKey {
+/// The centred tab bar: the tabs as one group in the middle of the bar, and
+/// in arrange mode Done (the last subview) at the trailing edge. The group
+/// stays on the bar's centre when Done appears, so a long press doesn't
+/// slide the tab under the pointer; it only shifts left when it would run
+/// into Done.
+struct IslandCenteredTabRowLayout: Layout {
+    var spacing: CGFloat
+    /// The last subview is Done, pinned to the trailing edge.
+    var hasTrailingItem: Bool
+
+    /// Where the tab group starts, from the bar's left edge: centred, moved
+    /// left only as far as it takes to clear a trailing item (Done), never
+    /// past the left edge.
+    static func rowMinX(rowWidth: CGFloat, barWidth: CGFloat, trailingWidth: CGFloat?, spacing: CGFloat) -> CGFloat {
+        let limit = barWidth - (trailingWidth.map { $0 + spacing } ?? 0)
+        return max(0, min((barWidth - rowWidth) / 2, limit - rowWidth))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let natural = sizes.map(\.width).reduce(0, +) + spacing * CGFloat(max(sizes.count - 1, 0))
+        return CGSize(
+            width: proposal.width ?? natural,
+            height: sizes.map(\.height).max() ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let tabCount = hasTrailingItem ? max(subviews.count - 1, 0) : subviews.count
+        let tabSizes = sizes.prefix(tabCount)
+        let rowWidth = tabSizes.map(\.width).reduce(0, +) + spacing * CGFloat(max(tabCount - 1, 0))
+
+        var trailingWidth: CGFloat?
+        if hasTrailingItem, let done = sizes.last, let doneView = subviews.last {
+            doneView.place(
+                at: CGPoint(x: bounds.maxX - done.width, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(done)
+            )
+            trailingWidth = done.width
+        }
+
+        var x = bounds.minX + Self.rowMinX(
+            rowWidth: rowWidth,
+            barWidth: bounds.width,
+            trailingWidth: trailingWidth,
+            spacing: spacing
+        )
+        for index in 0..<tabCount {
+            subviews[index].place(
+                at: CGPoint(x: x, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(sizes[index])
+            )
+            x += sizes[index].width + spacing
+        }
+    }
+}
+
+/// Each pill's frame in the bar (internal so tests can read the laid-out
+/// tabs).
+struct IslandTabFramesKey: PreferenceKey {
     static let defaultValue: [IslandTab: CGRect] = [:]
     static func reduce(value: inout [IslandTab: CGRect], nextValue: () -> [IslandTab: CGRect]) {
         value.merge(nextValue()) { $1 }

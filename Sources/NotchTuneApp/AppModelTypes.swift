@@ -99,6 +99,19 @@ struct MusicSkipFeedback: Equatable, Sendable {
     nonisolated static let duration: TimeInterval = 1.1
 }
 
+/// How the open notch's tab bar sits across its width (Settings → a notch
+/// tab's page, under Show in Notch).
+enum IslandTabBarLayout: String, CaseIterable, Identifiable, Sendable {
+    /// Tabs packed from the left edge (the original look).
+    case leading
+    /// The tab group centred in the bar.
+    case centered
+    /// Every tab takes an equal share of the bar's width.
+    case fullWidth
+
+    var id: String { rawValue }
+}
+
 /// How long the cursor has to rest on the closed notch before it opens.
 enum HoverOpenMode: String, CaseIterable, Identifiable, Sendable {
     case off
