@@ -981,37 +981,62 @@ struct SystemPanelView: View {
         }
     }
 
+    /// Download and upload on one scale, never below 1 KB/s so an idle
+    /// link stays a flat line instead of magnifying noise. Fills whatever
+    /// height it's given.
     private var trafficGraph: some View {
-        // One scale for both lines, never below 1 KB/s so an idle link
-        // stays a flat line instead of magnifying noise.
         let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
         return ZStack {
             Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
             Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
         }
-        .frame(height: Self.graphHeight)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(.white.opacity(0.025))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .accessibilityHidden(true)
     }
 
+    /// With graphs on: details stacked on the left half, the traffic graph
+    /// filling the right half at their height. Without: the details two to
+    /// a row across the card.
+    @ViewBuilder
     private func networkFront(_ network: NetworkDetails) -> some View {
         let cells = networkFrontCells
-        return VStack(alignment: .leading, spacing: 8) {
-            if showsGraphs {
+        if showsGraphs {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(cells, id: \.self) { cell in
+                        networkCell(cell, network)
+                    }
+                    if layout.showsNetworkRow(.speedTest) {
+                        speedTestLine(wide: false)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 trafficGraph
             }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
-                    GridRow {
-                        networkCell(cells[start], network)
-                        if start + 1 < cells.count {
-                            networkCell(cells[start + 1], network)
-                        } else {
-                            Color.clear.frame(height: 1)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                    ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
+                        GridRow {
+                            networkCell(cells[start], network)
+                            if start + 1 < cells.count {
+                                networkCell(cells[start + 1], network)
+                            } else {
+                                Color.clear.frame(height: 1)
+                            }
                         }
                     }
                 }
-            }
-            if layout.showsNetworkRow(.speedTest) {
-                speedTestLine
+                if layout.showsNetworkRow(.speedTest) {
+                    speedTestLine(wide: true)
+                }
             }
         }
     }
@@ -1196,7 +1221,9 @@ struct SystemPanelView: View {
 
     /// "SPEED  [Run test]  Apple's networkQuality · about 20 s", then a
     /// progress bar with Cancel, then "↓ 160 Mbps  ↑ 51.8 Mbps  213 RPM".
-    private var speedTestLine: some View {
+    /// `wide`: the line has the card's full width, room for the
+    /// responsiveness and the time it ran (otherwise they're in the help).
+    private func speedTestLine(wide: Bool) -> some View {
         let speedTest = sampler.speedTest
         return HStack(alignment: .center, spacing: 8) {
             label(lang.t("island.system.net.speed"))
@@ -1206,7 +1233,9 @@ struct SystemPanelView: View {
                 pillButton(lang.t("island.system.net.speedTest.run"), help: lang.t("island.system.net.speedTest.runHelp")) {
                     speedTest.start()
                 }
-                speedNote(lang.t("island.system.net.speedTest.idleNote"))
+                if wide {
+                    speedNote(lang.t("island.system.net.speedTest.idleNote"))
+                }
                 Spacer(minLength: 0)
             case .running(let startedAt):
                 speedTestProgress(startedAt)
@@ -1214,9 +1243,11 @@ struct SystemPanelView: View {
                     speedTest.cancel()
                 }
             case .finished(let result):
-                speedTestFigures(result)
+                speedTestFigures(result, showsResponsiveness: wide)
                 Spacer(minLength: 4)
-                speedNote(result.finishedAt.formatted(date: .omitted, time: .shortened))
+                if wide {
+                    speedNote(result.finishedAt.formatted(date: .omitted, time: .shortened))
+                }
                 pillButton(lang.t("island.system.net.speedTest.again"), help: lang.t("island.system.net.speedTest.runHelp")) {
                     speedTest.start()
                 }
@@ -1275,11 +1306,11 @@ struct SystemPanelView: View {
         .accessibilityLabel(lang.t("island.system.net.speedTest.runningAccessibility"))
     }
 
-    private func speedTestFigures(_ result: SpeedTestResult) -> some View {
+    private func speedTestFigures(_ result: SpeedTestResult, showsResponsiveness: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             speedFigure("arrow.down", SpeedTestFormat.bitrate(result.downloadBitsPerSecond), tint: Self.downloadTint)
             speedFigure("arrow.up", SpeedTestFormat.bitrate(result.uploadBitsPerSecond), tint: Self.uploadTint)
-            if let rpm = SpeedTestFormat.responsiveness(result.responsivenessRPM) {
+            if showsResponsiveness, let rpm = SpeedTestFormat.responsiveness(result.responsivenessRPM) {
                 Text(rpm)
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.6))
@@ -1318,7 +1349,7 @@ struct SystemPanelView: View {
     }
 
     private func speedTestHelp(_ result: SpeedTestResult) -> String {
-        var lines = [lang.t("island.system.net.speedTest.rpmHelp")]
+        var lines = [speedTestSummary(result), lang.t("island.system.net.speedTest.rpmHelp")]
         if let latency = SpeedTestFormat.latency(result.baseRTTMilliseconds) {
             lines.append(lang.t("island.system.net.speedTest.idleLatency", latency))
         }

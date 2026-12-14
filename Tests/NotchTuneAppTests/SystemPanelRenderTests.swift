@@ -303,7 +303,8 @@ struct SystemPanelRenderTests {
         wifi.networkShowsBack = false
         let compactFront = try renderNetwork(wifi, name: "network-compact", layout: compact)
         #expect(abs(compactBack - compactFront) < 0.5)
-        #expect(compactFront < idle - 20)
+        // The graph sits beside the details, so compact saves no height.
+        #expect(compactFront <= idle + 0.5)
     }
 
     @Test
