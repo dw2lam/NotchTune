@@ -73,6 +73,7 @@
 
 /* Settings - Personalization (v6) */
 "settings.tab.appearance" = "Appearance";
+"settings.tab.tabBar" = "Tab Bar";
 "settings.appearance.preview" = "Preview";
 "settings.appearance.preview.external" = "External";
 "settings.appearance.preview.macbook" = "MacBook";
@@ -394,6 +395,7 @@
 "settings.hero.setup" = "Connect your coding agents and keep their hooks healthy.";
 "settings.hero.display" = "Choose which screen the island lives on.";
 "settings.hero.sound" = "Alerts for agents that need you, and nudges for ones you forgot.";
+"settings.hero.tabBar" = "The row of tabs across the top of the opened notch: how it sits, which tabs it shows and in what order.";
 "settings.hero.appearance" = "Make the notch yours. Every change shows up live in the preview.";
 
 /* Settings — sidebar and notch tab pages */
@@ -408,7 +410,10 @@
 "settings.notchTab.showInNotch.note" = "Turn it off to take this tab out of the notch. Its settings stay here.";
 "settings.notchTab.show" = "Show in Notch";
 "settings.notchTab.hide" = "Hide from Notch";
-"settings.notchTab.layout" = "Tab Layout";
+"settings.notchTab.layout" = "Arrangement";
+"settings.tabBar.layout.title" = "Layout";
+"settings.tabBar.tabs.title" = "Tabs";
+"settings.tabBar.tabs.note" = "Left to right in the notch, top to bottom here.";
 "settings.notchTab.layout.note" = "How the tabs sit across the top of the notch.";
 "settings.notchTab.layout.leading" = "Leading";
 "settings.notchTab.layout.centered" = "Centered";

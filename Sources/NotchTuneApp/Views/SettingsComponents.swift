@@ -63,9 +63,11 @@ enum SettingsAnchor {
     /// The music player card, on the Music page (once at the bottom of
     /// Sound: `"sound#music"` still lands there).
     static let music = "music"
-    /// The Show in Notch card that tops every notch tab's page (once
-    /// Personalization's tabs card: `"appearance#tabs"` lands on Agents').
+    /// The Tab Bar page's list of tabs (once Personalization's tabs card:
+    /// `"appearance#tabs"` lands there too).
     static let notchTabs = "tabs"
+    /// The Tab Bar page's layout tiles.
+    static let tabLayout = "tab-layout"
     /// The Fan control section of the Vitals page (the old Fans tab).
     static let fanControl = "fans"
     /// General's What's New card.
