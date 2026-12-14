@@ -202,7 +202,7 @@ private struct SettingsSidebarRow: View {
 
 /// Reorders as the drag passes over each row, so the sidebar (and the
 /// notch) show the result before the drop.
-private struct SidebarTabDropDelegate: DropDelegate {
+struct SidebarTabDropDelegate: DropDelegate {
     let target: IslandTab
     let model: AppModel
     @Binding var dragged: IslandTab?

@@ -395,7 +395,7 @@
 "settings.hero.setup" = "Connect your coding agents and keep their hooks healthy.";
 "settings.hero.display" = "Choose which screen the island lives on.";
 "settings.hero.sound" = "Alerts for agents that need you, and nudges for ones you forgot.";
-"settings.hero.tabBar" = "The row of tabs across the top of the opened notch: how it sits, which tabs it shows and in what order.";
+"settings.hero.tabBar" = "The row of tabs across the top of the opened notch: how it sits and what order the tabs go in.";
 "settings.hero.appearance" = "Make the notch yours. Every change shows up live in the preview.";
 
 /* Settings — sidebar and notch tab pages */
@@ -412,14 +412,15 @@
 "settings.notchTab.hide" = "Hide from Notch";
 "settings.notchTab.layout" = "Arrangement";
 "settings.tabBar.layout.title" = "Layout";
-"settings.tabBar.tabs.title" = "Tabs";
-"settings.tabBar.openPage" = "Open %@ settings";
-"settings.tabBar.tabs.note" = "Left to right in the notch, top to bottom here.";
+"settings.tabBar.order.title" = "Order";
+"settings.tabBar.order.note" = "Your tab bar as it shows in the notch. Drag a tab to move it.";
+"settings.tabBar.order.footer" = "To turn a tab on or off, or change what it shows, pick it under Tab Bar in the sidebar.";
+"settings.tabBar.chipHelp" = "Drag to move %@";
 "settings.notchTab.layout.note" = "How the tabs sit across the top of the notch.";
 "settings.notchTab.layout.leading" = "Leading";
 "settings.notchTab.layout.centered" = "Centered";
 "settings.notchTab.layout.fullWidth" = "Full Width";
-"settings.notchTab.order.footer" = "Drag a tab in the sidebar to move it in the notch, or press and hold a tab in the notch.";
+"settings.notchTab.order.footer" = "To move this tab, drag it in Tab Bar or in the sidebar, or press and hold it in the notch.";
 "settings.notchTab.agents.hero" = "Your coding agents' sessions, approvals and questions, and how the list shows them.";
 "settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";
 "settings.notchTab.mirror.hero" = "A quick look at yourself before a call. The camera turns on only when you open the tab.";

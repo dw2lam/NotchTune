@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Settings › Notch Tabs › Tab Bar, the section's head page: everything
-/// about the notch's row of tabs as a whole. How the row sits (leading, centred, full width), then every tab
-/// in the notch's order with its switch, arrows to move it, and a link
-/// down to its own page. The same
-/// state the sidebar's Notch Tabs rows and the notch's press-and-hold
-/// arranging edit, so all three agree.
+/// Settings › Tab Bar, the parent of the notch tabs in the sidebar: the
+/// bar as a whole. Its layout (tiles), and a live copy of the bar in the
+/// user's order and layout, where dragging a tab reorders it. Turning a
+/// tab on or off, and everything else about a tab, is on that tab's own
+/// page (the sidebar rows under Tab Bar), so each control has one home.
 struct TabBarSettingsPane: View {
     var model: AppModel
+
+    @State private var dragged: IslandTab?
 
     private var lang: LanguageManager { model.lang }
 
@@ -19,7 +20,7 @@ struct TabBarSettingsPane: View {
         ) {
             layoutCard
                 .id(SettingsAnchor.tabLayout)
-            tabsCard
+            orderCard
                 .id(SettingsAnchor.notchTabs)
         }
     }
@@ -48,15 +49,15 @@ struct TabBarSettingsPane: View {
         }
     }
 
-    // MARK: Tabs
+    // MARK: Order
 
-    private var tabsCard: some View {
-        let order = model.islandTabOrder
-        let customized = SettingsSidebar.isArrangementCustomized(order: order, hidden: model.islandHiddenTabs)
+    /// The bar itself, as it will look: drag a tab to move it.
+    private var orderCard: some View {
+        let customized = SettingsSidebar.isArrangementCustomized(order: model.islandTabOrder, hidden: model.islandHiddenTabs)
         return SettingsCard(
-            title: lang.t("settings.tabBar.tabs.title"),
-            subtitle: lang.t("settings.tabBar.tabs.note"),
-            footer: lang.t("settings.notchTab.order.footer")
+            title: lang.t("settings.tabBar.order.title"),
+            subtitle: lang.t("settings.tabBar.order.note"),
+            footer: lang.t("settings.tabBar.order.footer")
         ) {
             if customized {
                 Button(lang.t("settings.sidebar.resetOrder")) {
@@ -71,87 +72,78 @@ struct TabBarSettingsPane: View {
                 .help(lang.t("settings.sidebar.resetOrder.help"))
             }
         } content: {
-            ForEach(Array(order.enumerated()), id: \.element) { index, tab in
-                if index > 0 { SettingsRowDivider() }
-                tabRow(tab, index: index, count: order.count)
+            ViewThatFits(in: .horizontal) {
+                bar(showsTitles: true)
+                bar(showsTitles: false)
             }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(SettingsTileBackground.islandInk)
+            )
         }
     }
 
-    private func tabRow(_ tab: IslandTab, index: Int, count: Int) -> some View {
-        let page = SettingsTab(islandTab: tab)
+    private func bar(showsTitles: Bool) -> some View {
+        let layout = model.islandTabBarLayout
+        return HStack(spacing: 6) {
+            if layout == .centered { Spacer(minLength: 0) }
+            ForEach(model.islandTabOrder, id: \.self) { tab in
+                chip(tab, showsTitles: showsTitles, stretches: layout == .fullWidth)
+            }
+            if layout != .fullWidth { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func chip(_ tab: IslandTab, showsTitles: Bool, stretches: Bool) -> some View {
         let isOn = model.isTabVisible(tab)
-        return SettingsRow {
-            Button { open(page) } label: {
-            HStack(spacing: 10) {
-                SettingsGlyphTile(systemName: page.icon, size: 24, tint: page.tint)
-                    .saturation(isOn ? 1 : 0)
-                    .opacity(isOn ? 1 : 0.5)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(page.label(lang))
-                        .font(SettingsMetrics.rowTitleFont)
-                        .foregroundStyle(SettingsTheme.paper.opacity(isOn ? 0.92 : 0.5))
-                    if !tab.canBeTurnedOff {
-                        Text(lang.t("settings.appearance.tabs.alwaysOn"))
-                            .font(SettingsMetrics.rowSubtitleFont)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 8)
+        let isFirst = tab == model.islandTabOrder.first
+        let isLast = tab == model.islandTabOrder.last
+        let shape = Capsule()
+        return HStack(spacing: 6) {
+            Image(systemName: tab.systemImage)
+                .font(.system(size: 11, weight: .semibold))
+            if showsTitles {
+                Text(tab.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(lang.t("settings.tabBar.openPage", page.label(lang)))
-        } accessory: {
-            HStack(spacing: 6) {
-                arrow("chevron.up", help: lang.t("settings.sidebar.moveUp"), enabled: index > 0) {
-                    move(tab, by: -1)
-                }
-                arrow("chevron.down", help: lang.t("settings.sidebar.moveDown"), enabled: index < count - 1) {
-                    move(tab, by: 1)
-                }
-                Toggle(page.label(lang), isOn: NotchTabSettings.showInNotch(tab, model: model))
-                    .labelsHidden()
-                    .toggleStyle(SettingsSwitchToggleStyle())
-                    .disabled(!tab.canBeTurnedOff)
-                    .padding(.leading, 8)
-                Button { open(page) } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(SettingsTheme.paper.opacity(0.4))
-                        .frame(width: 20, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(lang.t("settings.tabBar.openPage", page.label(lang)))
-                .accessibilityLabel(lang.t("settings.tabBar.openPage", page.label(lang)))
+            if !isOn {
+                Text(lang.t("settings.sidebar.off"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
             }
         }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func arrow(_ symbol: String, help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .frame(width: 24, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(SettingsTheme.paper.opacity(enabled ? 0.08 : 0.03))
-                )
-                .foregroundStyle(SettingsTheme.paper.opacity(enabled ? 0.8 : 0.25))
-                .contentShape(Rectangle())
+        .foregroundStyle(.white.opacity(isOn ? 0.9 : 0.4))
+        .padding(.horizontal, 11)
+        .frame(height: 28)
+        .frame(maxWidth: stretches ? .infinity : nil)
+        .background(shape.fill(.white.opacity(isOn ? (dragged == tab ? 0.2 : 0.1) : 0.02)))
+        .overlay(
+            shape.strokeBorder(
+                .white.opacity(isOn ? 0 : 0.22),
+                style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+            )
+        )
+        .contentShape(shape)
+        .onDrag {
+            dragged = tab
+            return NSItemProvider(object: tab.rawValue as NSString)
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .help(help)
-        .accessibilityLabel(help)
-    }
-
-    /// Down to the tab's own page (the sidebar follows).
-    private func open(_ page: SettingsTab) {
-        NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: page.rawValue)
+        .onDrop(of: [.text], delegate: SidebarTabDropDelegate(target: tab, model: model, dragged: $dragged))
+        .help(lang.t("settings.tabBar.chipHelp", tab.title))
+        .contextMenu {
+            Button(lang.t("settings.appearance.tabs.moveLeft")) { move(tab, by: -1) }
+                .disabled(isFirst)
+            Button(lang.t("settings.appearance.tabs.moveRight")) { move(tab, by: 1) }
+                .disabled(isLast)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: lang.t("settings.appearance.tabs.moveLeft")) { move(tab, by: -1) }
+        .accessibilityAction(named: lang.t("settings.appearance.tabs.moveRight")) { move(tab, by: 1) }
     }
 
     private func move(_ tab: IslandTab, by offset: Int) {
