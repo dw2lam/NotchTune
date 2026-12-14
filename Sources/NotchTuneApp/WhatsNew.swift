@@ -65,6 +65,29 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.5.0", pages: [
+            WhatsNewPage(
+                id: "battery",
+                visual: .symbol("battery.100percent.bolt", .completed),
+                title: "Battery, in full detail",
+                body: "Click the Battery tile for health, cycles, charge, current and voltage, and exactly how long until it's full.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "speed-test",
+                visual: .symbol("speedometer", .running),
+                title: "A speed test in the notch",
+                body: "Traffic now lives in the Network tile, with a built-in speed test that runs only when you ask.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "tab-layout",
+                visual: .tabs,
+                title: "Arrange your tab bar",
+                body: "Keep your tabs on the left, center them, or stretch them across the notch. Drag them into any order.",
+                button: .init(title: "Open Tab Bar", action: .openSettings(.tabBar, anchor: SettingsAnchor.tabLayout))
+            ),
+        ]),
         WhatsNewEntry(version: "2.4.0", pages: [
             WhatsNewPage(
                 id: "vitals",
@@ -92,7 +115,7 @@ enum WhatsNew {
                 visual: .tabs,
                 title: "Your tabs, your order",
                 body: "Turn notch tabs on or off and put them in any order. Press and hold a tab to rearrange or hide tabs.",
-                button: .init(title: "Choose Tabs", action: .openSettings(.agents, anchor: SettingsAnchor.notchTabs))
+                button: .init(title: "Choose Tabs", action: .openSettings(.tabBar, anchor: SettingsAnchor.notchTabs))
             ),
             WhatsNewPage(
                 id: "fans",

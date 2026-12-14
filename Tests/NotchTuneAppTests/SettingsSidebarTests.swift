@@ -121,7 +121,8 @@ struct SettingsSidebarTests {
             #expect(SettingsTab.route(target)?.anchor == anchor)
         }
         #expect(actions.contains(.openSettings(.vitals, anchor: SettingsAnchor.fanControl)))
-        #expect(actions.contains(.openSettings(.agents, anchor: SettingsAnchor.notchTabs)))
+        #expect(actions.contains(.openSettings(.tabBar, anchor: SettingsAnchor.notchTabs)))
+        #expect(actions.contains(.openSettings(.tabBar, anchor: SettingsAnchor.tabLayout)))
     }
 
     // MARK: - Notch tab order and on/off
