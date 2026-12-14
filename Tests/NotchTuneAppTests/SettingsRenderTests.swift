@@ -33,7 +33,7 @@ struct SettingsRenderTests {
             ("", SettingsView.idealSize,
              ["general", "sound", "agents", "music", "vitals", "vitals#fans", "myspace", "gadgets", "appearance"]),
             ("min-", SettingsView.minimumSize, ["agents", "vitals", "appearance", "display"]),
-            ("tall-", CGSize(width: SettingsView.idealSize.width, height: 2600), ["agents", "vitals", "gadgets"]),
+            ("tall-", CGSize(width: SettingsView.idealSize.width, height: 2600), ["agents", "vitals", "gadgets", "appearance"]),
         ]
         for pass in passes {
             try await render(model: model, size: pass.size, prefix: pass.name, targets: pass.targets)

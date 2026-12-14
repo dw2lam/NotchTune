@@ -43,8 +43,8 @@ struct NotchTabSettingsPage: View {
 
 /// "Show in Notch": the tab's on/off switch, over the same state the
 /// sidebar dims and the notch's press-and-hold arranging edits. Fixed on for
-/// Agents, where approval cards open. Under it, Tab Layout: how the whole
-/// tab bar sits (leading, centred or full width).
+/// Agents, where approval cards open. (How the whole tab bar sits, Tab
+/// Layout, is app-wide: Appearance › Notch.)
 struct NotchTabVisibilityCard: View {
     var model: AppModel
     let tab: IslandTab
@@ -61,22 +61,6 @@ struct NotchTabVisibilityCard: View {
                 isOn: NotchTabSettings.showInNotch(tab, model: model)
             )
             .disabled(!tab.canBeTurnedOff)
-
-            SettingsRowDivider()
-
-            // How the whole bar sits, shared by every tab's page.
-            SettingsPickerRow(
-                lang.t("settings.notchTab.layout"),
-                subtitle: lang.t("settings.notchTab.layout.note"),
-                selection: Binding(
-                    get: { model.islandTabBarLayout },
-                    set: { model.islandTabBarLayout = $0 }
-                ),
-                style: .segmented,
-                segments: IslandTabBarLayout.allCases.map {
-                    SettingsSegment($0, lang.t("settings.notchTab.layout.\($0.rawValue)"))
-                }
-            )
         }
     }
 }

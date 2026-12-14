@@ -273,6 +273,24 @@ struct AppearanceSettingsPane: View {
 
             SettingsRowDivider()
 
+            // How the whole tab bar sits: one setting for every tab, so it
+            // lives here rather than on each tab's page.
+            SettingsPickerRow(
+                lang.t("settings.notchTab.layout"),
+                subtitle: lang.t("settings.notchTab.layout.note"),
+                selection: Binding(
+                    get: { model.islandTabBarLayout },
+                    set: { model.islandTabBarLayout = $0 }
+                ),
+                style: .segmented,
+                segments: IslandTabBarLayout.allCases.map {
+                    SettingsSegment($0, lang.t("settings.notchTab.layout.\($0.rawValue)"))
+                }
+            )
+            .id("tabLayout")
+
+            SettingsRowDivider()
+
             SettingsToggleRow(
                 lang.t("settings.appearance.topCurve.title"),
                 subtitle: lang.t("settings.appearance.topCurve.note"),
