@@ -65,7 +65,7 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(version: "2.5.0", pages: [
+        WhatsNewEntry(version: "2.4.1", pages: [
             WhatsNewPage(
                 id: "battery",
                 visual: .symbol("battery.100percent.bolt", .completed),
