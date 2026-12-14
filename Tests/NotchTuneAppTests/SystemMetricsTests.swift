@@ -144,7 +144,9 @@ struct SystemMetricsFormatTests {
         #expect(SystemMetricsFormat.rpm(2140.4).filter(\.isNumber) == "2140")
         #expect(SystemMetricsFormat.percent(0.374) == "37%")
         #expect(SystemMetricsFormat.percent(1.4) == "100%")
-        #expect(SystemMetricsFormat.minutes(88) == "1:28")
+        #expect(SystemMetricsFormat.duration(88) == "1h 28m")
+        #expect(SystemMetricsFormat.duration(45) == "45m")
+        #expect(SystemMetricsFormat.duration(180) == "3h")
         #expect(SystemMetricsFormat.linkRate(866) == "866 Mbps")
         #expect(SystemMetricsFormat.linkRate(1_200) == "1.2 Gbps")
     }

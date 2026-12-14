@@ -534,8 +534,8 @@
 "island.system.battery.charging" = "Charging";
 "island.system.battery.pluggedIn" = "Plugged in";
 "island.system.battery.onBattery" = "On battery";
-"island.system.battery.toFull" = "%@ to full";
-"island.system.battery.left" = "%@ left";
+"island.system.battery.fullIn" = "Full in";
+"island.system.battery.timeLeft" = "left";
 "island.system.uptime" = "Uptime";
 "island.system.uptime.since" = "Since %@";
 "island.system.temperature" = "CPU";
@@ -612,8 +612,8 @@
 "island.system.battery.adapterRatedHelp" = "The charger's rated output";
 "island.system.battery.detail.charge" = "Charge";
 "island.system.battery.detail.temperature" = "Temp";
-"island.system.battery.detail.toFull" = "To full";
-"island.system.battery.detail.left" = "Left";
+"island.system.battery.detail.toFull" = "Full in";
+"island.system.battery.detail.left" = "Time left";
 "island.system.battery.detail.notCharging" = "Paused";
 "island.system.battery.detail.source" = "Source";
 "island.system.battery.detail.source.adapter" = "Adapter";

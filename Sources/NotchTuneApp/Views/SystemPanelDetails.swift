@@ -218,7 +218,7 @@ struct SystemBatteryDetails: View {
         let heatTint: Color = (celsius ?? 0) >= 40 ? warn : ((celsius ?? 0) >= 35 ? .yellow.opacity(0.85) : good)
 
         let timeKey = battery.isCharging ? "island.system.battery.detail.toFull" : "island.system.battery.detail.left"
-        let time: String? = battery.minutesRemaining.map(SystemMetricsFormat.minutes)
+        let time: String? = battery.minutesRemaining.map(SystemMetricsFormat.duration)
             ?? (battery.isPluggedIn && !battery.isCharging ? lang.t("island.system.battery.detail.notCharging") : nil)
 
         return [

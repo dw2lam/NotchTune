@@ -249,6 +249,22 @@ struct SystemPanelView: View {
             .truncationMode(.tail)
     }
 
+    /// A tile's footer: plain, or with its own emphasis (`styled`, whose
+    /// runs carry their own colours over the dim base).
+    @ViewBuilder
+    private func footerView(_ text: String, tint: Color, styled: Text?) -> some View {
+        if let styled {
+            styled
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityLabel(text)
+        } else {
+            meta(text, tint: tint)
+        }
+    }
+
     private static let placeholder = "—"
 
     // MARK: Vitals
@@ -285,6 +301,7 @@ struct SystemPanelView: View {
         @ViewBuilder graphic: () -> Body,
         footer: String,
         footerTint: Color = .white.opacity(0.4),
+        styledFooter: Text? = nil,
         @ViewBuilder detail: () -> Detail
     ) -> some View {
         let detailModel = sampler.vitalsDetail
@@ -299,6 +316,7 @@ struct SystemPanelView: View {
             graphic: graphic,
             footer: footer,
             footerTint: footerTint,
+            styledFooter: styledFooter,
             detail: detail
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -331,6 +349,7 @@ struct SystemPanelView: View {
         @ViewBuilder graphic: () -> Body,
         footer: String,
         footerTint: Color = .white.opacity(0.4),
+        styledFooter: Text? = nil,
         @ViewBuilder detail: () -> Detail
     ) -> some View {
         card(highlighted: highlighted) {
@@ -347,7 +366,7 @@ struct SystemPanelView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         graphic()
                             .frame(height: Self.graphHeight)
-                        meta(footer, tint: footerTint)
+                        footerView(footer, tint: footerTint, styled: styledFooter)
                     }
                     .opacity(showsDetail ? 0 : 1)
                     .accessibilityHidden(showsDetail)
@@ -365,7 +384,7 @@ struct SystemPanelView: View {
                     // Compact: the figure and its footer. A tile stretched
                     // to a taller neighbour keeps its footer at the bottom.
                     Spacer(minLength: 5)
-                    meta(footer, tint: footerTint)
+                    footerView(footer, tint: footerTint, styled: styledFooter)
                 }
             }
         }
@@ -623,6 +642,7 @@ struct SystemPanelView: View {
             },
             footer: needsService ? lang.t("island.system.battery.serviceRecommended") : batteryFooter(battery),
             footerTint: needsService ? .orange.opacity(0.9) : .white.opacity(0.4),
+            styledFooter: needsService ? nil : batteryFooterText(battery),
             detail: {
                 SystemBatteryDetails(
                     battery: battery,
@@ -720,21 +740,51 @@ struct SystemPanelView: View {
         }
     }
 
+    /// Plain, for accessibility and the context of other tiles:
+    /// "Charging · Full in 1h 16m · 34 °C".
     private func batteryFooter(_ battery: BatteryReading) -> String {
-        let state = battery.isCharging
-            ? lang.t("island.system.battery.charging")
-            : lang.t(battery.isPluggedIn ? "island.system.battery.pluggedIn" : "island.system.battery.onBattery")
-        var parts = [state]
-        if let minutes = battery.minutesRemaining {
-            let time = SystemMetricsFormat.minutes(minutes)
-            parts.append(battery.isCharging
-                ? lang.t("island.system.battery.toFull", time)
-                : lang.t("island.system.battery.left", time))
-        }
+        var parts = [batteryStateText(battery)]
+        if let time = batteryTimeText(battery) { parts.append(time) }
         if let celsius = sampler.batteryPower?.celsius {
             parts.append(SystemMetricsFormat.celsius(celsius))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The same line with a hierarchy: the state in its colour (green while
+    /// charging), the time bright and bold, the temperature dim.
+    private func batteryFooterText(_ battery: BatteryReading) -> Text {
+        let dot = Text("  ·  ").foregroundStyle(.white.opacity(0.22))
+        var line = Text(batteryStateText(battery))
+            .foregroundStyle(battery.isCharging ? IslandDesignPalette.Status.completed : .white.opacity(0.55))
+            .fontWeight(.semibold)
+        if let minutes = battery.minutesRemaining {
+            // "Full in 1h 16m" / "5h 12m left": the time is the figure.
+            let time = Text(SystemMetricsFormat.duration(minutes))
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.92))
+            line = line + dot + (battery.isCharging
+                ? Text(lang.t("island.system.battery.fullIn") + " ").foregroundStyle(.white.opacity(0.45)) + time
+                : time + Text(" " + lang.t("island.system.battery.timeLeft")).foregroundStyle(.white.opacity(0.45)))
+        }
+        if let celsius = sampler.batteryPower?.celsius {
+            line = line + dot + Text(SystemMetricsFormat.celsius(celsius)).foregroundStyle(.white.opacity(0.4))
+        }
+        return line
+    }
+
+    private func batteryStateText(_ battery: BatteryReading) -> String {
+        battery.isCharging
+            ? lang.t("island.system.battery.charging")
+            : lang.t(battery.isPluggedIn ? "island.system.battery.pluggedIn" : "island.system.battery.onBattery")
+    }
+
+    private func batteryTimeText(_ battery: BatteryReading) -> String? {
+        battery.minutesRemaining.map {
+            battery.isCharging
+                ? lang.t("island.system.battery.fullIn") + " " + SystemMetricsFormat.duration($0)
+                : SystemMetricsFormat.duration($0) + " " + lang.t("island.system.battery.timeLeft")
+        }
     }
 
     private var uptimeTile: some View {
