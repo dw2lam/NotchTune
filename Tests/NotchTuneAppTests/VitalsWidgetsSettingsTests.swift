@@ -9,7 +9,7 @@ import Testing
 struct VitalsWidgetsSettingsTests {
     @Test
     func theSettingsCardRendersStandalone() throws {
-        var layout = VitalsLayout(order: [.cpu, .memory, .gpu, .fans, .traffic, .battery, .storage, .network], hidden: [.gpu, .traffic])
+        var layout = VitalsLayout(order: [.cpu, .memory, .gpu, .fans, .battery, .storage, .network], hidden: [.gpu, .battery])
         layout.storageVolumes = .hideEjectable
         layout.setNetworkRow(.ipv6, shown: false)
         layout.setNetworkRow(.publicIP, shown: false)

@@ -8,7 +8,6 @@ enum VitalsWidget: String, CaseIterable, Codable, Identifiable, Sendable {
     /// The fan controls, or a passive Thermal tile on fanless Macs.
     case fans
     case memory
-    case traffic
     /// Charge and health, or the uptime on Macs without a battery.
     case battery
     case storage
@@ -28,7 +27,6 @@ enum VitalsWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .gpu: "square.stack.3d.up"
         case .fans: "fan"
         case .memory: "memorychip"
-        case .traffic: "arrow.up.arrow.down"
         case .battery: "battery.75percent"
         case .storage: "internaldrive"
         case .network: "network"
@@ -42,11 +40,10 @@ enum VitalsWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .gpu: [.gpu, .gpuTemperature]
         case .fans: [.fans]
         case .memory: [.memory]
-        // The footer names the interface the traffic goes over.
-        case .traffic: [.traffic, .networkDetails]
         case .battery: [.battery, .batteryPower]
         case .storage: [.volumes]
-        case .network: [.networkDetails, .wifiSignal]
+        // Live traffic is the card's headline; details and signal below.
+        case .network: [.traffic, .networkDetails, .wifiSignal]
         }
     }
 }
@@ -132,7 +129,7 @@ enum VitalsStorageVolumes: String, CaseIterable, Codable, Sendable {
 }
 
 /// A line of the Network card that can be turned off. The interface line
-/// always shows.
+/// always shows. IPv6, DNS and Uptime sit on the card's back (click it).
 enum VitalsNetworkRow: String, CaseIterable, Codable, Sendable {
     case signal
     case ipv4
@@ -141,6 +138,12 @@ enum VitalsNetworkRow: String, CaseIterable, Codable, Sendable {
     case dns
     case publicIP
     case uptime
+    case speedTest
+
+    /// On the card's detail face rather than its front.
+    var isOnBack: Bool {
+        self == .ipv6 || self == .dns || self == .uptime
+    }
 }
 
 /// The Vitals tab's layout: which widgets show, in what order, and the few
@@ -149,9 +152,10 @@ enum VitalsNetworkRow: String, CaseIterable, Codable, Sendable {
 /// go through the rules here.
 struct VitalsLayout: Equatable, Sendable {
     /// Bumped when the saved shape changes in a way decoding must handle.
-    static let currentVersion = 1
+    /// 2: the Traffic tile merged into Network (see `init(from:)`).
+    static let currentVersion = 2
 
-    static let defaultOrder: [VitalsWidget] = [.cpu, .gpu, .fans, .memory, .traffic, .battery, .storage, .network]
+    static let defaultOrder: [VitalsWidget] = [.cpu, .gpu, .fans, .memory, .battery, .storage, .network]
     static let `default` = VitalsLayout()
 
     /// Every widget once, shown or not.
@@ -332,10 +336,17 @@ extension VitalsLayout: Codable {
     /// it knows but the data lacks are appended, and an unknown option value
     /// falls back to its default, so a downgrade or a newer file never
     /// loses the whole layout.
+    ///
+    /// Version 1 had a separate Traffic tile (`"traffic"`), now the Network
+    /// card's headline: it leaves the order, and if it was on while Network
+    /// was hidden, Network comes on so the live rates stay on the tab.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let order = (try? container.decode([String].self, forKey: .order)) ?? []
-        let hidden = (try? container.decode([String].self, forKey: .hidden)) ?? []
+        var hidden = (try? container.decode([String].self, forKey: .hidden)) ?? []
+        if order.contains(Self.legacyTrafficID), !hidden.contains(Self.legacyTrafficID) {
+            hidden.removeAll { $0 == VitalsWidget.network.rawValue }
+        }
         let rows = (try? container.decode([String].self, forKey: .hiddenNetworkRows)) ?? []
         func option<T: RawRepresentable>(_ key: CodingKeys, _ fallback: T) -> T where T.RawValue == String {
             (try? container.decode(String.self, forKey: key)).flatMap(T.init(rawValue:)) ?? fallback
@@ -349,6 +360,9 @@ extension VitalsLayout: Codable {
             hiddenNetworkRows: Set(rows.compactMap(VitalsNetworkRow.init(rawValue:)))
         )
     }
+
+    /// The Traffic tile's saved id (version 1).
+    static let legacyTrafficID = "traffic"
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)

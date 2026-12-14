@@ -102,7 +102,7 @@ struct SystemPanelRenderTests {
     func aCustomOrderWithHiddenWidgetsFitsAndIsShorter() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
         let full = try render(sampler, name: nil)
-        let layout = VitalsLayout(order: [.network, .memory, .cpu, .storage, .traffic, .gpu, .fans, .battery], hidden: [.fans, .battery])
+        let layout = VitalsLayout(order: [.network, .memory, .cpu, .storage, .gpu, .fans, .battery], hidden: [.fans, .battery])
         let height = try render(sampler, name: "vitals-custom-order", layout: layout)
         #expect(height <= Self.contentBudget)
         #expect(height < full - 60)
@@ -112,10 +112,13 @@ struct SystemPanelRenderTests {
     func anOddTileSpansItsRow() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
         let full = try render(sampler, name: nil)
-        // Five tiles: the fifth (Battery) gets its row to itself, so the
-        // grid is as tall as with six.
-        let height = try render(sampler, name: "vitals-odd-tiles", layout: VitalsLayout(hidden: [.gpu]))
-        #expect(abs(height - full) < 0.5)
+        // Five tiles (the default): Battery, the fifth, spans a row of its
+        // own. Three tiles: the third does the same, so the grid is as
+        // tall as with four.
+        #expect(full > 0)
+        let four = try render(sampler, name: nil, layout: VitalsLayout(hidden: [.gpu]))
+        let three = try render(sampler, name: "vitals-odd-tiles", layout: VitalsLayout(hidden: [.gpu, .fans]))
+        #expect(abs(three - four) < 0.5)
     }
 
     @Test
@@ -134,7 +137,7 @@ struct SystemPanelRenderTests {
     func compactTilesAreShorter() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
         let full = try render(sampler, name: nil)
-        var layout = VitalsLayout(order: [.cpu, .gpu, .memory, .traffic, .fans, .battery, .storage, .network])
+        var layout = VitalsLayout(order: [.cpu, .gpu, .memory, .fans, .battery, .storage, .network])
         layout.showsGraphs = false
         let compact = try render(sampler, name: "vitals-compact", layout: layout)
         // Two of the three tile rows lose their graphs (Fans keeps its
@@ -169,18 +172,19 @@ struct SystemPanelRenderTests {
         let full = try render(sampler, name: nil)
         var layout = VitalsLayout.default
         layout.storageVolumes = .startupOnly
-        for row in [VitalsNetworkRow.ipv6, .publicIP, .dns, .uptime] {
+        for row in [VitalsNetworkRow.ipv6, .publicIP, .router, .speedTest] {
             layout.setNetworkRow(row, shown: false)
         }
         let trimmed = try render(sampler, name: "vitals-trimmed-cards", layout: layout)
-        // One storage line and two network lines fewer.
+        // One storage line and two network lines (a grid row, the speed
+        // test) fewer.
         #expect(trimmed < full - 50)
     }
 
     @Test
     func arrangeModeShowsHiddenWidgetsAndFits() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
-        let layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .traffic, .battery, .storage, .network], hidden: [.gpu, .network])
+        let layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .battery, .storage, .network], hidden: [.gpu, .network])
         let height = try render(sampler, name: "vitals-arrange", layout: layout, arranging: true)
         #expect(height <= Self.contentBudget)
         // Everything (hidden too) plus the Done line: taller than the tab.
@@ -191,12 +195,80 @@ struct SystemPanelRenderTests {
     func theTallestOrderStillScrollsRatherThanClips() throws {
         // Lone tiles before each card add a row: the worst order there is.
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 4, offline: false)
-        let layout = VitalsLayout(order: [.cpu, .storage, .gpu, .network, .fans, .memory, .traffic, .battery])
+        let layout = VitalsLayout(order: [.cpu, .storage, .gpu, .network, .fans, .memory, .battery])
         let height = try render(sampler, name: "vitals-worst-order", layout: layout)
         // Taller than the default; past the cap the tab scrolls (the panel
         // wraps it in a ScrollView), so this only records the figure.
         #expect(height > (try render(sampler, name: nil)))
         print("vitals worst-order height:", height, "budget:", Self.contentBudget)
+    }
+
+    // MARK: - Network card
+
+    /// The Network card alone, in the states it can be in.
+    private func renderNetwork(_ sampler: SystemMetricsSampler, name: String, layout: VitalsLayout? = nil) throws -> CGFloat {
+        let layout = layout ?? VitalsLayout(hidden: Set(VitalsWidget.allCases).subtracting([.network]))
+        let height = try render(sampler, name: name, layout: layout)
+        #expect(height > 60, "\(name)")
+        #expect(height < 200, "\(name)")
+        return height
+    }
+
+    private static let speedResult = SpeedTestResult(
+        downloadBitsPerSecond: 160_239_376, uploadBitsPerSecond: 51_783_108, responsivenessRPM: 213.3,
+        baseRTTMilliseconds: 32.2, interfaceName: "en0", endpoint: "example.aaplimg.com",
+        finishedAt: Calendar.current.date(bySettingHour: 19, minute: 28, second: 45, of: Date())!
+    )
+
+    @Test
+    func theNetworkCardInEachState() async throws {
+        let wifi = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let idle = try renderNetwork(wifi, name: "network-wifi-idle")
+
+        let ethernet = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, kind: .ethernet)
+        #expect(abs(try renderNetwork(ethernet, name: "network-ethernet") - idle) < 0.5)
+
+        _ = try renderNetwork(Self.sampler(battery: true, fans: 2, volumes: 2, offline: true), name: "network-offline")
+
+        // The speed test's states keep the card's height.
+        wifi.speedTest.load(.running(startedAt: Date().addingTimeInterval(-7)))
+        #expect(abs(try renderNetwork(wifi, name: "network-speed-running") - idle) < 0.5)
+        wifi.speedTest.load(.finished(Self.speedResult))
+        #expect(abs(try renderNetwork(wifi, name: "network-speed-result") - idle) < 0.5)
+        wifi.speedTest.load(.failed(.failed(nil)))
+        #expect(abs(try renderNetwork(wifi, name: "network-speed-failed") - idle) < 0.5)
+
+        // Public IP on show.
+        let lookup = PublicIPLookup(fetch: { "203.0.113.7" })
+        let shown = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, publicIP: lookup)
+        lookup.show()
+        for _ in 0..<100 where lookup.state == .loading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(lookup.state == .shown("203.0.113.7"))
+        shown.speedTest.load(.finished(Self.speedResult))
+        #expect(abs(try renderNetwork(shown, name: "network-public-ip") - idle) < 0.5)
+
+        // Turned over: IPv6, DNS, uptime, same height.
+        wifi.networkShowsBack = true
+        #expect(abs(try renderNetwork(wifi, name: "network-back") - idle) < 0.5)
+
+        // Compact (no graph), front and back.
+        var compact = VitalsLayout(hidden: Set(VitalsWidget.allCases).subtracting([.network]))
+        compact.showsGraphs = false
+        let compactBack = try renderNetwork(wifi, name: "network-compact-back", layout: compact)
+        wifi.networkShowsBack = false
+        let compactFront = try renderNetwork(wifi, name: "network-compact", layout: compact)
+        #expect(abs(compactBack - compactFront) < 0.5)
+        #expect(compactFront < idle - 20)
+    }
+
+    @Test
+    func theWholeTabWithASpeedResultFits() throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        sampler.speedTest.load(.finished(Self.speedResult))
+        let height = try render(sampler, name: "system-panel-speed-result")
+        #expect(height <= Self.contentBudget)
     }
 
     private static func processRows(_ rows: [(String, String)]) -> [TopProcessesMonitor.Row] {
@@ -240,9 +312,14 @@ struct SystemPanelRenderTests {
         needsService: Bool = false,
         charging: Bool = true,
         power: BatteryPower? = nil,
-        publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) })
+        publicIP: PublicIPLookup = PublicIPLookup(fetch: { throw URLError(.cancelled) }),
+        kind: NetworkInterfaceKind = .wifi
     ) -> SystemMetricsSampler {
-        let sampler = SystemMetricsSampler(reader: FakeSystemMetricsReader(), publicIP: publicIP)
+        let sampler = SystemMetricsSampler(
+            reader: FakeSystemMetricsReader(),
+            publicIP: publicIP,
+            speedTest: NetworkSpeedTest(runner: FakeNetworkQualityRunner())
+        )
         let cpu = (0..<60).map { 0.18 + 0.12 * sin(Double($0) / 5) + ($0 % 7 == 0 ? 0.2 : 0) }
         let down = (0..<60).map { 400_000 + 300_000 * sin(Double($0) / 4) + ($0 > 50 ? 900_000 : 0) }
         let up = (0..<60).map { 60_000 + 40_000 * cos(Double($0) / 3) }
@@ -283,14 +360,14 @@ struct SystemPanelRenderTests {
                 )
             ) : nil,
             network: offline ? .offline : NetworkDetails(
-                interfaceName: "en0",
-                kind: .wifi,
+                interfaceName: kind == .wifi ? "en0" : "en7",
+                kind: kind,
                 ipv4: "192.168.2.21",
                 ipv6: "2607:fea8:4e1:9a00:1c2d:3e4f:5a6b:7c8d",
                 router: "192.168.2.1",
                 dnsServers: ["192.168.2.1", "207.164.234.193"],
-                rssi: -61,
-                transmitRateMbps: 866
+                rssi: kind == .wifi ? -61 : nil,
+                transmitRateMbps: kind == .wifi ? 866 : nil
             ),
             bootTime: Date().addingTimeInterval(-(3 * 86_400 + 4 * 3_600)),
             gpu: GPUReading(utilization: 0.18, name: "Apple M5 Pro", coreCount: 16, memoryInUseBytes: 1_127_350_272),
