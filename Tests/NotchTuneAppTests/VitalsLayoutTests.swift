@@ -11,7 +11,7 @@ struct VitalsLayoutTests {
     @Test
     func theDefaultShowsEverythingInTheClassicOrder() {
         let layout = VitalsLayout.default
-        #expect(layout.shown == [.cpu, .gpu, .fans, .memory, .traffic, .battery, .storage, .network])
+        #expect(layout.shown == [.cpu, .gpu, .fans, .memory, .battery, .storage, .network])
         #expect(layout.off.isEmpty)
         #expect(layout.showsGraphs)
         #expect(layout.temperatureUnit == .system)
@@ -23,9 +23,9 @@ struct VitalsLayoutTests {
     func hidingKeepsTheOrderAndListsTheWidgetAfterTheShownOnes() {
         var layout = VitalsLayout.default
         layout.hide(.gpu)
-        layout.hide(.traffic)
-        #expect(layout.shown == [.cpu, .fans, .memory, .battery, .storage, .network])
-        #expect(layout.off == [.gpu, .traffic])
+        layout.hide(.storage)
+        #expect(layout.shown == [.cpu, .fans, .memory, .battery, .network])
+        #expect(layout.off == [.gpu, .storage])
         #expect(layout.order == VitalsLayout.defaultOrder)
     }
 
@@ -94,11 +94,11 @@ struct VitalsLayoutTests {
     @Test
     func halfTilesPairAndCardsTakeTheirOwnRow() {
         #expect(VitalsGridPacking.rows(of: VitalsLayout.defaultOrder) == [
-            [.cpu, .gpu], [.fans, .memory], [.traffic, .battery], [.storage], [.network],
+            [.cpu, .gpu], [.fans, .memory], [.battery], [.storage], [.network],
         ])
         // An odd tile before a card, and at the end, spans its own row.
-        #expect(VitalsGridPacking.rows(of: [.cpu, .storage, .gpu, .memory, .traffic]) == [
-            [.cpu], [.storage], [.gpu, .memory], [.traffic],
+        #expect(VitalsGridPacking.rows(of: [.cpu, .storage, .gpu, .memory, .battery]) == [
+            [.cpu], [.storage], [.gpu, .memory], [.battery],
         ])
         #expect(VitalsGridPacking.rows(of: [.network]) == [[.network]])
         #expect(VitalsGridPacking.rows(of: [.memory]) == [[.memory]])
@@ -156,17 +156,18 @@ struct VitalsLayoutTests {
         #expect(!noGPU.demand.contains(.gpu))
         #expect(!noGPU.demand.contains(.gpuTemperature))
 
-        // Network details stay while Traffic names the interface; the
-        // Wi-Fi signal goes with the Network card (or its Signal line).
-        let trafficOnly = VitalsLayout(hidden: [.network])
-        #expect(trafficOnly.demand.contains(.networkDetails))
-        #expect(!trafficOnly.demand.contains(.wifiSignal))
+        // Traffic, details and the Wi-Fi signal all follow the Network
+        // card (the signal also its Signal line).
+        let networkOnly = VitalsLayout(hidden: Set(VitalsWidget.allCases).subtracting([.network]))
+        #expect(networkOnly.demand == [.traffic, .networkDetails, .wifiSignal])
         var noSignal = VitalsLayout.default
         noSignal.setNetworkRow(.signal, shown: false)
         #expect(!noSignal.demand.contains(.wifiSignal))
-        let neither = VitalsLayout(hidden: [.network, .traffic])
-        #expect(!neither.demand.contains(.networkDetails))
-        #expect(!neither.demand.contains(.traffic))
+        #expect(noSignal.demand.contains(.traffic))
+        let noNetwork = VitalsLayout(hidden: [.network])
+        #expect(!noNetwork.demand.contains(.networkDetails))
+        #expect(!noNetwork.demand.contains(.traffic))
+        #expect(!noNetwork.demand.contains(.wifiSignal))
 
         let noDisks = VitalsLayout(hidden: [.storage, .battery, .fans])
         #expect(noDisks.demand.isDisjoint(with: [.volumes, .battery, .fans]))
@@ -225,12 +226,66 @@ struct VitalsLayoutTests {
          "temperatureUnit": "kelvin", "storageVolumes": "startupOnly", "hiddenNetworkRows": ["dns", "mac"]}
         """
         let layout = try JSONDecoder().decode(VitalsLayout.self, from: Data(json.utf8))
-        #expect(layout.order == [.memory, .cpu, .gpu, .fans, .traffic, .battery, .storage, .network])
+        #expect(layout.order == [.memory, .cpu, .gpu, .fans, .battery, .storage, .network])
         #expect(layout.hidden == [.cpu])
         #expect(layout.temperatureUnit == .system)
         #expect(layout.storageVolumes == .startupOnly)
         #expect(layout.hiddenNetworkRows == [.dns])
         #expect(layout.showsGraphs)
+    }
+
+    // MARK: - Traffic merged into Network (version 1 → 2)
+
+    private func decodeV1(order: [String], hidden: [String]) throws -> VitalsLayout {
+        let object: [String: Any] = ["version": 1, "order": order, "hidden": hidden, "showsGraphs": true]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(VitalsLayout.self, from: data)
+    }
+
+    private static let v1Order = ["cpu", "gpu", "fans", "memory", "traffic", "battery", "storage", "network"]
+
+    @Test
+    func theV1DefaultLoadsAsTheNewDefault() throws {
+        let layout = try decodeV1(order: Self.v1Order, hidden: [])
+        #expect(layout == .default)
+    }
+
+    @Test
+    func trafficShownWithNetworkHiddenBringsNetworkBack() throws {
+        let layout = try decodeV1(order: Self.v1Order, hidden: ["network", "gpu"])
+        #expect(layout.isShown(.network))
+        #expect(layout.off == [.gpu])
+        #expect(layout.order == [.cpu, .gpu, .fans, .memory, .battery, .storage, .network])
+        #expect(layout.demand.contains(.traffic))
+    }
+
+    @Test
+    func trafficHiddenLeavesNetworkAsItWas() throws {
+        let bothHidden = try decodeV1(order: Self.v1Order, hidden: ["traffic", "network"])
+        #expect(!bothHidden.isShown(.network))
+        #expect(bothHidden.off == [.network])
+
+        let networkOnly = try decodeV1(order: ["network", "cpu", "traffic", "memory"], hidden: ["traffic"])
+        #expect(networkOnly.isShown(.network))
+        #expect(networkOnly.order.prefix(3) == [.network, .cpu, .memory])
+    }
+
+    @Test
+    func trafficAsTheOnlyShownWidgetLeavesNetwork() throws {
+        // Everything but Traffic hidden: Network takes its place, and only it.
+        let hidden = Self.v1Order.filter { $0 != "traffic" }
+        let layout = try decodeV1(order: Self.v1Order, hidden: hidden)
+        #expect(layout.shown == [.network])
+    }
+
+    @Test
+    func theMigratedLayoutSavesWithoutTraffic() throws {
+        let layout = try decodeV1(order: Self.v1Order, hidden: ["network"])
+        let data = try JSONEncoder().encode(layout)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["version"] as? Int == 2)
+        #expect((json["order"] as? [String])?.contains("traffic") == false)
+        #expect((json["hidden"] as? [String]) == [])
     }
 
     @Test
@@ -286,6 +341,23 @@ struct VitalsLayoutStoreTests {
     }
 
     @Test
+    func aSavedLayoutWithTheTrafficTileLoadsAndResavesClean() {
+        withSuite { defaults in
+            let v1 = #"{"version":1,"order":["traffic","cpu","gpu","fans","memory","battery","storage","network"],"hidden":["network","storage"],"showsGraphs":true}"#
+            defaults.set(Data(v1.utf8), forKey: VitalsLayoutStore.defaultsKey)
+            let store = VitalsLayoutStore(defaults: defaults)
+            #expect(store.layout.shown == [.cpu, .gpu, .fans, .memory, .battery, .network])
+            #expect(store.layout.off == [.storage])
+
+            // The next edit saves the new shape.
+            store.update { $0.hide(.gpu) }
+            let saved = String(decoding: defaults.data(forKey: VitalsLayoutStore.defaultsKey) ?? Data(), as: UTF8.self)
+            #expect(!saved.contains("traffic"))
+            #expect(VitalsLayoutStore(defaults: defaults).layout == store.layout)
+        }
+    }
+
+    @Test
     func anInMemoryStoreWritesNothing() {
         let store = VitalsLayoutStore(layout: VitalsLayout(hidden: [.gpu]))
         store.update { $0.hide(.cpu) }
@@ -300,7 +372,7 @@ struct VitalsSamplingDemandTests {
     func hiddenWidgetsAreNeverReadAndAWidgetShownAgainIsReadAtOnce() async throws {
         let reader = FakeSystemMetricsReader()
         let sampler = SystemMetricsSampler(reader: reader, interval: .milliseconds(20))
-        var layout = VitalsLayout(hidden: [.gpu, .fans, .storage, .battery, .network, .traffic])
+        var layout = VitalsLayout(hidden: [.gpu, .fans, .storage, .battery, .network])
         sampler.demand = layout.demand
         let owner = UUID()
         sampler.start(owner: owner)

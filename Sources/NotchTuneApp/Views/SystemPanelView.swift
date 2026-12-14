@@ -9,8 +9,9 @@ struct SystemContentHeightKey: PreferenceKey {
 }
 
 /// The Vitals tab: the widgets the user keeps (`VitalsLayout`), in their
-/// order: half-width tiles (CPU, GPU, Fans, Memory, Traffic, Battery) two
-/// to a row, Storage and Network as full-width cards. Press and hold a
+/// order: half-width tiles (CPU, GPU, Fans, Memory, Battery) two to a row,
+/// Storage and Network (live traffic, addresses, speed test) as full-width
+/// cards. Press and hold a
 /// widget to arrange them (`VitalsWidgetGrid`). Sampling runs only while
 /// this view is on screen in the open notch, and only for the widgets shown.
 struct SystemPanelView: View {
@@ -32,6 +33,7 @@ struct SystemPanelView: View {
     @State private var ejectingVolume: String?
     @State private var ejectFailedVolume: String?
     @State private var ejectFailureReset: Task<Void, Never>?
+    @State private var isNetworkHovered = false
 
     /// Rows the storage card has room for. Past that the last row becomes
     /// "+N more", so a desk full of drives can't push the panel past its
@@ -98,21 +100,34 @@ struct SystemPanelView: View {
             // Reopening the notch shows the graphs again.
             if !live {
                 sampler.vitalsDetail.hide()
+                sampler.networkShowsBack = false
                 setArranging(false)
+                // A speed test outlives a quick close, not a long one.
+                sampler.speedTest.viewWentAway()
+            } else {
+                sampler.speedTest.viewCameBack()
             }
         }
         .onChange(of: isArranging) { _, arranging in
             // Arranging moves widgets, not their faces.
-            if arranging { sampler.vitalsDetail.hide() }
+            if arranging {
+                sampler.vitalsDetail.hide()
+                sampler.networkShowsBack = false
+            }
         }
         .onChange(of: layout.hidden) { _, hidden in
             // A hidden tile's detail face (and its process sampling) goes too.
             if let focus = sampler.vitalsDetail.focus, hidden.contains(focus.widget) {
                 sampler.vitalsDetail.hide()
             }
+            if hidden.contains(.network) {
+                sampler.networkShowsBack = false
+                sampler.speedTest.cancel()
+            }
         }
         .onDisappear {
             sampler.stop(owner: samplerOwner)
+            sampler.speedTest.viewWentAway()
             ejectFailureReset?.cancel()
             // Arrange mode belongs to the tab on screen.
             setArranging(false)
@@ -125,8 +140,12 @@ struct SystemPanelView: View {
     }
 
     /// A click on a widget outside arrange mode: CPU, Memory and Battery
-    /// flip to their detail face.
+    /// flip to their detail face, Network to its back.
     private func click(_ widget: VitalsWidget) {
+        if widget == .network {
+            toggleNetworkBack()
+            return
+        }
         let focus: VitalsFocus? = switch widget {
         case .cpu: .cpu
         case .memory: .memory
@@ -152,8 +171,6 @@ struct SystemPanelView: View {
             }
         case .memory:
             memoryTile
-        case .traffic:
-            trafficTile
         case .battery:
             if let battery = sampler.battery {
                 batteryTile(battery)
@@ -569,42 +586,6 @@ struct SystemPanelView: View {
     private static let downloadTint = Color.white.opacity(0.78)
     private static let uploadTint = IslandDesignPalette.Status.running.opacity(0.9)
 
-    private var trafficTile: some View {
-        let rates = sampler.networkRates
-        // One scale for both lines, never below 1 KB/s so an idle link
-        // stays a flat line instead of magnifying noise.
-        let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
-        return card {
-            VStack(alignment: .leading, spacing: showsGraphs ? 6 : 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    label(lang.t("island.system.traffic"))
-                    Spacer(minLength: 4)
-                    HStack(spacing: 8) {
-                        rateText("arrow.down", rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) }, tint: Self.downloadTint)
-                        rateText("arrow.up", rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) }, tint: Self.uploadTint)
-                    }
-                }
-                if showsGraphs {
-                    ZStack {
-                        Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
-                        Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
-                    }
-                    .frame(height: Self.graphHeight)
-                    meta(interfaceSummary)
-                } else {
-                    Spacer(minLength: 5)
-                    meta(interfaceSummary)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(lang.t(
-            "island.system.traffic.accessibility",
-            rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) } ?? Self.placeholder,
-            rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) } ?? Self.placeholder
-        ))
-    }
-
     private func rateText(_ symbol: String, _ text: String?, tint: Color) -> some View {
         HStack(spacing: 2) {
             Image(systemName: symbol)
@@ -616,13 +597,6 @@ struct SystemPanelView: View {
                 .lineLimit(1)
                 .contentTransition(.numericText())
         }
-    }
-
-    private var interfaceSummary: String {
-        guard let network = sampler.network, let name = network.interfaceName else {
-            return lang.t("island.system.net.offline.title")
-        }
-        return "\(kindText(network.kind)) · \(name)"
     }
 
     private func batteryTile(_ battery: BatteryReading) -> some View {
@@ -918,27 +892,109 @@ struct SystemPanelView: View {
 
     // MARK: Network
 
+    /// One card: live traffic as the headline (rates in the title line, the
+    /// graph under it), then the few details people look up: the interface
+    /// with its signal, Public IP, IPv4, Router, and the speed test. A click
+    /// turns it over to IPv6, DNS and uptime. Both faces always lay out, so
+    /// turning it over never changes the panel's height.
     private var networkCard: some View {
-        card {
+        let network = sampler.network
+        let isUp = network?.interfaceName != nil
+        let canFlip = isUp && !networkBackRows.isEmpty
+        let flipped = sampler.networkShowsBack && canFlip
+        return card(highlighted: isNetworkHovered && canFlip && !isArranging) {
             VStack(alignment: .leading, spacing: 8) {
-                cardHeader("island.system.section.network", opens: .networkSettings, help: "island.system.open.networkSettings")
-                networkContent
+                networkHeader
+                if let network, isUp {
+                    ZStack(alignment: .topLeading) {
+                        networkFront(network)
+                            .opacity(flipped ? 0 : 1)
+                            .allowsHitTesting(!flipped)
+                            .accessibilityHidden(flipped)
+                        networkBack(network)
+                            .opacity(flipped ? 1 : 0)
+                            .allowsHitTesting(flipped)
+                            .accessibilityHidden(!flipped)
+                    }
+                } else if network == nil {
+                    meta(Self.placeholder)
+                } else {
+                    offlineState
+                }
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onHover { isNetworkHovered = $0 }
+        .help(canFlip ? lang.t(flipped ? "island.system.net.backHelp" : "island.system.net.frontHelp") : "")
         .contextMenu {
-            if let network = sampler.network, network.interfaceName != nil {
+            if canFlip {
+                Button(lang.t(flipped ? "island.system.net.hideMore" : "island.system.net.showMore")) {
+                    toggleNetworkBack()
+                }
+            }
+            if isUp, layout.showsNetworkRow(.speedTest) {
+                if sampler.speedTest.isRunning {
+                    Button(lang.t("island.system.net.speedTest.cancel")) { sampler.speedTest.cancel() }
+                } else {
+                    Button(lang.t("island.system.net.speedTest.runMenu")) { sampler.speedTest.start() }
+                }
+            }
+            if let network, isUp {
                 Button(lang.t("island.system.net.copyAll")) {
                     SystemActions.copy(networkSummary(network))
                 }
             }
+            Divider()
             Button(lang.t("island.system.open.networkSettings")) { SystemActions.open(.networkSettings) }
         }
     }
 
-    @ViewBuilder
-    private var networkContent: some View {
-        if let network = sampler.network, network.interfaceName != nil {
-            let cells = networkCells
+    private func toggleNetworkBack() {
+        guard sampler.network?.interfaceName != nil, !networkBackRows.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.18)) { sampler.networkShowsBack.toggle() }
+    }
+
+    /// "NETWORK   ↓ 1.6 MB/s  ↑ 72 KB/s  ↗"
+    private var networkHeader: some View {
+        let rates = sampler.networkRates
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            label(lang.t("island.system.section.network"))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                rateText("arrow.down", rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) }, tint: Self.downloadTint)
+                rateText("arrow.up", rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) }, tint: Self.uploadTint)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(lang.t(
+                "island.system.net.rates.accessibility",
+                rates.map { SystemMetricsFormat.rate($0.bytesInPerSecond) } ?? Self.placeholder,
+                rates.map { SystemMetricsFormat.rate($0.bytesOutPerSecond) } ?? Self.placeholder
+            ))
+            SystemHeaderLink(help: lang.t("island.system.open.networkSettings")) {
+                SystemActions.open(.networkSettings)
+            }
+            .frame(height: 10)
+        }
+    }
+
+    private var trafficGraph: some View {
+        // One scale for both lines, never below 1 KB/s so an idle link
+        // stays a flat line instead of magnifying noise.
+        let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
+        return ZStack {
+            Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
+            Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
+        }
+        .frame(height: Self.graphHeight)
+    }
+
+    private func networkFront(_ network: NetworkDetails) -> some View {
+        let cells = networkFrontCells
+        return VStack(alignment: .leading, spacing: 8) {
+            if showsGraphs {
+                trafficGraph
+            }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { start in
                     GridRow {
@@ -951,34 +1007,54 @@ struct SystemPanelView: View {
                     }
                 }
             }
-        } else if sampler.network == nil {
-            meta(Self.placeholder)
-        } else {
-            offlineState
+            if layout.showsNetworkRow(.speedTest) {
+                speedTestLine
+            }
         }
     }
 
-    /// The card's lines, two to a row in reading order, less the ones the
+    /// IPv6, DNS and uptime, one to a line.
+    private func networkBack(_ network: NetworkDetails) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(networkBackRows, id: \.self) { row in
+                switch row {
+                case .ipv6:
+                    detail("island.system.net.ipv6", network.ipv6, copy: network.ipv6)
+                case .dns:
+                    detail("island.system.net.dns", SystemCopyFormat.dnsServers(network.dnsServers),
+                           copy: SystemCopyFormat.dnsServers(network.dnsServers))
+                default:
+                    detail("island.system.uptime", sampler.bootTime.map { boot in
+                        "\(uptimeText) · \(lang.t("island.system.uptime.since", boot.formatted(.dateTime.weekday(.abbreviated).hour().minute())))"
+                    })
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// The front's lines, two to a row in reading order, less the ones the
     /// user turned off (the interface always shows).
-    private var networkCells: [NetworkCell] {
+    private var networkFrontCells: [NetworkCell] {
         NetworkCell.allCases.filter { cell in
             cell.row.map(layout.showsNetworkRow) ?? true
         }
     }
 
+    /// The back's lines the user kept.
+    private var networkBackRows: [VitalsNetworkRow] {
+        VitalsNetworkRow.allCases.filter { $0.isOnBack && layout.showsNetworkRow($0) }
+    }
+
     private enum NetworkCell: CaseIterable {
-        case interface, signal, ipv4, router, ipv6, dns, publicIP, uptime
+        case interface, publicIP, ipv4, router
 
         var row: VitalsNetworkRow? {
             switch self {
             case .interface: nil
-            case .signal: .signal
+            case .publicIP: .publicIP
             case .ipv4: .ipv4
             case .router: .router
-            case .ipv6: .ipv6
-            case .dns: .dns
-            case .publicIP: .publicIP
-            case .uptime: .uptime
             }
         }
     }
@@ -987,25 +1063,40 @@ struct SystemPanelView: View {
     private func networkCell(_ cell: NetworkCell, _ network: NetworkDetails) -> some View {
         switch cell {
         case .interface:
-            detail("island.system.net.interface", interfaceSummary, copy: network.interfaceName)
-        case .signal:
-            detail("island.system.net.signal", signalText(network))
+            interfaceDetail(network)
+        case .publicIP:
+            publicIPDetail
         case .ipv4:
             detail("island.system.net.ipv4", network.ipv4, copy: network.ipv4)
         case .router:
             detail("island.system.net.router", network.router, copy: network.router)
-        case .ipv6:
-            detail("island.system.net.ipv6", network.ipv6, copy: network.ipv6)
-        case .dns:
-            detail("island.system.net.dns", network.dnsServers.isEmpty
-                ? nil
-                : network.dnsServers.prefix(2).joined(separator: ", "),
-                copy: SystemCopyFormat.dnsServers(network.dnsServers))
-        case .publicIP:
-            publicIPDetail
-        case .uptime:
-            detail("island.system.uptime", sampler.bootTime == nil ? nil : uptimeText)
         }
+    }
+
+    /// "WI-FI  en0 · -61 dBm · 866 Mbps": the kind is the label, the BSD
+    /// name copies on click, and the signal follows (when its line is on).
+    private func interfaceDetail(_ network: NetworkDetails) -> some View {
+        let signal = layout.showsNetworkRow(.signal) ? signalText(network) : nil
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            label(kindText(network.kind))
+                .frame(width: 58, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if let name = network.interfaceName {
+                    SystemCopyableValue(text: name, lang: lang)
+                        .fixedSize()
+                }
+                if let signal {
+                    Text(" · \(signal)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(lang.t("island.system.net.signalHelp"))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func signalText(_ network: NetworkDetails) -> String? {
@@ -1047,7 +1138,7 @@ struct SystemPanelView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Everything the card shows, as "Label: value" lines.
+    /// Everything the card shows, front and back, as "Label: value" lines.
     private func networkSummary(_ network: NetworkDetails) -> String {
         var publicAddress: String?
         if case .shown(let address) = sampler.publicIP.state { publicAddress = address }
@@ -1059,6 +1150,7 @@ struct SystemPanelView: View {
             (.router, lang.t("island.system.net.router"), network.router),
             (.dns, lang.t("island.system.net.dns"), SystemCopyFormat.dnsServers(network.dnsServers)),
             (.publicIP, lang.t("island.system.net.publicIP"), publicAddress),
+            (.speedTest, lang.t("island.system.net.speedTest.title"), sampler.speedTest.lastResult.map(speedTestSummary)),
         ]
         return SystemCopyFormat.summary(lines
             .filter { $0.row.map(layout.showsNetworkRow) ?? true }
@@ -1097,6 +1189,145 @@ struct SystemPanelView: View {
         .animation(.easeInOut(duration: 0.15), value: sampler.publicIP.state)
     }
 
+    // MARK: Speed test
+
+    /// "SPEED  [Run test]  Apple's networkQuality · about 20 s", then a
+    /// progress bar with Cancel, then "↓ 160 Mbps  ↑ 51.8 Mbps  213 RPM".
+    private var speedTestLine: some View {
+        let speedTest = sampler.speedTest
+        return HStack(alignment: .center, spacing: 8) {
+            label(lang.t("island.system.net.speed"))
+                .frame(width: 58, alignment: .leading)
+            switch speedTest.state {
+            case .idle:
+                pillButton(lang.t("island.system.net.speedTest.run"), help: lang.t("island.system.net.speedTest.runHelp")) {
+                    speedTest.start()
+                }
+                speedNote(lang.t("island.system.net.speedTest.idleNote"))
+                Spacer(minLength: 0)
+            case .running(let startedAt):
+                speedTestProgress(startedAt)
+                pillButton(lang.t("island.system.net.speedTest.cancel"), help: nil) {
+                    speedTest.cancel()
+                }
+            case .finished(let result):
+                speedTestFigures(result)
+                Spacer(minLength: 4)
+                speedNote(result.finishedAt.formatted(date: .omitted, time: .shortened))
+                pillButton(lang.t("island.system.net.speedTest.again"), help: lang.t("island.system.net.speedTest.runHelp")) {
+                    speedTest.start()
+                }
+            case .failed(let failure):
+                Text(lang.t(Self.failureKey(failure)))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.orange.opacity(0.85))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                pillButton(lang.t("island.system.net.retry"), help: lang.t("island.system.net.speedTest.runHelp")) {
+                    speedTest.start()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 15, alignment: .leading)
+        .animation(.easeInOut(duration: 0.15), value: speedTest.state)
+    }
+
+    private static func failureKey(_ failure: SpeedTestFailure) -> String {
+        switch failure {
+        case .unavailable: "island.system.net.speedTest.unavailable"
+        case .failed: "island.system.net.speedTest.failed"
+        case .unreadable: "island.system.net.speedTest.unreadable"
+        }
+    }
+
+    private func speedNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(.white.opacity(0.36))
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    /// A bar that fills over the usual run time (never quite full until it
+    /// ends), and the seconds so far.
+    private func speedTestProgress(_ startedAt: Date) -> some View {
+        TimelineView(.periodic(from: startedAt, by: 0.5)) { context in
+            let elapsed = max(0, context.date.timeIntervalSince(startedAt))
+            HStack(spacing: 8) {
+                MetricBar(
+                    fraction: min(0.95, elapsed / NetworkSpeedTest.expectedDuration),
+                    tint: IslandDesignPalette.Status.running.opacity(0.85),
+                    height: 3
+                )
+                .frame(maxWidth: .infinity)
+                Text(lang.t("island.system.net.speedTest.running", Int(elapsed)))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .contentTransition(.numericText())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lang.t("island.system.net.speedTest.runningAccessibility"))
+    }
+
+    private func speedTestFigures(_ result: SpeedTestResult) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            speedFigure("arrow.down", SpeedTestFormat.bitrate(result.downloadBitsPerSecond), tint: Self.downloadTint)
+            speedFigure("arrow.up", SpeedTestFormat.bitrate(result.uploadBitsPerSecond), tint: Self.uploadTint)
+            if let rpm = SpeedTestFormat.responsiveness(result.responsivenessRPM) {
+                Text(rpm)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .help(speedTestHelp(result))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(speedTestSummary(result))
+    }
+
+    private func speedFigure(_ symbol: String, _ text: String?, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .heavy))
+                .foregroundStyle(tint)
+            Text(text ?? Self.placeholder)
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(text == nil ? 0.4 : 0.9))
+                .lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    /// "↓ 160 Mbps, ↑ 51.8 Mbps, 213 RPM, 32 ms idle"
+    private func speedTestSummary(_ result: SpeedTestResult) -> String {
+        [
+            SpeedTestFormat.bitrate(result.downloadBitsPerSecond).map { "↓ \($0)" },
+            SpeedTestFormat.bitrate(result.uploadBitsPerSecond).map { "↑ \($0)" },
+            SpeedTestFormat.responsiveness(result.responsivenessRPM),
+            SpeedTestFormat.latency(result.baseRTTMilliseconds).map { lang.t("island.system.net.speedTest.idleLatency", $0) },
+        ]
+        .compactMap { $0 }
+        .joined(separator: ", ")
+    }
+
+    private func speedTestHelp(_ result: SpeedTestResult) -> String {
+        var lines = [lang.t("island.system.net.speedTest.rpmHelp")]
+        if let latency = SpeedTestFormat.latency(result.baseRTTMilliseconds) {
+            lines.append(lang.t("island.system.net.speedTest.idleLatency", latency))
+        }
+        let when = result.finishedAt.formatted(date: .abbreviated, time: .shortened)
+        if let interface = result.interfaceName {
+            lines.append(lang.t("island.system.net.speedTest.ranOver", when, interface))
+        } else {
+            lines.append(lang.t("island.system.net.speedTest.ranAt", when))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private func pillButton(_ title: String, help: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
@@ -1109,6 +1340,7 @@ struct SystemPanelView: View {
         }
         .buttonStyle(NotchPlainButtonStyle())
         .help(help ?? "")
+        .fixedSize()
     }
 
     /// Styled like Myspace's empty states.
