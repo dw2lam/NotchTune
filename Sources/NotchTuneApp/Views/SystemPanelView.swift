@@ -97,18 +97,18 @@ struct SystemPanelView: View {
         .onChange(of: isLive) { _, live in
             // Reopening the notch shows the graphs again.
             if !live {
-                sampler.vitalsDetail.focus = nil
+                sampler.vitalsDetail.hide()
                 setArranging(false)
             }
         }
         .onChange(of: isArranging) { _, arranging in
             // Arranging moves widgets, not their faces.
-            if arranging { sampler.vitalsDetail.focus = nil }
+            if arranging { sampler.vitalsDetail.hide() }
         }
         .onChange(of: layout.hidden) { _, hidden in
             // A hidden tile's detail face (and its process sampling) goes too.
             if let focus = sampler.vitalsDetail.focus, hidden.contains(focus.widget) {
-                sampler.vitalsDetail.focus = nil
+                sampler.vitalsDetail.hide()
             }
         }
         .onDisappear {
@@ -370,7 +370,9 @@ struct SystemPanelView: View {
         let detailModel = sampler.vitalsDetail
         return [
             (lang.t(detailModel.focus == focus ? hideKey : showKey), {
-                withAnimation(.easeInOut(duration: 0.18)) { detailModel.toggle(focus) }
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    if detailModel.focus == focus { detailModel.hide() } else { detailModel.toggle(focus) }
+                }
             }),
             (lang.t(openKey), { SystemActions.open(tool) }),
         ]
@@ -648,7 +650,12 @@ struct SystemPanelView: View {
             footer: needsService ? lang.t("island.system.battery.serviceRecommended") : batteryFooter(battery),
             footerTint: needsService ? .orange.opacity(0.9) : .white.opacity(0.4),
             detail: {
-                SystemBatteryDetails(battery: battery, lang: lang)
+                SystemBatteryDetails(
+                    battery: battery,
+                    power: sampler.batteryPower,
+                    page: sampler.vitalsDetail.batteryPage,
+                    lang: lang
+                )
             }
         )
     }

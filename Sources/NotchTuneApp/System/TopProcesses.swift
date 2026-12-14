@@ -17,6 +17,13 @@ enum VitalsFocus: Sendable, Equatable {
     }
 }
 
+enum BatteryDetailPage: Sendable, Equatable {
+    /// Health, cycles, charge and temperature.
+    case battery
+    /// Current, voltage, power and the adapter.
+    case power
+}
+
 enum TopProcessKind: Sendable, Equatable {
     case cpu
     case memory
@@ -181,6 +188,9 @@ final class TopProcessesMonitor {
 
     /// The flipped tile, if any.
     var focus: VitalsFocus?
+    /// The battery tile's back has two pages (battery, then power): a
+    /// click moves on to the next, and the last one flips the tile back.
+    var batteryPage: BatteryDetailPage = .battery
     private(set) var rows: [Row] = []
     /// What `rows` were ranked by (rows from the other list never show).
     private(set) var rowsKind: TopProcessKind?
@@ -195,7 +205,18 @@ final class TopProcessesMonitor {
     }
 
     func toggle(_ focus: VitalsFocus) {
+        if focus == .battery, self.focus == .battery, batteryPage == .battery {
+            batteryPage = .power
+            return
+        }
+        batteryPage = .battery
         self.focus = self.focus == focus ? nil : focus
+    }
+
+    /// Flips any tile back to its face.
+    func hide() {
+        focus = nil
+        batteryPage = .battery
     }
 
     /// Rows for `kind`, or nil while the first figures are being measured.
@@ -260,8 +281,9 @@ final class TopProcessesMonitor {
     // MARK: Previews and tests
 
     /// Shows fixed rows without reading anything.
-    func load(focus: VitalsFocus?, kind: TopProcessKind?, rows: [Row]) {
+    func load(focus: VitalsFocus?, kind: TopProcessKind?, rows: [Row], batteryPage: BatteryDetailPage = .battery) {
         self.focus = focus
+        self.batteryPage = batteryPage
         self.rows = rows
         rowsKind = kind
     }

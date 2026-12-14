@@ -35,6 +35,33 @@ struct BatteryPowerTests {
         #expect(power.celsius == 30.5)
     }
 
+    /// Stats-style figures: the battery's voltage and signed current, and
+    /// what the adapter is delivering (live, from the telemetry).
+    @Test
+    func currentVoltageAndAdapterFiguresAreRead() throws {
+        let charging = try #require(BatteryPower.parse(smartBattery: [
+            "PowerTelemetryData": ["SystemPowerIn": 73_334, "SystemLoad": 23_195,
+                                   "SystemVoltageIn": 19_339, "SystemCurrentIn": 3_792] as [String: Any],
+            "Voltage": 12_511,
+            "Amperage": 3_986,
+        ]))
+        #expect(charging.milliamps == 3_986)
+        #expect(abs((charging.volts ?? 0) - 12.511) < 0.001)
+        #expect(abs((charging.inputVolts ?? 0) - 19.339) < 0.001)
+        #expect(abs((charging.inputAmps ?? 0) - 3.792) < 0.001)
+
+        let draining = try #require(BatteryPower.parse(smartBattery: [
+            "Voltage": 12_000,
+            "Amperage": NSNumber(value: UInt64(bitPattern: -973)),
+        ]))
+        #expect(draining.milliamps == -973)
+        #expect(draining.inputVolts == nil && draining.inputAmps == nil)
+        #expect(SystemBatteryDetails.milliamps(-973) == "−973 mA")
+        #expect(SystemBatteryDetails.milliamps(3_986) == "+3,986 mA")
+        #expect(SystemBatteryDetails.volts(12.511) == "12.51 V")
+        #expect(SystemBatteryDetails.adapterVolts(19.339) + " · " + SystemBatteryDetails.amps(3.792) == "19 V · 3.8 A")
+    }
+
     @Test
     func nothingToReadIsNil() {
         #expect(BatteryPower.parse(smartBattery: [:]) == nil)

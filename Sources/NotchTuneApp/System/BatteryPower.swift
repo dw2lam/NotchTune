@@ -12,6 +12,13 @@ struct BatteryPower: Sendable, Equatable {
     /// Into the battery (positive, charging) or out of it (negative).
     var batteryWatts: Double?
     var celsius: Double?
+    /// The battery's terminal voltage.
+    var volts: Double? = nil
+    /// Current into (positive) or out of (negative) the battery, in mA.
+    var milliamps: Int? = nil
+    /// What the adapter is delivering right now (Apple Silicon telemetry).
+    var inputVolts: Double? = nil
+    var inputAmps: Double? = nil
 
     /// From the `AppleSmartBattery` registry entry's properties and the
     /// battery's HID temperature sensors (`gas gauge battery`, Apple
@@ -32,6 +39,8 @@ struct BatteryPower: Sendable, Equatable {
         // Amperage is signed (negative while discharging), stored in an
         // unsigned field on some Macs: the 64-bit view brings the sign back.
         var battery: Double?
+        let millivolts = number(smartBattery["Voltage"]).flatMap { $0 > 0 ? $0 : nil }
+        let milliamps = number(smartBattery["Amperage"])
         if let millivolts = number(smartBattery["Voltage"]), millivolts > 0,
            let milliamps = number(smartBattery["Amperage"]) {
             battery = Double(millivolts) * Double(milliamps) / 1_000_000
@@ -51,8 +60,20 @@ struct BatteryPower: Sendable, Equatable {
             }
         }
 
-        guard input != nil || system != nil || battery != nil || celsius != nil else { return nil }
-        return BatteryPower(inputWatts: input, systemWatts: system, batteryWatts: battery, celsius: celsius)
+        let inputVolts = number(telemetry["SystemVoltageIn"]).flatMap { $0 > 0 ? Double($0) / 1000 : nil }
+        let inputAmps = number(telemetry["SystemCurrentIn"]).flatMap { $0 > 0 ? Double($0) / 1000 : nil }
+
+        guard input != nil || system != nil || battery != nil || celsius != nil || millivolts != nil else { return nil }
+        return BatteryPower(
+            inputWatts: input,
+            systemWatts: system,
+            batteryWatts: battery,
+            celsius: celsius,
+            volts: millivolts.map { Double($0) / 1000 },
+            milliamps: milliamps.map { Int(clamping: $0) },
+            inputVolts: input == nil ? nil : inputVolts,
+            inputAmps: input == nil ? nil : inputAmps
+        )
     }
 
     /// Just the properties `parse` uses, one by one (the entry's charge

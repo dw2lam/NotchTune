@@ -90,6 +90,39 @@ struct SystemPanelRenderTests {
     }
 
     @Test
+    func bothBatteryDetailPagesFitTheTile() throws {
+        let charging = BatteryPower(inputWatts: 73.3, systemWatts: 23.2, batteryWatts: 49.9, celsius: 34.1,
+                                    volts: 12.51, milliamps: 3_986, inputVolts: 19.34, inputAmps: 3.79)
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, power: charging)
+        sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
+        #expect(try render(sampler, name: "system-panel-battery-page1") <= Self.contentBudget)
+        sampler.vitalsDetail.load(focus: .battery, kind: nil, rows: [], batteryPage: .power)
+        #expect(try render(sampler, name: "system-panel-battery-page2") <= Self.contentBudget)
+
+        let draining = BatteryPower(inputWatts: nil, systemWatts: 11.6, batteryWatts: -11.6, celsius: 41.2,
+                                    volts: 11.92, milliamps: -973)
+        let onBattery = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, charging: false, power: draining)
+        onBattery.vitalsDetail.load(focus: .battery, kind: nil, rows: [])
+        _ = try render(onBattery, name: "system-panel-battery-page1-draining")
+        onBattery.vitalsDetail.load(focus: .battery, kind: nil, rows: [], batteryPage: .power)
+        _ = try render(onBattery, name: "system-panel-battery-page2-draining")
+    }
+
+    @Test
+    func clickingTheBatteryTileStepsThroughBothPages() {
+        let detail = TopProcessesMonitor()
+        detail.toggle(.battery)
+        #expect(detail.focus == .battery && detail.batteryPage == .battery)
+        detail.toggle(.battery)
+        #expect(detail.focus == .battery && detail.batteryPage == .power)
+        detail.toggle(.battery)
+        #expect(detail.focus == nil && detail.batteryPage == .battery)
+        detail.toggle(.battery)
+        detail.toggle(.cpu)
+        #expect(detail.focus == .cpu && detail.batteryPage == .battery)
+    }
+
+    @Test
     func aBatteryNeedingServiceSaysSo() throws {
         let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, needsService: true)
         let height = try render(sampler, name: "system-panel-battery-service")
@@ -279,7 +312,8 @@ struct SystemPanelRenderTests {
                 percent: 61, isCharging: charging, isPluggedIn: charging, minutesRemaining: charging ? 76 : 312,
                 health: BatteryHealth(
                     capacityPercent: needsService ? 71 : 94, fullChargeCapacity: 5_844, designCapacity: 6_249,
-                    cycleCount: 175, condition: needsService ? .serviceRecommended : .normal, adapterWatts: 96
+                    cycleCount: 175, condition: needsService ? .serviceRecommended : .normal, adapterWatts: 96,
+                    currentCapacity: 3_565, designCycleCount: 1_000, adapterVolts: 20, adapterAmps: 4.8
                 )
             ) : nil,
             network: offline ? .offline : NetworkDetails(
