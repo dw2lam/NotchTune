@@ -31,8 +31,9 @@ struct SettingsSidebarTests {
 
     @Test
     func theSidebarListsTheAppPagesThenANotchTabPagePerTab() {
-        #expect(SettingsTab.appPages == [.general, .setup, .appearance, .tabBar, .display, .sound])
-        #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages)
+        #expect(SettingsTab.appPages == [.general, .setup, .appearance, .display, .sound])
+        // Tab Bar heads the Notch Tabs section instead.
+        #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages + [.tabBar])
         // Every notch tab has exactly one page, and back.
         for tab in IslandTab.allCases {
             #expect(SettingsTab(islandTab: tab).islandTab == tab)

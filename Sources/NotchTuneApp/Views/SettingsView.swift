@@ -13,10 +13,11 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case setup
     case appearance
-    /// The notch's tab bar: layout, and every tab's order and switch.
-    case tabBar
     case display
     case sound
+    /// The Notch Tabs section's own page, at its head: the tab bar's
+    /// layout, and every tab's order and switch.
+    case tabBar
     // One page per notch tab. Raw values match `IslandTab`'s, except
     // Vitals (`IslandTab.system`).
     case agents
@@ -29,7 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The app-wide pages, above the Notch Tabs section.
-    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .tabBar, .display, .sound]
+    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .display, .sound]
 
     /// The notch tab this page configures, `nil` for an app-wide page.
     var islandTab: IslandTab? {

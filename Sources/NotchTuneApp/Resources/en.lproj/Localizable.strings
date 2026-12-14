@@ -413,6 +413,7 @@
 "settings.notchTab.layout" = "Arrangement";
 "settings.tabBar.layout.title" = "Layout";
 "settings.tabBar.tabs.title" = "Tabs";
+"settings.tabBar.openPage" = "Open %@ settings";
 "settings.tabBar.tabs.note" = "Left to right in the notch, top to bottom here.";
 "settings.notchTab.layout.note" = "How the tabs sit across the top of the notch.";
 "settings.notchTab.layout.leading" = "Leading";

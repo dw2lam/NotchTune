@@ -2,8 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Settings window's sidebar, laid out like System Settings': the
-/// app-wide pages, then a Notch Tabs section with one row per notch tab in
-/// the notch's own order. Drag a tab's row to move the tab; a tab that's
+/// app-wide pages, then a Notch Tabs section: Tab Bar first (the whole
+/// row's layout and order, with Reset), then one row per notch tab in the
+/// notch's own order. Drag a tab's row to move the tab; a tab that's
 /// off is dimmed. Both edit `islandTabOrder` / `islandHiddenTabs`, the
 /// state the notch's press-and-hold arranging edits, so the two agree.
 struct SettingsSidebar: View {
@@ -36,6 +37,8 @@ struct SettingsSidebar: View {
                 notchTabsHeader
                     .padding(.top, 18)
                     .padding(.bottom, 4)
+
+                row(.tabBar)
 
                 ForEach(Self.notchTabPages(order: model.islandTabOrder)) { page in
                     notchTabRow(page)
@@ -130,22 +133,8 @@ struct SettingsSidebar: View {
                 .tracking(0.6)
                 .foregroundStyle(SettingsTheme.paper.opacity(0.45))
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if Self.isArrangementCustomized(order: model.islandTabOrder, hidden: model.islandHiddenTabs) {
-                // Back to every tab, on, in the original order.
-                Button(lang.t("settings.sidebar.resetOrder")) {
-                    withAnimation(.smooth(duration: 0.25)) {
-                        model.islandTabOrder = IslandTab.allCases
-                        model.islandHiddenTabs = []
-                    }
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(SettingsTheme.accent)
-                .help(lang.t("settings.sidebar.resetOrder.help"))
-                .transition(.opacity)
-            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
     }
 }

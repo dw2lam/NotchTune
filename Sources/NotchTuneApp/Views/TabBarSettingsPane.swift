@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Settings › Tab Bar: everything about the notch's row of tabs in one
-/// place. How the row sits (leading, centred, full width), then every tab
-/// in the notch's order with its switch and arrows to move it. The same
+/// Settings › Notch Tabs › Tab Bar, the section's head page: everything
+/// about the notch's row of tabs as a whole. How the row sits (leading, centred, full width), then every tab
+/// in the notch's order with its switch, arrows to move it, and a link
+/// down to its own page. The same
 /// state the sidebar's Notch Tabs rows and the notch's press-and-hold
 /// arranging edit, so all three agree.
 struct TabBarSettingsPane: View {
@@ -81,6 +82,7 @@ struct TabBarSettingsPane: View {
         let page = SettingsTab(islandTab: tab)
         let isOn = model.isTabVisible(tab)
         return SettingsRow {
+            Button { open(page) } label: {
             HStack(spacing: 10) {
                 SettingsGlyphTile(systemName: page.icon, size: 24, tint: page.tint)
                     .saturation(isOn ? 1 : 0)
@@ -97,6 +99,10 @@ struct TabBarSettingsPane: View {
                 }
                 Spacer(minLength: 8)
             }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(lang.t("settings.tabBar.openPage", page.label(lang)))
         } accessory: {
             HStack(spacing: 6) {
                 arrow("chevron.up", help: lang.t("settings.sidebar.moveUp"), enabled: index > 0) {
@@ -110,6 +116,16 @@ struct TabBarSettingsPane: View {
                     .toggleStyle(SettingsSwitchToggleStyle())
                     .disabled(!tab.canBeTurnedOff)
                     .padding(.leading, 8)
+                Button { open(page) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.paper.opacity(0.4))
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(lang.t("settings.tabBar.openPage", page.label(lang)))
+                .accessibilityLabel(lang.t("settings.tabBar.openPage", page.label(lang)))
             }
         }
         .accessibilityElement(children: .contain)
@@ -131,6 +147,11 @@ struct TabBarSettingsPane: View {
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    /// Down to the tab's own page (the sidebar follows).
+    private func open(_ page: SettingsTab) {
+        NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: page.rawValue)
     }
 
     private func move(_ tab: IslandTab, by offset: Int) {
