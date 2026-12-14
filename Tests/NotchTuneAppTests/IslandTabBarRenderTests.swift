@@ -46,6 +46,58 @@ struct IslandTabBarRenderTests {
         }
     }
 
+    /// Every tab bar layout (leading, centred, full width) with all six tabs
+    /// and with three, normal and in arrange mode. Arrange mode keeps the
+    /// bar's height in each, and nothing outgrows the bar.
+    @Test
+    func everyLayoutRendersWithSixAndThreeTabs() throws {
+        try withTabDefaults {
+            let model = AppModel()
+            #expect(model.islandTabBarLayout == .leading)
+            model.notchStatus = .opened
+            model.notchOpenReason = .click
+            model.islandActiveTab = .music
+
+            for layout in IslandTabBarLayout.allCases {
+                model.islandTabBarLayout = layout
+                for hidden in [Set<IslandTab>(), [.mirror, .system, .gadgets]] {
+                    model.islandHiddenTabs = hidden
+                    model.islandActiveTab = .music
+                    let count = model.islandVisibleTabs.count
+                    let name = "tab-bar-\(layout.rawValue)-\(count)"
+
+                    let normal = try render(model, name: name)
+                    model.beginArrangingIslandTabs()
+                    let arranging = try render(model, name: "\(name)-arranging")
+                    let arrangingWidth = try fittingWidth(model)
+                    model.endArrangingIslandTabs()
+
+                    #expect(abs(arranging.height - normal.height) < 0.5, "\(name)")
+                    #expect(abs(normal.width - (Self.barWidth + 32)) < 0.5, "\(name)")
+                    #expect(arrangingWidth <= Self.barWidth, "\(name)")
+                }
+            }
+            model.notchStatus = .closed
+        }
+    }
+
+    /// Centred, the group sits on the bar's middle, and stays there when
+    /// Done appears (if it has room), so a long press doesn't slide it.
+    @Test
+    func theCentredRowStaysCentredWhenDoneAppears() {
+        func minX(_ row: CGFloat, done: CGFloat?) -> CGFloat {
+            IslandCenteredTabRowLayout.rowMinX(rowWidth: row, barWidth: 400, trailingWidth: done, spacing: 4)
+        }
+        #expect(minX(200, done: nil) == 100)
+        // Done (60pt) starts at 340, clear of a centred 100...300 row.
+        #expect(minX(200, done: 60) == 100)
+        // A 300pt row centred would reach 350, past Done's 336 limit: it
+        // moves left just enough.
+        #expect(minX(300, done: 60) == 36)
+        // A row wider than the room left of Done starts at the edge.
+        #expect(minX(380, done: 60) == 0)
+    }
+
     // MARK: - Rendering
 
     private func bar(_ model: AppModel) -> some View {
@@ -81,7 +133,7 @@ struct IslandTabBarRenderTests {
     }
 
     private func withTabDefaults(_ body: () throws -> Void) throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.tabBarLayout"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {
