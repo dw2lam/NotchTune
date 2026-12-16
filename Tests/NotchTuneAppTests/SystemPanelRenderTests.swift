@@ -219,7 +219,7 @@ struct SystemPanelRenderTests {
         for widget in VitalsWidget.withFigureChoice {
             flipped.toggleFigureStyle(for: widget)
         }
-        #expect(flipped.figureStyle(for: .cpu) == .percent)
+        #expect(flipped.figureStyle(for: .cpu) == .value)
         #expect(flipped.figureStyle(for: .memory) == .percent)
         let height = try render(sampler, name: "vitals-figures-flipped", layout: flipped)
         #expect(abs(height - full) < 0.5)

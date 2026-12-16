@@ -125,18 +125,17 @@ enum VitalsFigureStyle: String, CaseIterable, Codable, Sendable {
 }
 
 extension VitalsWidget {
-    /// Every widget starts on the real amount; Percentage is the option
-    /// (owner's call). Battery falls back to its charge % where the battery
-    /// doesn't report mAh. Nil where there's only one honest form:
+    /// The look each widget had before the choice existed, so nothing
+    /// changes until someone picks. Nil where there's only one honest form:
     /// GPU load is a busy share with no unit behind it (its memory in use
     /// is already the footer), and network speeds have no ceiling to be a
     /// percentage of.
     var defaultFigureStyle: VitalsFigureStyle? {
         switch self {
-        // Cores in use; or the load as a share.
-        case .cpu: .value
-        // mAh left of the full charge; or the charge as a share.
-        case .battery: .value
+        // Load as a share; cores in use as the value.
+        case .cpu: .percent
+        // Charge as a share; mAh left of the full charge as the value.
+        case .battery: .percent
         // GB used; or the share of RAM.
         case .memory: .value
         // Free space; or the share used.
