@@ -9,10 +9,10 @@ struct VitalsFigureStyleTests {
     // MARK: - The choice
 
     @Test
-    func theDefaultsAreTheOldLook() {
+    func everyWidgetStartsOnTheRealAmount() {
         let layout = VitalsLayout.default
-        #expect(layout.figureStyle(for: .cpu) == .percent)
-        #expect(layout.figureStyle(for: .battery) == .percent)
+        #expect(layout.figureStyle(for: .cpu) == .value)
+        #expect(layout.figureStyle(for: .battery) == .value)
         #expect(layout.figureStyle(for: .memory) == .value)
         #expect(layout.figureStyle(for: .storage) == .value)
         #expect(layout.figureStyle(for: .fans) == .value)
@@ -38,9 +38,9 @@ struct VitalsFigureStyleTests {
         layout.setFigureStyle(.percent, for: .memory)
         layout.toggleFigureStyle(for: .cpu)
         #expect(layout.figureStyle(for: .memory) == .percent)
-        #expect(layout.figureStyle(for: .cpu) == .value)
+        #expect(layout.figureStyle(for: .cpu) == .percent)
         #expect(layout.figureStyle(for: .storage) == .value)
-        #expect(layout.figureStyles == [.memory: .percent, .cpu: .value])
+        #expect(layout.figureStyles == [.memory: .percent, .cpu: .percent])
         #expect(layout != .default)
         #expect(layout.withDefaultFigures == .default)
 
@@ -71,10 +71,10 @@ struct VitalsFigureStyleTests {
         var layout = VitalsLayout(hidden: [.gpu])
         layout.setFigureStyle(.percent, for: .memory)
         layout.setFigureStyle(.percent, for: .storage)
-        layout.setFigureStyle(.value, for: .battery)
+        layout.setFigureStyle(.percent, for: .battery)
         let data = try JSONEncoder().encode(layout)
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(json["figureStyles"] as? [String: String] == ["memory": "percent", "storage": "percent", "battery": "value"])
+        #expect(json["figureStyles"] as? [String: String] == ["memory": "percent", "storage": "percent", "battery": "percent"])
         #expect(try JSONDecoder().decode(VitalsLayout.self, from: data) == layout)
     }
 
