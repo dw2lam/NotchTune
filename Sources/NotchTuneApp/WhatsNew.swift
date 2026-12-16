@@ -65,6 +65,15 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.4.2", pages: [
+            WhatsNewPage(
+                id: "figures",
+                visual: .symbol("percent", .completed),
+                title: "Values or percentages",
+                body: "Show any Vitals tile as its real amount or a percentage, like memory in GB or %. Right-click a tile, or pick in Settings.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+        ]),
         WhatsNewEntry(version: "2.4.1", pages: [
             WhatsNewPage(
                 id: "battery",
