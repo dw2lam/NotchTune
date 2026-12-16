@@ -41,6 +41,15 @@ final class VitalsLayoutStore {
         update { $0 = .default }
     }
 
+    /// The same, but each widget keeps its Value / Percentage choice
+    /// (Settings' Figures card resets those on its own).
+    func resetKeepingFigures() {
+        update { layout in
+            let figures = layout.figureStyles
+            layout = VitalsLayout(figureStyles: figures)
+        }
+    }
+
     // MARK: Persistence
 
     /// Nil when nothing is saved or it can't be read at all (the default

@@ -167,7 +167,8 @@ struct SystemPanelView: View {
             if let thermal = sampler.thermal, thermal.fans.isEmpty {
                 passiveThermalTile(thermal)
             } else {
-                SystemThermalCard(thermal: sampler.thermal, lang: lang)
+                SystemThermalCard(thermal: sampler.thermal, figures: figureStyle(.fans), lang: lang)
+                    .contextMenu { figureMenuButton(.fans) }
             }
         case .memory:
             memoryTile
@@ -395,23 +396,62 @@ struct SystemPanelView: View {
     /// One `meta` line.
     private static let footerHeight: CGFloat = 13
 
-    /// Context menu entries for a tile: flip it, and open the full tool.
+    /// Context menu entries for a tile: flip it, switch its figures
+    /// between value and percentage (`figures`, when it has the choice),
+    /// and open the full tool.
     private func tileMenu(
         _ focus: VitalsFocus,
         show showKey: String,
         hide hideKey: String,
+        figures widget: VitalsWidget? = nil,
         open tool: SystemActions.Tool,
         openKey: String
     ) -> [(title: String, action: () -> Void)] {
         let detailModel = sampler.vitalsDetail
-        return [
+        var items: [(title: String, action: () -> Void)] = [
             (lang.t(detailModel.focus == focus ? hideKey : showKey), {
                 withAnimation(.easeInOut(duration: 0.18)) {
                     if detailModel.focus == focus { detailModel.hide() } else { detailModel.toggle(focus) }
                 }
             }),
-            (lang.t(openKey), { SystemActions.open(tool) }),
         ]
+        if let widget, let figure = figureMenuItem(widget) {
+            items.append(figure)
+        }
+        items.append((lang.t(openKey), { SystemActions.open(tool) }))
+        return items
+    }
+
+    // MARK: Figures
+
+    private func figureStyle(_ widget: VitalsWidget) -> VitalsFigureStyle {
+        layout.figureStyle(for: widget)
+    }
+
+    /// "Show as Percentage" / "Show as Value": the context menu's switch
+    /// for a widget's figures (Settings' Vitals page has the same choice).
+    /// A right-click rather than a click, since a click on CPU, Memory or
+    /// Battery already flips the tile and a volume's opens it in Finder.
+    private func figureMenuItem(_ widget: VitalsWidget) -> (title: String, action: () -> Void)? {
+        guard widget.hasFigureChoice else { return nil }
+        let next = figureStyle(widget).toggled
+        let store = layoutStore
+        return (lang.t(Self.figureMenuKey(next)), {
+            withAnimation(.smooth(duration: 0.2)) {
+                store.update { $0.setFigureStyle(next, for: widget) }
+            }
+        })
+    }
+
+    static func figureMenuKey(_ style: VitalsFigureStyle) -> String {
+        "vitals.figures.showAs.\(style.rawValue)"
+    }
+
+    @ViewBuilder
+    private func figureMenuButton(_ widget: VitalsWidget) -> some View {
+        if let item = figureMenuItem(widget) {
+            Button(item.title, action: item.action)
+        }
     }
 
     /// A temperature shown beside a tile's label ("CPU  54°C"), so load
@@ -499,12 +539,14 @@ struct SystemPanelView: View {
         return focusableTile(
             .cpu,
             "island.system.cpu",
-            value: load.map(SystemMetricsFormat.percent) ?? Self.placeholder,
+            value: load.map {
+                SystemMetricsFormat.cpu(load: $0, cores: ProcessInfo.processInfo.activeProcessorCount, style: figureStyle(.cpu))
+            } ?? Self.placeholder,
             tint: load == nil ? .white.opacity(0.4) : tint,
             temperature: cpuTemperature,
             help: lang.t("island.system.cpu.topHelp"),
             menu: tileMenu(.cpu, show: "island.system.processes.show", hide: "island.system.processes.hide",
-                           open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
+                           figures: .cpu, open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
             graphic: {
                 Sparkline(values: sampler.cpuHistory, tint: tint.opacity(0.85), ceiling: 1)
             },
@@ -519,16 +561,15 @@ struct SystemPanelView: View {
     private var memoryTile: some View {
         let memory = sampler.memory
         let fraction = memory?.usedFraction ?? 0
-        let text = memory.map {
-            "\(SystemMetricsFormat.gigabytes($0.usedBytes)) / \(SystemMetricsFormat.gigabytes($0.totalBytes)) GB"
-        } ?? Self.placeholder
+        let style = figureStyle(.memory)
+        let text = memory.map { SystemMetricsFormat.memory($0, style: style) } ?? Self.placeholder
         return focusableTile(
             .memory,
             "island.system.memory",
             value: text,
             help: lang.t("island.system.memory.topHelp"),
             menu: tileMenu(.memory, show: "island.system.processes.show", hide: "island.system.processes.hide",
-                           open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
+                           figures: .memory, open: .activityMonitor, openKey: "island.system.open.activityMonitor"),
             graphic: {
                 VStack(alignment: .leading, spacing: 5) {
                     Spacer(minLength: 0)
@@ -539,9 +580,11 @@ struct SystemPanelView: View {
                             (memory.compressedFraction, Self.compressedTint),
                         ], height: 5)
                         HStack(spacing: 9) {
-                            memoryLegend("island.system.memory.app", memory.appBytes, tint: pressureTint(memory.pressure, fraction: fraction))
-                            memoryLegend("island.system.memory.wired", memory.wiredBytes, tint: Self.wiredTint)
-                            memoryLegend("island.system.memory.compressed", memory.compressedBytes, tint: Self.compressedTint)
+                            memoryLegend("island.system.memory.app", memory.appBytes, of: memory, style: style,
+                                         tint: pressureTint(memory.pressure, fraction: fraction))
+                            memoryLegend("island.system.memory.wired", memory.wiredBytes, of: memory, style: style, tint: Self.wiredTint)
+                            memoryLegend("island.system.memory.compressed", memory.compressedBytes, of: memory, style: style,
+                                         tint: Self.compressedTint)
                         }
                     } else {
                         MetricBar(fraction: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
@@ -563,12 +606,20 @@ struct SystemPanelView: View {
     private static let wiredTint = Color.white.opacity(0.55)
     private static let compressedTint = Color(red: 0.62, green: 0.55, blue: 0.98).opacity(0.9)
 
-    private func memoryLegend(_ key: String, _ bytes: UInt64, tint: Color) -> some View {
+    /// A part of the memory under the bar, in the tile's figures (GB, or
+    /// its share of the RAM).
+    private func memoryLegend(
+        _ key: String,
+        _ bytes: UInt64,
+        of memory: MemoryReading,
+        style: VitalsFigureStyle,
+        tint: Color
+    ) -> some View {
         HStack(spacing: 3) {
             Circle().fill(tint).frame(width: 5, height: 5)
             Text(lang.t(key))
                 .foregroundStyle(.white.opacity(0.4))
-            Text(SystemMetricsFormat.gigabytes(bytes))
+            Text(SystemMetricsFormat.memoryPart(bytes, of: memory, style: style))
                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.62))
         }
@@ -628,9 +679,11 @@ struct SystemPanelView: View {
         return focusableTile(
             .battery,
             "island.system.battery",
-            value: "\(battery.percent)%",
+            value: SystemMetricsFormat.battery(battery, style: figureStyle(.battery)),
             help: lang.t("island.system.battery.detailsHelp"),
+            // The switch only where the battery reports its mAh.
             menu: tileMenu(.battery, show: "island.system.battery.showDetails", hide: "island.system.battery.hideDetails",
+                           figures: SystemMetricsFormat.batteryCharge(battery) == nil ? nil : .battery,
                            open: .batterySettings, openKey: "island.system.open.batterySettings"),
             graphic: {
                 // The bar spans the tile; under it, each wattage says what it is.
@@ -837,6 +890,8 @@ struct SystemPanelView: View {
             }
         }
         .contextMenu {
+            figureMenuButton(.storage)
+            Divider()
             Button(lang.t("island.system.open.storageSettings")) { SystemActions.open(.storageSettings) }
             Button(lang.t("island.system.open.diskUtility")) { SystemActions.open(.diskUtility) }
         }
@@ -867,7 +922,10 @@ struct SystemPanelView: View {
                         Text(lang.t("island.system.storage.ejecting"))
                             .foregroundStyle(.white.opacity(0.45))
                     } else {
-                        Text(lang.t("island.system.storage.free", SystemMetricsFormat.bytes(volume.availableBytes)))
+                        // Free space, or the share used (what the bar shows).
+                        let style = figureStyle(.storage)
+                        Text(lang.t(style == .value ? "island.system.storage.free" : "island.system.storage.usedShare",
+                                    SystemMetricsFormat.volume(volume, style: style)))
                             .foregroundStyle(.white.opacity(0.72))
                     }
                 }
@@ -896,6 +954,8 @@ struct SystemPanelView: View {
                 Button(lang.t("island.system.storage.eject")) { eject(volume) }
                     .disabled(isEjecting)
             }
+            Divider()
+            figureMenuButton(.storage)
             Divider()
             Button(lang.t("island.system.open.storageSettings")) { SystemActions.open(.storageSettings) }
             Button(lang.t("island.system.open.diskUtility")) { SystemActions.open(.diskUtility) }

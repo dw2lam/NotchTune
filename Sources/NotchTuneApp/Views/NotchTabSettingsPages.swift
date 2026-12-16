@@ -65,8 +65,8 @@ struct NotchTabVisibilityCard: View {
     }
 }
 
-/// The Vitals page's sections: the notch's widgets, then fan control (what
-/// was the Fans pane).
+/// The Vitals page's sections: the notch's widgets, how their figures read
+/// (value or percentage), then fan control (what was the Fans pane).
 private struct VitalsSettingsContent: View {
     var model: AppModel
 
@@ -76,6 +76,8 @@ private struct VitalsSettingsContent: View {
 
     var body: some View {
         VitalsWidgetsSettingsCard(model: model)
+        VitalsFiguresSettingsCard(model: model)
+            .id(SettingsAnchor.vitalsFigures)
 
         VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing - 12) {
             SettingsSectionHeading(

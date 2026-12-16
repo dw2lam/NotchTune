@@ -210,6 +210,47 @@ struct SystemPanelRenderTests {
     }
 
     @Test
+    func everyFigureFlippedKeepsTheTabsHeight() throws {
+        // Value / Percentage only changes the words: the tab keeps its
+        // height, compact or not, and the longer values fit their tiles.
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false)
+        let full = try render(sampler, name: "vitals-figures-default")
+        var flipped = VitalsLayout.default
+        for widget in VitalsWidget.withFigureChoice {
+            flipped.toggleFigureStyle(for: widget)
+        }
+        #expect(flipped.figureStyle(for: .cpu) == .value)
+        #expect(flipped.figureStyle(for: .memory) == .percent)
+        let height = try render(sampler, name: "vitals-figures-flipped", layout: flipped)
+        #expect(abs(height - full) < 0.5)
+
+        // Values everywhere: CPU cores and the battery's mAh beside the
+        // other values (the widest headlines there are).
+        var values = VitalsLayout.default
+        values.setFigureStyle(.value, for: .cpu)
+        values.setFigureStyle(.value, for: .battery)
+        #expect(abs(try render(sampler, name: "vitals-figures-values", layout: values) - full) < 0.5)
+        // The battery's mAh at half width, beside Fans.
+        var halfValues = VitalsLayout(order: [.cpu, .gpu, .memory, .storage, .fans, .battery, .network])
+        halfValues.setFigureStyle(.value, for: .battery)
+        halfValues.setFigureStyle(.value, for: .cpu)
+        #expect(try render(sampler, name: "vitals-figures-values-half", layout: halfValues) <= Self.contentBudget)
+
+        // Percentages everywhere.
+        var percents = VitalsLayout.default
+        for widget in VitalsWidget.withFigureChoice {
+            percents.setFigureStyle(.percent, for: widget)
+        }
+        #expect(abs(try render(sampler, name: "vitals-figures-percents", layout: percents) - full) < 0.5)
+
+        flipped.showsGraphs = false
+        var compact = VitalsLayout.default
+        compact.showsGraphs = false
+        let compactHeight = try render(sampler, name: nil, layout: compact)
+        #expect(abs(try render(sampler, name: "vitals-figures-flipped-compact", layout: flipped) - compactHeight) < 0.5)
+    }
+
+    @Test
     func storageAndNetworkOptionsTrimTheirCards() throws {
         let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false)
         let full = try render(sampler, name: nil)

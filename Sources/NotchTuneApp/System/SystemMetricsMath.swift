@@ -243,6 +243,74 @@ enum SystemMetricsFormat {
     }
 }
 
+// MARK: - Value or percentage
+
+/// Each widget's figures in the style the user picked
+/// (`VitalsFigureStyle`). A value only shows when there is a real one to
+/// show; otherwise the figure falls back to the percentage it always was.
+extension SystemMetricsFormat {
+    /// CPU: "37%", or the cores busy out of the cores there are
+    /// ("5.2 / 14 cores"): the load is busy ticks over every core's ticks,
+    /// so load × cores is the cores' worth of work being done.
+    static func cpu(load: Double, cores: Int, style: VitalsFigureStyle) -> String {
+        guard style == .value, cores > 0 else { return percent(load) }
+        let busy = min(1, max(0, load)) * Double(cores)
+        return String(format: "%.1f / %d cores", busy, cores)
+    }
+
+    /// Memory: "11.8 / 24 GB", or "49%" of the RAM.
+    static func memory(_ memory: MemoryReading, style: VitalsFigureStyle) -> String {
+        switch style {
+        case .value: "\(gigabytes(memory.usedBytes)) / \(gigabytes(memory.totalBytes)) GB"
+        case .percent: percent(memory.usedFraction)
+        }
+    }
+
+    /// One part of the memory (App, Wired, Compressed): "7.9" (GB, the
+    /// unit is the headline's), or "33%" of the RAM.
+    static func memoryPart(_ bytes: UInt64, of memory: MemoryReading, style: VitalsFigureStyle) -> String {
+        switch style {
+        case .value: gigabytes(bytes)
+        case .percent: percent(memory.totalBytes == 0 ? 0 : Double(bytes) / Double(memory.totalBytes))
+        }
+    }
+
+    /// A fan: "2,894 rpm", or its share of its own top speed ("37%"). A fan
+    /// that doesn't report a top speed keeps its rpm.
+    static func fan(_ fan: FanReading, style: VitalsFigureStyle) -> String {
+        guard style == .percent, fan.maxRPM > 0 else { return rpm(fan.rpm) }
+        return percent(fan.rpm / fan.maxRPM)
+    }
+
+    /// The battery: "61%", or the charge left out of a full charge as the
+    /// battery itself counts it ("3,565 / 5,844 mAh"). Batteries that don't
+    /// report both figures keep the percentage.
+    static func battery(_ battery: BatteryReading, style: VitalsFigureStyle) -> String {
+        guard style == .value, let mAh = batteryCharge(battery) else { return "\(battery.percent)%" }
+        return "\(grouped(mAh.current)) / \(grouped(mAh.full)) mAh"
+    }
+
+    /// Charge left and full charge in mAh, when the battery reports both.
+    static func batteryCharge(_ battery: BatteryReading) -> (current: Int, full: Int)? {
+        guard let current = battery.health?.currentCapacity, let full = battery.health?.fullChargeCapacity,
+              full > 0, current >= 0 else { return nil }
+        return (min(current, full), full)
+    }
+
+    /// A volume's figure, without its word: free space ("415 GB", said
+    /// as free) or the share used ("58%", said as used).
+    static func volume(_ volume: VolumeReading, style: VitalsFigureStyle) -> String {
+        switch style {
+        case .value: bytes(volume.availableBytes)
+        case .percent: percent(volume.usedFraction)
+        }
+    }
+
+    private static func grouped(_ value: Int) -> String {
+        value.formatted(.number.grouping(.automatic))
+    }
+}
+
 private extension UInt64 {
     func subtractingClamped(_ other: UInt64) -> UInt64 {
         self >= other ? self - other : 0

@@ -563,6 +563,7 @@
 "island.system.temperature.help" = "Average of %@";
 "island.system.storage.free" = "%@ free";
 "island.system.storage.usedOf" = "%@ of %@ used";
+"island.system.storage.usedShare" = "%@ used";
 "island.system.storage.more" = "+%d more";
 "island.system.storage.empty" = "No disks found";
 "island.system.net.interface" = "Interface";
@@ -723,6 +724,19 @@
 "vitals.widgets.temperature.system" = "System";
 "vitals.widgets.temperature.celsius" = "°C";
 "vitals.widgets.temperature.fahrenheit" = "°F";
+"vitals.figures.title" = "Figures";
+"vitals.figures.subtitle" = "Show each widget's figures as the real amount or as a percentage. You can also right-click a widget in the notch.";
+"vitals.figures.footer" = "GPU load is only ever a percentage, and network speeds have nothing to be a percentage of, so they have no choice.";
+"vitals.figures.reset" = "Reset";
+"vitals.figures.value" = "Value";
+"vitals.figures.percent" = "Percentage";
+"vitals.figures.showAs.value" = "Show as Value";
+"vitals.figures.showAs.percent" = "Show as Percentage";
+"vitals.figures.cpu.detail" = "Cores in use, or load";
+"vitals.figures.fans.detail" = "Speed in rpm, or share of top speed";
+"vitals.figures.memory.detail" = "Gigabytes used, or share of memory";
+"vitals.figures.battery.detail" = "Charge in mAh, or percentage";
+"vitals.figures.storage.detail" = "Free space, or share used";
 
 /* Fan control: Vitals tab Fans card */
 "fans.mode.auto" = "Auto";

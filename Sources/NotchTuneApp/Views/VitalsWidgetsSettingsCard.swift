@@ -35,9 +35,11 @@ struct VitalsWidgetsSettingsCard: View {
             title: lang.t("vitals.widgets.settings.title"),
             subtitle: lang.t("vitals.widgets.settings.subtitle")
         ) {
-            if layout != .default {
+            // The Figures card has its own Reset, so this one leaves the
+            // figures be.
+            if layout.withDefaultFigures != .default {
                 Button(lang.t("vitals.widgets.settings.reset")) {
-                    withAnimation(.smooth(duration: 0.25)) { store.reset() }
+                    withAnimation(.smooth(duration: 0.25)) { store.resetKeepingFigures() }
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle())
                 .accessibilityIdentifier("vitals-widgets-reset")
