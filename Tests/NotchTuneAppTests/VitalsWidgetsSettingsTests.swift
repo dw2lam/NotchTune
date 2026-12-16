@@ -22,9 +22,23 @@ struct VitalsWidgetsSettingsTests {
     }
 
     @Test
+    func theFiguresCardRendersStandalone() throws {
+        let untouched = try render(VitalsFiguresSettingsCard(store: VitalsLayoutStore(layout: .default)), name: "vitals-figures-card-default")
+        // One row per widget with the choice (five), in the tab's order.
+        #expect(untouched > 300)
+
+        var layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .battery, .storage, .network])
+        layout.setFigureStyle(.percent, for: .memory)
+        layout.setFigureStyle(.value, for: .cpu)
+        let changed = try render(VitalsFiguresSettingsCard(store: VitalsLayoutStore(layout: layout)), name: "vitals-figures-card-changed")
+        #expect(changed >= untouched)
+    }
+
+    @Test
     func theCardBuildsFromTheAppModel() {
         let model = AppModel()
         _ = VitalsWidgetsSettingsCard(model: model).body
+        _ = VitalsFiguresSettingsCard(model: model).body
     }
 
     @Test

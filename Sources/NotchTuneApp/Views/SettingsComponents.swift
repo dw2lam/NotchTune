@@ -70,6 +70,8 @@ enum SettingsAnchor {
     static let tabLayout = "tab-layout"
     /// The Fan control section of the Vitals page (the old Fans tab).
     static let fanControl = "fans"
+    /// The Vitals page's Figures card (value or percentage per widget).
+    static let vitalsFigures = "vitals-figures"
     /// General's What's New card.
     static let whatsNew = "whats-new"
 }

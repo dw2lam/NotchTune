@@ -10,6 +10,8 @@ import SwiftUI
 /// `AppModel.fans` there); without one, the card is read-only.
 struct SystemThermalCard: View {
     var thermal: ThermalReading?
+    /// Each fan's speed in rpm, or as a share of its top speed.
+    var figures: VitalsFigureStyle = .value
     var lang: LanguageManager = .shared
 
     @Environment(FanController.self) private var fans: FanController?
@@ -22,8 +24,9 @@ struct SystemThermalCard: View {
         case preset
     }
 
-    init(thermal: ThermalReading?, lang: LanguageManager = .shared, picker: Picker? = nil) {
+    init(thermal: ThermalReading?, figures: VitalsFigureStyle = .value, lang: LanguageManager = .shared, picker: Picker? = nil) {
         self.thermal = thermal
+        self.figures = figures
         self.lang = lang
         _picker = State(initialValue: picker)
     }
@@ -83,7 +86,7 @@ struct SystemThermalCard: View {
                     }
                 }
             // Apple silicon stops its fans when cool: say so rather than "0 rpm".
-            Text(fan.rpm < 1 ? lang.t("island.system.fan.off") : SystemMetricsFormat.rpm(fan.rpm))
+            Text(fan.rpm < 1 ? lang.t("island.system.fan.off") : SystemMetricsFormat.fan(fan, style: figures))
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.86))
                 .fixedSize()
@@ -91,6 +94,8 @@ struct SystemThermalCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(target.map { lang.t("fans.target.accessibility", SystemMetricsFormat.rpm($0)) } ?? "")
+        // The figure as rpm on hover, whichever way it reads.
+        .help(figures == .percent && fan.rpm >= 1 ? SystemMetricsFormat.rpm(fan.rpm) : "")
     }
 
     /// A short tick where the fan is headed.

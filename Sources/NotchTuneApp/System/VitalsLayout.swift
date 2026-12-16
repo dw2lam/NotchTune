@@ -111,6 +111,48 @@ enum VitalsTemperatureUnit: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// How a widget's figures read: the measured amount ("11.8 / 24 GB",
+/// "2,894 rpm") or its share of the whole ("49%"). Chosen per widget
+/// (`VitalsLayout.figureStyle(for:)`), from the tile's context menu or the
+/// Vitals page in Settings. Bars and gauges draw the same either way.
+enum VitalsFigureStyle: String, CaseIterable, Codable, Sendable {
+    case value
+    case percent
+
+    var toggled: VitalsFigureStyle {
+        self == .value ? .percent : .value
+    }
+}
+
+extension VitalsWidget {
+    /// The look each widget had before the choice existed, so nothing
+    /// changes until someone picks. Nil where there's only one honest form:
+    /// GPU load is a busy share with no unit behind it (its memory in use
+    /// is already the footer), and network speeds have no ceiling to be a
+    /// percentage of.
+    var defaultFigureStyle: VitalsFigureStyle? {
+        switch self {
+        // Load as a share; cores in use as the value.
+        case .cpu: .percent
+        // Charge as a share; mAh left of the full charge as the value.
+        case .battery: .percent
+        // GB used; or the share of RAM.
+        case .memory: .value
+        // Free space; or the share used.
+        case .storage: .value
+        // rpm; or the share of each fan's top speed.
+        case .fans: .value
+        case .gpu, .network: nil
+        }
+    }
+
+    /// Offers Value / Percentage.
+    var hasFigureChoice: Bool { defaultFigureStyle != nil }
+
+    /// The widgets with the choice, in the default order.
+    static let withFigureChoice: [VitalsWidget] = VitalsLayout.defaultOrder.filter(\.hasFigureChoice)
+}
+
 /// Which volumes the Storage card lists.
 enum VitalsStorageVolumes: String, CaseIterable, Codable, Sendable {
     case all
@@ -168,6 +210,10 @@ struct VitalsLayout: Equatable, Sendable {
     var temperatureUnit: VitalsTemperatureUnit
     var storageVolumes: VitalsStorageVolumes
     var hiddenNetworkRows: Set<VitalsNetworkRow>
+    /// Only the choices that differ from a widget's default
+    /// (`VitalsWidget.defaultFigureStyle`), so an untouched layout saves
+    /// what it always did.
+    private(set) var figureStyles: [VitalsWidget: VitalsFigureStyle]
 
     init(
         order: [VitalsWidget] = Self.defaultOrder,
@@ -175,7 +221,8 @@ struct VitalsLayout: Equatable, Sendable {
         showsGraphs: Bool = true,
         temperatureUnit: VitalsTemperatureUnit = .system,
         storageVolumes: VitalsStorageVolumes = .all,
-        hiddenNetworkRows: Set<VitalsNetworkRow> = []
+        hiddenNetworkRows: Set<VitalsNetworkRow> = [],
+        figureStyles: [VitalsWidget: VitalsFigureStyle] = [:]
     ) {
         self.order = Self.normalizedOrder(order)
         self.hidden = Self.normalizedHidden(hidden, order: self.order)
@@ -183,6 +230,14 @@ struct VitalsLayout: Equatable, Sendable {
         self.temperatureUnit = temperatureUnit
         self.storageVolumes = storageVolumes
         self.hiddenNetworkRows = hiddenNetworkRows
+        self.figureStyles = Self.normalizedFigureStyles(figureStyles)
+    }
+
+    /// Drops choices a widget doesn't offer and ones equal to its default.
+    static func normalizedFigureStyles(_ styles: [VitalsWidget: VitalsFigureStyle]) -> [VitalsWidget: VitalsFigureStyle] {
+        styles.filter { widget, style in
+            widget.defaultFigureStyle.map { $0 != style } ?? false
+        }
     }
 
     /// Each known widget once, in the given order; any missing (a widget
@@ -307,6 +362,37 @@ struct VitalsLayout: Equatable, Sendable {
         }
     }
 
+    // MARK: Figures
+
+    /// How `widget`'s figures read. Widgets without the choice report the
+    /// one form they have.
+    func figureStyle(for widget: VitalsWidget) -> VitalsFigureStyle {
+        figureStyles[widget] ?? widget.defaultFigureStyle ?? (widget == .gpu ? .percent : .value)
+    }
+
+    mutating func setFigureStyle(_ style: VitalsFigureStyle, for widget: VitalsWidget) {
+        guard let fallback = widget.defaultFigureStyle else { return }
+        figureStyles[widget] = style == fallback ? nil : style
+    }
+
+    /// The tile's context menu: Value ⇄ Percentage.
+    mutating func toggleFigureStyle(for widget: VitalsWidget) {
+        setFigureStyle(figureStyle(for: widget).toggled, for: widget)
+    }
+
+    /// Every widget back to its default figures.
+    mutating func resetFigureStyles() {
+        figureStyles = [:]
+    }
+
+    /// This layout with the default figures: what Settings' widget list
+    /// compares to decide whether it has anything of its own to reset.
+    var withDefaultFigures: VitalsLayout {
+        var layout = self
+        layout.resetFigureStyles()
+        return layout
+    }
+
     // MARK: Sampling
 
     /// What the shown widgets need read: everything else is skipped.
@@ -330,6 +416,7 @@ extension VitalsLayout: Codable {
         case temperatureUnit
         case storageVolumes
         case hiddenNetworkRows
+        case figureStyles
     }
 
     /// Lenient on purpose: ids this build doesn't know are dropped, widgets
@@ -348,6 +435,13 @@ extension VitalsLayout: Codable {
             hidden.removeAll { $0 == VitalsWidget.network.rawValue }
         }
         let rows = (try? container.decode([String].self, forKey: .hiddenNetworkRows)) ?? []
+        // {"memory": "percent"}: unknown widgets or styles are skipped.
+        let savedFigures = (try? container.decode([String: String].self, forKey: .figureStyles)) ?? [:]
+        var figures: [VitalsWidget: VitalsFigureStyle] = [:]
+        for (widget, style) in savedFigures {
+            guard let widget = VitalsWidget(rawValue: widget), let style = VitalsFigureStyle(rawValue: style) else { continue }
+            figures[widget] = style
+        }
         func option<T: RawRepresentable>(_ key: CodingKeys, _ fallback: T) -> T where T.RawValue == String {
             (try? container.decode(String.self, forKey: key)).flatMap(T.init(rawValue:)) ?? fallback
         }
@@ -357,7 +451,8 @@ extension VitalsLayout: Codable {
             showsGraphs: (try? container.decode(Bool.self, forKey: .showsGraphs)) ?? true,
             temperatureUnit: option(.temperatureUnit, VitalsTemperatureUnit.system),
             storageVolumes: option(.storageVolumes, VitalsStorageVolumes.all),
-            hiddenNetworkRows: Set(rows.compactMap(VitalsNetworkRow.init(rawValue:)))
+            hiddenNetworkRows: Set(rows.compactMap(VitalsNetworkRow.init(rawValue:))),
+            figureStyles: figures
         )
     }
 
@@ -377,6 +472,14 @@ extension VitalsLayout: Codable {
             VitalsNetworkRow.allCases.filter(hiddenNetworkRows.contains).map(\.rawValue),
             forKey: .hiddenNetworkRows
         )
+        // Left out until someone picks, so an untouched layout saves the
+        // same bytes it did before the choice existed.
+        if !figureStyles.isEmpty {
+            try container.encode(
+                Dictionary(uniqueKeysWithValues: figureStyles.map { ($0.key.rawValue, $0.value.rawValue) }),
+                forKey: .figureStyles
+            )
+        }
     }
 }
 
