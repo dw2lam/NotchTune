@@ -132,7 +132,6 @@ final class CalendarHeadsUpService {
     /// wins: each refresh carries a generation and stale ones are dropped).
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var changeTask: Task<Void, Never>?
-    @ObservationIgnored private var accessTask: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration = 0
 
     init(
@@ -165,22 +164,11 @@ final class CalendarHeadsUpService {
         return CalendarHeadsUpService(source: EventKitCalendarSource())
     }
 
-    /// Picks up where the last launch left off. Asks for access only when
-    /// the user turned the feature on and the answer is undecided again — an
-    /// update of this ad-hoc signed app can reset it, and staying silently
-    /// off would break the heads-up they opted into.
+    /// Restore an existing grant silently. After a reset, Settings offers an explicit request.
     func start() {
         guard isEnabled else { return }
         observeSystemEvents()
-        guard source.authorization == .notDetermined else {
-            refresh()
-            return
-        }
-        accessTask = Task { [weak self] in
-            guard let self else { return }
-            self.setAuthorization(await self.source.requestAccess())
-            await self.refreshNow()
-        }
+        refresh()
     }
 
     // MARK: User actions
@@ -270,10 +258,9 @@ final class CalendarHeadsUpService {
         recompute()
     }
 
-    /// Waits for whatever refresh, change burst or access request is in
+    /// Waits for whatever refresh or change burst is in
     /// flight (tests, and callers that need the settled answer).
     func settle() async {
-        await accessTask?.value
         await changeTask?.value
         await refreshTask?.value
     }

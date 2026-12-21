@@ -366,7 +366,7 @@ final class SessionDiscoveryCoordinator {
         let targets = state.sessions.compactMap { session -> CodexRolloutWatchTarget? in
             guard session.tool == .codex,
                   let transcriptPath = session.codexMetadata?.transcriptPath,
-                  !transcriptPath.isEmpty else {
+                  AgentTranscriptAccess.codex.permits(transcriptPath) else {
                 return nil
             }
             // Codex.app sessions already get their lifecycle from hooks

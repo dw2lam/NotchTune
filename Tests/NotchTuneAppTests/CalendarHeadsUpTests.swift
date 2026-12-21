@@ -259,13 +259,17 @@ struct CalendarHeadsUpServiceTests {
     }
 
     @Test
-    func anOptedInLaunchAsksAgainWhenAccessWasReset() async {
+    func resetCalendarAccessWaitsForExplicitRequest() async {
         let defaults = makeDefaults()
         defaults.set(true, forKey: CalendarHeadsUpService.enabledDefaultsKey)
         let source = StubCalendarSource(authorization: .notDetermined, events: [event("a", startsIn: 2)])
         let service = CalendarHeadsUpService(source: source, defaults: defaults, clock: { now })
         service.start()
         await service.settle()
+        #expect(source.requestCount == 0)
+        #expect(service.authorization == .notDetermined)
+        #expect(service.headsUp == nil)
+        await service.requestAccess()
         #expect(source.requestCount == 1)
         #expect(service.authorization == .granted)
         #expect(service.headsUp?.id == "a")

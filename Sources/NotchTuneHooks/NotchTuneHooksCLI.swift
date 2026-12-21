@@ -48,16 +48,13 @@ struct NotchTuneHooksCLI {
                 return
             }
 
-            input = FileHandle.standardInput.readDataToEndOfFile()
-            guard !input.isEmpty else {
-                return
-            }
-
             sourceString = rawSourceString(arguments: arguments)
             guard let source = hookSource(arguments: arguments) else {
-                logStderr("unsupported hook source: \(sourceString ?? "nil")")
+                logStderr("unsupported hook source")
                 return
             }
+            input = FileHandle.standardInput.readDataToEndOfFile()
+            guard !input.isEmpty else { return }
             let decoder = JSONDecoder()
             let client = BridgeCommandClient(socketURL: BridgeSocketLocation.currentURL())
 
@@ -139,7 +136,7 @@ struct NotchTuneHooksCLI {
             }
         } catch {
             // Hooks should fail open so the CLI continues working even if the bridge is unavailable.
-            logStderr("hook failed: \(error)")
+            logStderr("hook failed; payload details omitted")
 
             if error is DecodingError {
                 HookDropLog().record(
@@ -186,12 +183,7 @@ struct NotchTuneHooksCLI {
         do {
             let data = try JSONEncoder().encode(usage)
             // Validate that it matches the GeminiUsageSnapshot format
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            _ = try decoder.decode(GeminiUsageSnapshot.self, from: data)
-            
-            // Re-encode to ensure clean JSON without extra fields
-            try data.write(to: URL(fileURLWithPath: "/tmp/open-island-gemini-usage.json"), options: .atomic)
+            try GeminiUsageLoader.cache(data)
         } catch {
             // Ignore usage write errors
         }

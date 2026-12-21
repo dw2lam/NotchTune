@@ -1393,8 +1393,7 @@ public final class CodexRolloutWatcher: @unchecked Sendable {
 
     private func refresh(observation: inout Observation) -> [AgentEvent] {
         let fileURL = URL(fileURLWithPath: observation.target.transcriptPath)
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
+        guard let fileHandle = AgentTranscriptAccess.openRegularFile(fileURL.path) else {
             return []
         }
 
@@ -1463,8 +1462,7 @@ public final class CodexRolloutWatcher: @unchecked Sendable {
 
     private func makeObservation(for target: CodexRolloutWatchTarget) -> Observation {
         let fileURL = URL(fileURLWithPath: target.transcriptPath)
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
+        guard let fileHandle = AgentTranscriptAccess.openRegularFile(fileURL.path) else {
             return Observation(target: target)
         }
 
