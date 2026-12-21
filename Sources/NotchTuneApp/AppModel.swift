@@ -125,6 +125,8 @@ final class AppModel {
     /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
     /// the tab shows), plus Better mic audio (off unless turned on).
     let gadgets = GadgetsFeature()
+    /// The optional features (Settings › Features). Inert until launch.
+    let tools = ToolHost(defaults: .standard)
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -1615,6 +1617,38 @@ final class AppModel {
         }
     }
 
+    /// The Tools and Shelf tabs' natural content heights.
+    var measuredToolContentHeights: [IslandTab: CGFloat] = [:] {
+        didSet {
+            let tab = islandActiveTab
+            guard abs((measuredToolContentHeights[tab] ?? 0) - (oldValue[tab] ?? 0)) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
+    /// Usage and limits under the Agents tab's empty state (with sessions
+    /// it's part of the measured list).
+    var measuredAgentsSlotHeight: CGFloat = 0 {
+        didSet {
+            guard abs(measuredAgentsSlotHeight - oldValue) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
+    /// The Music tab's extras (lyrics, equalizer), under its controls.
+    var measuredMusicSlotHeight: CGFloat = 0 {
+        didSet {
+            guard abs(measuredMusicSlotHeight - oldValue) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
     var completionFlashSessionID: String?
 
     /// When the current notification card appeared (open or rotate). Keyboard
@@ -2027,6 +2061,7 @@ final class AppModel {
             hooks.startGeminiUsageMonitoringIfNeeded()
             // Re-applies a saved fan setting; does nothing in Automatic.
             fans.start()
+            tools.activate(model: self)
             if showCodexUsage {
                 hooks.refreshCodexUsageState()
                 hooks.startCodexUsageMonitoringIfNeeded()

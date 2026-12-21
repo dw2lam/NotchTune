@@ -238,6 +238,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     case system
     case myspace
     case gadgets
+    case tools
+    case shelf
 
     var id: String { rawValue }
 
@@ -249,6 +251,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .mirror: "Mirror"
         case .system: "Vitals"
         case .gadgets: "Audio"
+        case .tools: "Tools"
+        case .shelf: "Shelf"
         }
     }
 
@@ -260,6 +264,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .mirror: "camera"
         case .system: "waveform.path.ecg"
         case .gadgets: "airpodspro"
+        case .tools: "wrench.and.screwdriver"
+        case .shelf: "tray.full"
         }
     }
 
@@ -281,12 +287,14 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
 
     /// Earlier defaults, as saved: before the System/Vitals tab, with it
     /// appended last, the Mirror-and-Vitals-first order before Gadgets, and
-    /// that order with Gadgets, before Reminders joined Myspace.
+    /// that order with Gadgets, before Reminders joined Myspace, and the one
+    /// before Tools and Shelf.
     static let formerDefaultOrders: [[String]] = [
         ["agents", "music", "myspace", "reminders", "mirror"],
         ["agents", "music", "myspace", "reminders", "mirror", "system"],
         ["agents", "music", "mirror", "system", "myspace", "reminders"],
         ["agents", "music", "mirror", "system", "myspace", "reminders", "gadgets"],
+        ["agents", "music", "mirror", "system", "myspace", "gadgets"],
     ]
 
     /// The old Reminders tab's saved name. Its reminders live in Myspace now.

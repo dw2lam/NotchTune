@@ -1202,12 +1202,17 @@ struct IslandPanelView: View {
                         agentsContent
                             .frame(maxWidth: .infinity)
                     case .music:
-                        MusicPanelView(
-                            playerManager: model.playerManager,
-                            horizontalPadding: usesNotchAwareOpenedHeader
-                                ? Self.notchHeaderHorizontalPadding
-                                : 16
-                        )
+                        VStack(spacing: 0) {
+                            MusicPanelView(
+                                playerManager: model.playerManager,
+                                horizontalPadding: toolHorizontalPadding
+                            )
+                            ToolSlot(host: model.tools, home: .music, isLive: model.notchStatus == .opened)
+                                .padding(.horizontal, toolHorizontalPadding)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    model.measuredMusicSlotHeight = $0
+                                }
+                        }
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity)
                     case .myspace:
@@ -1263,6 +1268,7 @@ struct IslandPanelView: View {
                     case .gadgets:
                         GadgetsPanelView(
                             feature: model.gadgets,
+                            tools: model.tools,
                             isLive: model.notchStatus == .opened,
                             horizontalPadding: usesNotchAwareOpenedHeader
                                 ? Self.notchHeaderHorizontalPadding
@@ -1274,6 +1280,25 @@ struct IslandPanelView: View {
                         .onPreferenceChange(GadgetsContentHeightKey.self) { height in
                             if height > 0 {
                                 model.measuredGadgetsContentHeight = height
+                            }
+                        }
+                    case .tools, .shelf:
+                        let tab = model.islandActiveTab
+                        ScrollView(.vertical) {
+                            ToolHomePanelView(
+                                host: model.tools,
+                                home: tab == .shelf ? .shelf : .tools,
+                                isLive: model.notchStatus == .opened,
+                                horizontalPadding: toolHorizontalPadding
+                            )
+                        }
+                        .id(tab)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .transition(Self.tabContentTransition)
+                        .frame(maxWidth: .infinity)
+                        .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
+                            if height > 0 {
+                                model.measuredToolContentHeights[tab] = height
                             }
                         }
                     }
@@ -1289,6 +1314,17 @@ struct IslandPanelView: View {
         .animation(.easeInOut(duration: 0.18), value: model.overlay.presentedOpenReason)
         .animation(.smooth(duration: 0.35, extraBounce: 0.1), value: model.islandActiveTab)
         .animation(.smooth(duration: 0.25), value: model.isArrangingIslandTabs)
+    }
+
+    private var toolHorizontalPadding: CGFloat {
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+    }
+
+    /// Usage and limits, under the sessions.
+    private var agentsToolSlot: some View {
+        ToolSlot(host: model.tools, home: .agents, isLive: model.notchStatus == .opened)
+            .padding(.horizontal, sessionListSideInset)
+            .padding(.vertical, 6)
     }
 
     /// The notice, while there is one (nothing, padding included, otherwise).
@@ -1396,6 +1432,12 @@ struct IslandPanelView: View {
                 emptyState
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
+                if !isNotificationMode {
+                    agentsToolSlot
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            model.measuredAgentsSlotHeight = $0
+                        }
+                }
             } else {
                 sessionList
             }
@@ -1635,6 +1677,10 @@ struct IslandPanelView: View {
                    }
 
                    sessionPanelFooter
+
+                   if !isNotificationMode {
+                       agentsToolSlot
+                   }
                }
                .padding(.vertical, 2)
                .fixedSize(horizontal: false, vertical: true)

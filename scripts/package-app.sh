@@ -146,7 +146,9 @@ cat > "$bundle_dir/Contents/Info.plist" <<EOF
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>NotchTune's Gadgets tab shows your Bluetooth devices' batteries and your AirPods' noise control while it is open. Nothing is sent anywhere.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Instant Mic keeps your AirPods mic ready with a silent, empty audio stream so it starts right away. Nothing is recorded, stored or sent anywhere.</string>
+    <string>Instant Mic keeps your AirPods mic ready with a silent, empty audio stream so it starts right away. Screen recordings can include your voice when you turn that on. Nothing is sent anywhere.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>NotchTune reads apps' audio to set each app's volume and output, draw the live equalizer, and add sound to screen recordings you start. Nothing is sent anywhere.</string>
     <key>NSMotionUsageDescription</key>
     <string>NotchTune turns the 3D AirPods in the Gadgets tab with your head, using your AirPods' motion sensors, while the tab is open. Nothing is recorded or sent anywhere.</string>
     <key>NSHighResolutionCapable</key>

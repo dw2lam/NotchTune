@@ -897,3 +897,9 @@
 "settings.gadgets.followHead" = "Follow my head";
 "settings.gadgets.followHead.note" = "While Spatial Audio is on, turns the 3D AirPods with your head when the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
 "settings.gadgets.model.footer" = "Battery and noise control are read from macOS on your Mac. Nothing leaves it.";
+
+/* Optional features (their own text lives beside each feature) */
+"settings.tab.features" = "Features";
+"settings.tab.permissions" = "Permissions";
+"settings.notchTab.tools.hero" = "Timers, Keep Awake, quick toggles, and a launcher for your other tools.";
+"settings.notchTab.shelf.hero" = "Your clipboard, parked files, downloads and snippets, one hover away.";

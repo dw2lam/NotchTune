@@ -17,7 +17,7 @@ struct OnboardingRenderTests {
             #expect(model.islandTabOrder == IslandTab.allCases)
             #expect(!model.isTabVisible(.mirror))
             let height = try render(OnboardingTabsStep(model: model), name: "onboarding-tabs")
-            #expect(height < 600, "fits the wizard without scrolling")
+            #expect(height < 600, "\(height): fits the wizard without scrolling")
         }
     }
 
@@ -31,7 +31,7 @@ struct OnboardingRenderTests {
     @Test
     func welcomeIntroducesVitalsAndGadgets() throws {
         let height = try render(OnboardingWelcomeStep(), name: "onboarding-welcome")
-        #expect(height < 600, "fits the wizard without scrolling")
+        #expect(height < 600, "\(height): fits the wizard without scrolling")
     }
 
     private func withTabDefaults(hidden: [String], _ body: () throws -> Void) rethrows {

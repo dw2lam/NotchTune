@@ -3,6 +3,14 @@
 NotchTune is licensed under the GNU GPL v3 (see [LICENSE](LICENSE)). It includes
 code from the projects below under their own licenses.
 
+## Vorssaint
+
+The optional features in `Sources/NotchTuneApp/Tools` (Settings › Features) are
+ported from or modelled on [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils),
+Copyright (C) 2026 Vorssaint, licensed under GPL-3.0-or-later. Each ported file
+names the Vorssaint file it came from and has been modified for NotchTune.
+NotchTune is not affiliated with or endorsed by Vorssaint.
+
 ## Airband
 
 The Gadgets tab's **Better mic audio** (High Stereo and Instant Mic) is ported

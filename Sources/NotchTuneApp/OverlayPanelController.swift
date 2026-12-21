@@ -1654,7 +1654,7 @@ final class OverlayPanelController {
             // 166 (album art) + 12 (top pad) + 8 (bottom chin) +
             // 42 (tab bar + breathing room) + 8 (spacing) + 8 (margin).
             // Understating this clips the bottom chin off the panel.
-            return 166 + 12 + 8 + 42 + 8 + 8
+            return 166 + 12 + 8 + 42 + 8 + 8 + model.measuredMusicSlotHeight
         }
 
         if model.islandActiveTab == .myspace {
@@ -1690,6 +1690,12 @@ final class OverlayPanelController {
             return 360
         }
 
+        if model.islandActiveTab == .tools || model.islandActiveTab == .shelf {
+            guard let height = model.measuredToolContentHeights[model.islandActiveTab], height > 0 else { return 300 }
+            let cap = max(520, min(600, screen.visibleFrame.height - 120))
+            return min(cap, height + 36 + 8)
+        }
+
         let now = Date.now
         let visibleSessions = model.islandListSessions
 
@@ -1697,7 +1703,7 @@ final class OverlayPanelController {
             // The meeting banner sits above the empty state: 8pt of padding
             // over it and the stack's 8pt spacing under it.
             let banner = model.calendar.headsUp == nil ? 0 : MeetingHeadsUpBanner.height + 16
-            return Self.openedEmptyStateHeight + banner
+            return Self.openedEmptyStateHeight + banner + model.measuredAgentsSlotHeight
         }
 
         if model.islandActiveTab == .agents, model.measuredAgentsContentHeight > 0 {

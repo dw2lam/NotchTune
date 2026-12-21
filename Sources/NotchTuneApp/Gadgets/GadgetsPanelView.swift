@@ -16,6 +16,8 @@ struct GadgetsContentHeightKey: PreferenceKey {
 /// on screen in the open notch.
 struct GadgetsPanelView: View {
     var feature: GadgetsFeature
+    /// The mixer, outputs and microphone, above the devices.
+    var tools: ToolHost?
     /// The notch is open on this tab; the monitor runs only then.
     var isLive: Bool
     var horizontalPadding: CGFloat = 16
@@ -43,6 +45,10 @@ struct GadgetsPanelView: View {
                 if feature.showsMicAudio(for: airPods) {
                     MicAudioCard(controller: feature.highStereo, lang: lang)
                 }
+            }
+
+            if let tools {
+                ToolSlot(host: tools, home: .audio, isLive: isLive)
             }
 
             if !monitor.devices.isEmpty {

@@ -31,7 +31,7 @@ struct SettingsSidebarTests {
 
     @Test
     func theSidebarListsTheAppPagesThenANotchTabPagePerTab() {
-        #expect(SettingsTab.appPages == [.general, .setup, .appearance, .display, .sound])
+        #expect(SettingsTab.appPages == [.general, .setup, .appearance, .display, .sound, .features, .permissions])
         // Tab Bar heads the Notch Tabs section instead.
         #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages + [.tabBar])
         // Every notch tab has exactly one page, and back.
@@ -42,7 +42,7 @@ struct SettingsSidebarTests {
         #expect(SettingsTab.vitals.label(LanguageManager.shared) == "Vitals")
         // The default notch order: Agents, Music, Mirror, Vitals, Myspace, Reminders, Gadgets.
         #expect(SettingsSidebar.notchTabPages(order: IslandTab.allCases)
-            == [.agents, .music, .mirror, .vitals, .myspace, .gadgets])
+            == [.agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf])
     }
 
     @Test
@@ -131,7 +131,7 @@ struct SettingsSidebarTests {
     func theNotchTabRowsFollowTheNotchsOrder() {
         withModel { model in
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.agents, .music, .mirror, .vitals, .myspace, .gadgets])
+                == [.agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf])
             // Arranged in the notch (press and hold): the sidebar follows.
             model.arrangeIslandTabs { $0.move(.gadgets, toShownIndex: 0) }
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .gadgets)

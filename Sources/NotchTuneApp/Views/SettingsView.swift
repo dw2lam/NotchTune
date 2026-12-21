@@ -15,6 +15,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case appearance
     case display
     case sound
+    /// Every optional feature and its options.
+    case features
+    case permissions
     /// The Notch Tabs section's own page, at its head: the tab bar's
     /// layout, and every tab's order and switch.
     case tabBar
@@ -26,22 +29,26 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case vitals
     case myspace
     case gadgets
+    case tools
+    case shelf
 
     var id: String { rawValue }
 
     /// The app-wide pages, above the Notch Tabs section.
-    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .display, .sound]
+    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .display, .sound, .features, .permissions]
 
     /// The notch tab this page configures, `nil` for an app-wide page.
     var islandTab: IslandTab? {
         switch self {
-        case .general, .setup, .appearance, .tabBar, .display, .sound: nil
+        case .general, .setup, .appearance, .tabBar, .display, .sound, .features, .permissions: nil
         case .agents: .agents
         case .music: .music
         case .mirror: .mirror
         case .vitals: .system
         case .myspace: .myspace
         case .gadgets: .gadgets
+        case .tools: .tools
+        case .shelf: .shelf
         }
     }
 
@@ -54,6 +61,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .system: self = .vitals
         case .myspace: self = .myspace
         case .gadgets: self = .gadgets
+        case .tools: self = .tools
+        case .shelf: self = .shelf
         }
     }
 
@@ -103,7 +112,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .tabBar:     lang.t("settings.tab.tabBar")
         case .display:    lang.t("settings.tab.display")
         case .sound:      lang.t("settings.tab.sound")
-        case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
+        case .features:   lang.t("settings.tab.features")
+        case .permissions: lang.t("settings.tab.permissions")
+        case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
             islandTab?.title ?? rawValue
         }
     }
@@ -118,7 +129,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .tabBar:     "rectangle.topthird.inset.filled"
         case .display:    "display"
         case .sound:      "speaker.wave.2"
-        case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
+        case .features:   "puzzlepiece.extension"
+        case .permissions: "hand.raised"
+        case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
             islandTab?.systemImage ?? "circle"
         }
     }
@@ -139,6 +152,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .vitals:     .teal
         case .myspace:    .indigo
         case .gadgets:    .sky
+        case .tools:      .amber
+        case .shelf:      .grass
+        case .features:   .violet
+        case .permissions: .indigo
         }
     }
 }
@@ -219,7 +236,11 @@ struct SettingsView: View {
                 DisplaySettingsPane(model: model)
             case .sound:
                 SoundSettingsPane(model: model)
-            case .agents, .music, .mirror, .vitals, .myspace, .gadgets:
+            case .features:
+                FeaturesSettingsPane(model: model)
+            case .permissions:
+                PermissionsSettingsPane(model: model)
+            case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
                 NotchTabSettingsPage(model: model, page: selectedTab)
             }
         }

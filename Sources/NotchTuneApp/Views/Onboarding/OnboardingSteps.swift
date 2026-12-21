@@ -192,7 +192,7 @@ struct OnboardingPermissionsStep: View {
                 symbol: "hand.raised.fill",
                 tint: .indigo,
                 title: "Privacy & Permissions",
-                detail: "NotchTune asks only for what it uses. You can change these any time in System Settings."
+                detail: "NotchTune asks only for what it uses. Optional features ask when you turn them on; see them all in Settings › Permissions."
             )
 
             OnboardingGroup {
@@ -385,7 +385,7 @@ struct OnboardingTabsStep: View {
     var model: AppModel
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 16) {
             OnboardingStepHeader(
                 symbol: "rectangle.topthird.inset.filled",
                 tint: .sky,
@@ -400,7 +400,8 @@ struct OnboardingTabsStep: View {
                         icon: tab.systemImage,
                         tint: SettingsTab(islandTab: tab).tint,
                         title: tab.title,
-                        detail: Self.detail(for: tab)
+                        detail: Self.detail(for: tab),
+                        isCompact: true
                     ) {
                         if tab.canBeTurnedOff {
                             Toggle(tab.title, isOn: NotchTabSettings.showInNotch(tab, model: model))
@@ -422,6 +423,8 @@ struct OnboardingTabsStep: View {
         case .system: "CPU, GPU, memory, network and battery, plus fan control."
         case .myspace: "Notes, files and reminders, close at hand."
         case .gadgets: "AirPods battery, noise control and better mic audio."
+        case .tools: "Timers, Keep Awake, quick toggles and more."
+        case .shelf: "Clipboard history, parked files and downloads, when you turn them on."
         }
     }
 }

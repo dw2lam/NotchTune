@@ -25,6 +25,10 @@ struct IslandTabBar: View {
     /// so both modes size alike and nothing shifts on a long press.
     nonisolated static let crowdedCount = 7
 
+    /// From this many, names alone: an icon beside each would push Done off
+    /// the bar.
+    nonisolated static let packedCount = 8
+
     /// A pill's side inset and icon-to-name gap.
     nonisolated static func pillPadding(crowded: Bool) -> CGFloat { crowded ? 7 : 12 }
     nonisolated static func iconGap(crowded: Bool) -> CGFloat { crowded ? 3 : 4 }
@@ -134,6 +138,7 @@ struct IslandTabBar: View {
             arranging: arranging,
             isDragged: isDragged,
             crowded: crowded,
+            packed: arrangement.bar.count >= Self.packedCount,
             fills: layout == .fullWidth
         )
             .background {
@@ -204,12 +209,15 @@ struct IslandTabBar: View {
         arranging: Bool,
         isDragged: Bool,
         crowded: Bool = false,
+        packed: Bool = false,
         fills: Bool = false
     ) -> some View {
         indicator(
             HStack(spacing: Self.iconGap(crowded: crowded)) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 10, weight: .semibold))
+                if !packed {
+                    Image(systemName: tab.systemImage)
+                        .font(.system(size: 10, weight: .semibold))
+                }
                 Text(tab.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)

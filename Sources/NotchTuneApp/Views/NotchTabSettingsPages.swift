@@ -33,10 +33,12 @@ struct NotchTabSettingsPage: View {
                 VitalsSettingsContent(model: model)
             case .gadgets:
                 GadgetsSettingsContent(feature: model.gadgets, lang: lang)
-            case .mirror, .myspace,
-                 .general, .setup, .appearance, .tabBar, .display, .sound:
+            case .mirror, .myspace, .tools, .shelf,
+                 .general, .setup, .appearance, .tabBar, .display, .sound, .features, .permissions:
                 EmptyView()
             }
+
+            ToolHomeSettingsCard(host: model.tools, tab: tab)
         }
     }
 }

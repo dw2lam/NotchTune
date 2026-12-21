@@ -135,6 +135,8 @@ struct OnboardingRow<Accessory: View>: View {
     let tint: SettingsTint
     let title: String
     var detail: String?
+    /// Tighter, for a long list on one page.
+    var isCompact = false
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
@@ -146,8 +148,8 @@ struct OnboardingRow<Accessory: View>: View {
             accessory
                 .fixedSize()
         }
-        .padding(.vertical, detail == nil ? 9 : 12)
-        .frame(minHeight: detail == nil ? 46 : 56)
+        .padding(.vertical, isCompact ? 4 : (detail == nil ? 9 : 12))
+        .frame(minHeight: isCompact ? 42 : (detail == nil ? 46 : 56))
     }
 }
 
