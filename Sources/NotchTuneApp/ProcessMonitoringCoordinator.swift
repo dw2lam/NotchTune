@@ -863,8 +863,7 @@ final class ProcessMonitoringCoordinator {
             return nil
         }
 
-        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
-        return attributes?[.modificationDate] as? Date
+        return AgentTranscriptAccess.gemini.modificationDate(path)
     }
 
     // MARK: - Synthetic Claude sessions

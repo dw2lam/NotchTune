@@ -4,7 +4,7 @@ public enum CursorTranscriptReader {
     /// Extracts the initial user prompt from a Cursor agent transcript JSONL file.
     /// Reads only the first few KB of the file for efficiency.
     public static func initialUserPrompt(at path: String, limit: Int = 200) -> String? {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        guard let handle = AgentTranscriptAccess.openRegularFile(path) else { return nil }
         defer { handle.closeFile() }
 
         let data = handle.readData(ofLength: 32_768)

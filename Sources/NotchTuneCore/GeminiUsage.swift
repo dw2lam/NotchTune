@@ -82,7 +82,19 @@ public struct GeminiUsageSnapshot: Equatable, Codable, Sendable {
 }
 
 public enum GeminiUsageLoader {
-    public static let defaultCacheURL = URL(fileURLWithPath: "/tmp/open-island-gemini-usage.json")
+    public static let defaultCacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("NotchTune", isDirectory: true).appendingPathComponent("gemini-usage.json")
+
+    public static func cache(_ data: Data, to url: URL = defaultCacheURL) throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let snapshot = try decoder.decode(GeminiUsageSnapshot.self, from: data)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try encoder.encode(snapshot).write(to: url, options: .atomic)
+    }
 
     public static func load() throws -> GeminiUsageSnapshot? {
         try load(from: defaultCacheURL)

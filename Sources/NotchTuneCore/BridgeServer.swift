@@ -1927,7 +1927,8 @@ public final class BridgeServer: @unchecked Sendable {
         let resolvedTranscriptPath = update.transcriptPath ?? existing?.transcriptPath
 
         var initialPrompt = existing?.initialUserPrompt ?? update.initialUserPrompt
-        if initialPrompt == nil, let transcriptPath = resolvedTranscriptPath {
+        if initialPrompt == nil, let transcriptPath = resolvedTranscriptPath,
+           AgentTranscriptAccess.cursor.permits(transcriptPath) {
             initialPrompt = CursorTranscriptReader.initialUserPrompt(at: transcriptPath)
         }
 

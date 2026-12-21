@@ -65,6 +65,14 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.4.3", pages: [
+            WhatsNewPage(
+                id: "privacy",
+                visual: .symbol("hand.raised.fill", .completed),
+                title: "More control over access",
+                body: "Calendar waits for you to grant access again in Settings. Agent hooks now limit transcript reads and save less data."
+            ),
+        ]),
         WhatsNewEntry(version: "2.4.2", pages: [
             WhatsNewPage(
                 id: "figures",
