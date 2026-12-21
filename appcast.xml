@@ -6,22 +6,34 @@
         <description>Signed NotchTune releases.</description>
         <language>en</language>
         <item>
-            <title>Version 2.4.2</title>
-            <sparkle:version>1421</sparkle:version>
-            <sparkle:shortVersionString>2.4.2</sparkle:shortVersionString>
+            <title>Version 2.4.3</title>
+            <sparkle:version>1423</sparkle:version>
+            <sparkle:shortVersionString>2.4.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <pubDate>Wed, 16 Dec 2026 02:33:58 GMT</pubDate>
+            <pubDate>Mon, 21 Dec 2026 00:35:57 GMT</pubDate>
             <enclosure
-                url="https://github.com/dw2lam/NotchTune/releases/download/2.4.2/NotchTune.zip"
+                url="https://github.com/dw2lam/NotchTune/releases/download/2.4.3/NotchTune.zip"
                 type="application/octet-stream"
-                sparkle:edSignature="heul+Cj3M9pM+JX0VwlBR9clPS0jnfIAMHO0Melc7i7mIsEMrmRAza3N0/8UQGUWInmHSEEzE81QLHnCrUVHDw==" length="13223429"
+                sparkle:edSignature="h0GsQw6uKATBjiLQNMxLX4pCCsgdwgsREPWBBL5qq0/XZsmUuCzBidZeqkghJdFileNPcOnfWDIhgm+mFHQkDg==" length="13237601"
             />
             <sparkle:deltas>
                 <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.4.2/NotchTune-1421-from-1414.delta"
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.4.3/NotchTune-1423-from-1421.delta"
+                    sparkle:deltaFrom="1421"
+                    type="application/octet-stream"
+                    sparkle:edSignature="d0Bn58vSKhBhjyKBp/ApKNwN9YOqFr29/DJfChpl14yar0Nk/L++kY34910xM/vzgLZRXDluQ81c+KDUR+upDA==" length="1418010"
+                />
+                <enclosure
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.4.3/NotchTune-1423-from-1414.delta"
                     sparkle:deltaFrom="1414"
                     type="application/octet-stream"
-                    sparkle:edSignature="0g9Z6/qEjI3Z1A2oh6KaVA9kaC6WdSJtB28vLDUhuYFCk5VViOUOamIJSr8kee1bU/h0+zf8sTFpB1QGIUp4AQ==" length="1553142"
+                    sparkle:edSignature="MHGUWhPdtGbusQxgwMhkUthW36WZkFNAE0jGH0POEZbSEL/9t4OmCsujAiWIe9DPO6P3GVzOWc9hjP3otdlfAQ==" length="1835690"
+                />
+                <enclosure
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.4.3/NotchTune-1423-from-1396.delta"
+                    sparkle:deltaFrom="1396"
+                    type="application/octet-stream"
+                    sparkle:edSignature="QCmTRLKF+vXX+e9rSZwE+94ErJIwpjh8B2Vla0tE8gVMFeQH6zPa8+rH2HQFuIbXU+GzL7+5Tqo+l8S3VWvEBA==" length="2213118"
                 />
             </sparkle:deltas>
         </item>
