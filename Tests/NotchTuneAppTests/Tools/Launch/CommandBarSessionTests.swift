@@ -235,6 +235,59 @@ struct CommandBarSessionTests {
         }
     }
 
+    /// What a script was doing is worth more than the bar that started it.
+    @Test
+    func aScriptOutlivesTheBar() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.options.setSaved([CommandBarSaved(name: "ship", kind: .script, destination: "/bin/ship.sh")])
+            bar.index([])
+            @MainActor func run() async -> AsyncStream<LaunchScriptResult>.Continuation {
+                let (stream, script) = AsyncStream<LaunchScriptResult>.makeStream()
+                bar.recorder.runningScript = stream
+                bar.recorder.log = []
+                bar.session.begin()
+                bar.session.query = "ship"
+                bar.session.runSelected()
+                await turns()
+                #expect(bar.recorder.log == ["script /bin/ship.sh []"] && bar.session.output?.result == nil)
+                return script
+            }
+            // Closed, it goes on; done well, there's nothing to say.
+            var script = await run()
+            bar.session.cancel()
+            await turns()
+            #expect(!bar.session.isOpen && !bar.recorder.log.contains("script stopped"))
+            script.yield(LaunchScriptResult(output: "Shipped", succeeded: true))
+            await bar.session.settle()
+            #expect(bar.recorder.log.count == 1 && bar.session.output == nil)
+
+            // Typing puts its output away, not the script.
+            script = await run()
+            bar.session.query = "ships"
+            await turns()
+            #expect(bar.session.output == nil && !bar.recorder.log.contains("script stopped"))
+            script.yield(LaunchScriptResult(output: "No network", succeeded: false))
+            await bar.session.settle()
+            #expect(bar.recorder.log.last == "notice ship failed." && bar.session.output == nil)
+            bar.session.end()
+
+            script = await run()
+            bar.session.cancel()
+            script.yield(LaunchScriptResult(output: "Building", succeeded: false, timedOut: true))
+            await bar.session.settle()
+            #expect(bar.recorder.log.last == "notice ship was stopped: it took too long.")
+
+            // Turning the feature off, or quitting, stops it without a word.
+            script = await run()
+            bar.session.cancel()
+            bar.session.clear()
+            await turns(10)
+            #expect(bar.recorder.log.last == "script stopped")
+            script.finish()
+        }
+    }
+
     @Test
     func tabCompletes() async {
         await withLaunchDefaults { defaults in
@@ -336,6 +389,71 @@ struct CommandBarSessionTests {
             #expect(shortcuts.held.isEmpty && module.shortcut == nil)
             module.stop()
         }
+    }
+
+    /// Settings opens on a feature that was just turned on.
+    @Test
+    func shortNamesFollowTheIndex() async {
+        await withLaunchDefaults { defaults in
+            let module = CommandBarModule(launchContext(defaults), environment: .init(
+                shortcuts: FakeShortcuts().center, system: LaunchRecorder().system,
+                scanApps: { [LaunchableApp(path: "/Applications/One.app", name: "One")] }, scanPages: { [] },
+                watchApps: { _ in {} }, makePresenter: { _ in FakePresenter() }, windows: { [] }, files: { _, _, _ in [] }, cancelFiles: {}
+            ))
+            module.start()
+            let redraws = Redraws()
+            redraws.watch { _ = module.aliasTargets }
+            await module.settle()
+            #expect(redraws.count == 1 && module.aliasTargets.first?.items.map(\.title) == ["One"])
+            // Reading them must never be a reason to read them again.
+            redraws.watch { _ = module.aliasTargets }
+            _ = module.aliasTargets
+            await turns()
+            #expect(redraws.count == 1)
+            module.stop()
+        }
+    }
+
+    @Test
+    func theWindowFitsAgainAfterOffAndOn() async {
+        await withLaunchDefaults { defaults in
+            let presenter = FakePresenter()
+            let module = CommandBarModule(launchContext(defaults), environment: .init(
+                shortcuts: FakeShortcuts().center, system: LaunchRecorder().system, scanApps: { [] }, scanPages: { [] },
+                watchApps: { _ in {} }, makePresenter: { _ in presenter }, windows: { [] }, files: { _, _, _ in [] }, cancelFiles: {}
+            ))
+            module.options.setSuggests(false)
+            for _ in 0..<2 {
+                module.start()
+                await module.settle()
+                module.open()
+                #expect(presenter.log.last == "show")
+                module.stop()
+            }
+            module.start()
+            await module.settle()
+            module.open()
+            module.session?.query = "one"
+            await module.session?.settle()
+            await turns()
+            #expect(presenter.log.last == "fit")
+            module.stop()
+        }
+    }
+
+    /// ⌘1 on a French keyboard types "&".
+    @Test
+    func commandNumbersWorkOnEveryKeyboard() throws {
+        func number(_ characters: String, _ keyCode: UInt16) throws -> Int? {
+            CommandBarModule.rowNumber(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
+            )))
+        }
+        #expect(try number("1", 18) == 1 && number("9", 25) == 9)
+        #expect(try number("&", 18) == 1 && number("é", 19) == 2 && number("(", 23) == 5 && number("-", 22) == 6 && number("ç", 25) == 9)
+        #expect(try number("7", 89) == 7, "the keypad")
+        #expect(try number("0", 29) == nil && number("à", 29) == nil && number("c", 8) == nil)
     }
 
     /// Everything between the shortcut and the first frame, apart from the

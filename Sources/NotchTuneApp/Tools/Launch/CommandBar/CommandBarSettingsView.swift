@@ -54,8 +54,7 @@ struct CommandBarSettingsView: View {
                 TextField("None", text: $ignored)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
-                    .onSubmit { options.setIgnored(ignored) }
-                    .onDisappear { options.setIgnored(ignored) }
+                    .onChange(of: ignored) { options.setIgnored(ignored) }
                     .accessibilityLabel("Names to skip in file search")
             }
         }

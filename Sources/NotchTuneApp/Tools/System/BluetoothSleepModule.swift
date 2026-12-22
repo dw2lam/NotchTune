@@ -25,6 +25,8 @@ final class BluetoothSleepModule: ToolModule {
         }
         var willSleep: SystemSignal = SystemSignals.willSleep
         var didWake: SystemSignal = SystemSignals.didWake
+        /// The controller takes a moment to turn on or off.
+        var confirmAfter: Duration = .seconds(2)
     }
 
     let id = ToolFeatureID.bluetoothSleep
@@ -35,6 +37,7 @@ final class BluetoothSleepModule: ToolModule {
     @ObservationIgnored private let system: System
     @ObservationIgnored private let options: SystemOptions
     @ObservationIgnored private var tokens: [SystemSignalToken] = []
+    @ObservationIgnored private var confirmTask: Task<Void, Never>?
 
     init(_ context: ToolContext, system: System? = nil) {
         self.system = system ?? System()
@@ -66,21 +69,36 @@ final class BluetoothSleepModule: ToolModule {
         tokens.forEach { $0.cancel() }
         tokens = []
         restore()
+        // Nobody is left to look again later.
+        confirmTask?.cancel()
+        settle()
     }
 
     private func macWillSleep() {
+        confirmTask?.cancel()
         guard system.isAllowed(), !onlyOnBattery || system.isOnBattery(), system.isOn() else { return }
         // Written first: a crash in between leaves Bluetooth on, not lost.
         owesRestore = turnsBackOn
         system.setOn(false)
     }
 
-    /// Settles the debt either way: Bluetooth the user turned back on
-    /// themselves cancels it.
+    /// After a short sleep Bluetooth may still be on its way off, and say it's
+    /// on. So it's turned on whatever it says, and looked at once more before
+    /// the debt is forgotten.
     private func restore() {
         guard owesRestore, system.isAllowed() else { return }
-        owesRestore = false
+        system.setOn(true)
+        confirmTask?.cancel()
+        confirmTask = Task { [weak self, delay = system.confirmAfter] in
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    private func settle() {
+        guard owesRestore, system.isAllowed() else { return }
         if !system.isOn() { system.setOn(true) }
+        owesRestore = false
     }
 
     var settingsView: AnyView? { AnyView(BluetoothSleepSettings(module: self)) }

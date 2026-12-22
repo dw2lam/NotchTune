@@ -89,6 +89,7 @@ enum CommandBarCalculator {
 
     /// Rejects "2026-07-27", "27/07/2026" and "10:30": groups of digits held
     /// together by a single kind of separator with nothing else around them.
+    /// "100-20-30" is no day in any calendar, so it stays a sum.
     static func looksLikeDateOrTime(_ input: String) -> Bool {
         for separator in ["-", "/", ":"] as [Character] {
             let parts = input.split(separator: separator, omittingEmptySubsequences: false)
@@ -98,9 +99,21 @@ enum CommandBarCalculator {
                 return !digits.isEmpty && digits.count <= 4 && digits.allSatisfy(\.isNumber)
             }) else { continue }
             if separator == ":" { return true }
-            if parts.count == 3 { return true }
+            if parts.count == 3, canBeDate(parts, slashed: separator == "/") { return true }
         }
         return false
+    }
+
+    /// Whether three numbers can be a day, a month and a year. A year of two
+    /// digits is read only between slashes: "30-5-10" is more likely a sum.
+    private static func canBeDate(_ parts: [Substring], slashed: Bool) -> Bool {
+        if parts.contains(where: { $0.count == 2 && $0.first == "0" }) { return true }
+        let numbers = parts.compactMap { Int($0) }
+        guard numbers.count == 3 else { return true }
+        func isDay(_ a: Int, _ b: Int) -> Bool { (1...12).contains(min(a, b)) && max(a, b) <= 31 }
+        func isYear(_ number: Int) -> Bool { (1900...2100).contains(number) }
+        return isYear(numbers[0]) && isDay(numbers[1], numbers[2])
+            || (isYear(numbers[2]) || slashed && parts[2].count == 2) && isDay(numbers[0], numbers[1])
     }
 
     private static func expressionWithoutTrailingEquals(_ input: String) -> String? {
@@ -117,7 +130,8 @@ enum CommandBarCalculator {
     /// decimals. Fifteen is the most, since that many significant digits always
     /// survive a round trip through a Double.
     static func significantRounded(_ value: Double) -> Double {
-        guard value != 0, value.isFinite else { return value }
+        // A whole number this size is exact already.
+        guard value.isFinite, abs(value) >= 1e15 || value != value.rounded() else { return value }
         let magnitude = floor(log10(abs(value)))
         let digits = min(15, max(10, magnitude + 3))
         let exponent = digits - magnitude - 1
@@ -142,7 +156,7 @@ enum CommandBarCalculator {
         formatter.locale = locale
         formatter.minimumFractionDigits = 0
         let magnitude = abs(rounded)
-        if rounded != 0, magnitude >= 1e12 || magnitude < 1e-6 {
+        if rounded != 0, magnitude >= 1e15 || magnitude < 1e-6 {
             formatter.numberStyle = .scientific
             formatter.usesSignificantDigits = true
             formatter.maximumSignificantDigits = 8

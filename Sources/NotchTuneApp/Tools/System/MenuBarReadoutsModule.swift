@@ -63,6 +63,18 @@ enum MenuBarReadout: String, CaseIterable, Identifiable, Sendable {
         "↓\(SystemMetricsFormat.bytes(rates.bytesInPerSecond)) ↑\(SystemMetricsFormat.bytes(rates.bytesOutPerSecond))"
     }
 
+    /// The name macOS keeps its place in the menu bar under.
+    var itemName: String { "NotchTune.readout.\(rawValue)" }
+
+    /// macOS may forget where the user dragged an item once it's removed, as
+    /// at every quit, so its place is put back.
+    func keepingPlace(in defaults: UserDefaults, _ remove: () -> Void) {
+        let key = "NSStatusItem Preferred Position \(itemName)"
+        let place = defaults.object(forKey: key)
+        remove()
+        if let place { defaults.set(place, forKey: key) }
+    }
+
     /// The fastest fan: the one you hear.
     static func fan(_ fans: [FanReading]) -> String? {
         fans.map(\.rpm).max().map(SystemMetricsFormat.rpm)
@@ -255,16 +267,18 @@ final class MenuBarReadoutsModule: ToolModule {
 @MainActor
 private final class LiveMenuBarReadoutItem: NSObject, MenuBarReadoutItem {
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .medium)
+    private let readout: MenuBarReadout
     private let item: NSStatusItem
     private let onClick: @MainActor () -> Void
     private var shown: (text: String, symbol: String?)?
 
     init(_ readout: MenuBarReadout, onClick: @escaping @MainActor () -> Void) {
+        self.readout = readout
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.onClick = onClick
         super.init()
         // macOS remembers where the user drags it, by this name.
-        item.autosaveName = "NotchTune.readout.\(readout.rawValue)"
+        item.autosaveName = readout.itemName
         item.button?.target = self
         item.button?.action = #selector(clicked)
         item.button?.font = Self.font
@@ -287,7 +301,7 @@ private final class LiveMenuBarReadoutItem: NSObject, MenuBarReadoutItem {
         button.setAccessibilityLabel("\(name), \(text)")
     }
 
-    func remove() { NSStatusBar.system.removeStatusItem(item) }
+    func remove() { readout.keepingPlace(in: .standard) { NSStatusBar.system.removeStatusItem(item) } }
 
     @objc private func clicked() { onClick() }
 }

@@ -21,6 +21,8 @@ struct QuickPanelGrid: View {
     let module: QuickPanelModule
     let store: QuickPanelStore
     var isFloating = false
+    /// On screen in the notch. The floating panel looks for its files itself.
+    var isLive = false
     private var isEditing: Bool { store.isEditing }
     @State private var dragged: UUID?
     @State private var isDropTarget = false
@@ -49,6 +51,7 @@ struct QuickPanelGrid: View {
         }
         .foregroundStyle(V6Palette.paper)
         .contentShape(Rectangle())
+        .task(id: isLive ? module.files : []) { if isLive { await module.checkFiles() } }
         .onDrop(of: [.utf8PlainText, .fileURL, .url], isTargeted: $isDropTarget) { providers in
             if dragged != nil {
                 dragged = nil
@@ -348,6 +351,7 @@ struct QuickPanelSettingsView: View {
                     .disabled(store.pins.count >= QuickPanelStore.maxPins)
             }
         }
+        .task(id: module.files) { await module.checkFiles() }
     }
 }
 

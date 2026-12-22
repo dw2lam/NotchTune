@@ -99,6 +99,7 @@ final class CommandBarModule: ToolModule {
         session = nil
         apps = []
         pages = []
+        isObservingHeight = false
         LaunchIcons.clear()
     }
 
@@ -143,6 +144,7 @@ final class CommandBarModule: ToolModule {
             guard let self, !Task.isCancelled else { return }
             self.apps = built.apps
             self.pages = built.pages
+            options.indexes += 1
             self.session?.setInstalled(built.entries)
             self.indexTask = nil
             if prepares { self.presenter?.prepare() }
@@ -174,7 +176,8 @@ final class CommandBarModule: ToolModule {
 
     /// What a name can be given to: apps, tools, tabs and pages.
     var aliasTargets: [(title: String, items: [(id: String, title: String)])] {
-        [
+        _ = options.indexes
+        return [
             ("Apps", apps.map { ("app.\($0.path)", $0.name) }),
             ("Tools", host.tiles().map { ("tile.\($0.id)", $0.title) }),
             ("NotchTune", CommandBarSession.notchItems.map { ($0.id, $0.title) }),
@@ -227,6 +230,16 @@ final class CommandBarModule: ToolModule {
         }
     }
 
+    /// The row ⌘1 to ⌘9 asks for. French and some other keyboards type a sign
+    /// on those keys, so where the key sits counts too.
+    static func rowNumber(_ event: NSEvent) -> Int? {
+        if let typed = event.charactersIgnoringModifiers.flatMap({ Int($0) }) { return (1...9).contains(typed) ? typed : nil }
+        let keys = [
+            kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+        ]
+        return keys.firstIndex(of: Int(event.keyCode)).map { $0 + 1 }
+    }
+
     var settingsView: AnyView? { AnyView(CommandBarSettingsView(module: self, options: options)) }
 }
 
@@ -259,13 +272,12 @@ private final class CommandBarPresenter: CommandBarPresenting {
             session.revealSelected()
             return true
         }
-        guard let key = event.charactersIgnoringModifiers else { return false }
-        if let digit = Int(key), (1...9).contains(digit) {
-            session.run(at: digit - 1)
+        if let number = CommandBarModule.rowNumber(event) {
+            session.run(at: number - 1)
             return true
         }
         // ⌘C copies the row unless some of the text is selected.
-        if key == "c", (window.firstResponder as? NSTextView)?.selectedRange().length == 0 {
+        if event.charactersIgnoringModifiers == "c", (window.firstResponder as? NSTextView)?.selectedRange().length == 0 {
             return session.copySelected()
         }
         return false
