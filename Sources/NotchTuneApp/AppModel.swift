@@ -450,6 +450,16 @@ final class AppModel {
         didSet {
             guard hasFinishedInit, showCodexUsage != oldValue else { return }
             UserDefaults.standard.set(showCodexUsage, forKey: Self.showCodexUsageDefaultsKey)
+            if watchesUsage { watchCodexUsage() }
+        }
+    }
+    /// The app has started for real: a harness or a test reads no usage.
+    @ObservationIgnored var watchesUsage = false
+    private func watchCodexUsage() {
+        if showCodexUsage {
+            hooks.startCodexUsageMonitoringIfNeeded()
+        } else {
+            hooks.stopCodexUsageMonitoring()
         }
     }
     var completionReplyEnabled: Bool = false {
@@ -2079,10 +2089,8 @@ final class AppModel {
             // Re-applies a saved fan setting; does nothing in Automatic.
             fans.start()
             tools.activate(model: self)
-            if showCodexUsage {
-                hooks.refreshCodexUsageState()
-                hooks.startCodexUsageMonitoringIfNeeded()
-            }
+            watchesUsage = true
+            watchCodexUsage()
         } else {
             isResolvingInitialLiveSessions = false
         }
