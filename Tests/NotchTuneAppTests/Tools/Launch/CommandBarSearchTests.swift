@@ -98,6 +98,34 @@ struct CommandBarSearchTests {
         #expect(answer("1/0") == nil)
     }
 
+    /// Three numbers in a row are a sum unless they can be a day.
+    @Test
+    func sumsAreToldFromDates() {
+        let us = Locale(identifier: "en_US")
+        func answer(_ text: String) -> String? { CommandBarCalculator.evaluate(text, locale: us)?.formatted }
+        #expect(answer("100-20-30") == "50")
+        #expect(answer("1000-200-50") == "750")
+        #expect(answer("8-3-2") == "3")
+        #expect(answer("10/2/5") == "1")
+        #expect(answer("100/5/20") == "1")
+        for date in ["2026-07-27", "2026-7-27", "27/07/2026", "7/27/2026", "27-7-2026", "12/25/26", "27/7/26", "05-06-07", "1/2", "10:30"] {
+            #expect(CommandBarCalculator.looksLikeDateOrTime(date) == (date != "1/2"), "\(date)")
+        }
+    }
+
+    @Test
+    func wholeNumbersAreExact() {
+        let us = Locale(identifier: "en_US")
+        func answer(_ text: String) -> String? { CommandBarCalculator.evaluate(text, locale: us)?.formatted }
+        #expect(answer("2^40") == "1,099,511,627,776")
+        #expect(answer("12345678*12345678") == "152,415,765,279,684")
+        #expect(answer("10^15-1") == "999,999,999,999,999")
+        #expect(answer("0-10^14") == "-100,000,000,000,000")
+        // Past that a number isn't exact any more, and says so.
+        #expect(answer("10^15+1") == "1e15")
+        #expect(answer("2^60") == "1.1529215e18")
+    }
+
     @Test
     func datesAndTimesAnswer() {
         var calendar = Calendar(identifier: .gregorian)
