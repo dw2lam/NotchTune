@@ -145,6 +145,29 @@ public enum FanControlMath {
     }
 }
 
+/// Notes whether a key failed to answer, rather than not being there.
+private final class ProbeSMC: SMCTransport {
+    private let smc: SMCTransport
+    private(set) var missedAnAnswer = false
+
+    init(_ smc: SMCTransport) { self.smc = smc }
+
+    func keyInfo(_ key: String) throws(SMCError) -> SMCKeyInfo {
+        do { return try smc.keyInfo(key) } catch { throw noted(error) }
+    }
+
+    func read(_ key: String) throws(SMCError) -> (info: SMCKeyInfo, bytes: [UInt8]) {
+        do { return try smc.read(key) } catch { throw noted(error) }
+    }
+
+    func write(_ key: String, bytes: [UInt8]) throws(SMCError) { try smc.write(key, bytes: bytes) }
+
+    private func noted(_ error: SMCError) -> SMCError {
+        if !error.isMissingKey { missedAnAnswer = true }
+        return error
+    }
+}
+
 /// Drives a Mac's fans through an `SMCTransport`. Not thread-safe: the
 /// helper's `FanCommandHandler` serialises every call. Every write is read
 /// back, since the SMC can silently drop writes it doesn't like.
@@ -191,7 +214,15 @@ public final class FanControlEngine {
 
     public var profile: FanHardwareProfile {
         if let cachedProfile { return cachedProfile }
-        let profile = Self.probe(smc)
+        // Kept for as long as the helper runs, so a key that only failed to
+        // answer mustn't pass for one this Mac doesn't have.
+        var probing = ProbeSMC(smc)
+        var profile = Self.probe(probing)
+        for _ in 0..<3 where probing.missedAnAnswer {
+            sleep(retryInterval)
+            probing = ProbeSMC(smc)
+            profile = Self.probe(probing)
+        }
         cachedProfile = profile
         return profile
     }

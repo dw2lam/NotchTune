@@ -77,6 +77,25 @@ struct FanProbeTests {
         #expect(FanControlEngine.probe(smc).strategy == .modeKey)
     }
 
+    /// At the helper's start, when a crash may have left a fan forced.
+    @Test(arguments: ["FNum", "F0Md", "F0Tg", "Ftst"])
+    func aKeyThatDidntAnswerIsAskedAgainBeforeTheSchemeIsSettled(key: String) {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        smc.set("F0Md", type: "ui8 ", size: 1, value: 1)
+        smc.failRead = { $0 == key ? .io(-1) : nil }
+        smc.failKeyInfo = smc.failRead
+        let clock = FakeClock()
+        clock.onSleep = {
+            smc.failRead = nil
+            smc.failKeyInfo = nil
+        }
+        let engine = FanControlEngine.testing(smc, clock: clock)
+        #expect(engine.resetAll().isEmpty)
+        #expect(engine.profile == FanHardwareProfile(fanCount: 2, strategy: .modeKey, modeKeyFormat: "F%dMd", needsUnlock: true))
+        #expect(smc.value("F0Md") == 0)
+        #expect(clock.sleeps == 1)
+    }
+
     @Test
     func fanlessAndLockedMacsCantBeControlled() {
         let fanless = FakeSMC()
