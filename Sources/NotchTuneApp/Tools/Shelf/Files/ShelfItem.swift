@@ -138,6 +138,8 @@ enum ShelfList {
                 return (isStale || url.path != path ? file(url) : content, !trash)
             }
         }
-        return (content, FileManager.default.fileExists(atPath: path))
+        guard FileManager.default.fileExists(atPath: path) else { return (content, false) }
+        // What came from Myspace has none yet, so it couldn't be followed.
+        return (bookmark == nil ? file(URL(fileURLWithPath: path)) : content, true)
     }
 }

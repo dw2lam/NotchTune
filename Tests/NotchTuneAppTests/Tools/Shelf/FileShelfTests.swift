@@ -20,6 +20,8 @@ struct FileShelfTests {
         return module
     }
 
+    private let day: TimeInterval = 86400
+
     private func text(_ text: String, _ stack: UUID? = nil, pinned: Bool = false, at date: Date = Date()) -> ShelfItem {
         ShelfItem(content: .text(text), addedAt: date, isPinned: pinned, stack: stack)
     }
@@ -141,11 +143,144 @@ struct FileShelfTests {
             let module = await module(rig, discarded)
             let mine = try rig.file("mine.txt")
             let received = try rig.file("Store/Files/Received/x/photo.txt")
-            module.add(urls: [mine, received])
+            module.add(urls: [mine])
+            #expect(!module.clearsOwnFiles)
+            module.add(urls: [received])
+            #expect(module.clearsOwnFiles)
             module.clear()
             #expect(await rig.wait { discarded.all.count == 1 })
             #expect(discarded.all == [received])
             #expect(FileManager.default.fileExists(atPath: mine.path))
+            module.stop()
+        }
+    }
+
+    /// The app it was dropped on may only have the path: a terminal, a mail
+    /// being written.
+    @Test
+    func aReceivedFileOutlivesBeingDraggedOut() async throws {
+        try await withShelfRig { rig in
+            let discarded = Discarded(), start = Date()
+            let module = await module(rig, discarded)
+            let first = try rig.file("Store/Files/Received/a/photo.txt")
+            let second = try rig.file("Store/Files/Received/b/scan.txt")
+            module.add(urls: [first])
+            module.dragFinished(module.stacks[0], .copy, now: start)
+            #expect(module.items.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(6 * day))
+            module.add(urls: [second])
+            module.dragFinished(module.stacks[0], .copy, now: start.addingTimeInterval(6 * day))
+            await module.refresh(now: start.addingTimeInterval(6.5 * day))
+            #expect(discarded.all.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(7.1 * day))
+            #expect(discarded.all == [first])
+            try FileManager.default.removeItem(at: first)
+            await module.refresh(now: start.addingTimeInterval(13.1 * day))
+            #expect(discarded.all == [first, second])
+            module.stop()
+        }
+    }
+
+    /// Cleared by age, with nobody there to choose.
+    @Test
+    func aReceivedFileThatTimesOutWaitsToo() async throws {
+        try await withShelfRig { rig in
+            let discarded = Discarded(), start = Date()
+            let module = await module(rig, discarded)
+            let file = try rig.file("Store/Files/Received/a/photo.txt")
+            module.add([.file(bookmark: nil, path: file.path)], now: start)
+            module.days = 1
+            await module.refresh(now: start.addingTimeInterval(2 * day))
+            #expect(module.items.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(8 * day))
+            #expect(discarded.all.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(9.1 * day))
+            #expect(discarded.all == [file])
+            module.stop()
+        }
+    }
+
+    @Test
+    func aDraggedOutFileThatComesBackIsKept() async throws {
+        try await withShelfRig { rig in
+            let discarded = Discarded(), start = Date()
+            let module = await module(rig, discarded)
+            let file = try rig.file("Store/Files/Received/a/photo.txt")
+            module.add(urls: [file])
+            module.dragFinished(module.stacks[0], .copy, now: start)
+            module.add(urls: [file])
+            await module.refresh(now: start.addingTimeInterval(20 * day))
+            #expect(discarded.all.isEmpty && module.items.count == 1)
+            // Out again: the wait starts over.
+            module.dragFinished(module.stacks[0], .copy, now: start.addingTimeInterval(20 * day))
+            await module.refresh(now: start.addingTimeInterval(21 * day))
+            #expect(discarded.all.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(28 * day))
+            #expect(discarded.all == [file])
+            module.stop()
+        }
+    }
+
+    @Test
+    func strandedFilesGoAfterAWeekAndNothingElseDoes() async throws {
+        try await withShelfRig { rig in
+            let discarded = Discarded(), start = Date()
+            let module = await module(rig, discarded)
+            let received = "Store/Files/Received/"
+            let stranded = try rig.file(received + "a/lost.txt")
+            // Two of one name, as Myspace's files were carried over.
+            let twin = try rig.file(received + "\(UUID().uuidString)/\(UUID().uuidString)/photo.jpg")
+            let folder = try rig.file(received + "b/Album/one.jpg").deletingLastPathComponent()
+            let listed = try rig.file(received + "c/kept.txt")
+            let inside = try rig.file(received + "d/Folder/inside.txt")
+            _ = try rig.file(received + "d/.DS_Store")
+            let loose = try rig.file(received + "loose.txt")
+            let outside = try rig.file("Elsewhere/mine.txt")
+            try FileManager.default.createSymbolicLink(
+                at: rig.folder.appendingPathComponent(received + "link"), withDestinationURL: outside.deletingLastPathComponent()
+            )
+            let beside = try rig.file("Store/Files/other/file.txt")
+            module.add(urls: [inside])
+            // Listed under other letters: the disk doesn't tell them apart.
+            module.add([.file(bookmark: nil, path: listed.path.replacingOccurrences(of: "kept", with: "KEPT"))])
+
+            await module.refresh(now: start)
+            await module.refresh(now: start.addingTimeInterval(6 * day))
+            #expect(discarded.all.isEmpty)
+            await module.refresh(now: start.addingTimeInterval(8 * day))
+            #expect(Set(discarded.all.map(\.path)) == Set([stranded, twin, folder].map(\.path)))
+            for file in [listed, inside, loose, outside, beside] { #expect(FileManager.default.fileExists(atPath: file.path)) }
+            module.stop()
+        }
+    }
+
+    /// With the list unreadable, nobody knows which files are strays.
+    @Test
+    func nothingIsSweptWhenTheListWasDamaged() async throws {
+        try await withShelfRig { rig in
+            _ = try rig.file("Store/Files/Received/a/photo.txt")
+            _ = try rig.file("Store/Files/shelf.json", "{ nonsense")
+            let discarded = Discarded(), start = Date()
+            let module = await module(rig, discarded)
+            await module.refresh(now: start)
+            await module.refresh(now: start.addingTimeInterval(30 * day))
+            #expect(discarded.all.isEmpty)
+            module.stop()
+        }
+    }
+
+    /// What Myspace held came without a bookmark.
+    @Test
+    func aFileWithoutABookmarkGetsOne() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            let file = try rig.file("draft.txt")
+            module.add([.file(bookmark: nil, path: file.path)])
+            await module.refresh()
+            let renamed = rig.folder.appendingPathComponent("final.txt")
+            try FileManager.default.moveItem(at: file, to: renamed)
+            await module.refresh()
+            #expect(module.items.first?.path == renamed.path && module.missing.isEmpty)
             module.stop()
         }
     }

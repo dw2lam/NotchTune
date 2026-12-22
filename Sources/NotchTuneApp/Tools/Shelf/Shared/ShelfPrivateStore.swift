@@ -91,6 +91,9 @@ final class ShelfPrivateStore: @unchecked Sendable {
         }
     }
 
+    /// Runs `work` after pending writes, without waiting for it.
+    func perform(async work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
+
     private func write(_ data: Data, as name: String) {
         let files = FileManager.default
         do {
