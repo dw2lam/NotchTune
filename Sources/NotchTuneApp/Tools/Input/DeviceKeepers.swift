@@ -12,7 +12,9 @@ final class Settling {
     private var task: Task<Void, Never>?
 
     /// The first delay counts from now, each other one from the one before.
-    func run(_ delays: [TimeInterval], _ work: @escaping @MainActor () -> Void) {
+    func run(
+        _ delays: [TimeInterval], _ work: @escaping @MainActor () -> Void, then finish: @escaping @MainActor () -> Void = {}
+    ) {
         task?.cancel()
         task = Task {
             for delay in delays {
@@ -20,6 +22,7 @@ final class Settling {
                 guard !Task.isCancelled else { return }
                 work()
             }
+            finish()
         }
     }
 

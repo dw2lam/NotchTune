@@ -43,6 +43,12 @@ final class ShelfServices {
         paster.beforePaste = { [watcher] in await watcher.checkAndWait() }
     }
 
+    func keyTap(
+        for feature: ToolFeatureID, events: [CGEventType], handler: @escaping ToolEventTap.Handler
+    ) -> ShelfKeyTap {
+        ShelfKeyTap(makeTap, events: events, owner: .init(feature: feature, permissions: permissions), handler: handler)
+    }
+
     /// Whether ⌘V would reach the app in front. Never asks for anything.
     func canPaste() async -> Bool { await Self.canPaste(permissions, keyboard, frontmost()?.processIdentifier) }
 

@@ -33,6 +33,12 @@ struct PermissionGuideView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
                 }
+                if let ifListed = guide.ifListed {
+                    Text(ifListed)
+                        .font(SettingsMetrics.rowSubtitleFont.weight(.medium))
+                        .foregroundStyle(SettingsTheme.paper.opacity(0.82))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Open System Settings") { permissions.openSettings(kind) }
                     .padding(.top, 2)
             }

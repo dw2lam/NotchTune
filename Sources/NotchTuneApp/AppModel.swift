@@ -301,6 +301,10 @@ final class AppModel {
             retryBridgeStart()
         case .showCrashReport:
             CrashRelauncher.revealCrashReport()
+        case .restart:
+            AppRestart.run()
+        case .openControlSettings:
+            tools.permissions.openSettings(.accessibility)
         }
     }
 

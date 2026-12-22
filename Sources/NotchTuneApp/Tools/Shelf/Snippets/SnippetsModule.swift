@@ -36,6 +36,7 @@ final class SnippetsModule: ToolModule {
     @ObservationIgnored private let isSecureInput: @Sendable () -> Bool
     @ObservationIgnored private var tap: ShelfKeyTap?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    @ObservationIgnored private var accessChanges: SystemSignalToken?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var isRunning = false
     /// Apps macOS doesn't let NotchTune type into, found out once each.
@@ -68,8 +69,8 @@ final class SnippetsModule: ToolModule {
             Task { @MainActor in await self?.expand(match, key: key) }
         }
         self.typer = typer
-        tap = ShelfKeyTap(
-            services.makeTap, events: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        tap = services.keyTap(
+            for: id, events: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak typer] type, event in
             guard let typer else { return event }
             return typer.handle(type, event)
@@ -77,11 +78,7 @@ final class SnippetsModule: ToolModule {
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification)
         observe(.default, NSWindow.didBecomeKeyNotification)
         observe(.default, NSWindow.didResignKeyNotification)
-        let permissionChanged = Notification.Name("com.apple.accessibility.api")
-        let distributed = DistributedNotificationCenter.default()
-        observers.append((distributed, distributed.addObserver(
-            forName: permissionChanged, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.refused = [] } }))
+        accessChanges = SystemSignals.accessChanged { [weak self] in self?.refused = [] }
         observe(
             DistributedNotificationCenter.default(), .init(kTISNotifySelectedKeyboardInputSourceChanged as String)
         )
@@ -102,6 +99,8 @@ final class SnippetsModule: ToolModule {
         isListening = false
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
+        accessChanges?.cancel()
+        accessChanges = nil
         loading?.cancel()
         loading = nil
         services.paster.restoreBeforeQuitting()

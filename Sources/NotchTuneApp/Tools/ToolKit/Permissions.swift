@@ -205,6 +205,17 @@ final class PermissionCenter {
     private(set) var statuses: [PermissionKind: PermissionStatus] = [:]
     /// The permission whose steps the user just asked to see.
     var guideShown: PermissionKind?
+    /// On and allowed, yet macOS won't let them start: rare, and `remedy`
+    /// puts it right.
+    private(set) var stuck: Set<ToolFeatureID> = []
+    /// Told of the first one, to say so where the user is looking.
+    @ObservationIgnored var onStuck: @MainActor (ToolFeatureID) -> Void = { _ in }
+
+    enum Remedy { case restart, allowAgain }
+    /// Allowed since before NotchTune opened, a restart changes nothing: the
+    /// permission is on record but not in effect. One given since then may
+    /// only reach a new process.
+    private(set) var remedy = Remedy.restart
     @ObservationIgnored private let probe: PermissionProbe
     @ObservationIgnored let era: ControlPermissionEra
     /// Whether an enabled feature needs to control every app, not just the
@@ -264,6 +275,31 @@ final class PermissionCenter {
             let status = await probe.notifications()
             if statuses[.notifications] != status { statuses[.notifications] = status }
         }
+    }
+
+    /// Only control of other apps: read often after macOS says it changed.
+    func refreshControl() {
+        let status = probe.status(.accessibility)
+        if statuses[.accessibility] != status { statuses[.accessibility] = status }
+    }
+
+    func setStuck(_ feature: ToolFeatureID, _ isStuck: Bool) {
+        guard isStuck != stuck.contains(feature) else { return }
+        let isFirst = stuck.isEmpty
+        if isStuck { stuck.insert(feature) } else { stuck.remove(feature) }
+        if isStuck, isFirst { onStuck(feature) }
+    }
+
+    /// As NotchTune opens, before any feature starts.
+    func noteAccessAtLaunch() {
+        remedy = probe.status(.accessibility) == .allowed ? .allowAgain : .restart
+    }
+
+    /// macOS says some app's permission changed: this one's, or it was asked
+    /// to be.
+    func controlChanged() {
+        refreshControl()
+        if !stuck.isEmpty || status(.accessibility) != .allowed { remedy = .restart }
     }
 
     /// The user is back, perhaps from System Settings with a permission;

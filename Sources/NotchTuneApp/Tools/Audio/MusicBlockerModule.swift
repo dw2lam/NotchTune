@@ -50,12 +50,13 @@ struct MusicLaunchJudge: Sendable {
 @Observable
 final class MusicBlockerModule: ToolModule {
     /// The parts of macOS it uses, replaced in tests.
+    @MainActor
     struct System {
         /// Starts watching media keys; nil when macOS doesn't allow it.
         /// `onLost`: macOS took the keys away for good.
         var watchKeys: @MainActor (
             _ onKey: @escaping @MainActor (TimeInterval) -> Void, _ onLost: @escaping @MainActor @Sendable () -> Void
-        ) -> (() -> Void)?
+        ) -> InputWatch?
         /// Starts watching app launches.
         var watchLaunches: @MainActor (_ onLaunch: @escaping @MainActor (_ bundleID: String?, _ pid: pid_t) -> Void) -> () -> Void
         var musicIsOpen: @MainActor () -> Bool
@@ -65,6 +66,8 @@ final class MusicBlockerModule: ToolModule {
         var open: @MainActor (URL) -> Void
         /// The Music tab plays through Apple Music.
         var musicTabUsesMusic: @MainActor () -> Bool
+        /// When macOS may have changed its mind about the keys.
+        var access: AccessWatch.Signals = .live
     }
 
     let id = ToolFeatureID.musicBlocker
@@ -75,8 +78,19 @@ final class MusicBlockerModule: ToolModule {
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let system: System
     @ObservationIgnored private var judge = MusicLaunchJudge()
-    @ObservationIgnored private var stops: [() -> Void] = []
-    @ObservationIgnored private var returns: [(NotificationCenter, any NSObjectProtocol)] = []
+    @ObservationIgnored private var keyWatch: InputWatch?
+    @ObservationIgnored private var stopLaunches: (() -> Void)?
+    /// It may be allowed later, in System Settings, and the keys are taken
+    /// away while another user has the screen.
+    @ObservationIgnored private lazy var access = AccessWatch(
+        system.access,
+        isAllowed: { [context] in
+            context.permissions.refreshControl()
+            return context.permissions.status(.accessibility) == .allowed
+        },
+        attempt: { [weak self] in self?.watch() ?? true },
+        onStuck: { [context] in context.permissions.setStuck(.musicBlocker, $0) }
+    )
     @ObservationIgnored private(set) var isRunning = false
 
     private var options: AudioOptions { AudioOptions(feature: id, defaults: context.defaults) }
@@ -90,45 +104,53 @@ final class MusicBlockerModule: ToolModule {
         guard !isRunning else { return }
         isRunning = true
         replacement = options.value("replacement", nil as String?).map { URL(fileURLWithPath: $0) }
-        watch()
-        // It may be allowed later, in System Settings, and the keys are taken
-        // away while another user has the screen.
-        returns = [
-            (NotificationCenter.default, NSApplication.didBecomeActiveNotification),
-            (NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidBecomeActiveNotification),
-        ].map { center, name in
-            (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.watch() }
-            })
-        }
+        access.start()
     }
 
     func stop() {
         isRunning = false
+        access.stop()
         letGo()
-        for (center, token) in returns { center.removeObserver(token) }
-        returns = []
     }
 
     private func letGo() {
-        for stop in stops { stop() }
-        stops = []
+        keyWatch?.stop()
+        keyWatch = nil
+        stopLaunches?()
+        stopLaunches = nil
         isWatching = false
         judge = MusicLaunchJudge()
     }
 
-    /// Starts watching if it isn't and macOS allows it. Never asks, and tries
-    /// again only when the user comes back to NotchTune or to the Mac.
-    func watch() {
-        guard isRunning, stops.isEmpty else { return }
-        context.permissions.refresh()
-        guard context.permissions.status(.accessibility) == .allowed else { return }
-        guard let stopKeys = system.watchKeys({ [weak self] time in
+    /// Starts watching if it isn't and macOS allows it, and again if the keys
+    /// stopped arriving. Never asks. True when there's nothing to put right.
+    @discardableResult
+    func watch() -> Bool {
+        guard isRunning else { return true }
+        if let keyWatch {
+            if keyWatch.isWorking() { return true }
+            letGo()
+            startWatching()
+            return false
+        }
+        return startWatching()
+    }
+
+    @discardableResult
+    private func startWatching() -> Bool {
+        context.permissions.refreshControl()
+        guard context.permissions.status(.accessibility) == .allowed else { return false }
+        guard let keys = system.watchKeys({ [weak self] time in
             guard let self else { return }
             judge.keyPressed(at: time, musicIsOpen: system.musicIsOpen())
-        }, { [weak self] in self?.letGo() }) else { return }
-        stops = [stopKeys, system.watchLaunches { [weak self] in self?.launched($0, $1) }]
+        }, { [weak self] in
+            self?.letGo()
+            self?.access.stopped()
+        }) else { return false }
+        keyWatch = keys
+        stopLaunches = system.watchLaunches { [weak self] in self?.launched($0, $1) }
         isWatching = true
+        return true
     }
 
     private func launched(_ bundleID: String?, _ pid: pid_t) {
@@ -174,7 +196,7 @@ extension MusicBlockerModule.System {
                 }
                 return event
             }
-            return tap.start() ? { tap.stop() } : nil
+            return tap.started()
         },
         watchLaunches: { onLaunch in
             let center = NSWorkspace.shared.notificationCenter

@@ -19,6 +19,7 @@ final class ToolHost {
     private(set) var running: Set<ToolFeatureID> = []
     /// The features that are built, in catalog order. Fixed at launch.
     @ObservationIgnored let available: [ToolFeatureID]
+    @ObservationIgnored private var accessChanges: SystemSignalToken?
     /// Nothing starts until the app has launched for real (never in tests
     /// or harness runs, which build an `AppModel` without starting it).
     private(set) var isActive = false
@@ -54,6 +55,12 @@ final class ToolHost {
         isActive = true
         gaugePresenter = NotchGaugePresenter(model: model)
         ControlAccess.log.info("control access: \(String(describing: ControlAccess.current()), privacy: .public), era: \(String(describing: ControlPermissionEra.current), privacy: .public)")
+        permissions.noteAccessAtLaunch()
+        permissions.onStuck = { [weak model, permissions] feature in
+            model?.post(permissions.remedy == .restart ? .needsRestart(feature) : .needsAllowingAgain(feature, era: permissions.era))
+        }
+        // Before the features' own watchers, which start with them.
+        accessChanges = SystemSignals.accessChanged { [permissions] in permissions.controlChanged() }
         // Modules ask what's allowed as they start; until someone looks,
         // everything counts as not asked.
         if available.contains(where: { store.isEnabled($0) && $0.looksUpPermissions }) { permissions.refresh() }
@@ -63,6 +70,8 @@ final class ToolHost {
     func shutdown() {
         for id in running { modules[id]?.prepareForQuit() }
         running = []
+        accessChanges?.cancel()
+        accessChanges = nil
         isActive = false
     }
 

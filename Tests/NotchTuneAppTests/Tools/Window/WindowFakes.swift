@@ -332,6 +332,9 @@ final class FakeTap: WindowTap {
     let onLost: @Sendable () -> Void
     let isAllowed: @Sendable () -> Bool
     nonisolated(unsafe) private(set) var isRunning = false
+    /// False: macOS says it's on, and nothing arrives.
+    nonisolated(unsafe) var hears = true
+    nonisolated var isWorking: Bool { isRunning && hears }
 
     init(
         channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler,

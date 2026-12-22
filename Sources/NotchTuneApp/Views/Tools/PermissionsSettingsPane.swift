@@ -97,6 +97,9 @@ struct PermissionRow: View {
                 }
             }
         }
+        if kind == .accessibility, status == .allowed, !host.permissions.stuck.isEmpty {
+            StuckNote(permissions: host.permissions).padding(.bottom, 12)
+        }
         if hasGuide, showsSteps || host.permissions.guideShown == kind, status != .allowed {
             PermissionGuideView(permissions: host.permissions, kind: kind)
                 .padding(.bottom, 12)

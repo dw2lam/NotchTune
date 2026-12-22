@@ -130,7 +130,10 @@ struct DisplaysModuleTests {
     @MainActor
     final class World {
         let hardware: FakeDisplays
-        let changed = FakeSignal(), woke = FakeSignal(), returned = FakeSignal()
+        let changed = FakeSignal(), woke = FakeSignal(), returned = FakeSignal(), accessChanged = FakeSignal()
+        /// Whether macOS hands the keys over, and whether they then arrive.
+        var givesKeys = true, keysArrive = true
+        var starts = 0
         /// What the keys are given to while they're watched.
         var gate: LevelKeyGate?
         var takesOrdinaryKeys = false
@@ -161,12 +164,18 @@ struct DisplaysModuleTests {
             hardware: world.hardware, names: { world.names }, pointerDisplay: { world.pointer }, mainDisplay: { 1 },
             displaysChanged: world.changed.signal, didWake: world.woke.signal, shortcuts: { world.shortcuts }, uptime: { world.uptime },
             watchKeys: { gate, ordinaryKeys, onLost in
+                world.starts += 1
+                guard world.givesKeys else { return nil }
                 world.gate = gate
                 world.takesOrdinaryKeys = ordinaryKeys
                 world.onKeysLost = onLost
-                return { world.gate = nil }
+                return InputWatch(stop: { world.gate = nil }, isWorking: { world.keysArrive })
             },
-            didReturn: world.returned.signal, tick: { world.ticks += 1 }
+            access: .init(
+                changed: world.accessChanged.signal, returned: world.returned.signal, switched: FakeSignal().signal,
+                delays: [0.02, 0.02, 0.02]
+            ),
+            tick: { world.ticks += 1 }
         ))
     }
 
@@ -186,6 +195,46 @@ struct DisplaysModuleTests {
             module.stop()
             #expect(world.changed.count == 0 && world.woke.count == 0 && module.displays.isEmpty)
             await waitUntilTrue { world.hardware.log.suffix(2) == ["restore", "forget"] }
+        }
+    }
+
+    /// The permission was there already, and the keys didn't come: it took
+    /// switching it off and on in System Settings.
+    @Test
+    func theKeysAreTakenHoweverLateMacOSGivesThem() async {
+        await withSystemContext(control: .allowed) { context in
+            let world = World([Self.panel])
+            world.givesKeys = false
+            let module = make(context, world)
+            module.start()
+            #expect(!module.hasKeys && world.starts == 1)
+            world.givesKeys = true
+            await waitUntilTrue { module.hasKeys }
+            #expect(context.permissions.stuck.isEmpty)
+            // On, and nothing arrives any more: started afresh.
+            let starts = world.starts
+            world.keysArrive = false
+            world.returned.fire()
+            #expect(world.starts == starts + 1 && module.hasKeys)
+            world.keysArrive = true
+            module.stop()
+            #expect(world.gate == nil && world.returned.count == 0 && world.accessChanged.count == 0)
+        }
+    }
+
+    @Test
+    func whenMacOSNeverGivesTheKeysItAsksForARestart() async {
+        await withSystemContext(control: .allowed) { context in
+            let world = World([Self.panel])
+            world.givesKeys = false
+            var asked: [ToolFeatureID] = []
+            context.permissions.onStuck = { asked.append($0) }
+            let module = make(context, world)
+            module.start()
+            await waitUntilTrue { context.permissions.stuck == [.displays] }
+            #expect(asked == [.displays])
+            module.stop()
+            #expect(context.permissions.stuck.isEmpty)
         }
     }
 

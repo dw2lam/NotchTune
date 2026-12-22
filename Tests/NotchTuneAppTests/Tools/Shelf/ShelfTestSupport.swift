@@ -34,6 +34,8 @@ final class ShelfRig {
         let handler: ToolEventTap.Handler
         let events: [CGEventType]
         var isRunning = false
+        var hears = true
+        var isWorking: Bool { isRunning && hears }
         let isAllowed: () -> Bool
         init(events: [CGEventType], isAllowed: @escaping () -> Bool, handler: @escaping ToolEventTap.Handler) {
             self.events = events

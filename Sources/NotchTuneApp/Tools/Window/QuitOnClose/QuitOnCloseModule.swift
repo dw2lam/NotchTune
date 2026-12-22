@@ -64,6 +64,7 @@ final class QuitOnCloseModule: ToolModule {
     private let hub: WindowHub
     let options: OptionBox<QuitOnCloseOptions>
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+    private var accessChanges: SystemSignalToken?
     private var watches: [pid_t: Watch] = [:]
     /// Running apps NotchTune can't watch, so they aren't tried over and over.
     private(set) var unreachable: Set<pid_t> = []
@@ -108,16 +109,15 @@ final class QuitOnCloseModule: ToolModule {
                 MainActor.assumeIsolated { self?.updateWatches() }
             }))
         }
-        let center = DistributedNotificationCenter.default()
-        tokens.append((center, center.addObserver(forName: .accessPermissionChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.permissionChanged() }
-        }))
+        accessChanges = SystemSignals.accessChanged { [weak self] in self?.permissionChanged() }
         updateWatches()
     }
 
     func stop() {
         for (center, token) in tokens { center.removeObserver(token) }
         tokens = []
+        accessChanges?.cancel()
+        accessChanges = nil
         unreachable = []
         watches.values.forEach { $0.stop() }
         watches = [:]

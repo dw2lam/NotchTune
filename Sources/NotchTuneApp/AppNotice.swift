@@ -14,6 +14,10 @@ struct AppNotice: Equatable, Identifiable, Sendable {
         case retryBridge
         /// Selects NotchTune's newest crash report in Finder.
         case showCrashReport
+        /// Closes NotchTune and opens it again.
+        case restart
+        /// Opens the list of apps that may control others.
+        case openControlSettings
     }
 
     /// The anchors of `x-apple.systempreferences:com.apple.preference.security`.
@@ -52,6 +56,21 @@ struct AppNotice: Equatable, Identifiable, Sendable {
             message: "Allow NotchTune to control \(appName) to jump to the right tab.",
             actionTitle: "Open Settings",
             action: .openPrivacyPane(.automation)
+        )
+    }
+
+    /// macOS allows a feature, but won't start it in this process.
+    static func needsRestart(_ feature: ToolFeatureID) -> AppNotice {
+        AppNotice(
+            message: "Restart NotchTune to finish turning on \(feature.title).", actionTitle: "Restart", action: .restart
+        )
+    }
+
+    /// macOS has it down as allowed, but doesn't act on it.
+    static func needsAllowingAgain(_ feature: ToolFeatureID, era: ControlPermissionEra) -> AppNotice {
+        AppNotice(
+            message: "macOS isn't letting \(feature.title) work. \(PermissionGuide.allowAgain(era: era))",
+            actionTitle: "Open Settings", action: .openControlSettings
         )
     }
 

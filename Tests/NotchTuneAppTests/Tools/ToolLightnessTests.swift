@@ -81,6 +81,9 @@ struct ToolLightnessTests {
         let allowed: Set<String> = [
             "Sources/NotchTuneApp/Tools/Window/DockPreview/DockPreviewModule.swift",
             "Sources/NotchTuneApp/Tools/Window/FocusFollowsMouse/FocusFollowsMouseModule.swift",
+            // Not a tap: macOS's count of them, read a few times after a
+            // change of the permission.
+            "Sources/NotchTuneApp/Tools/ToolKit/AccessWatch.swift",
             // Not a tap: the crosshair's own window, up only while picking.
             "Sources/NotchTuneApp/Tools/Capture/CaptureSelection.swift",
         ]

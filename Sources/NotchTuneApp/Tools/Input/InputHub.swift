@@ -18,6 +18,7 @@ struct InputDependencies {
     /// Runs off the main thread: it reads the app's Info.plist.
     var handlesSideButtons: @Sendable (InputApp) -> Bool
     var selectNextInputSource: @MainActor () -> Void
+    var recheckDelays = AccessWatch.delays
 
     static func live() -> InputDependencies {
         InputDependencies(
@@ -167,12 +168,15 @@ final class InputHub {
         if !isAllowed { permissions.refresh() }
         if feature == .sideButtons { navigator.readKeys(mainMenu: dependencies.mainMenu()) }
         sync()
+        if isAllowed { lookForAWhile() }
     }
 
     func stop(_ feature: ToolFeatureID) {
         guard running.remove(feature) != nil else { return }
         if feature == .mouseButtons { endCapture() }
+        permissions.setStuck(feature, false)
         sync()
+        if running.isEmpty { recheck.cancel() }
     }
 
     /// `stop`, with everything back in place by the time it returns.
@@ -398,13 +402,11 @@ final class InputHub {
             isAsleep = false
             resting = []
             permissions.refresh()
+            for feature in running { permissions.setStuck(feature, false) }
             sync()
-            // Unlocking, and a new grant, can be on record a moment after
-            // they are announced.
-            recheck.run([0.3, 0.7]) { [weak self] in
-                self?.permissions.refresh()
-                self?.sync()
-            }
+            // Unlocking, and a new grant, can be on record moments to many
+            // seconds after they are announced.
+            lookForAWhile()
             // Whatever was in the way may be gone.
             if isOn(.superKey), superKeyResult != .mapped { superKeyKeeper.recheck() }
         case .sleep:
@@ -433,6 +435,35 @@ final class InputHub {
     }
 
     @ObservationIgnored private let recheck = Settling()
+
+    /// As `AccessWatch` does it: starts what couldn't start, and again what
+    /// hears nothing. When neither helps, the features say so.
+    private func lookForAWhile() {
+        guard !running.isEmpty else { return }
+        recheck.run(dependencies.recheckDelays) { [weak self] in
+            guard let self else { return }
+            permissions.refreshControl()
+            for kind in Array(taps.keys) where taps[kind]?.tap.isWorking == false { endTap(kind) }
+            resting = []
+            sync()
+        } then: { [weak self] in
+            guard let self else { return }
+            let shouldWork = dependencies.environment.isSessionActive && !isAsleep && isAllowed
+            for feature in running {
+                permissions.setStuck(feature, shouldWork && !resting.isDisjoint(with: Self.taps(of: feature)))
+            }
+        }
+    }
+
+    private static func taps(of feature: ToolFeatureID) -> Set<Tap> {
+        switch feature {
+        case .smoothScroll, .linearScroll, .scrollDirection, .sidewaysScroll: [.scroll]
+        case .mouseButtons: [.scroll, .buttons]
+        case .sideButtons, .middleClick, .clickFilter: [.buttons]
+        case .keyDebounce, .superKey: [.keys]
+        default: []
+        }
+    }
 
     /// The front app, if Back and Forward should go to its menu.
     private func sideButtonTarget(_ front: InputApp?) -> pid_t? {

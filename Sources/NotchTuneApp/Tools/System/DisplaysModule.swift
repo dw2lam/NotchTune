@@ -34,10 +34,10 @@ final class DisplaysModule: ToolModule {
         var shortcuts: @MainActor () -> ToolShortcutCenter = { .shared }
         var uptime: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
         /// Starts listening for the keys; nil when macOS won't have it.
-        var watchKeys: @MainActor (LevelKeyGate, _ ordinaryKeys: Bool, _ onLost: @escaping @MainActor () -> Void) -> (() -> Void)? =
+        var watchKeys: @MainActor (LevelKeyGate, _ ordinaryKeys: Bool, _ onLost: @escaping @MainActor () -> Void) -> InputWatch? =
             LevelKeyGate.watch
-        /// The user is back, perhaps from allowing it in System Settings.
-        var didReturn: SystemSignal = SystemSignals.didReturn
+        /// When macOS may have changed its mind about the keys.
+        var access: AccessWatch.Signals = .live
         var tick: @MainActor () -> Void = VolumeTick.play
     }
 
@@ -104,7 +104,16 @@ final class DisplaysModule: ToolModule {
     @ObservationIgnored private var gliding: Set<UInt32> = []
     @ObservationIgnored private var isWriting = false
     @ObservationIgnored private let steps = StepQueue()
-    @ObservationIgnored private var stopKeys: (() -> Void)?
+    @ObservationIgnored private var keyWatch: InputWatch?
+    @ObservationIgnored private lazy var access = AccessWatch(
+        system.access,
+        isAllowed: { [context] in
+            context.permissions.refreshControl()
+            return context.permissions.status(.accessibility) == .allowed
+        },
+        attempt: { [weak self] in self?.watchKeys() ?? true },
+        onStuck: { [context] in context.permissions.setStuck(.displays, $0) }
+    )
     @ObservationIgnored private lazy var gate = LevelKeyGate { [weak self] key, isFine, isRepeat in
         DispatchQueue.main.async { self?.press(key, isFine: isFine, isRepeat: isRepeat) }
     }
@@ -141,10 +150,9 @@ final class DisplaysModule: ToolModule {
         tokens = [
             system.displaysChanged { [weak self] in self?.displaysChanged() },
             system.didWake { [weak self] in self?.macDidWake() },
-            system.didReturn { [weak self] in self?.watchKeys() },
         ]
         for action in Action.allCases { register(action) }
-        watchKeys()
+        access.start()
     }
 
     func stop() {
@@ -153,6 +161,7 @@ final class DisplaysModule: ToolModule {
         tokens.forEach { $0.cancel() }
         tokens = []
         changeTask?.cancel()
+        access.stop()
         letGoOfKeys()
         context.gauge.hide()
         pendingLevels = [:]
@@ -374,24 +383,42 @@ final class DisplaysModule: ToolModule {
 
     // MARK: The brightness and volume keys
 
-    /// Starts answering the keys if that's wanted and allowed. Never asks;
-    /// tries again when the user comes back to NotchTune or to the Mac.
-    func watchKeys() {
-        guard isRunning, stopKeys == nil, takesBrightnessKeys || takesVolumeKeys else { return }
-        context.permissions.refresh()
-        // Allowed only for chosen apps, a key would work in some and not in
-        // others.
-        guard context.permissions.status(.accessibility) == .allowed,
-              let stop = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in self?.letGoOfKeys() }) else { return }
-        stopKeys = stop
+    /// Starts answering the keys if that's wanted and allowed, and again if
+    /// they stopped arriving. Never asks. True when there's nothing to put
+    /// right.
+    private func watchKeys() -> Bool {
+        guard isRunning, takesBrightnessKeys || takesVolumeKeys else { return true }
+        if let keyWatch {
+            if keyWatch.isWorking() { return true }
+            letGoOfKeys()
+            startKeys()
+            return false
+        }
+        return startKeys()
+    }
+
+    /// Allowed only for chosen apps, macOS may still give it the keys: where
+    /// it doesn't, they do what they always did.
+    @discardableResult
+    private func startKeys() -> Bool {
+        context.permissions.refreshControl()
+        guard context.permissions.isUsable(.accessibility),
+              let watch = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in self?.lostKeys() }) else { return false }
+        keyWatch = watch
         hasKeys = true
         if takesVolumeKeys { volumeKeys?.start { [weak self] in self?.updateGate() } }
         if hasScanned { updateGate() } else { Task { await refresh() } }
+        return true
+    }
+
+    private func lostKeys() {
+        letGoOfKeys()
+        access.stopped()
     }
 
     private func letGoOfKeys() {
-        stopKeys?()
-        stopKeys = nil
+        keyWatch?.stop()
+        keyWatch = nil
         hasKeys = false
         gate.keys = []
         volumeKeys?.stop()
@@ -399,7 +426,7 @@ final class DisplaysModule: ToolModule {
 
     private func rewatchKeys() {
         letGoOfKeys()
-        watchKeys()
+        access.look()
     }
 
     /// Only the keys that would do something are taken from macOS.

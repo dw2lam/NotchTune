@@ -120,7 +120,7 @@ final class LevelKeyGate: @unchecked Sendable {
     /// macOS doesn't allow it. Ordinary keys are listened to only for
     /// brightness, which some keyboards send as one.
     @MainActor
-    static func watch(_ gate: LevelKeyGate, ordinaryKeys: Bool, onLost: @escaping @MainActor () -> Void) -> (() -> Void)? {
+    static func watch(_ gate: LevelKeyGate, ordinaryKeys: Bool, onLost: @escaping @MainActor () -> Void) -> InputWatch? {
         let tap = ToolEventTap(
             events: [CleaningInput.systemDefined] + (ordinaryKeys ? [.keyDown, .keyUp] : []),
             onLost: { Task { @MainActor in onLost() } }
@@ -128,7 +128,7 @@ final class LevelKeyGate: @unchecked Sendable {
             guard let press = LevelKeyEvent(type, event) else { return event }
             return gate.swallows(press, event.flags) ? nil : event
         }
-        return tap.start() ? { tap.stop() } : nil
+        return tap.started()
     }
 }
 

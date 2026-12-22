@@ -76,7 +76,8 @@ private struct TurnedOnRow: View {
     var body: some View {
         let page = id.settingsPage
         let isOn = host.store.isEnabled(id)
-        let needs = isOn ? ToolFeatureRow.permissionNotes(for: id, status: host.permissions.status).first(where: \.isBlocking) : nil
+        let needs = isOn ? ToolFeatureRow.permissionNotes(for: id, status: host.permissions.status).first(where: \.isBlocking)?.text
+            ?? (host.permissions.stuck.contains(id) ? host.permissions.remedy.short : nil) : nil
         HStack(spacing: 12) {
             Button { navigate(page, id.rawValue) } label: {
                 HStack(spacing: 12) {
@@ -88,7 +89,7 @@ private struct TurnedOnRow: View {
                         .opacity(isOn ? 1 : 0.5)
                     Spacer(minLength: 8)
                     if let needs {
-                        Label(needs.text, systemImage: "exclamationmark.circle.fill")
+                        Label(needs, systemImage: "exclamationmark.circle.fill")
                             .font(SettingsMetrics.rowSubtitleFont)
                             .foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
                     } else {
@@ -156,6 +157,7 @@ struct ToolFeatureRow: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 10)
             } else if isOn {
+                if host.permissions.stuck.contains(id) { StuckNote(permissions: host.permissions).padding(.bottom, 10) }
                 ForEach(Self.permissionNotes(for: id, status: host.permissions.status)) { note in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
@@ -201,6 +203,35 @@ struct ToolFeatureRow: View {
             }
         }
         .onChange(of: scrollAnchor) { _, anchor in if anchor == id.rawValue { showsOptions = true } }
+    }
+}
+
+extension PermissionCenter.Remedy {
+    var short: String { self == .restart ? "Needs a restart" : "Needs allowing again" }
+}
+
+/// macOS allows it, but doesn't let it work: what puts that right.
+struct StuckNote: View {
+    var permissions: PermissionCenter
+
+    var body: some View {
+        let restarts = permissions.remedy == .restart
+        HStack(spacing: 8) {
+            Image(systemName: restarts ? "arrow.clockwise.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
+                .accessibilityHidden(true)
+            Text(restarts
+                ? "Allowed, and starts working once NotchTune restarts."
+                : "Allowed, but macOS isn't acting on it. \(PermissionGuide.allowAgain(era: permissions.era))")
+                .font(SettingsMetrics.rowSubtitleFont)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if restarts {
+                Button("Restart NotchTune") { AppRestart.run() }
+            } else {
+                Button("Open System Settings") { permissions.openSettings(.accessibility) }
+            }
+        }
     }
 }
 
