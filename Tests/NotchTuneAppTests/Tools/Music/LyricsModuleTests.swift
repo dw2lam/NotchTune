@@ -291,6 +291,30 @@ struct LyricsModuleTests {
         }
     }
 
+    /// The player says nothing when a song repeats or is moved back, so the
+    /// closed notch asks where it is now and then, and only while it plays.
+    @Test
+    func theClosedLineNoticesARepeat() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.module.options.showsClosedLine = true
+            rig.player.showsClosedPill = true
+            rig.player.actualPosition = 85
+            rig.module.start()
+            await rig.found()
+            #expect(rig.module.closedLine == PlaceholderLyrics.lines[7])
+            let samples = rig.player.samples
+            rig.clock.advance(by: 80)
+            #expect(rig.player.samples > samples && rig.player.samples - samples <= 10)
+            rig.player.actualPosition = 22
+            rig.clock.advance(by: LyricsModule.staleAfter + 0.2)
+            #expect(rig.module.closedLine == PlaceholderLyrics.lines[1])
+            rig.player.isPlaying = false
+            await musicToolsSettle()
+            #expect(rig.clock.waiting == 0)
+        }
+    }
+
     @Test
     func settingsSayWhatIsSent() async {
         await withScratchDefaults { defaults in

@@ -265,7 +265,9 @@ final class LyricsModule: ToolModule {
     // MARK: Lines
 
     /// Shows the line being sung and waits for the next. Nothing waits while
-    /// paused, off screen, or after the last line.
+    /// paused or off screen, nor after the last line in the Music tab. The
+    /// closed notch isn't told when the song repeats or is moved back, so it
+    /// looks again once its position is stale.
     private func advance() {
         stopTimer()
         guard isShowing, case .ready(let sheet) = phase, sheet.isSynced else { return }
@@ -277,9 +279,12 @@ final class LyricsModule: ToolModule {
         let time = playhead.position(at: now) - offset
         let index = sheet.index(at: time)
         if current != index { current = index }
-        guard isPlaying, let next = sheet.nextTime(after: index) else { return }
+        guard isPlaying else { return }
         // A hair past the line's start, so rounding can't leave it unsung.
-        cancelTimer = clock.after(next - time + 0.01) { [weak self] in
+        var wait = sheet.nextTime(after: index).map { $0 - time + 0.01 }
+        if !isTabShowing { wait = min(wait ?? .infinity, playhead.sampledAt + Self.staleAfter + 0.1 - now) }
+        guard let wait else { return }
+        cancelTimer = clock.after(wait) { [weak self] in
             self?.cancelTimer = nil
             self?.advance()
         }
