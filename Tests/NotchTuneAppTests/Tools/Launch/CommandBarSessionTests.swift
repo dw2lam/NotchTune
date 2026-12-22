@@ -235,6 +235,59 @@ struct CommandBarSessionTests {
         }
     }
 
+    /// What a script was doing is worth more than the bar that started it.
+    @Test
+    func aScriptOutlivesTheBar() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.options.setSaved([CommandBarSaved(name: "ship", kind: .script, destination: "/bin/ship.sh")])
+            bar.index([])
+            @MainActor func run() async -> AsyncStream<LaunchScriptResult>.Continuation {
+                let (stream, script) = AsyncStream<LaunchScriptResult>.makeStream()
+                bar.recorder.runningScript = stream
+                bar.recorder.log = []
+                bar.session.begin()
+                bar.session.query = "ship"
+                bar.session.runSelected()
+                await turns()
+                #expect(bar.recorder.log == ["script /bin/ship.sh []"] && bar.session.output?.result == nil)
+                return script
+            }
+            // Closed, it goes on; done well, there's nothing to say.
+            var script = await run()
+            bar.session.cancel()
+            await turns()
+            #expect(!bar.session.isOpen && !bar.recorder.log.contains("script stopped"))
+            script.yield(LaunchScriptResult(output: "Shipped", succeeded: true))
+            await bar.session.settle()
+            #expect(bar.recorder.log.count == 1 && bar.session.output == nil)
+
+            // Typing puts its output away, not the script.
+            script = await run()
+            bar.session.query = "ships"
+            await turns()
+            #expect(bar.session.output == nil && !bar.recorder.log.contains("script stopped"))
+            script.yield(LaunchScriptResult(output: "No network", succeeded: false))
+            await bar.session.settle()
+            #expect(bar.recorder.log.last == "notice ship failed." && bar.session.output == nil)
+            bar.session.end()
+
+            script = await run()
+            bar.session.cancel()
+            script.yield(LaunchScriptResult(output: "Building", succeeded: false, timedOut: true))
+            await bar.session.settle()
+            #expect(bar.recorder.log.last == "notice ship was stopped: it took too long.")
+
+            // Turning the feature off, or quitting, stops it without a word.
+            script = await run()
+            bar.session.cancel()
+            bar.session.clear()
+            await turns(10)
+            #expect(bar.recorder.log.last == "script stopped")
+            script.finish()
+        }
+    }
+
     @Test
     func tabCompletes() async {
         await withLaunchDefaults { defaults in

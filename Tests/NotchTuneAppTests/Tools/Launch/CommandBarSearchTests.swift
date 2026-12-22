@@ -182,7 +182,7 @@ struct CommandBarSearchTests {
         #expect(await LaunchScript.run(try script("exit 3"), argument: "").succeeded == false)
         #expect(await LaunchScript.run(try script("echo", executable: false), argument: "").output.contains("chmod"))
         let slow = await LaunchScript.run(try script("exec sleep 30"), argument: "", timeout: 0.3)
-        #expect(!slow.succeeded && slow.output.contains("too long"))
+        #expect(!slow.succeeded && slow.timedOut && slow.output.contains("too long"))
         let chatty = await LaunchScript.run(try script("yes | head -c 300000"), argument: "")
         #expect(chatty.succeeded && chatty.output.utf8.count <= LaunchScript.maxOutput)
     }

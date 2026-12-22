@@ -150,6 +150,7 @@ enum LaunchKeys {
 struct LaunchScriptResult: Equatable, Sendable {
     var output: String
     var succeeded: Bool
+    var timedOut = false
 }
 
 /// Runs one of the user's scripts, off the main thread and for a bounded time.
@@ -237,10 +238,10 @@ enum LaunchScript {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             let timedOut = lock.withLock { isStopped }
             let succeeded = process.terminationStatus == 0 && !timedOut
-            if !text.isEmpty { return LaunchScriptResult(output: text, succeeded: succeeded) }
+            if !text.isEmpty { return LaunchScriptResult(output: text, succeeded: succeeded, timedOut: timedOut) }
             return LaunchScriptResult(
                 output: succeeded ? "Done." : timedOut ? "Stopped: it took too long." : "The script failed.",
-                succeeded: succeeded
+                succeeded: succeeded, timedOut: timedOut
             )
         }
     }

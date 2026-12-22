@@ -22,6 +22,8 @@ struct CommandBarHost {
 @Observable
 final class CommandBarSession {
     struct Output: Equatable {
+        /// Which run it belongs to.
+        let id = UUID()
         let title: String
         /// Nil while the script runs.
         var result: LaunchScriptResult?
@@ -60,7 +62,8 @@ final class CommandBarSession {
     @ObservationIgnored private var rankTask: Task<Void, Never>?
     @ObservationIgnored private var fileTask: Task<Void, Never>?
     @ObservationIgnored private var windowTask: Task<Void, Never>?
-    @ObservationIgnored private var scriptTask: Task<Void, Never>?
+    /// Scripts still running, by their output's id.
+    @ObservationIgnored private var scripts: [UUID: Task<Void, Never>] = [:]
     /// Return came before the rows for what was typed.
     @ObservationIgnored private var runsWhenRanked = false
     /// The rows on screen still answer the text before the last keystroke.
@@ -104,11 +107,12 @@ final class CommandBarSession {
         }
     }
 
-    /// Stops everything the open bar was doing.
+    /// Stops everything the open bar was doing, except a script, which goes on
+    /// to its own end.
     func end() {
         isOpen = false
-        for task in [rankTask, fileTask, windowTask, scriptTask] { task?.cancel() }
-        rankTask = nil; fileTask = nil; windowTask = nil; scriptTask = nil
+        for task in [rankTask, fileTask, windowTask] { task?.cancel() }
+        rankTask = nil; fileTask = nil; windowTask = nil
         host.cancelFiles()
         query = ""
         rows = []
@@ -120,9 +124,12 @@ final class CommandBarSession {
         runsWhenRanked = false
     }
 
-    /// Lets go of the index too, for when the feature is turned off.
+    /// Lets go of the index and stops scripts too, for when the feature is
+    /// turned off or the app quits.
     func clear() {
         end()
+        scripts.values.forEach { $0.cancel() }
+        scripts = [:]
         installed = []
         emoji = []
     }
@@ -147,7 +154,6 @@ final class CommandBarSession {
     private func queryChanged() {
         guard isOpen else { return }
         output = nil
-        scriptTask?.cancel()
         confirmingID = nil
         runsWhenRanked = false
         selectionIsStale = true
@@ -418,12 +424,18 @@ final class CommandBarSession {
     }
 
     private func runScript(_ path: String, argument: String, title: String) {
-        scriptTask?.cancel()
-        output = Output(title: title)
-        scriptTask = Task { [weak self, system] in
+        let output = Output(title: title)
+        self.output = output
+        scripts[output.id] = Task { [weak self, system] in
             let result = await system.runScript(path, argument)
-            guard let self, !Task.isCancelled, self.isOpen else { return }
-            self.output?.result = result
+            guard let self, !Task.isCancelled else { return }
+            self.scripts[output.id] = nil
+            if self.output?.id == output.id {
+                self.output?.result = result
+            } else if !result.succeeded {
+                // Its output is gone from the bar, so say it here.
+                self.host.notice(result.timedOut ? "\(title) was stopped: it took too long." : "\(title) failed.")
+            }
         }
     }
 
@@ -431,11 +443,10 @@ final class CommandBarSession {
 
     /// For tests: waits for ranking, files and scripts to land.
     func settle() async {
-        while let task = windowTask ?? fileTask ?? scriptTask ?? rankTask {
+        while let task = windowTask ?? fileTask ?? scripts.values.first ?? rankTask {
             await task.value
             if windowTask == task { windowTask = nil }
             if fileTask == task { fileTask = nil }
-            if scriptTask == task { scriptTask = nil }
             if rankTask == task { rankTask = nil }
         }
     }

@@ -9,6 +9,8 @@ final class LaunchRecorder {
     var canOpen = true
     var time = 1_000_000.0
     var scriptResult = LaunchScriptResult(output: "Deployed", succeeded: true)
+    /// Set, a script runs until the test ends it.
+    var runningScript: AsyncStream<LaunchScriptResult>?
 
     var system: LaunchSystem {
         LaunchSystem(
@@ -20,7 +22,13 @@ final class LaunchRecorder {
             press: { self.log.append("press \($0.label)") },
             mediaKey: { self.log.append("media \($0.rawValue)") },
             raiseWindow: { self.log.append("raise \($0) \($1) \($2)") },
-            runScript: { self.log.append("script \($0) [\($1)]"); return self.scriptResult },
+            runScript: {
+                self.log.append("script \($0) [\($1)]")
+                guard let running = self.runningScript else { return self.scriptResult }
+                for await result in running { return result }
+                self.log.append("script stopped")
+                return LaunchScriptResult(output: "", succeeded: false)
+            },
             now: { self.time }
         )
     }
