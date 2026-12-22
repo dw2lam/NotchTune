@@ -111,11 +111,13 @@ final class UsageScanner: @unchecked Sendable {
         let access = roots.map { ($0, $0.access) }
         let readable = access.filter { $0.1 == .readable }.map(\.0)
         let unreadable = Set(access.filter { $0.1 == .unreadable }.map(\.0.agent))
+        let linked = Set(access.filter { $0.1 == .linked }.map(\.0.agent))
         let shown = sources.agents.subtracting(unreadable.subtracting(readable.map(\.agent)))
         func snapshot(_ cache: UsageCache) -> UsageSnapshot {
             let summary = cache.ledger.summaries(now: now, agents: shown)
             return UsageSnapshot(date: now, periods: summary.periods, agents: summary.agents,
                                  unreadable: UsageAgent.allCases.filter(unreadable.contains),
+                                 linked: UsageAgent.allCases.filter(linked.contains),
                                  codexLimits: shown.contains(.codex) ? cache.codexLimits : [:])
         }
 
