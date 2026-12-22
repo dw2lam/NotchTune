@@ -564,10 +564,10 @@ final class OverlayUICoordinator {
                    appModel.state.session(id: sessionID)?.phase == .completed {
                     NotchHaptics.play(.agentFinished)
                 }
-                overlayPlacementDiagnostics = overlayPanelController.show(
+                updatePlacementDiagnostics(overlayPanelController.show(
                     model: appModel,
                     preferredScreenID: preferredOverlayScreenID
-                )
+                ))
             }
         }
 
@@ -724,10 +724,10 @@ final class OverlayUICoordinator {
             return
         }
 
-        overlayPlacementDiagnostics = overlayPanelController.ensurePanel(
+        updatePlacementDiagnostics(overlayPanelController.ensurePanel(
             model: appModel,
             preferredScreenID: preferredOverlayScreenID
-        )
+        ))
     }
 
     private func suppressNotchForFullscreen() {
@@ -814,9 +814,16 @@ final class OverlayUICoordinator {
     }
 
     func refreshOverlayPlacement() {
-        overlayPlacementDiagnostics = overlayPanelController.reposition(
+        updatePlacementDiagnostics(overlayPanelController.reposition(
             preferredScreenID: preferredOverlayScreenID
-        )
+        ))
+    }
+
+    /// Only when it changed: the whole island reads this, and it is placed
+    /// again on every agent event and track change.
+    private func updatePlacementDiagnostics(_ diagnostics: OverlayPlacementDiagnostics?) {
+        guard diagnostics != overlayPlacementDiagnostics else { return }
+        overlayPlacementDiagnostics = diagnostics
     }
 
     func refreshOverlayPlacementIfVisible() {

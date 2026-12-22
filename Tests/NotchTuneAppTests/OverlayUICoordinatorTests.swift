@@ -79,4 +79,22 @@ struct OverlayUICoordinatorTests {
         overlay.overlayDisplayOptions.append(OverlayDisplayOption(id: "display-4000000001", title: "Studio Display", subtitle: ""))
         #expect(overlay.shownDisplaySelectionID == "display-4000000001")
     }
+
+    @Test
+    func placingTheNotchWhereItIsDoesNotRedrawIt() throws {
+        try #require(!NSScreen.screens.isEmpty)
+        let model = makeModel()
+        model.ensureOverlayPanel()
+        #expect(model.overlay.overlayPlacementDiagnostics != nil)
+
+        nonisolated(unsafe) var redraws = 0
+        withObservationTracking {
+            _ = model.overlay.overlayPlacementDiagnostics
+        } onChange: {
+            redraws += 1
+        }
+        model.overlay.refreshOverlayPlacementIfVisible()
+        model.ensureOverlayPanel()
+        #expect(redraws == 0)
+    }
 }
