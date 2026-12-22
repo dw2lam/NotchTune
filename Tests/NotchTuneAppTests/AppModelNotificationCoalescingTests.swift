@@ -421,6 +421,20 @@ struct AppModelNotificationCoalescingTests {
     }
 
     @Test
+    func aSessionsToastTimesGoWithIt() {
+        let model = makeModel()
+        start(model, id: "s1")
+        start(model, id: "s2")
+        complete(model, id: "s1")
+        complete(model, id: "s2")
+        model.markCompletionToastShown(for: "s1")
+        model.markCompletionToastShown(for: "s2")
+        model.state = SessionState(sessions: model.state.sessions.filter { $0.id == "s2" })
+        model.monitoring.onSessionsReconciled?()
+        #expect(Array(model.completionToastShownAt.keys) == ["s2"])
+    }
+
+    @Test
     func frontmostCompletionOpensNormallyWhenSuppressionIsOff() async throws {
         let model = makeModel(frontmost: { $0.id == "s1" })
         model.suppressFrontmostNotifications = false

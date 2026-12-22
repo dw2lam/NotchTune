@@ -210,6 +210,9 @@ struct NotificationCoalescer: Sendable {
 
     // MARK: Bookkeeping
 
+    /// Test-only.
+    var rememberedGroupCountForTests: Int { lastPresentedByGroup.count }
+
     private func isWithinGroupCooldown(_ group: NotificationGroupKey, now: Date) -> Bool {
         guard let last = lastPresentedByGroup[group] else { return false }
         return now.timeIntervalSince(last) < policy.groupCooldownSeconds
@@ -221,6 +224,8 @@ struct NotificationCoalescer: Sendable {
     }
 
     private mutating func recordPresentation(group: NotificationGroupKey, now: Date) {
+        // A Claude session is a group of its own: past ones would pile up.
+        lastPresentedByGroup = lastPresentedByGroup.filter { isWithinGroupCooldown($0.key, now: now) }
         lastPresentedByGroup[group] = now
         lastPresentedAt = now
     }

@@ -1412,6 +1412,7 @@ final class AppModel {
         monitoring.stateAccessor = { [weak self] in self?.state ?? SessionState() }
         monitoring.stateUpdater = { [weak self] in self?.state = $0 }
         monitoring.onSessionsReconciled = { [weak self] in
+            self?.forgetRemovedSessions()
             self?.synchronizeSelection()
             self?.refreshOverlayPlacementIfVisible()
             self?.reconcileCompactMusicView()
@@ -2365,6 +2366,13 @@ final class AppModel {
             return
         }
         completionToastShownAt[sessionID] = toastableCompletionAt[sessionID] ?? Date()
+    }
+
+    /// Every session leaves its times here; they go when it does.
+    private func forgetRemovedSessions() {
+        toastableCompletionAt = toastableCompletionAt.filter { state.session(id: $0.key) != nil }
+        let shown = completionToastShownAt.filter { state.session(id: $0.key) != nil }
+        if shown.count != completionToastShownAt.count { completionToastShownAt = shown }
     }
 
     /// Recently finished sessions, newest first, that the toast can rotate
