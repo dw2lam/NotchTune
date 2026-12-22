@@ -36,6 +36,10 @@ final class ProcessMonitoringCoordinator {
     @ObservationIgnored
     private let terminalRoundFetcher: @Sendable (TerminalSessionAttachmentProbe, TerminalQueryBackoff.Held) -> TerminalSnapshotRound
 
+    /// Looks through every running app for Codex.app (injectable for tests).
+    @ObservationIgnored
+    private let codexAppLookup: @MainActor () -> Bool
+
     @ObservationIgnored
     private let terminalSessionAttachmentProbe = TerminalSessionAttachmentProbe()
 
@@ -90,7 +94,7 @@ final class ProcessMonitoringCoordinator {
     private var workspaceObservers: [any NSObjectProtocol] = []
 
     private static let wakeOnLaunchOrQuitBundleIDs: Set<String> = [
-        "com.openai.codex",
+        codexAppBundleIdentifier,
         "com.mitchellh.ghostty",
         "com.apple.Terminal",
         "com.googlecode.iterm2",
@@ -129,6 +133,13 @@ final class ProcessMonitoringCoordinator {
         var jumpTargets: [String: JumpTarget]
     }
 
+    private static let codexAppBundleIdentifier = "com.openai.codex"
+
+    @ObservationIgnored
+    private var codexAppAnswer: (isRunning: Bool, at: ContinuousClock.Instant)?
+    @ObservationIgnored
+    var codexAppAnswerMaxAge: Duration = .seconds(60)
+
     private static let cursorStalenessTimeout: TimeInterval = 600  // 10 minutes
 
     private var state: SessionState {
@@ -140,10 +151,12 @@ final class ProcessMonitoringCoordinator {
         activeAgentProcessDiscovery: ActiveAgentProcessDiscovery = ActiveAgentProcessDiscovery(),
         terminalRoundFetcher: @escaping @Sendable (TerminalSessionAttachmentProbe, TerminalQueryBackoff.Held) -> TerminalSnapshotRound = {
             TerminalSnapshotRound.fetch(using: $0, held: $1)
-        }
+        },
+        codexAppLookup: @escaping @MainActor () -> Bool = ProcessMonitoringCoordinator.isCodexDesktopAppRunning
     ) {
         self.activeAgentProcessDiscovery = activeAgentProcessDiscovery
         self.terminalRoundFetcher = terminalRoundFetcher
+        self.codexAppLookup = codexAppLookup
     }
 
     // MARK: - Monitoring lifecycle
@@ -166,13 +179,15 @@ final class ProcessMonitoringCoordinator {
         }
     }
 
-    private func observeRelevantAppLaunches() {
+    func observeRelevantAppLaunches() {
         guard workspaceObservers.isEmpty else {
             return
         }
 
+        codexAppAnswer = nil
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            let isRunning = name == NSWorkspace.didLaunchApplicationNotification
             let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 guard let bundleID = app?.bundleIdentifier,
@@ -181,11 +196,19 @@ final class ProcessMonitoringCoordinator {
                 }
 
                 MainActor.assumeIsolated {
-                    self?.requestPromptTick()
+                    self?.appCameOrWent(bundleIdentifier: bundleID, isRunning: isRunning)
                 }
             }
             workspaceObservers.append(observer)
         }
+    }
+
+    func appCameOrWent(bundleIdentifier: String, isRunning: Bool) {
+        if bundleIdentifier == Self.codexAppBundleIdentifier {
+            // After a quit, look again: another copy may still be open.
+            codexAppAnswer = isRunning ? (true, .now) : nil
+        }
+        requestPromptTick()
     }
 
     /// Stops the background monitor loop (used by benchmarks and teardown).
@@ -439,7 +462,7 @@ final class ProcessMonitoringCoordinator {
         // return — we need to fire the callback on a brand-new Codex.app
         // launch even when no sessions exist yet, so the app-server
         // coordinator can connect and report threads.
-        let isCodexAppRunning = Self.isCodexDesktopAppRunning()
+        let isCodexAppRunning = codexAppIsRunning()
         if isCodexAppRunning != wasCodexAppRunning {
             wasCodexAppRunning = isCodexAppRunning
             onCodexAppRunningChanged?(isCodexAppRunning)
@@ -613,7 +636,7 @@ final class ProcessMonitoringCoordinator {
         // Codex.app sessions: keep alive while the desktop app is running.
         // (The caller usually just checked; enumerating every running app
         // twice per tick is wasted work.)
-        let isCodexAppRunning = knownCodexAppRunning ?? Self.isCodexDesktopAppRunning()
+        let isCodexAppRunning = knownCodexAppRunning ?? codexAppIsRunning()
         for session in sessions where session.tool == .codex && !session.isDemoSession {
             if session.isCodexAppSession {
                 if isCodexAppRunning { aliveIDs.insert(session.id) }
@@ -1210,8 +1233,22 @@ final class ProcessMonitoringCoordinator {
     /// to incorrectly kill visible Codex sessions.
     static func isCodexDesktopAppRunning() -> Bool {
         NSWorkspace.shared.runningApplications.contains { app in
-            app.bundleIdentifier == "com.openai.codex"
+            app.bundleIdentifier == codexAppBundleIdentifier
         }
+    }
+
+    /// Going through every running app was most of a tick's cost, so while
+    /// launches and quits are watched the answer is kept, and looked up again
+    /// only now and then.
+    private func codexAppIsRunning() -> Bool {
+        guard !workspaceObservers.isEmpty else { return codexAppLookup() }
+        let now = ContinuousClock.now
+        if let known = codexAppAnswer, known.at.duration(to: now) < codexAppAnswerMaxAge {
+            return known.isRunning
+        }
+        let isRunning = codexAppLookup()
+        codexAppAnswer = (isRunning, now)
+        return isRunning
     }
 
     private func processIdentityKey(_ process: ActiveProcessSnapshot) -> String {
