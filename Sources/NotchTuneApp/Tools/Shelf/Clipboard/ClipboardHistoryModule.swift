@@ -94,7 +94,7 @@ final class ClipboardHistoryModule: ToolModule {
         self.context = context
         self.services = services
         saved = ShelfOptions(context.defaults, .clipboardHistory)
-        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Clipboard", isDirectory: true))
+        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Clipboard", isDirectory: true), isBackedUp: false)
         thumbnails.countLimit = 80
     }
 

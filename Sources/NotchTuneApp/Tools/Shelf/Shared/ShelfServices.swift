@@ -13,6 +13,8 @@ final class ShelfServices {
     let makeTap: ShelfKeyTap.Factory
     /// Holds each feature's folder.
     let storage: URL
+    /// Where the Myspace tab, which the Shelf replaced, kept its notes and files.
+    var myspace: URL { storage.deletingLastPathComponent().appendingPathComponent("Myspace", isDirectory: true) }
     /// The app in front, for pasting into it.
     let frontmost: @MainActor () -> NSRunningApplication?
 

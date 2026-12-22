@@ -49,6 +49,19 @@ struct ShelfRenderTests {
         module.save(Snippet(name: "Bug report", trigger: ";bug", text: "What happened:\nWhat I expected:"))
     }
 
+    private func fillNotes(_ module: NotesModule) {
+        let hour: TimeInterval = 3600
+        module.add("Send the invoice", isReminder: true, now: Date(timeIntervalSinceNow: -50 * hour))
+        module.setDone(module.due[0], true)
+        module.add("Dentist", isReminder: true, at: Date(timeIntervalSinceNow: -hour), now: Date(timeIntervalSinceNow: -5 * hour))
+        module.add("Check the staging deploy before standup", isReminder: true, at: Date(timeIntervalSinceNow: 20 * hour))
+        module.add("Ask about the lease", isReminder: true)
+        module.add("Packing list\nPassport, charger, the blue jacket", now: Date(timeIntervalSinceNow: -30 * hour))
+        module.add("Checkout feels fast now. Try lazy images on the product grid too, and measure it on a slow connection.", now: Date(timeIntervalSinceNow: -hour))
+        module.add("To delete")
+        module.delete([module.plain[0].id])
+    }
+
     private struct Page: View {
         let sections: [AnyView]
         var body: some View {
@@ -104,10 +117,32 @@ struct ShelfRenderTests {
     }
 
     @Test
+    func notesReadAsPartOfThePage() async throws {
+        try await withShelfRig { rig in
+            let notes = NotesModule(context: rig.context, services: rig.services, alerts: NoteAlerts(schedule: { _ in }, cancel: { _ in }))
+            notes.start()
+            await notes.waitUntilLoaded()
+            #expect(try renderToolView(NotesSection(module: notes, isLive: false), name: "shelf-notes-empty").height < 125)
+            fillNotes(notes)
+            let short = try renderToolView(NotesSection(module: notes, isLive: false), name: "shelf-notes")
+            #expect(short.height > 200 && short.height < 420)
+            let long = notes.plain[0]
+            let all = try renderToolView(
+                NotesSection(module: notes, isLive: false, draft: "Water the plants", isReminder: true, showsDone: true, opened: long.id)
+                    .environment(\.shelfRevealsActions, true),
+                name: "shelf-notes-all"
+            )
+            #expect(all.height > short.height)
+            notes.stop()
+        }
+    }
+
+    @Test
     func optionsFitTheirCard() async throws {
         try await withShelfRig { rig in
             let snippets = SnippetsModule(context: rig.context, services: rig.services, replay: { _ in })
             let modules: [any ToolModule] = [
+                NotesModule(context: rig.context, services: rig.services, alerts: NoteAlerts(schedule: { _ in }, cancel: { _ in })),
                 ClipboardHistoryModule(context: rig.context, services: rig.services),
                 FileShelfModule(context: rig.context, services: rig.services, thumbnailer: { _ in nil }, discard: { _ in }),
                 DownloadsModule(context: rig.context, feed: .init(subscribe: { _, _ in nil }, unsubscribe: { _ in })),
@@ -156,7 +191,7 @@ struct ShelfRenderTests {
         await withShelfRig { rig in
             let modules = ShelfTools.modules(rig.context, services: rig.services)
             #expect(Set(modules.map(\.id)) == [
-                .clipboardHistory, .fileShelf, .downloads, .snippets, .clipboardAutoClear, .plainPaste, .cleanURL, .finderShortcuts,
+                .notes, .clipboardHistory, .fileShelf, .downloads, .snippets, .clipboardAutoClear, .plainPaste, .cleanURL, .finderShortcuts,
             ])
             #expect(!FileManager.default.fileExists(atPath: rig.services.storage.path))
             for _ in 0..<2 {

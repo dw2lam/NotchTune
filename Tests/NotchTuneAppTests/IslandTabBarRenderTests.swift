@@ -26,7 +26,7 @@ struct IslandTabBarRenderTests {
 
             model.beginArrangingIslandTabs()
             #expect(model.isArrangingIslandTabs)
-            model.arrangeIslandTabs { $0.hide(.myspace) }
+            model.arrangeIslandTabs { $0.hide(.shelf) }
             let arranging = try render(model, name: "tab-bar-arranging")
             let arrangingWidth = try fittingWidth(model)
 

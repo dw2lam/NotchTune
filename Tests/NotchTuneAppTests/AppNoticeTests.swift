@@ -136,7 +136,7 @@ struct AppNoticeTests {
     @Test
     func theBootFlourishGivesWayToALaunchFailure() async throws {
         let model = makeModel()
-        model.post(AppNotice(message: "Your Myspace notes couldn't be read."))
+        model.post(AppNotice(message: "Your notes couldn't be read."))
 
         model.performBootAnimation()
         try await Task.sleep(for: .milliseconds(650))

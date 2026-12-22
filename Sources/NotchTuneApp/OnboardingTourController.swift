@@ -4,7 +4,7 @@ import Observation
 
 /// Drives the hands-on first-run tour that happens in the REAL notch: a seeded
 /// demo agent session walks the user through hover-open, approving a request,
-/// peeking the Music tab, and dropping a file into Myspace.
+/// peeking the Music tab, and dropping a file on the Shelf.
 ///
 /// The controller never mutates UI directly — it advances a phase machine by
 /// observing `AppModel` state (`withObservationTracking`), and the coach bubble
@@ -20,7 +20,7 @@ final class OnboardingTourController {
         case waitApprovalResolved
         /// Invite the user to peek the Music tab (skipped when music is off).
         case promptMusicTab
-        /// Waiting for any file to land in Myspace.
+        /// Waiting for any file to land on the Shelf.
         case waitFileDrop
         /// Short "you're set" moment before cleanup.
         case celebrate
@@ -33,8 +33,11 @@ final class OnboardingTourController {
         var notchStatus: NotchStatus
         var demoPhase: SessionPhase?
         var activeTab: IslandTab
-        var thoughtCount: Int
         var isMusicEnabled: Bool
+        /// When something was last put on the Shelf.
+        var lastFile: Date = .distantPast
+        /// The Shelf and its Files are on, so a drop has somewhere to go.
+        var catchesFiles = true
     }
 
     static let demoSessionID = "onboarding-tour-demo"
@@ -45,7 +48,7 @@ final class OnboardingTourController {
     var isActive: Bool { phase != .idle && phase != .done }
 
     @ObservationIgnored private weak var model: AppModel?
-    @ObservationIgnored private var baselineThoughts = 0
+    @ObservationIgnored private var baselineFile = Date.distantPast
     @ObservationIgnored private var celebrateTask: Task<Void, Never>?
 
     // MARK: - Phase machine (pure)
@@ -55,8 +58,9 @@ final class OnboardingTourController {
     static func nextPhase(
         from phase: TourPhase,
         given ctx: TourContext,
-        baselineThoughts: Int
+        baselineFile: Date
     ) -> TourPhase? {
+        let drop: TourPhase = ctx.catchesFiles ? .waitFileDrop : .celebrate
         switch phase {
         case .idle, .celebrate, .done:
             return nil
@@ -65,13 +69,13 @@ final class OnboardingTourController {
         case .waitApprovalResolved:
             // Any resolution (allow or deny) — or the demo vanishing — advances.
             guard ctx.demoPhase != .waitingForApproval else { return nil }
-            return ctx.isMusicEnabled ? .promptMusicTab : .waitFileDrop
+            return ctx.isMusicEnabled ? .promptMusicTab : drop
         case .promptMusicTab:
             // A user who skips ahead and just drops a file shouldn't be held back.
-            if ctx.thoughtCount > baselineThoughts { return .celebrate }
-            return ctx.activeTab == .music ? .waitFileDrop : nil
+            if ctx.lastFile > baselineFile { return .celebrate }
+            return ctx.activeTab == .music ? drop : nil
         case .waitFileDrop:
-            return ctx.thoughtCount > baselineThoughts ? .celebrate : nil
+            return ctx.lastFile > baselineFile || !ctx.catchesFiles ? .celebrate : nil
         }
     }
 
@@ -83,7 +87,7 @@ final class OnboardingTourController {
         // Idempotent re-seed for replays.
         model.removeTourDemoSession()
         model.insertTourDemoSession()
-        baselineThoughts = model.myspaceStore.thoughts.count
+        baselineFile = Self.context(of: model).lastFile
         phase = .waitHoverOpen
         armObservation()
     }
@@ -117,13 +121,15 @@ final class OnboardingTourController {
     }
 
     static func context(of model: AppModel) -> TourContext {
-        TourContext(
+        let shelf = model.overlay.overlayPanelController.fileShelf
+        return TourContext(
             notchStatus: model.notchStatus,
             demoPhase: model.state.session(id: demoSessionID)?.phase,
             activeTab: model.islandActiveTab,
-            thoughtCount: model.myspaceStore.thoughts.count,
             // A turned-off Music tab can't be visited, so the tour skips it.
-            isMusicEnabled: model.playerManager.isMusicEnabled && model.isTabVisible(.music)
+            isMusicEnabled: model.playerManager.isMusicEnabled && model.isTabVisible(.music),
+            lastFile: shelf?.items.map(\.addedAt).max() ?? .distantPast,
+            catchesFiles: shelf != nil
         )
     }
 
@@ -132,7 +138,7 @@ final class OnboardingTourController {
     func evaluate() {
         guard isActive, let model else { return }
         let ctx = Self.context(of: model)
-        if let next = Self.nextPhase(from: phase, given: ctx, baselineThoughts: baselineThoughts) {
+        if let next = Self.nextPhase(from: phase, given: ctx, baselineFile: baselineFile) {
             transition(to: next)
         }
         armObservation()
@@ -170,7 +176,7 @@ final class OnboardingTourController {
         case .promptMusicTab:
             return "Nice. Now peek the Music tab — playback lives here too."
         case .waitFileDrop:
-            return "Last one: drag any file from Finder onto \(surface) to hold it in Myspace."
+            return "Last one: drag any file from Finder onto \(surface) to park it on the Shelf."
         case .celebrate:
             return "You're all set. NotchTune stays out of the way until something needs you."
         }

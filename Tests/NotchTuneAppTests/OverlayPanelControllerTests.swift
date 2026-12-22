@@ -396,47 +396,75 @@ struct OverlayPanelControllerTests {
         #expect(metrics.centerGapWidth == physicalNotchWidth + (safetyInset * 2))
     }
 
-    @Test @MainActor
-    func transientFileDropPreservesAndRestoresRemindersTab() {
-        let model = AppModel()
-        let controller = OverlayPanelController()
-        controller.model = model
-        // Myspace takes the drop: make sure no saved state has it off.
-        model.islandHiddenTabs = []
-        model.islandActiveTab = .gadgets
-        model.notchOpen(reason: .click)
-
-        #expect(!controller.canAcceptDroppedFileURLs)
-
-        controller.presentFileDragTarget()
-
-        #expect(model.notchOpenReason == .drag)
-        #expect(model.islandActiveTab == .gadgets)
-        #expect(controller.canAcceptDroppedFileURLs)
-
-        controller.restoreStateBeforeFileDrag()
-
-        #expect(model.notchStatus == .opened)
-        #expect(model.notchOpenReason == .click)
-        #expect(model.islandActiveTab == .gadgets)
-        #expect(!controller.canAcceptDroppedFileURLs)
+    /// A notch whose Shelf takes files, as after a real launch.
+    @MainActor
+    private func withFileDrops(_ body: (AppModel, OverlayPanelController, FileShelfModule, ShelfRig) async throws -> Void) async throws {
+        try await withShelfRig { rig in
+            let shelf = FileShelfModule(context: rig.context, services: rig.services, thumbnailer: { _ in nil }, discard: { _ in })
+            let model = AppModel()
+            model.tools = ToolHost(defaults: rig.defaults, permissions: rig.context.permissions) { _ in [shelf] }
+            model.tools.activate(model: model)
+            defer { model.tools.shutdown() }
+            await shelf.waitUntilLoaded()
+            // No saved state has the Shelf off.
+            let hidden = model.islandHiddenTabs
+            model.islandHiddenTabs = []
+            defer { model.islandHiddenTabs = hidden }
+            let controller = OverlayPanelController()
+            controller.model = model
+            try await body(model, controller, shelf, rig)
+        }
     }
 
     @Test @MainActor
-    func cancelledFileDropRestoresClosedStateWithoutChangingTab() {
-        let model = AppModel()
-        let controller = OverlayPanelController()
-        controller.model = model
-        model.islandActiveTab = .gadgets
-        model.notchStatus = .closed
-        model.notchOpenReason = nil
+    func aFileDragThatLeavesPutsTheNotchBackAsItWas() async throws {
+        try await withFileDrops { model, controller, shelf, rig in
+            let file = try rig.file("a.txt")
+            rig.pasteboard.clearContents()
+            rig.pasteboard.writeObjects([file as NSURL])
 
-        controller.presentFileDragTarget()
-        controller.restoreStateBeforeFileDrag()
+            model.islandActiveTab = .gadgets
+            model.notchOpen(reason: .click)
+            #expect(!controller.acceptDrop(rig.pasteboard))
+            controller.presentFileDragTarget()
+            #expect(model.notchOpenReason == .drag && model.islandActiveTab == .gadgets)
+            controller.restoreStateBeforeFileDrag()
+            #expect(model.notchStatus == .opened && model.notchOpenReason == .click && model.islandActiveTab == .gadgets)
 
-        #expect(model.notchStatus == .closed)
-        #expect(model.notchOpenReason == nil)
-        #expect(model.islandActiveTab == .gadgets)
+            model.notchStatus = .closed
+            model.notchOpenReason = nil
+            controller.presentFileDragTarget()
+            #expect(model.notchStatus == .opened)
+            controller.restoreStateBeforeFileDrag()
+            #expect(model.notchStatus == .closed && model.notchOpenReason == nil && model.islandActiveTab == .gadgets)
+            #expect(shelf.items.isEmpty)
+        }
+    }
+
+    @Test @MainActor
+    func aFileDroppedOnTheClosedNotchLandsOnTheShelf() async throws {
+        try await withFileDrops { model, controller, shelf, rig in
+            let file = try rig.file("a.txt")
+            rig.pasteboard.clearContents()
+            rig.pasteboard.writeObjects([file as NSURL])
+            model.islandActiveTab = .agents
+            model.notchStatus = .closed
+            model.notchOpenReason = nil
+
+            controller.presentFileDragTarget()
+            #expect(controller.acceptDrop(rig.pasteboard))
+            #expect(shelf.items.map(\.title) == ["a.txt"])
+            #expect(model.islandActiveTab == .shelf && model.notchStatus == .opened && model.notchOpenReason == .click)
+            // Leaving afterwards doesn't undo it.
+            controller.restoreStateBeforeFileDrag()
+            #expect(model.notchStatus == .opened && model.islandActiveTab == .shelf)
+            // Dropped again: still one, and the tour sees it.
+            let last = OnboardingTourController.context(of: model)
+            #expect(last.activeTab == .shelf)
+
+            model.islandHiddenTabs = [.shelf]
+            #expect(controller.fileShelf == nil)
+        }
     }
 
     @Test @MainActor

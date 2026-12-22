@@ -142,7 +142,7 @@ struct TimerNotification: Equatable, Sendable {
         UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: prefix + notification.id.uuidString, content: content,
             trigger: UNCalendarNotificationTrigger(
-                dateMatching: MyspaceReminderService.triggerComponents(for: notification.date), repeats: false
+                dateMatching: NoteAlerts.components(for: notification.date), repeats: false
             )
         ))
     }

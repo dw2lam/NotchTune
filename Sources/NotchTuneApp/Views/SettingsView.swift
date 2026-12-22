@@ -27,10 +27,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case music
     case mirror
     case vitals
-    case myspace
+    case shelf
     case gadgets
     case tools
-    case shelf
 
     var id: String { rawValue }
 
@@ -45,7 +44,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .music: .music
         case .mirror: .mirror
         case .vitals: .system
-        case .myspace: .myspace
         case .gadgets: .gadgets
         case .tools: .tools
         case .shelf: .shelf
@@ -59,7 +57,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .music: self = .music
         case .mirror: self = .mirror
         case .system: self = .vitals
-        case .myspace: self = .myspace
         case .gadgets: self = .gadgets
         case .tools: self = .tools
         case .shelf: self = .shelf
@@ -68,15 +65,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     /// The page a raw name selects, retired names included: "about" and
     /// "updates" → General, "personalization" → Appearance, "fans" and
-    /// "system" → Vitals, "reminders" → Myspace.
+    /// "system" → Vitals, "myspace" and "reminders" → Shelf.
     static func resolving(_ raw: String) -> SettingsTab? {
         if let tab = SettingsTab(rawValue: raw) { return tab }
         switch raw {
         case "about", "updates": return .general
         case "personalization": return .appearance
         case "fans", IslandTab.system.rawValue: return .vitals
-        case IslandTab.retiredRemindersName: return .myspace
-        default: return nil
+        default: return IslandTab.shelvedNames.contains(raw) ? .shelf : nil
         }
     }
 
@@ -114,7 +110,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .sound:      lang.t("settings.tab.sound")
         case .features:   lang.t("settings.tab.features")
         case .permissions: lang.t("settings.tab.permissions")
-        case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
+        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
             islandTab?.title ?? rawValue
         }
     }
@@ -131,7 +127,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .sound:      "speaker.wave.2"
         case .features:   "puzzlepiece.extension"
         case .permissions: "hand.raised"
-        case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
+        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
             islandTab?.systemImage ?? "circle"
         }
     }
@@ -150,7 +146,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .music:      .rose
         case .mirror:     .sky
         case .vitals:     .teal
-        case .myspace:    .indigo
         case .gadgets:    .sky
         case .tools:      .amber
         case .shelf:      .grass
@@ -240,7 +235,7 @@ struct SettingsView: View {
                 FeaturesSettingsPane(model: model)
             case .permissions:
                 PermissionsSettingsPane(model: model)
-            case .agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf:
+            case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
                 NotchTabSettingsPage(model: model, page: selectedTab)
             }
         }

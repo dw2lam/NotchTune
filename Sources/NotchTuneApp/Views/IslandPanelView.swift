@@ -1222,20 +1222,6 @@ struct IslandPanelView: View {
                         }
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity)
-                    case .myspace:
-                        MyspacePanelView(
-                            store: model.myspaceStore,
-                            onFilesHeld: {
-                                model.notchOpen(reason: .click)
-                            }
-                        )
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                        .onPreferenceChange(MyspaceContentHeightKey.self) { height in
-                            if height > 0 {
-                                model.measuredMyspaceContentHeight = height
-                            }
-                        }
                     case .mirror:
                         MirrorPanelView(
                             camera: model.mirror,
@@ -1359,7 +1345,7 @@ struct IslandPanelView: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.68))
 
-            Text("Release to hold a copy in Myspace")
+            Text("Release to put it on the Shelf")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.3))
         }
@@ -1374,7 +1360,7 @@ struct IslandPanelView: View {
                 .padding(7)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Drop files to hold them in Myspace")
+        .accessibilityLabel("Drop files to put them on the Shelf")
     }
 
     /// The tab bar, with its press-and-hold arrange mode (`IslandTabBar`).

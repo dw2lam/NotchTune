@@ -11,6 +11,7 @@ enum ShelfTools {
         let downloads = DownloadsModule(context: context)
         downloads.addToShelf = { [weak shelf] in shelf?.add(urls: [$0]) }
         return [
+            NotesModule(context: context, services: services),
             ClipboardHistoryModule(context: context, services: services),
             shelf,
             downloads,

@@ -63,7 +63,9 @@ func withSystemContext(_ body: @MainActor (ToolContext) async throws -> Void) as
 /// Waits for work on another queue; generous, as the machine may be busy.
 @MainActor
 func waitUntilTrue(_ condition: @MainActor () -> Bool, _ location: SourceLocation = #_sourceLocation) async {
-    for _ in 0..<2000 {
+    // Long enough for a Mac busy with other builds.
+    let end = ContinuousClock.now + .seconds(30)
+    while .now < end {
         if condition() { return }
         try? await Task.sleep(for: .milliseconds(5))
     }

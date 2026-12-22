@@ -1487,7 +1487,6 @@ struct SystemPanelView: View {
         .fixedSize()
     }
 
-    /// Styled like Myspace's empty states.
     private var offlineState: some View {
         VStack(spacing: 6) {
             Image(systemName: "wifi.slash")

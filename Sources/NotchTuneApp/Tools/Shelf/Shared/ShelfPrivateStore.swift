@@ -1,8 +1,7 @@
 import Foundation
 
 /// A feature's private files: a 0700 folder in the app's Application
-/// Support, every file 0600 and left out of backups. Work happens in order
-/// on one background queue.
+/// Support, every file 0600. Work happens in order on one background queue.
 final class ShelfPrivateStore: @unchecked Sendable {
     enum Loaded<Value: Sendable>: Sendable {
         case value(Value)
@@ -19,10 +18,16 @@ final class ShelfPrivateStore: @unchecked Sendable {
     }
 
     let folder: URL
+    /// Off for what's only passing through, like what was copied.
+    private let isBackedUp: Bool
+    /// Whether the folder's backup setting was looked at since launch. Only
+    /// touched on the queue.
+    private var isMarked = false
     private let queue: DispatchQueue
 
-    init(folder: URL) {
+    init(folder: URL, isBackedUp: Bool) {
         self.folder = folder
+        self.isBackedUp = isBackedUp
         queue = DispatchQueue(label: "app.notchtune.shelf.store.\(folder.lastPathComponent)", qos: .utility)
     }
 
@@ -93,9 +98,13 @@ final class ShelfPrivateStore: @unchecked Sendable {
                 try files.createDirectory(
                     at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
                 )
+                isMarked = false
+            }
+            if !isMarked {
+                isMarked = true
                 var folder = folder
                 var values = URLResourceValues()
-                values.isExcludedFromBackup = true
+                values.isExcludedFromBackup = !isBackedUp
                 try? folder.setResourceValues(values)
             }
             // Private from its first byte, then swapped in whole.

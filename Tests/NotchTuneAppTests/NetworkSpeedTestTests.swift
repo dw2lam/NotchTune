@@ -184,9 +184,9 @@ final class FakeNetworkQualityRunner: NetworkQualityRunning, @unchecked Sendable
 @MainActor
 struct NetworkSpeedTestTests {
     private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<300 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        // Only a failure waits this long: it allows for a very busy Mac.
+        let end = ContinuousClock.now + .seconds(30)
+        while !condition(), .now < end { try await Task.sleep(for: .milliseconds(10)) }
         #expect(condition())
     }
 

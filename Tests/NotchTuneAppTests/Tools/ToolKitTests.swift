@@ -91,7 +91,7 @@ struct ToolKitTests {
     func notificationsLeadBackToTheirFeature() {
         #expect(ToolFeatureID.feature(forNotification: "notchtune.timers.3F2A") == .timers)
         #expect(ToolFeatureID.feature(forNotification: TimerNotification.prefix + UUID().uuidString) == .timers)
-        #expect(ToolFeatureID.feature(forNotification: MyspaceReminderService.notificationPrefix + "x") == nil)
+        #expect(ToolFeatureID.feature(forNotification: "notchtune.myspace.3F2A") == .notes)
         #expect(ToolFeatureID.feature(forNotification: "notchtune.timersX") == nil)
         // No feature's name starts another's, so a prefix names one feature.
         for a in ToolFeatureID.allCases {
@@ -188,8 +188,21 @@ struct ToolKitTests {
             let host = host(defaults, ToolFeatureID.allCases.map(FakeToolModule.init))
             let tools = try renderToolView(ToolHomePanelView(host: host, home: .tools, isLive: false), name: "tools-tab")
             #expect(tools.height > 60)
-            let shelf = try renderToolView(ToolHomePanelView(host: host, home: .shelf, isLive: false), name: "shelf-empty")
-            #expect(shelf.height > 100)
+            // Only what starts on: a row offers the rest until one is on or
+            // it's dismissed.
+            @MainActor func shelf(_ name: String) throws -> CGFloat {
+                try renderToolView(ToolHomePanelView(host: host, home: .shelf, isLive: false), name: name).height
+            }
+            let suggesting = try shelf("shelf-suggestions")
+            #expect(ShelfSuggestions.features(host) == [.clipboardHistory, .downloads, .snippets])
+            host.store.setEnabled(.downloads, true)
+            #expect(try ShelfSuggestions.features(host).isEmpty && shelf("shelf-one-more") < suggesting)
+            host.store.setEnabled(.downloads, false)
+            defaults.set(true, forKey: ShelfSuggestions.dismissedKey)
+            #expect(try shelf("shelf-dismissed") < suggesting)
+            // Nothing on at all: the whole list.
+            for id in ToolFeatureID.allCases where id.home == .shelf { host.store.setEnabled(id, false) }
+            #expect(try shelf("shelf-nothing-on") > 100)
             // Nothing on in a tab: its slot takes no room.
             host.store.setEnabled(.agentUsage, false)
             #expect(host.enabledModules(in: .agents).isEmpty)

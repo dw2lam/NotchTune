@@ -73,10 +73,9 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .microphone: ["Instant Mic"]
         case .camera: ["Mirror"]
         case .automation: ["Music", "Jump to session"]
-        case .notifications: ["Reminders"]
         case .calendars: ["Meetings"]
         case .bluetooth: ["Audio"]
-        case .inputMonitoring, .screenRecording, .audioCapture, .fullDiskAccess: []
+        case .inputMonitoring, .screenRecording, .audioCapture, .fullDiskAccess, .notifications: []
         }
     }
 

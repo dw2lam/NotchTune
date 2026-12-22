@@ -6,7 +6,7 @@ import Testing
 /// The notch tab bar's arrange mode (press and hold a tab): reorder,
 /// hide / show, and the rules that keep the bar usable.
 struct IslandTabArrangementTests {
-    private static let order: [IslandTab] = [.agents, .music, .myspace, .gadgets, .mirror, .system]
+    private static let order: [IslandTab] = [.agents, .music, .shelf, .gadgets, .mirror, .system]
 
     // MARK: - Reorder
 
@@ -14,11 +14,11 @@ struct IslandTabArrangementTests {
     func movingAmongShownTabsReorders() {
         var arrangement = IslandTabArrangement(order: Self.order, hidden: [])
         arrangement.move(.system, toShownIndex: 0)
-        #expect(arrangement.order == [.system, .agents, .music, .myspace, .gadgets, .mirror])
+        #expect(arrangement.order == [.system, .agents, .music, .shelf, .gadgets, .mirror])
         arrangement.move(.system, by: 2)
-        #expect(arrangement.order == [.agents, .music, .system, .myspace, .gadgets, .mirror])
+        #expect(arrangement.order == [.agents, .music, .system, .shelf, .gadgets, .mirror])
         arrangement.move(.agents, by: -1)
-        #expect(arrangement.order == [.agents, .music, .system, .myspace, .gadgets, .mirror])
+        #expect(arrangement.order == [.agents, .music, .system, .shelf, .gadgets, .mirror])
         // Past either end stops at the end.
         arrangement.move(.music, toShownIndex: 99)
         #expect(arrangement.order.last == .music)
@@ -26,15 +26,15 @@ struct IslandTabArrangementTests {
 
     @Test
     func movesStepOverTurnedOffTabs() {
-        // Myspace is off: Music moving right lands after Reminders, the next
-        // tab actually on the bar, not after the invisible Myspace.
-        var arrangement = IslandTabArrangement(order: Self.order, hidden: [.myspace])
+        // The Shelf is off: Music moving right lands after Audio, the next
+        // tab actually on the bar, not after the invisible Shelf.
+        var arrangement = IslandTabArrangement(order: Self.order, hidden: [.shelf])
         arrangement.move(.music, by: 1)
         #expect(arrangement.shown == [.agents, .gadgets, .music, .mirror, .system])
-        #expect(arrangement.isOff(.myspace))
+        #expect(arrangement.isOff(.shelf))
         // A tab that's off doesn't move.
         let before = arrangement
-        arrangement.move(.myspace, by: -1)
+        arrangement.move(.shelf, by: -1)
         #expect(arrangement == before)
     }
 
@@ -52,11 +52,11 @@ struct IslandTabArrangementTests {
     @Test
     func hidingPutsTheTabAtTheEndOfTheBarDimmed() {
         var arrangement = IslandTabArrangement(order: Self.order, hidden: [])
-        arrangement.hide(.myspace)
-        #expect(arrangement.hidden == [.myspace])
+        arrangement.hide(.shelf)
+        #expect(arrangement.hidden == [.shelf])
         #expect(arrangement.shown == [.agents, .music, .gadgets, .mirror, .system])
-        #expect(arrangement.off == [.myspace])
-        #expect(arrangement.bar == [.agents, .music, .gadgets, .mirror, .system, .myspace])
+        #expect(arrangement.off == [.shelf])
+        #expect(arrangement.bar == [.agents, .music, .gadgets, .mirror, .system, .shelf])
         // The saved order is untouched by hiding.
         #expect(arrangement.order == Self.order)
     }
@@ -67,8 +67,8 @@ struct IslandTabArrangementTests {
         arrangement.show(.music)
         #expect(arrangement.hidden == [.mirror])
         // Where its dimmed pill was: after the last shown tab.
-        #expect(arrangement.shown == [.agents, .myspace, .gadgets, .system, .music])
-        #expect(arrangement.bar == [.agents, .myspace, .gadgets, .system, .music, .mirror])
+        #expect(arrangement.shown == [.agents, .shelf, .gadgets, .system, .music])
+        #expect(arrangement.bar == [.agents, .shelf, .gadgets, .system, .music, .mirror])
         // Showing a tab that's on does nothing.
         let before = arrangement
         arrangement.show(.agents)
@@ -91,7 +91,7 @@ struct IslandTabArrangementTests {
             arrangement.hide(tab)
         }
         #expect(arrangement.shown == [.agents])
-        #expect(arrangement.off == [.music, .myspace, .gadgets, .mirror, .system])
+        #expect(arrangement.off == [.music, .shelf, .gadgets, .mirror, .system])
         #expect(arrangement.bar.count == Self.order.count)
         // Even a stored hidden mark on Agents leaves it shown.
         let marked = IslandTabArrangement(order: Self.order, hidden: Set(IslandTab.allCases))
@@ -104,13 +104,13 @@ struct IslandTabArrangementTests {
 
     @Test
     func hidingTheActiveTabFallsBackToTheRestingTab() {
-        let order: [IslandTab] = [.music, .gadgets, .agents, .myspace, .mirror, .system]
+        let order: [IslandTab] = [.music, .gadgets, .agents, .shelf, .mirror, .system]
         #expect(IslandTabArrangement.activeTab(.gadgets, order: order, hidden: [.gadgets]) == .music)
         #expect(IslandTabArrangement.activeTab(.music, order: order, hidden: [.music]) == .gadgets)
         // A tab that's still on stays put.
-        #expect(IslandTabArrangement.activeTab(.myspace, order: order, hidden: [.music]) == .myspace)
+        #expect(IslandTabArrangement.activeTab(.shelf, order: order, hidden: [.music]) == .shelf)
         // Never onto Mirror.
-        let mirrorFirst: [IslandTab] = [.mirror, .music, .agents, .myspace, .gadgets, .system]
+        let mirrorFirst: [IslandTab] = [.mirror, .music, .agents, .shelf, .gadgets, .system]
         #expect(IslandTabArrangement.activeTab(.music, order: mirrorFirst, hidden: [.music]) == .agents)
     }
 

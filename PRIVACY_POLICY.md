@@ -11,16 +11,17 @@ about you or your work is sent to its developer.
 These stay on your Mac until you delete them. Most live in
 `~/Library/Application Support/NotchTune`:
 
-- **Myspace**: your thoughts, dictated text and reminders, plus copies of any
-  files and images you add.
 - **Music** (`Music/library.json`): the last Apple Music library it read, the
   Spotify links you pinned, and a history of the Spotify tracks it saw playing.
 - **Session records**: recent agent sessions, including titles, summaries,
   working directories and the prompts you gave them, so sessions survive a
   restart. Records older than 24 hours are dropped the next time the file is
   saved.
-- **Shelf** (`Shelf`): the clipboard history you turn on, and files, text and
-  links you park. These files are readable only by you and left out of backups.
+- **Shelf** (`Shelf`): your notes and reminders, the files, text and links you
+  park, and the clipboard history if you turn it on. A parked file stays where it
+  is and the Shelf remembers the place, except for pictures and attachments that
+  aren't files yet, and files from Myspace, which it keeps. All of it is readable
+  only by you. Clipboard history is left out of backups.
   Anything a password manager marks as private is never kept, and you can limit
   how much is kept, or clear it, in Settings.
 - **Usage figures** (`AgentUsage`): token counts worked out from your agents'
@@ -96,7 +97,7 @@ Each of these is yours to grant or refuse in System Settings:
   recordings you start. Outside those recordings, no sound is kept.
 - **Full Disk Access**: optional, for the Cleaner and Uninstaller to see more
   files.
-- **Notifications**: for your Myspace reminders, timers and alerts you turn on.
+- **Notifications**: for your reminders, timers and alerts you turn on.
 - **Bluetooth**: to list your Bluetooth devices and their batteries, and to
   switch your AirPods' noise control when you pick a mode, while the Audio tab
   is open. macOS asks the first time you open it.

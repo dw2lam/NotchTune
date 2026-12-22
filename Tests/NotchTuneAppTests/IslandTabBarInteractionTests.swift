@@ -70,7 +70,7 @@ struct IslandTabBarInteractionTests {
             let mirror = try #require(frames[.mirror])
             var point = CGPoint(x: agents.midX, y: agents.midY)
             send(.leftMouseDown, at: point, in: window)
-            // Walk the pointer right, past Music, Myspace and Reminders.
+            // Walk the pointer right, past Music, Shelf and Audio.
             while point.x < mirror.midX {
                 point.x += 12
                 send(.leftMouseDragged, at: point, in: window)
@@ -100,7 +100,7 @@ struct IslandTabBarInteractionTests {
             }
             send(.leftMouseUp, at: point, in: window)
             await settle(seconds: 0.1)
-            #expect(model.islandVisibleTabs.prefix(4) == [.agents, .myspace, .gadgets, .music])
+            #expect(model.islandVisibleTabs.prefix(4) == [.agents, .shelf, .gadgets, .music])
             #expect(model.islandActiveTab == .agents)
         }
     }
@@ -220,7 +220,7 @@ struct IslandTabBarInteractionTests {
 
         let model = AppModel()
         // A fixed order (not the default) so the drags' expectations hold.
-        model.islandTabOrder = [.agents, .music, .myspace, .gadgets, .mirror, .system]
+        model.islandTabOrder = [.agents, .music, .shelf, .gadgets, .mirror, .system]
         model.islandTabBarLayout = layout
         model.notchStatus = .opened
         model.notchOpenReason = .click

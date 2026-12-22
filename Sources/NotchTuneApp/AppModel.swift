@@ -111,7 +111,6 @@ final class AppModel {
     let monitoring = ProcessMonitoringCoordinator()
     let codexAppServer = CodexAppServerCoordinator()
     let playerManager = MusicPlayerManager()
-    let myspaceStore = MyspaceStore.forLaunch()
     let mirror = MirrorCamera()
     /// The System tab's live metrics; samples only while that tab is open.
     var systemMetrics = SystemMetricsSampler()
@@ -1591,18 +1590,6 @@ final class AppModel {
         overlay.overlayPanelController.agentsContentHeightCap()
     }
 
-    /// Measured by SwiftUI from Myspace's natural content height.
-    var measuredMyspaceContentHeight: CGFloat = 0 {
-        didSet {
-            let delta = abs(measuredMyspaceContentHeight - oldValue)
-            if delta >= 2, measuredMyspaceContentHeight > 0 {
-                DispatchQueue.main.async { [weak self] in
-                    self?.overlay.refreshOverlayPlacementIfVisible()
-                }
-            }
-        }
-    }
-
     /// Measured by SwiftUI from the System tab's natural content height.
     var measuredSystemContentHeight: CGFloat = 0 {
         didSet {
@@ -2103,9 +2090,6 @@ final class AppModel {
         }
         if loadRuntimeState {
             evaluateWhatsNewOnLaunch()
-        }
-        if let problem = myspaceStore.loadProblem {
-            post(AppNotice(message: problem))
         }
 
         guard startBridge else {

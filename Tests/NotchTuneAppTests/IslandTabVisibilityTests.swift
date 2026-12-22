@@ -36,9 +36,9 @@ struct IslandTabVisibilityTests {
 
     @Test
     func visibleTabsFollowTheOrder() {
-        let order: [IslandTab] = [.mirror, .music, .agents, .gadgets, .myspace, .system]
+        let order: [IslandTab] = [.mirror, .music, .agents, .gadgets, .shelf, .system]
         #expect(IslandTab.visible(order: order, hidden: []) == order)
-        #expect(IslandTab.visible(order: order, hidden: [.music, .myspace]) == [.mirror, .agents, .gadgets, .system])
+        #expect(IslandTab.visible(order: order, hidden: [.music, .shelf]) == [.mirror, .agents, .gadgets, .system])
     }
 
     @Test
@@ -58,10 +58,10 @@ struct IslandTabVisibilityTests {
     @Test
     func theRestingTabIsTheFirstVisibleOneButNeverMirror() {
         #expect(IslandTab.resting(order: IslandTab.allCases, hidden: []) == .agents)
-        #expect(IslandTab.resting(order: [.music, .agents, .myspace, .gadgets, .mirror, .system], hidden: []) == .music)
-        #expect(IslandTab.resting(order: [.music, .gadgets, .agents, .myspace, .mirror, .system], hidden: [.music]) == .gadgets)
+        #expect(IslandTab.resting(order: [.music, .agents, .shelf, .gadgets, .mirror, .system], hidden: []) == .music)
+        #expect(IslandTab.resting(order: [.music, .gadgets, .agents, .shelf, .mirror, .system], hidden: [.music]) == .gadgets)
         // The camera only starts from a click on its tab.
-        #expect(IslandTab.resting(order: [.mirror, .system, .agents, .music, .myspace, .gadgets], hidden: []) == .system)
+        #expect(IslandTab.resting(order: [.mirror, .system, .agents, .music, .shelf, .gadgets], hidden: []) == .system)
     }
 
     @Test
@@ -87,23 +87,14 @@ struct IslandTabVisibilityTests {
         #expect(!opens(reason: .click, visible: true, music: false))
     }
 
-    @Test
-    func myspaceHiddenMeansFileDropsAreNotAccepted() {
-        #expect(OverlayPanelController.catchesFileDrops(isMyspaceVisible: true))
-        #expect(!OverlayPanelController.catchesFileDrops(isMyspaceVisible: false))
-        #expect(OverlayPanelController.canAcceptDroppedFiles(isMyspaceVisible: true, openReason: .drag, activeTab: .agents))
-        #expect(!OverlayPanelController.canAcceptDroppedFiles(isMyspaceVisible: false, openReason: .drag, activeTab: .agents))
-        #expect(!OverlayPanelController.canAcceptDroppedFiles(isMyspaceVisible: false, openReason: .click, activeTab: .myspace))
-    }
-
     // MARK: - The model
 
     @Test @MainActor
     func launchStartsOnTheFirstVisibleTab() {
         withTabDefaults(order: ["music", "gadgets", "agents", "myspace", "mirror", "system"], hidden: ["music"]) {
             let model = AppModel()
-            // Tools and Shelf came after this order was saved: appended.
-            #expect(model.islandVisibleTabs == [.gadgets, .agents, .myspace, .mirror, .system, .tools, .shelf])
+            // The Shelf has Myspace's place; Tools came later: appended.
+            #expect(model.islandVisibleTabs == [.gadgets, .agents, .shelf, .mirror, .system, .tools])
             #expect(model.islandActiveTab == .gadgets)
         }
         withTabDefaults {
@@ -128,15 +119,15 @@ struct IslandTabVisibilityTests {
     func hidingTheActiveTabFallsBackToTheFirstVisibleTab() {
         withTabDefaults {
             let model = AppModel()
-            model.islandTabOrder = [.music, .gadgets, .agents, .myspace, .mirror, .system]
+            model.islandTabOrder = [.music, .gadgets, .agents, .shelf, .mirror, .system]
             model.islandActiveTab = .gadgets
             model.islandHiddenTabs = [.gadgets]
             #expect(model.islandActiveTab == .music)
 
             // Hiding a tab that isn't on screen leaves the tab alone.
-            model.islandActiveTab = .myspace
+            model.islandActiveTab = .shelf
             model.islandHiddenTabs = [.gadgets, .system]
-            #expect(model.islandActiveTab == .myspace)
+            #expect(model.islandActiveTab == .shelf)
         }
     }
 
@@ -153,20 +144,22 @@ struct IslandTabVisibilityTests {
     }
 
     @Test @MainActor
-    func myspaceHiddenMeansTheNotchDoesntOpenForAFileDrag() {
+    func withoutTheShelfTheNotchDoesntOpenForAFileDrag() {
         withTabDefaults {
             let model = AppModel()
             let controller = OverlayPanelController()
             controller.model = model
-            model.islandHiddenTabs = [.myspace]
             model.notchStatus = .closed
             model.notchOpenReason = nil
 
-            controller.presentFileDragTarget()
-
-            #expect(model.notchStatus == .closed)
-            #expect(model.notchOpenReason == nil)
-            #expect(!controller.canAcceptDroppedFileURLs)
+            // Nothing on it to catch a file, then the tab itself off.
+            for hidden in [Set<IslandTab>(), [.shelf]] {
+                model.islandHiddenTabs = hidden
+                #expect(controller.fileShelf == nil)
+                controller.presentFileDragTarget()
+                #expect(model.notchStatus == .closed)
+                #expect(model.notchOpenReason == nil)
+            }
         }
     }
 
@@ -174,7 +167,7 @@ struct IslandTabVisibilityTests {
     func closingOnMirrorLandsOnTheFallbackTab() {
         withTabDefaults {
             let model = AppModel()
-            model.islandTabOrder = [.mirror, .gadgets, .agents, .music, .myspace, .system]
+            model.islandTabOrder = [.mirror, .gadgets, .agents, .music, .shelf, .system]
             model.notchOpen(reason: .click)
             model.islandActiveTab = .mirror
             model.notchClose()

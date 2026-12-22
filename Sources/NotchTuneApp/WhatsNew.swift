@@ -83,9 +83,9 @@ enum WhatsNew {
             WhatsNewPage(
                 id: "shelf",
                 visual: .symbol("tray.full.fill", .running),
-                title: "A shelf for right now",
-                body: "Clipboard history, parked files and downloads, together in one tab. Turn on the ones you'd use.",
-                button: .init(title: "Set Up the Shelf", action: .openSettings(.shelf))
+                title: "Myspace is now the Shelf",
+                body: "Your notes, reminders and files moved in. Clipboard history and downloads can join them when you turn them on.",
+                button: .init(title: "Open the Shelf", action: .openIslandTab(.shelf))
             ),
             WhatsNewPage(
                 id: "features",
@@ -160,9 +160,9 @@ enum WhatsNew {
             WhatsNewPage(
                 id: "reminders",
                 visual: .symbol("bell.fill", .attention),
-                title: "Reminders live in Myspace",
+                title: "Reminders with your notes",
                 body: "Tap the bell as you jot something down to make it a reminder, with a time if you like. What's next stays pinned at the top.",
-                button: .init(title: "Open Myspace", action: .openIslandTab(.myspace))
+                button: .init(title: "Open the Shelf", action: .openIslandTab(.shelf))
             ),
             WhatsNewPage(
                 id: "tabs",

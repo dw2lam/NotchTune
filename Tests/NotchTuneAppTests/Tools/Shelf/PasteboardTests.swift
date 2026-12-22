@@ -212,10 +212,42 @@ struct PasteboardTests {
 
     // MARK: Private files
 
+    /// What was copied is passing through; what someone wrote or parked may
+    /// be the only one there is.
+    @Test
+    func onlyClipboardHistoryIsLeftOutOfBackups() async throws {
+        try await withShelfRig { rig in
+            func isLeftOut(_ url: URL) throws -> Bool {
+                let values = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
+                return try #require(values.isExcludedFromBackup)
+            }
+            let passing = ShelfPrivateStore(folder: rig.folder.appendingPathComponent("Passing"), isBackedUp: false)
+            passing.save(["a"], as: "list.json")
+            passing.flush()
+            let copied = try isLeftOut(passing.folder)
+            #expect(copied)
+
+            // A folder an earlier build had left out is put right. Marked by
+            // hand: macOS finishes setting the flag in the background, so
+            // turning it on and straight off again can end either way.
+            let old = rig.folder.appendingPathComponent("Kept", isDirectory: true)
+            try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+            let mark = try PropertyListSerialization.data(fromPropertyList: "com.apple.backupd", format: .binary, options: 0)
+            _ = mark.withUnsafeBytes { setxattr(old.path, "com.apple.metadata:com_apple_backup_excludeItem", $0.baseAddress, $0.count, 0, 0) }
+            let before = try isLeftOut(old)
+            let kept = ShelfPrivateStore(folder: old, isBackedUp: true)
+            kept.save(["a"], as: "list.json")
+            kept.flush()
+            let after = try isLeftOut(old)
+            #expect(before)
+            #expect(!after)
+        }
+    }
+
     @Test
     func savedFilesArePrivateAndDamagedOnesSetAside() async throws {
         try await withShelfRig { rig in
-            let store = ShelfPrivateStore(folder: rig.folder.appendingPathComponent("Private"))
+            let store = ShelfPrivateStore(folder: rig.folder.appendingPathComponent("Private"), isBackedUp: false)
             store.save(["a"], as: "list.json")
             store.save(Data([1]), as: "image-1.png")
             store.flush()

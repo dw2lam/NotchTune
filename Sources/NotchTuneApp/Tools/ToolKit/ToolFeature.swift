@@ -7,7 +7,9 @@ extension ToolFeatureID {
     var notificationPrefix: String { "notchtune.\(rawValue)." }
 
     static func feature(forNotification identifier: String) -> ToolFeatureID? {
-        allCases.first { identifier.hasPrefix($0.notificationPrefix) }
+        // A reminder set in Myspace, before the Shelf took it over.
+        if identifier.hasPrefix(NoteAlerts.formerPrefix) { return .notes }
+        return allCases.first { identifier.hasPrefix($0.notificationPrefix) }
     }
 }
 
@@ -77,7 +79,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
     // Everyday
     case timers, keepAwake, quickToggles, quitApps, cleaningMode, commandBar, radialMenu, quickPanel
     // Clipboard & Files
-    case clipboardHistory, clipboardAutoClear, plainPaste, cleanURL, fileShelf, downloads, snippets, finderShortcuts
+    case notes, clipboardHistory, clipboardAutoClear, plainPaste, cleanURL, fileShelf, downloads, snippets, finderShortcuts
     // Agents
     case agentUsage
     // Music & Sound
@@ -151,6 +153,9 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
             Info(title: "Quick Panel", summary: "A floating palette of your favorite tools.",
                  symbol: "square.grid.3x2", group: .everyday, home: .tools)
 
+        case .notes:
+            Info(title: "Notes", summary: "Jot things down, and set reminders that alert you on time.",
+                 symbol: "note.text", group: .shelf, home: .shelf, permissions: [.notifications], defaultOn: true)
         case .clipboardHistory:
             Info(title: "Clipboard History", summary: "Search, pin and paste what you've copied. Stays on this Mac.",
                  symbol: "doc.on.clipboard", group: .shelf, home: .shelf, permissions: [.accessibility])
@@ -164,8 +169,8 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
             Info(title: "Clean Links", summary: "Remove tracking parameters from links you copy.",
                  symbol: "link", group: .shelf, home: .background)
         case .fileShelf:
-            Info(title: "File Shelf", summary: "Park files, text and links in the notch, then drag them out later.",
-                 symbol: "tray.and.arrow.down", group: .shelf, home: .shelf)
+            Info(title: "File Shelf", summary: "Drop files, text and links on the notch, then drag them out later.",
+                 symbol: "tray.and.arrow.down", group: .shelf, home: .shelf, defaultOn: true)
         case .downloads:
             Info(title: "Downloads", summary: "Follow downloads in progress and open them when they finish.",
                  symbol: "arrow.down.circle", group: .shelf, home: .shelf)

@@ -54,10 +54,10 @@ struct OnboardingWelcomeStep: View {
                     detail: "AirPods battery, noise control and better mic audio, plus your other headphones and speakers."
                 )
                 OnboardingFeatureRow(
-                    symbol: "square.grid.2x2.fill",
+                    symbol: "tray.full.fill",
                     tint: .violet,
-                    title: "Myspace",
-                    detail: "Drop files, jot down thoughts and set timed reminders, always one hover away."
+                    title: "Shelf",
+                    detail: "Drop files, jot down notes and set reminders, always one hover away."
                 )
             }
             .frame(maxWidth: 440, alignment: .leading)
@@ -435,10 +435,9 @@ struct OnboardingTabsStep: View {
         case .music: "What's playing, with artwork and playback controls."
         case .mirror: "A quick look before a call. The camera turns on only when you open it."
         case .system: "CPU, GPU, memory, network and battery, plus fan control."
-        case .myspace: "Notes, files and reminders, close at hand."
         case .gadgets: "AirPods battery, noise control and better mic audio."
         case .tools: "Timers, Keep Awake, quick toggles and more."
-        case .shelf: "Clipboard history, parked files and downloads, when you turn them on."
+        case .shelf: "Notes, reminders and files, with clipboard history if you like."
         }
     }
 }
@@ -669,7 +668,7 @@ struct OnboardingTryLiveStep: View {
                     symbol: "arrow.down.doc.fill",
                     tint: .violet,
                     title: "Drop a File",
-                    detail: "Drag something onto the notch to keep it in Myspace."
+                    detail: "Drag something onto the notch to park it on the Shelf."
                 )
             }
             .frame(maxWidth: 420, alignment: .leading)

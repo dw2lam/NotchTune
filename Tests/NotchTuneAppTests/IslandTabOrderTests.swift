@@ -4,8 +4,8 @@ import Testing
 struct IslandTabOrderTests {
     @Test
     func aSavedOrderIsRestored() {
-        let order = IslandTab.order(stored: ["mirror", "agents", "music", "myspace", "system", "gadgets"])
-        #expect(order == [.mirror, .agents, .music, .myspace, .system, .gadgets, .tools, .shelf])
+        let order = IslandTab.order(stored: ["mirror", "agents", "music", "shelf", "system", "gadgets"])
+        #expect(order == [.mirror, .agents, .music, .shelf, .system, .gadgets, .tools])
     }
 
     @Test
@@ -14,62 +14,67 @@ struct IslandTabOrderTests {
         #expect(IslandTab.order(stored: []) == IslandTab.allCases)
         // Unknown names, repeats, and a tab added since it was saved.
         let order = IslandTab.order(stored: ["music", "calculator", "music", "agents"])
-        #expect(order == [.music, .agents, .mirror, .system, .myspace, .gadgets, .tools, .shelf])
+        #expect(order == [.music, .agents, .mirror, .system, .shelf, .gadgets, .tools])
     }
 
     @Test
-    func theDefaultPutsMirrorAndVitalsBeforeMyspace() {
-        #expect(IslandTab.allCases == [.agents, .music, .mirror, .system, .myspace, .gadgets, .tools, .shelf])
-        // An order nobody rearranged follows the new default…
+    func anOrderNobodyRearrangedFollowsTheDefault() {
+        #expect(IslandTab.allCases == [.agents, .music, .mirror, .system, .shelf, .gadgets, .tools])
         for former in IslandTab.formerDefaultOrders {
             #expect(IslandTab.order(stored: former) == IslandTab.allCases)
         }
-        // …but a rearranged one is the user's.
-        let mine = ["agents", "myspace", "music", "mirror", "system", "gadgets", "tools", "shelf"]
+        // A rearranged one is the user's.
+        let mine = ["agents", "shelf", "music", "mirror", "system", "gadgets", "tools"]
         #expect(IslandTab.order(stored: mine).map(\.rawValue) == mine)
     }
 
     @Test
-    func myspaceTakesTheOldRemindersTabsPlaceWhenItCameFirst() {
-        // Reminders before Myspace: the merged tab sits where Reminders was.
+    func theShelfTakesTheFirstPlaceMyspaceOrRemindersHad() {
+        #expect(
+            IslandTab.order(stored: ["agents", "music", "mirror", "system", "gadgets", "myspace"])
+                == [.agents, .music, .mirror, .system, .gadgets, .shelf, .tools]
+        )
         #expect(
             IslandTab.order(stored: ["agents", "reminders", "music", "myspace", "mirror", "system", "gadgets"])
-                == [.agents, .myspace, .music, .mirror, .system, .gadgets, .tools, .shelf]
+                == [.agents, .shelf, .music, .mirror, .system, .gadgets, .tools]
         )
-        // Myspace first: it keeps its place.
         #expect(
-            IslandTab.order(stored: ["myspace", "agents", "reminders", "music", "mirror", "system", "gadgets"])
-                == [.myspace, .agents, .music, .mirror, .system, .gadgets, .tools, .shelf]
+            IslandTab.order(stored: ["myspace", "agents", "reminders", "music", "shelf", "mirror", "system", "gadgets"])
+                == [.shelf, .agents, .music, .mirror, .system, .gadgets, .tools]
         )
     }
 
     @Test
-    func myspaceStaysOffOnlyIfBothOldTabsWere() {
-        #expect(IslandTab.hidden(legacyStored: ["myspace", "reminders", "music"]) == [.myspace, .music])
-        // Reminders was still on: its reminders are in Myspace now.
+    func turningMyspaceOffTurnedTheShelfOff() {
+        #expect(IslandTab.hidden(stored: ["myspace", "music"]) == [.shelf, .music])
+        #expect(IslandTab.hidden(stored: ["reminders"]) == [])
+        // Older still, when Reminders was its own tab: off only if both were.
+        #expect(IslandTab.hidden(legacyStored: ["myspace", "reminders", "music"]) == [.shelf, .music])
         #expect(IslandTab.hidden(legacyStored: ["myspace", "music"]) == [.music])
         #expect(IslandTab.hidden(legacyStored: ["reminders"]) == [])
         #expect(IslandTab.hidden(legacyStored: []) == [])
     }
 
     @Test
-    func theOldRemindersSettingsPageOpensMyspace() {
-        #expect(SettingsTab.route("reminders")?.tab == .myspace)
-        #expect(SettingsTab.allCases.allSatisfy { $0.rawValue != "reminders" })
+    func theOldPagesOpenTheShelf() {
+        for name in IslandTab.shelvedNames {
+            #expect(SettingsTab.route(name)?.tab == .shelf)
+            #expect(SettingsTab(rawValue: name) == nil && IslandTab(rawValue: name) == nil)
+        }
     }
 
     @Test
     func draggingTakesTheTargetsPlaceInBothDirections() {
-        let start: [IslandTab] = [.agents, .music, .myspace, .gadgets, .mirror, .system]
-        #expect(IslandTab.order(start, moving: .mirror, onto: .agents) == [.mirror, .agents, .music, .myspace, .gadgets, .system])
-        #expect(IslandTab.order(start, moving: .agents, onto: .mirror) == [.music, .myspace, .gadgets, .mirror, .agents, .system])
+        let start: [IslandTab] = [.agents, .music, .shelf, .gadgets, .mirror, .system]
+        #expect(IslandTab.order(start, moving: .mirror, onto: .agents) == [.mirror, .agents, .music, .shelf, .gadgets, .system])
+        #expect(IslandTab.order(start, moving: .agents, onto: .mirror) == [.music, .shelf, .gadgets, .mirror, .agents, .system])
     }
 
     @Test
     func movingStopsAtTheEnds() {
-        let start: [IslandTab] = [.agents, .music, .myspace, .gadgets, .mirror, .system]
+        let start: [IslandTab] = [.agents, .music, .shelf, .gadgets, .mirror, .system]
         #expect(IslandTab.order(start, moving: .agents, by: -1) == start)
         #expect(IslandTab.order(start, moving: .system, by: 1) == start)
-        #expect(IslandTab.order(start, moving: .music, by: 1) == [.agents, .myspace, .music, .gadgets, .mirror, .system])
+        #expect(IslandTab.order(start, moving: .music, by: 1) == [.agents, .shelf, .music, .gadgets, .mirror, .system])
     }
 }

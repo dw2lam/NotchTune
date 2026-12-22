@@ -58,7 +58,7 @@ final class FileShelfModule: ToolModule {
         self.thumbnailer = thumbnailer
         self.discard = discard
         options = ShelfOptions(context.defaults, .fileShelf)
-        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Files", isDirectory: true))
+        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Files", isDirectory: true), isBackedUp: true)
     }
 
     // MARK: Life
@@ -98,11 +98,25 @@ final class FileShelfModule: ToolModule {
     private func load() async {
         // Only the list: the files themselves are looked up when the notch
         // opens on them.
-        guard case let .value(saved) = await store.load([ShelfItem].self, from: Self.indexFile),
-              isRunning, !Task.isCancelled
-        else { return }
-        items = ShelfList.adding(items, to: saved)
+        let loaded = await store.load([ShelfItem].self, from: Self.indexFile)
+        let myspace = services.myspace
+        let old = await store.perform { MyspaceFolder.files(in: myspace, to: $0.url("Received")) }
+        guard isRunning, !Task.isCancelled else { return }
+        var saved: [ShelfItem] = []
+        if case let .value(value) = loaded { saved = value }
+        let early = !items.isEmpty
+        items = ShelfList.adding(items, to: saved + old.items.filter { item in !saved.contains { $0.isSame(as: item) } })
         removeExpired()
+        if early || !old.items.isEmpty { save() }
+        guard !old.moves.isEmpty else { return }
+        // On the same queue, so after the list is saved. If it couldn't be,
+        // the files stay where the next launch looks for them.
+        let list = store.url(Self.indexFile)
+        store.perform(async: {
+            let saved = (try? JSONDecoder().decode([ShelfItem].self, from: Data(contentsOf: list))) ?? []
+            let paths = Set(saved.compactMap(\.path))
+            MyspaceFolder.carry(out: old.moves.filter { paths.contains($0.to.standardizedFileURL.path) }, from: myspace)
+        })
     }
 
     private func save() { if isRunning { store.save(items, as: Self.indexFile) } }

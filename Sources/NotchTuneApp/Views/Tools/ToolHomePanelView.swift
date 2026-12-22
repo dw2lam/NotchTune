@@ -30,6 +30,8 @@ struct ToolHomePanelView: View {
             }
             if modules.isEmpty && tiles.isEmpty {
                 ToolHomeEmptyState(host: host, home: home)
+            } else if home == .shelf {
+                ShelfSuggestions(host: host)
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -171,6 +173,50 @@ private struct ToolTileButton: View {
         .onHover { isHovered = $0 }
         .help(tile.title)
         .accessibilityAddTraits(tile.isActive ? .isSelected : [])
+    }
+}
+
+/// What else the Shelf can hold, until one of them is on or the row is
+/// dismissed.
+struct ShelfSuggestions: View {
+    static let dismissedKey = "tools.shelf.suggestionsDismissed"
+
+    var host: ToolHost
+    @State private var isDismissed: Bool
+
+    init(host: ToolHost) {
+        self.host = host
+        _isDismissed = State(initialValue: host.store.defaults.bool(forKey: Self.dismissedKey))
+    }
+
+    static func features(_ host: ToolHost) -> [ToolFeatureID] {
+        let extras = host.available.filter { $0.home == .shelf && $0.group == .shelf && !$0.info.defaultOn }
+        guard !extras.contains(where: host.store.isEnabled) else { return [] }
+        return extras.filter { host.module($0)?.unavailableReason == nil }
+    }
+
+    var body: some View {
+        let features = Self.features(host)
+        if !isDismissed, !features.isEmpty {
+            HStack(spacing: 6) {
+                Text("Add")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(V6Palette.paper.opacity(0.5))
+                ForEach(features) { id in
+                    ShelfPillButton(title: id.title, symbol: "plus") {
+                        withAnimation(.smooth(duration: 0.2)) { host.store.setEnabled(id, true) }
+                    }
+                    .help(id.info.summary)
+                    .accessibilityLabel("Turn on \(id.title)")
+                }
+                Spacer(minLength: 4)
+                ShelfIconButton(symbol: "xmark", label: "Hide suggestions") {
+                    host.store.defaults.set(true, forKey: Self.dismissedKey)
+                    withAnimation(.smooth(duration: 0.2)) { isDismissed = true }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
     }
 }
 

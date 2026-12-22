@@ -61,7 +61,7 @@ NotchTune also jumps back to Codex.app and to editors with integrated terminals:
 - **Process discovery** — match active agents from the process table (in-process sysctl/libproc, `ps`/`lsof` fallback)
 - **DMG packaging** — stable self-signed builds, released by hand (see `docs/releasing.md`)
 - **Auto-update** — Sparkle background downloads with delta patches, a quiet Update button, and an opt-out
-- **Myspace** — local thoughts, dictated text, copied file/image attachments, and reminders
+- **Shelf** — local notes and reminders, parked files, text and links, and optional clipboard history and downloads
 
 ## Success Criteria
 

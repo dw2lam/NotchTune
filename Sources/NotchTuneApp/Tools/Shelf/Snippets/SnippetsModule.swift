@@ -54,7 +54,7 @@ final class SnippetsModule: ToolModule {
         self.isSecureInput = isSecureInput
         self.replay = replay
         options = ShelfOptions(context.defaults, .snippets)
-        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Snippets", isDirectory: true))
+        store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Snippets", isDirectory: true), isBackedUp: true)
     }
 
     // MARK: Life

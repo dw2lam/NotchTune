@@ -40,9 +40,9 @@ struct SettingsSidebarTests {
         }
         #expect(SettingsTab.vitals.islandTab == .system)
         #expect(SettingsTab.vitals.label(LanguageManager.shared) == "Vitals")
-        // The default notch order: Agents, Music, Mirror, Vitals, Myspace, Reminders, Gadgets.
+        // The default notch order: Agents, Music, Mirror, Vitals, Shelf, Audio, Tools.
         #expect(SettingsSidebar.notchTabPages(order: IslandTab.allCases)
-            == [.agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf])
+            == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools])
     }
 
     @Test
@@ -131,13 +131,13 @@ struct SettingsSidebarTests {
     func theNotchTabRowsFollowTheNotchsOrder() {
         withModel { model in
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.agents, .music, .mirror, .vitals, .myspace, .gadgets, .tools, .shelf])
+                == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools])
             // Arranged in the notch (press and hold): the sidebar follows.
             model.arrangeIslandTabs { $0.move(.gadgets, toShownIndex: 0) }
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .gadgets)
-            model.islandTabOrder = [.system, .music, .agents, .mirror, .myspace, .gadgets]
+            model.islandTabOrder = [.system, .music, .agents, .mirror, .shelf, .gadgets]
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.vitals, .music, .agents, .mirror, .myspace, .gadgets])
+                == [.vitals, .music, .agents, .mirror, .shelf, .gadgets])
             #expect(SettingsSidebar.isArrangementCustomized(order: model.islandTabOrder, hidden: model.islandHiddenTabs))
         }
     }
