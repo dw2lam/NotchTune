@@ -35,6 +35,23 @@ struct CodexConfigEditingTests {
     func inlineFeaturesStayInline() throws {
         let result = try enable("features = { other = true }\nmodel = \"x\"\n")
         #expect(result.contents == "features = { other = true, hooks = true }\nmodel = \"x\"\n")
+        #expect(try enable("features = { other = true } # mine\n").contents == "features = { other = true, hooks = true } # mine\n")
+    }
+
+    @Test
+    func nestedInlineFeaturesSurviveEveryEdit() throws {
+        let contents = "features = {agents = {enabled = true, limits = {depth = 2}}, tags = [\"a, b\", \"c\"]}\n"
+        let enabled = try enable(contents).contents
+        #expect(enabled == "features = { agents = {enabled = true, limits = {depth = 2}}, tags = [\"a, b\", \"c\"], hooks = true }\n")
+        #expect(CodexHookInstaller.disableCodexHooksFeatureIfManaged(in: enabled).contents
+            == "features = { agents = {enabled = true, limits = {depth = 2}}, tags = [\"a, b\", \"c\"] }\n")
+    }
+
+    @Test
+    func inlineFeaturesOverSeveralLinesAreRefused() {
+        #expect(throws: CodexHookInstallerError.self) {
+            _ = try enable("features = { tags = [\n  \"a\",\n] }\n")
+        }
     }
 
     @Test
