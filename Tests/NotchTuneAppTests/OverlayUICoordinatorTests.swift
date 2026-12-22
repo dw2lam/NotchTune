@@ -1,0 +1,62 @@
+import AppKit
+import Foundation
+import Observation
+import Testing
+@testable import NotchTuneApp
+import NotchTuneCore
+
+@MainActor
+@Suite(.serialized)
+struct OverlayUICoordinatorTests {
+    init() {
+        UserDefaults.standard.set(true, forKey: "overlay.sound.muted")
+        UserDefaults.standard.removeObject(forKey: "app.suppressFrontmostNotifications")
+    }
+
+    private func makeModel() -> AppModel {
+        let model = AppModel(
+            terminalJumpAction: { _ in throw CancellationError() },
+            isNotificationSessionAlreadyFrontmost: { _ in false },
+            frontmostBundleIdentifierProvider: { nil }
+        )
+        model.disablesOverlayEventMonitoringDuringHarness = true
+        model.isSoundMuted = true
+        model.notchStatus = .closed
+        model.notchOpenReason = nil
+        return model
+    }
+
+    private func settle(until condition: () -> Bool) async throws {
+        for _ in 0..<80 where !condition() {
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    // MARK: - Full-screen backstop
+
+    @Test
+    func theFullscreenBackstopRestsWhileNobodyCanSeeTheNotch() {
+        let overlay = OverlayUICoordinator()
+        #expect(overlay.fullscreenPollPace != nil)
+
+        overlay.handleScreenLocked()
+        #expect(overlay.fullscreenPollPace == nil)
+        overlay.handleScreensSlept()
+        overlay.handleScreenUnlocked()
+        #expect(overlay.fullscreenPollPace == nil)
+        overlay.handleScreensWoke()
+        #expect(overlay.fullscreenPollPace != nil)
+    }
+
+    @Test
+    func theBackstopIsQuickerOnlyWhereTheKeyboardCanChangeDisplaysUnseen() {
+        let one = OverlayUICoordinator.fullscreenPollPace(displayCount: 1, followsKeyboardFocus: true)
+        let chosen = OverlayUICoordinator.fullscreenPollPace(displayCount: 3, followsKeyboardFocus: false)
+        let automatic = OverlayUICoordinator.fullscreenPollPace(displayCount: 2, followsKeyboardFocus: true)
+        #expect(one == chosen)
+        #expect(one.interval >= .seconds(10))
+        #expect(automatic.interval < one.interval)
+        #expect(one.tolerance > .zero && automatic.tolerance > .zero)
+    }
+}

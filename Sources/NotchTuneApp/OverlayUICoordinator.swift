@@ -238,6 +238,18 @@ final class OverlayUICoordinator {
             name: NSWorkspace.sessionDidBecomeActiveNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleScreensSlept),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleScreensWoke),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
     }
 
     deinit {
@@ -247,15 +259,34 @@ final class OverlayUICoordinator {
     }
 
     private var isScreenLocked = false
+    private var areScreensAsleep = false
 
-    @objc private func handleScreenLocked() {
+    @objc func handleScreenLocked() {
         isScreenLocked = true
         refreshFullscreenState()
     }
 
-    @objc private func handleScreenUnlocked() {
+    @objc func handleScreenUnlocked() {
         isScreenLocked = false
+        checkFullscreenAfterBreak()
+    }
+
+    @objc func handleScreensSlept() {
+        areScreensAsleep = true
+    }
+
+    @objc func handleScreensWoke() {
+        areScreensAsleep = false
+        checkFullscreenAfterBreak()
+    }
+
+    /// The desktops can still be settling right after an unlock or a wake.
+    private func checkFullscreenAfterBreak() {
         refreshFullscreenState()
+        scheduleDeferredFullscreenRefresh()
+        if fullscreenPollTask != nil {
+            startFullscreenPolling()
+        }
     }
 
     @objc private func handleScreenParametersChanged() {
@@ -280,7 +311,8 @@ final class OverlayUICoordinator {
     private func scheduleDeferredFullscreenRefresh() {
         fullscreenRefreshTask?.cancel()
         fullscreenRefreshTask = Task { @MainActor in
-            for delayMs in [150, 500, 1_200] {
+            // The last one is for a slow full-screen animation.
+            for delayMs in [150, 500, 1_200, 3_000] {
                 try? await Task.sleep(for: .milliseconds(delayMs))
                 guard !Task.isCancelled else { return }
                 refreshFullscreenState()
@@ -294,18 +326,39 @@ final class OverlayUICoordinator {
         ) ?? OverlayDisplayOption.automaticID
     }
 
+    /// Backstop for what no notification reports: the keyboard moving between
+    /// one app's windows on two displays, and a Mission Control edit dropping
+    /// the panel from a desktop. Everything else is an event, so this is slow,
+    /// and stops while the screen is locked or off.
     func startFullscreenPolling() {
         fullscreenPollTask?.cancel()
         fullscreenPollTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                // Coarse backstop only — activeSpaceDidChange / didActivateApplication
-                // observers drive the perceptible fullscreen transitions; this just
-                // covers edge cases, so 2s is plenty and far fewer wakeups than 400ms.
-                try? await Task.sleep(for: .seconds(2))
+            while let pace = self?.fullscreenPollPace {
+                try? await Task.sleep(for: pace.interval, tolerance: pace.tolerance)
                 guard !Task.isCancelled else { return }
                 self?.refreshFullscreenState()
             }
         }
+    }
+
+    struct FullscreenPollPace: Equatable {
+        let interval: Duration
+        let tolerance: Duration
+    }
+
+    /// Nil while nobody can see the notch.
+    var fullscreenPollPace: FullscreenPollPace? {
+        guard !isScreenLocked, !areScreensAsleep else { return nil }
+        return Self.fullscreenPollPace(
+            displayCount: NSScreen.screens.count,
+            followsKeyboardFocus: preferredOverlayScreenID == nil
+        )
+    }
+
+    nonisolated static func fullscreenPollPace(displayCount: Int, followsKeyboardFocus: Bool) -> FullscreenPollPace {
+        displayCount > 1 && followsKeyboardFocus
+            ? FullscreenPollPace(interval: .seconds(4), tolerance: .seconds(1))
+            : FullscreenPollPace(interval: .seconds(10), tolerance: .seconds(5))
     }
 
     // MARK: - Overlay transitions
