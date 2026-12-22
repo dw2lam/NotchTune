@@ -73,7 +73,7 @@ struct UninstallerView: View {
                     message: "\(items.reduce(0) { $0 + $1.size }.fileSize) in all. You can put everything back until you empty the Trash.",
                     rows: items.map {
                         AppToolConfirmRow(id: $0.id, title: $0.kind == .app ? plan.app.fileName : $0.kind.rawValue,
-                                          detail: ($0.path as NSString).abbreviatingWithTildeInPath, value: $0.size.fileSize)
+                                          detail: model.services.short($0.path), value: $0.size.fileSize)
                     },
                     action: "Move to Trash", cancel: { model.isConfirming = false }, confirm: { model.confirm() }
                 )
@@ -155,7 +155,7 @@ struct UninstallerView: View {
                         AppToolCheckbox("\(item.kind.rawValue), \((item.path as NSString).lastPathComponent)", isOn: model.selected.contains(item.id)) { model.toggle(item) }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.kind.rawValue).font(.system(size: 12, weight: .medium))
-                            Text((item.path as NSString).abbreviatingWithTildeInPath)
+                            Text(model.services.short(item.path))
                                 .font(.system(size: 10.5)).foregroundStyle(V6Palette.paper.opacity(0.45)).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer(minLength: 8)

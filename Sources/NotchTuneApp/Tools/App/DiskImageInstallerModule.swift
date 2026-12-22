@@ -107,7 +107,7 @@ struct DiskImageView: View {
                 confirmation(question)
             } else if let image = model.image {
                 AppToolConfirmation(title: "Move the image to the Trash?", message: "The app stays installed.",
-                                    rows: [AppToolConfirmRow(id: image.path, title: image.name, detail: (image.path as NSString).abbreviatingWithTildeInPath,
+                                    rows: [AppToolConfirmRow(id: image.path, title: image.name, detail: model.services.short(image.path),
                                                              value: (SafePath.size(image.path) ?? 0).fileSize)],
                                     action: "Move to Trash", cancel: { model.isConfirmingTrash = false }, confirm: { model.trashImage() })
             }

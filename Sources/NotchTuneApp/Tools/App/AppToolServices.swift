@@ -8,6 +8,12 @@ import UserNotifications
 /// them fakes and nothing real is ever deleted, killed or installed.
 struct AppToolServices: Sendable {
     var home: String
+
+    /// A path the way people read it, with ~ for the home folder.
+    func short(_ path: String) -> String {
+        path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+
     /// The folders installed apps live in.
     var applicationFolders: [String]
     /// Where Homebrew installs itself: Apple silicon, then Intel.

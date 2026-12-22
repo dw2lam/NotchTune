@@ -95,7 +95,8 @@ struct HomebrewView: View {
         if model.isLoading { return "Reading your packages…" }
         guard model.brew != nil, model.hasLoaded else { return ToolFeatureID.homebrew.info.summary }
         let casks = model.packages.filter { $0.kind == .cask }.count
-        return "\(casks) apps and \(model.packages.count - casks) formulae"
+        let formulae = model.packages.count - casks
+        return "\(casks) app\(casks == 1 ? "" : "s") and \(formulae) formula\(formulae == 1 ? "" : "e")"
     }
 
     static func verb(_ action: BrewAction) -> String {

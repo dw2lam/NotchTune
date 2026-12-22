@@ -148,7 +148,7 @@ struct CleanerView: View {
                 title: "Move \(items.count) item\(items.count == 1 ? "" : "s") to the Trash?",
                 message: "\(model.selectedBytes.fileSize) in all. You can put anything back until you empty the Trash.",
                 rows: items.map {
-                    AppToolConfirmRow(id: $0.id, title: $0.name, detail: ($0.path as NSString).abbreviatingWithTildeInPath, value: $0.size.fileSize)
+                    AppToolConfirmRow(id: $0.id, title: $0.name, detail: model.services.short($0.path), value: $0.size.fileSize)
                 },
                 action: "Move to Trash", cancel: { model.confirming = nil }, confirm: { model.confirm() }
             )
@@ -226,7 +226,7 @@ private struct CleanerCategoryCard: View {
             AppToolCheckbox(item.name, isOn: model.selected.contains(item.id)) { model.toggle(item) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
-                Text(item.detail.isEmpty ? (item.path as NSString).abbreviatingWithTildeInPath : item.detail)
+                Text(item.detail.isEmpty ? model.services.short(item.path) : item.detail)
                     .font(.system(size: 10.5)).foregroundStyle(V6Palette.paper.opacity(0.42))
                     .lineLimit(1).truncationMode(.middle)
             }
