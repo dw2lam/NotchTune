@@ -340,6 +340,31 @@ struct HookConfigSafetyTests {
         #expect(try manager.status().managedHooksPresent)
     }
 
+    @Test
+    func reinstallingTheCodexHooksRemembersWhoTurnedTheFlagOn() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let cases = [("ours", "model = \"x\"\n", false), ("theirs", "[features]\nhooks = true\n", true)]
+        for (folder, contents, isLeftOn) in cases {
+            let directory = root.appendingPathComponent(folder)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let config = directory.appendingPathComponent("config.toml")
+            try Data(contents.utf8).write(to: config)
+            let manager = CodexHookInstallationManager(
+                codexDirectory: directory,
+                managedHooksBinaryURL: root.appendingPathComponent("managed/NotchTuneHooks"),
+                featureKeyProvider: { .current }
+            )
+
+            try manager.install(hooksBinaryURL: source)
+            #expect(try manager.install(hooksBinaryURL: source).featureFlagEnabled, "\(folder)")
+            #expect(try manager.uninstall().featureFlagEnabled == isLeftOn, "\(folder)")
+            #expect(try String(contentsOf: config, encoding: .utf8).contains(contents), "\(folder)")
+        }
+    }
+
     /// Synced dotfiles bring our hooks along without the note we keep about them.
     @Test
     func uninstallWorksWithoutItsManifest() throws {
