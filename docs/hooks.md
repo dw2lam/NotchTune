@@ -341,8 +341,9 @@ Claude Code runs hooks in a session with no controlling terminal, so the TTY com
 | File | Responsibility |
 |---|---|
 | [`Sources/NotchTuneHooks/main.swift`](../Sources/NotchTuneHooks/main.swift) | Hook CLI entry point — routes to Codex, Claude, or Gemini path |
-| [`Sources/NotchTuneCore/CodexHooks.swift`](../Sources/NotchTuneCore/CodexHooks.swift) | Codex payload model, output encoder, terminal detection |
+| [`Sources/NotchTuneCore/CodexHooks.swift`](../Sources/NotchTuneCore/CodexHooks.swift) | Codex payload model, output encoder |
 | [`Sources/NotchTuneCore/ClaudeHooks.swift`](../Sources/NotchTuneCore/ClaudeHooks.swift) | Claude Code payload model, directive types, output encoder |
+| [`Sources/NotchTuneCore/HookTerminalContext.swift`](../Sources/NotchTuneCore/HookTerminalContext.swift) | Which terminal and pane an agent runs in, for every agent |
 | [`Sources/NotchTuneCore/GeminiHooks.swift`](../Sources/NotchTuneCore/GeminiHooks.swift) | Gemini CLI payload model, terminal detection, metadata helpers |
 | [`Sources/NotchTuneCore/BridgeServer.swift`](../Sources/NotchTuneCore/BridgeServer.swift) | Unix socket server — handles incoming hook payloads |
 | [`Sources/NotchTuneCore/BridgeTransport.swift`](../Sources/NotchTuneCore/BridgeTransport.swift) | Protocol codec and envelope types |
