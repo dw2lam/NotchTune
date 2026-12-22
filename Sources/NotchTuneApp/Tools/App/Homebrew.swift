@@ -57,7 +57,12 @@ enum Brew {
     }
 
     static func search(_ brew: String, _ query: String, kind: BrewPackage.Kind) -> AppToolCommand? {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Tokens have dashes where names have spaces: "visual studio code".
+    static func searchTerm(_ query: String) -> String {
+        query.split(whereSeparator: \.isWhitespace).joined(separator: "-")
+    }
+
+        let query = searchTerm(query)
         // A leading slash would make it a regular expression, a dash an option.
         guard isToken(query) else { return nil }
         return command(brew, ["search", kind == .formula ? "--formula" : "--cask", query], updates: true)
@@ -317,6 +322,7 @@ final class HomebrewModel {
                 found.contains { $0.id == old.id && $0.installed != old.latest }
             }, to: found)
             guard checkUpdates else { return }
+        isCheckingUpdates = false
             isCheckingUpdates = true
             let outdated = await services.run(Brew.outdated(brew), nil)
             guard !Task.isCancelled else { return }
@@ -352,7 +358,7 @@ final class HomebrewModel {
             guard query == asked else { return }
             let installed = Set(packages.map(\.id))
             // An exact match first, then as brew listed them.
-            let wanted = asked.trimmingCharacters(in: .whitespaces).lowercased()
+            let wanted = Brew.searchTerm(asked).lowercased()
             results = Array((found.filter { $0.token == wanted } + found.filter { $0.token != wanted })
                 .filter { !installed.contains($0.id) }.prefix(60))
         }

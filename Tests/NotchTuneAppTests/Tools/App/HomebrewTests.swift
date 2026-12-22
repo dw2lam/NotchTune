@@ -38,6 +38,7 @@ struct HomebrewTests {
         #expect(BrewAction(kind: .uninstall, package: BrewPackage(kind: .cask, token: "--all", name: "x")).arguments == nil)
         #expect(BrewAction(kind: .upgrade).arguments == nil)
         #expect(Brew.search("/b", "--desc", kind: .cask) == nil)
+        #expect(Brew.search("/b", " visual studio  code ", kind: .cask)?.arguments == ["search", "--cask", "visual-studio-code"])
     }
 
     @Test func readsWhatsInstalled() throws {
