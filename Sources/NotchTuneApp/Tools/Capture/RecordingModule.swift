@@ -380,7 +380,9 @@ final class RecordingModule: ToolModule {
     func togglePause() {
         guard let session, case .recording(let isPaused) = phase else { return }
         let now = RecordingClock.now
-        if isPaused { session.clock.resume(at: now) } else { session.clock.pause(at: now) }
+        // Before the first picture there's nothing to pause, and showing it
+        // as paused would record on behind the user's back.
+        guard isPaused ? session.clock.resume(at: now) : session.clock.pause(at: now) else { return }
         elapsed = session.clock.elapsed(at: now)
         phase = .recording(isPaused: !isPaused)
     }

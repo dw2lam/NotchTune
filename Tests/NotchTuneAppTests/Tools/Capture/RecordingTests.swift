@@ -118,6 +118,26 @@ struct RecordingTests {
         return try await AVURLAsset(url: rig.folder.appendingPathComponent(name)).load(.isPlayable)
     }
 
+    private func firstPicture(_ module: RecordingModule) async throws {
+        for _ in 0..<1_000 where module.elapsed == 0 {
+            module.tick()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// It showed "paused" and went on recording.
+    @Test
+    func pausingBeforeTheFirstPictureDoesntClaimToPause() async throws {
+        let rig = CaptureRig()
+        let module = module(rig, source: FakeRecordingSource(seconds: 0))
+        module.record(.area)
+        await module.settle()
+        module.togglePause()
+        #expect(module.phase == .recording(isPaused: false))
+        module.finish()
+        await module.settle()
+    }
+
     @Test
     func recordingStartsStopsAndCleansUp() async throws {
         let rig = CaptureRig(), room = Room(), source = FakeRecordingSource()
@@ -130,6 +150,7 @@ struct RecordingTests {
         #expect(module.closedActivity?.text == "0:00")
         #expect(module.tiles.map(\.id) == ["recording.stop", "recording.pause"])
         #expect(source.asked?.microphone == false && source.asked?.systemAudio == false)
+        try await firstPicture(module)
         module.togglePause()
         #expect(module.phase == .recording(isPaused: true))
         module.togglePause()
