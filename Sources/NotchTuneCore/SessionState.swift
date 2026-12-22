@@ -400,12 +400,15 @@ public struct SessionState: Equatable, Sendable {
         upsert(session)
     }
 
+    private static let silenceLimitWithoutTerminal: TimeInterval = 15 * 60
+
     /// Update process liveness for all tracked sessions based on process discovery.
     /// Returns the set of session IDs whose `isProcessAlive` changed.
     @discardableResult
     public mutating func markProcessLiveness(
         aliveSessionIDs: Set<String>,
-        isCodexAppRunning: Bool = false
+        isCodexAppRunning: Bool = false,
+        now: Date = .now
     ) -> Set<String> {
         var changed: Set<String> = []
 
@@ -461,6 +464,11 @@ public struct SessionState: Equatable, Sendable {
 
                 if aliveSessionIDs.contains(id) {
                     session.processNotSeenCount = 0
+                } else if session.jumpTarget?.terminalTTY == nil, session.tool != .cursor,
+                          now.timeIntervalSince(session.updatedAt) < Self.silenceLimitWithoutTerminal {
+                    // Nor can one that is working: only a silence longer than
+                    // a tool call says it's gone. Cursor is judged by its app.
+                    continue
                 } else {
                     session.processNotSeenCount += 1
                     if session.processNotSeenCount >= 2 {
