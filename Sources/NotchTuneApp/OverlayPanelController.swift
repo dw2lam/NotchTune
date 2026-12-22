@@ -714,8 +714,8 @@ final class OverlayPanelController {
 
         eventMonitors.start { [weak self] location in
             self?.handleMouseMoved(location)
-        } mouseDownHandler: { [weak self] location in
-            self?.handleMouseDown(location)
+        } mouseDownHandler: { [weak self] location, windowNumber in
+            self?.handleMouseDown(location, inOwnWindow: windowNumber)
         } fileDragHandler: { [weak self] location, mouseDownChangeCount, currentChangeCount, hasFileURLs in
             self?.handleFileDragMoved(
                 location,
@@ -846,7 +846,9 @@ final class OverlayPanelController {
         }
     }
 
-    private func handleMouseDown(_ screenLocation: NSPoint) {
+    /// `windowNumber` is the window of ours that got the click; nil when
+    /// another app did.
+    private func handleMouseDown(_ screenLocation: NSPoint, inOwnWindow windowNumber: Int?) {
         guard let model else { return }
         guard !model.isOverlayDisplayFullscreen else { return }
 
@@ -869,7 +871,9 @@ final class OverlayPanelController {
                 // clicks in the wizard window must not collapse it.
                 guard !model.overlay.keepsIslandOpenForPreview else { return }
                 model.notchClose()
-                repostMouseDown(at: screenLocation)
+                if Self.swallowedClick(inOwnWindow: windowNumber, panelNumber: panel?.windowNumber) {
+                    repostMouseDown(at: screenLocation)
+                }
             } else if model.notchOpenReason != .click {
                 // Passive hover/drag opens do not make the non-activating panel
                 // key. Promote an intentional inside click before SwiftUI
@@ -1725,6 +1729,13 @@ final class OverlayPanelController {
 
     // MARK: - Event reposting
 
+    /// Only a click on the panel's clear margin has to be passed on. One seen
+    /// in another app, or in Settings, has already landed: posting it again
+    /// clicked twice.
+    nonisolated static func swallowedClick(inOwnWindow windowNumber: Int?, panelNumber: Int?) -> Bool {
+        windowNumber != nil && windowNumber == panelNumber
+    }
+
     private func repostMouseDown(at screenPoint: NSPoint) {
         let flippedY = NSScreen.screens.first.map { $0.frame.height - screenPoint.y } ?? screenPoint.y
 
@@ -1909,7 +1920,7 @@ final class NotchEventMonitors {
 
     func start(
         mouseMoveHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
-        mouseDownHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
+        mouseDownHandler: @MainActor @escaping @Sendable (NSPoint, Int?) -> Void,
         fileDragHandler: @MainActor @escaping @Sendable (NSPoint, Int, Int, Bool) -> Void,
         fileDragEndedHandler: @MainActor @escaping @Sendable () -> Void
     ) {
@@ -1938,13 +1949,14 @@ final class NotchEventMonitors {
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
             dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
             let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseDownHandler(location) }
+            Task { @MainActor in mouseDownHandler(location, nil) }
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
             let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseDownHandler(location) }
+            let windowNumber = event.windowNumber
+            Task { @MainActor in mouseDownHandler(location, windowNumber) }
             return event
         }
 

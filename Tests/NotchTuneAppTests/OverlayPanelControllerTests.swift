@@ -54,6 +54,17 @@ struct OverlayPanelControllerTests {
         #expect(NotchWindowLayer.isEnabled)
     }
 
+    // MARK: - Pointer and clicks
+
+    @Test
+    func onlyAClickThePanelSwallowedIsPassedOn() {
+        #expect(OverlayPanelController.swallowedClick(inOwnWindow: 7, panelNumber: 7))
+        // Another app got it, or Settings did: again would be a double click.
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: nil, panelNumber: 7))
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: 8, panelNumber: 7))
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: nil, panelNumber: nil))
+    }
+
     @Test
     func closedSurfaceRectCentersOnNotch() {
         let notchRect = NSRect(x: 200, y: 900, width: 200, height: 38)
