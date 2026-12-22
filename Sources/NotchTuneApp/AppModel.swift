@@ -1518,8 +1518,8 @@ final class AppModel {
         !appearancePreferences(for: activeAppearanceProfile).keepVisibleWhenIdle
             && notchStatus != .opened
             && musicNotificationTrack == nil
-            && !hasClosedMusicPresence
             && agentsAreIdle
+            && !hasClosedMusicPresence
             && calendar.headsUp == nil
             && finishedPeekSessionID == nil
             && tools.closedActivity?.keepsNotchVisible != true
