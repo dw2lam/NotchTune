@@ -155,8 +155,9 @@ public final class BridgeServer: @unchecked Sendable {
 
         // Also listen on the legacy /tmp path so that older hook binaries
         // (from already-running Claude Code sessions) can still connect.
+        // Only the app's own bridge: binding takes the path from whoever has it.
         let legacyURL = BridgeSocketLocation.legacyURL
-        if legacyURL != socketURL {
+        if socketURL == BridgeSocketLocation.defaultURL {
             if let legacyListener = try? bindListener(at: legacyURL) {
                 listeners.append(legacyListener)
             }

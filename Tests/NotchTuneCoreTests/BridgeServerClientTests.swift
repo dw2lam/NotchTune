@@ -220,6 +220,18 @@ struct BridgeServerClientTests {
         }
     }
 
+    /// The app may be running on this Mac while the tests are.
+    @Test
+    func aTestServerLeavesTheRealAppsSocketAlone() throws {
+        func inode() -> UInt64? {
+            (try? FileManager.default.attributesOfItem(atPath: BridgeSocketLocation.legacyURL.path))?[.systemFileNumber] as? UInt64
+        }
+        let before = inode()
+        let (server, _) = try startServer()
+        defer { server.stop() }
+        #expect(inode() == before)
+    }
+
     /// One card per session: the request it replaced goes back to the terminal.
     @Test
     func aReplacedRequestIsReleased() throws {
