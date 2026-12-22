@@ -328,6 +328,19 @@ struct TimersTests {
     }
 
     @Test
+    func aRoundsNotificationSaysWhetherTheNextOneWaits() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.store.startFocus()
+            let id = rig.store.items[0].id
+            #expect(rig.notifications[id]?.body == "Next: break for 5 min.")
+            rig.store.options.startsNextRound = true
+            rig.store.startsNextRoundChanged()
+            #expect(rig.notifications[id]?.body == "Break for 5 min, starting now.")
+        }
+    }
+
+    @Test
     func focusRoundsWaitOrCarryOn() {
         withScratchDefaults { defaults in
             let rig = Rig(defaults)

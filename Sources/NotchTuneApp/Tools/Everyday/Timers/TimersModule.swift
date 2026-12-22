@@ -128,6 +128,7 @@ struct TimersSettings: View {
             "Start the next focus round by itself", subtitle: "Otherwise each break and round waits for you.",
             isOn: $options.startsNextRound
         )
+        .onChange(of: options.startsNextRound) { store.startsNextRoundChanged() }
         SettingsRowDivider()
         SettingsPickerRow("Long break after", selection: Binding(
             get: { options.plan.longBreakEvery }, set: { options.plan.longBreakEvery = $0 }

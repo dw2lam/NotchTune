@@ -381,6 +381,9 @@ final class TimersStore {
         notifyAll()
     }
 
+    /// They say whether the next round waits.
+    func startsNextRoundChanged() { notifyAll() }
+
     private func notifyAll() {
         for item in items { notify(item.id) }
     }
