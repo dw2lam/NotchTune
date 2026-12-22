@@ -164,6 +164,25 @@ final class LockedBox<Value>: @unchecked Sendable {
     }
 }
 
+/// The mute switch sits on the whole device or on each channel, depending on
+/// the driver. An audio interface can have many channels, all of them live.
+enum AudioMuteSwitches {
+    static func isMuted(whole: Bool?, channels: @autoclosure () -> [Bool]) -> Bool? {
+        if let whole { return whole }
+        let channels = channels()
+        return channels.isEmpty ? nil : channels.allSatisfy { $0 }
+    }
+
+    /// Flips the device's own switch, or else every channel's. `write`
+    /// answers whether an element (0 is the whole device) took it.
+    static func set(channels: UInt32, write: (UInt32) -> Bool) -> Bool {
+        let whole = write(HAL.main)
+        // The first pair is set along with it, for drivers that keep both.
+        let written = (1...max(whole ? 2 : channels, 2)).filter(write)
+        return whole || !written.isEmpty
+    }
+}
+
 final class LiveAudioHardware: AudioHardware {
     // MARK: Devices
 
@@ -280,9 +299,10 @@ final class LiveAudioHardware: AudioHardware {
     private static let volumeSelectors = [
         kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyVolumeScalar,
     ]
-    /// The mute switch sits on the whole device or on each channel,
-    /// depending on the driver.
-    private static let muteElements: [AudioObjectPropertyElement] = [HAL.main, 1, 2]
+
+    private static func channelCount(_ device: AudioDevice, _ direction: AudioDirection) -> UInt32 {
+        UInt32(min(max(HAL.streamChannels(device.object, direction).reduce(0, +), 2), 64))
+    }
 
     func level(of device: AudioDevice, _ direction: AudioDirection) -> AudioLevel {
         let scope = HAL.scope(direction)
@@ -290,9 +310,12 @@ final class LiveAudioHardware: AudioHardware {
         let volume = Self.volumeSelectors.lazy.map { HAL.address($0, scope) }
             .filter { HAL.isSettable(device.object, $0) }
             .compactMap { HAL.read(device.object, $0, Float32(0)) }.first
-        let muted = Self.muteElements.lazy
-            .compactMap { HAL.read(device.object, HAL.address(kAudioDevicePropertyMute, scope, $0), UInt32(0)) }.first
-        return AudioLevel(volume: volume.flatMap { $0.isFinite ? Double(min(max($0, 0), 1)) : nil }, isMuted: muted.map { $0 != 0 })
+        func isMuted(_ element: AudioObjectPropertyElement) -> Bool? {
+            HAL.read(device.object, HAL.address(kAudioDevicePropertyMute, scope, element), UInt32(0)).map { $0 != 0 }
+        }
+        let muted = AudioMuteSwitches.isMuted(
+            whole: isMuted(HAL.main), channels: (1...Self.channelCount(device, direction)).compactMap(isMuted))
+        return AudioLevel(volume: volume.flatMap { $0.isFinite ? Double(min(max($0, 0), 1)) : nil }, isMuted: muted)
     }
 
     func setVolume(_ volume: Double, of device: AudioDevice, _ direction: AudioDirection) -> Bool {
@@ -302,16 +325,16 @@ final class LiveAudioHardware: AudioHardware {
     }
 
     func setMuted(_ muted: Bool, of device: AudioDevice, _ direction: AudioDirection) -> Bool {
-        Self.muteElements.map { HAL.address(kAudioDevicePropertyMute, HAL.scope(direction), $0) }
-            .filter { HAL.isSettable(device.object, $0) && HAL.write(device.object, $0, UInt32(muted ? 1 : 0)) }
-            .isEmpty == false
+        AudioMuteSwitches.set(channels: Self.channelCount(device, direction)) { element in
+            let address = HAL.address(kAudioDevicePropertyMute, HAL.scope(direction), element)
+            return HAL.isSettable(device.object, address) && HAL.write(device.object, address, UInt32(muted ? 1 : 0))
+        }
     }
 
     // MARK: Microphones
 
     func micControls(of device: AudioDevice) -> [MicControl] {
-        let channels = max(HAL.streamChannels(device.object, .input).reduce(0, +), 2)
-        return (0...UInt32(min(channels, 64))).flatMap { element -> [MicControl] in
+        (0...Self.channelCount(device, .input)).flatMap { element -> [MicControl] in
             var controls: [MicControl] = []
             let mute = Self.micAddress(.mute, element), gain = Self.micAddress(.gain, element)
             if HAL.isSettable(device.object, mute), let value = HAL.read(device.object, mute, UInt32(0)) {

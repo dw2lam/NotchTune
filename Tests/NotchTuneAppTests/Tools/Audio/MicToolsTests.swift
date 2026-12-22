@@ -34,6 +34,36 @@ struct MicMuteLogicTests {
     }
 }
 
+struct AudioMuteSwitchTests {
+    private func writes(channels: UInt32, hasWhole: Bool) -> [UInt32] {
+        var written: [UInt32] = []
+        let worked = AudioMuteSwitches.set(channels: channels) { element in
+            if element == 0, !hasWhole { return false }
+            written.append(element)
+            return true
+        }
+        #expect(worked)
+        return written
+    }
+
+    /// Channels 3 and up of an audio interface stayed live.
+    @Test
+    func everyChannelIsMuted() {
+        #expect(writes(channels: 8, hasWhole: false) == Array(1...8))
+        #expect(writes(channels: 8, hasWhole: true) == [0, 1, 2])
+        #expect(writes(channels: 1, hasWhole: false) == [1, 2])
+        #expect(!AudioMuteSwitches.set(channels: 2) { _ in false })
+    }
+
+    @Test
+    func oneLiveChannelIsNotMuted() {
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: [true, true, false]) == false)
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: [true, true]) == true)
+        #expect(AudioMuteSwitches.isMuted(whole: true, channels: [false]) == true)
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: []) == nil)
+    }
+}
+
 @MainActor
 struct MicToolsModuleTests {
     private func module(
