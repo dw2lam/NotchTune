@@ -269,4 +269,22 @@ struct PasteboardTests {
             guard case .missing = await store.load([String].self, from: "list.json") else { return #expect(Bool(false)) }
         }
     }
+
+    /// There but refused, as after a restore from a backup: the next save
+    /// would replace what it holds.
+    @Test
+    func aFileThatCantBeReadIsSetAsideNotReplaced() async throws {
+        try await withShelfRig { rig in
+            let store = ShelfPrivateStore(folder: rig.folder.appendingPathComponent("Private"), isBackedUp: true)
+            store.save(["mine"], as: "list.json")
+            store.flush()
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.url("list.json").path)
+            guard case .damaged = await store.load([String].self, from: "list.json") else { return #expect(Bool(false)) }
+            store.save(["new"], as: "list.json")
+            store.flush()
+            let aside = store.url("list.json.damaged")
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
+            #expect(try JSONDecoder().decode([String].self, from: Data(contentsOf: aside)) == ["mine"])
+        }
+    }
 }
