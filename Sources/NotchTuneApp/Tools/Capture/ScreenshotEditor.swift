@@ -10,7 +10,7 @@ import SwiftUI
 final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
     let model: ScreenshotEditorModel
     var onClose: (() -> Void)?
-    private let actions: ScreenshotEditorActions
+    private(set) var actions: ScreenshotEditorActions
     private var window: ScreenshotEditorNSWindow?
 
     init(
@@ -21,19 +21,24 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
         self.model = model
         actions = ScreenshotEditorActions(
             copy: {
+                model.commitText()
                 copy(model.result)
                 model.markSaved()
             },
             save: {
+                model.commitText()
                 guard await save(model.result) else { return false }
                 model.markSaved()
                 return true
             },
             pin: {
+                model.commitText()
                 pin(model.result)
                 model.markSaved()
             }
         )
+        super.init()
+        actions.close = { [weak self] in self?.close() }
     }
 
     func show() {
@@ -70,6 +75,7 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
     func close() { window?.close() }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        model.commitText()
         guard model.hasChanges else { return true }
         let alert = NSAlert()
         alert.messageText = "Discard your annotations?"
@@ -94,6 +100,7 @@ struct ScreenshotEditorActions {
     var copy: () -> Void = {}
     var save: () async -> Bool = { true }
     var pin: () -> Void = {}
+    var close: () -> Void = {}
 }
 
 /// NotchTune has no Edit menu, so the window takes the usual keys itself.
@@ -125,7 +132,8 @@ struct ScreenshotEditorView: View {
 
     @Bindable var model: ScreenshotEditorModel
     let actions: ScreenshotEditorActions
-    @State private var copied = false
+    /// The annotations as they were last copied.
+    @State private var copied: [ScreenshotAnnotation]?
     @State private var isSaving = false
 
     var body: some View {
@@ -162,17 +170,17 @@ struct ScreenshotEditorView: View {
             icon("arrow.uturn.backward", "Undo", isOn: false, action: model.undo).disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35)
             Spacer(minLength: 8)
             icon("pin", "Pin to screen", isOn: false, action: actions.pin)
-            CapturePillButton(copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") {
+            let isCopied = copied == model.annotations
+            CapturePillButton(isCopied ? "Copied" : "Copy", symbol: isCopied ? "checkmark" : "doc.on.doc") {
                 actions.copy()
-                copied = true
+                copied = model.annotations
             }
-            .onChange(of: model.annotations) { copied = false }
             CapturePillButton("Save", symbol: "square.and.arrow.down", isDisabled: isSaving) {
                 isSaving = true
                 Task {
                     let saved = await actions.save()
                     isSaving = false
-                    if saved { NSApp.keyWindow?.close() }
+                    if saved { actions.close() }
                 }
             }
         }
@@ -296,6 +304,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
         addSubview(ink)
+        model.commitText = { [weak self] in self?.finishText() }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Screenshot being annotated")
