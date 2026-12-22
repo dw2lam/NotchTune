@@ -141,7 +141,7 @@ final class WindowLayoutModule: ToolModule {
         snapper.edges = value.edges
         snapper.restoresSize = value.restoresSize
         if value.snap == .off { watcher.stop() } else { watcher.start(needsOption: value.snap == .withOption) }
-        dragger.snaps = value.snap != .off
+        dragger.snap = value.snap
         dragger.raises = value.gestureRaises
         if value.gesture { dragger.start(value.modifiers) } else { dragger.stop() }
     }
