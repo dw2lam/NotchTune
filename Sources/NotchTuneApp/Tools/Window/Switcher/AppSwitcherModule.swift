@@ -131,7 +131,11 @@ final class AppSwitcherModule: ToolModule {
         ]
         tokens = centers.map { center, name, recheck in
             (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateCommandTab(recheck: recheck) }
+                guard recheck else { return MainActor.assumeIsolated { self?.updateCommandTab() } }
+                // The answer changes a moment after the notification.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    MainActor.assumeIsolated { self?.updateCommandTab(recheck: true) }
+                }
             })
         }
         for name in Self.suggested.keys { register(name) }
