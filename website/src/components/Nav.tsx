@@ -1,6 +1,9 @@
 const LINKS = [
   { label: 'Agents', href: '#agents' },
   { label: 'Music', href: '#music' },
+  { label: 'Vitals', href: '#vitals' },
+  { label: 'Tools', href: '#tools' },
+  { label: 'Shelf', href: '#shelf' },
   { label: 'Myspace', href: '#myspace' },
   { label: 'Mirror', href: '#mirror' },
   { label: 'Meetings', href: '#meetings' },

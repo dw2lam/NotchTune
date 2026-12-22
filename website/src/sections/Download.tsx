@@ -34,7 +34,9 @@ export default function Download() {
             <dt>Updates</dt>
             <dd>They download in the background. Click Update to restart into the new version.</dd>
             <dt>Privacy</dt>
-            <dd>No account and no telemetry. Agent data, notes, calendars and the camera stay on your Mac. NotchTune only goes online to check GitHub for updates and to look up Spotify artwork and links.</dd>
+            <dd>No account and no telemetry. Agent data, notes, calendars, your clipboard and the camera stay on your Mac. On its own, NotchTune only goes online to check GitHub for updates and to look up Spotify artwork and links. A few features use the network when you turn them on or press their button: lyrics from LRCLIB, app updates, Homebrew, the speed test and your public IP.</dd>
+            <dt>Permissions</dt>
+            <dd>Each feature says what it needs and asks when you turn it on. The setup guide follows your version of macOS, including the per-app access in 27.3.</dd>
           </dl>
         </div>
       </div>

@@ -85,7 +85,7 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 .nav-in { height: 100%; display: flex; align-items: center; gap: 28px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
 .brand img { width: 18px; height: 18px; border-radius: 4px; }
-.nav-links { display: flex; gap: 28px; margin-left: auto; }
+.nav-links { display: flex; gap: 24px; margin-left: auto; }
 .nav-links a { font-size: 12.5px; letter-spacing: -0.005em; color: rgba(245, 245, 247, 0.8); text-decoration: none; transition: color 0.2s ease; }
 .nav-links a:hover, .nav-links a[aria-current] { color: #fff; }
 .nav-dl {
@@ -231,9 +231,32 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
   transition: clip-path 0.75s var(--ease) 0.22s, opacity 0.1s linear 0.22s, visibility 0s linear 0.22s;
 }
 /* Settings is a window: it rises onto the desktop instead */
-.layer-settings, .layer-settings.on { clip-path: none; }
+.layer-settings, .layer-settings.on { clip-path: none; border-radius: calc(var(--pt) * 14); }
+.layer-settings { box-shadow: 0 0 0 calc(var(--pt) * 1) rgba(255, 255, 255, 0.14), 0 calc(var(--pt) * 18) calc(var(--pt) * 50) rgba(0, 0, 0, 0.5); }
 .layer-settings { transform: translateX(-50%) translateY(calc(var(--pt) * 24)) scale(0.97); transition: opacity 0.3s ease, transform 0.5s var(--ease), visibility 0s linear 0.5s; }
 .layer-settings.on { transform: translateX(-50%); transition: opacity 0.45s ease 0.15s, transform 0.7s var(--ease) 0.15s, visibility 0s; }
+
+/* ---------- Everything else: two launchers, then plain words ---------- */
+
+.toolbox { position: relative; padding: var(--sec) 0; }
+.toolbox-head .h2 { max-width: 15em; }
+.launchers { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 48px; margin-top: clamp(48px, 6vw, 80px); }
+.launcher { display: grid; grid-template-rows: 1fr auto; }
+.launcher-art { display: flex; align-items: center; justify-content: center; }
+.launcher:first-child .launcher-art { justify-content: flex-start; }
+.launcher img { width: 100%; height: auto; }
+.shot-bar { max-width: 660px; border-radius: 14px; }
+.shot-wheel { max-width: 300px; }
+.toolbox h3 { font-size: 21px; font-weight: 600; line-height: 1.25; letter-spacing: -0.014em; }
+.launcher figcaption { margin-top: 32px; }
+.launcher p, .toolbox-list p { margin-top: 6px; color: var(--sub); font-size: 17px; line-height: 1.45; letter-spacing: -0.016em; text-wrap: pretty; }
+.launcher p { max-width: 26em; }
+.toolbox-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 48px 40px;
+  margin: clamp(72px, 8vw, 112px) 0 0; padding: 0; list-style: none;
+}
+.toolbox-list h3 { font-size: 17px; }
+.toolbox-list p { font-size: 15px; }
 
 /* ---------- Download, on Apple's grey ---------- */
 
@@ -309,6 +332,9 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 
 @media (max-width: 899px) {
   .caption { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  .launchers { grid-template-columns: minmax(0, 1fr); row-gap: 72px; }
+  .launcher-art, .launcher:first-child .launcher-art { justify-content: flex-start; }
+  .launcher figcaption { margin-top: 24px; }
 }
 
 /* tall screens: the headline and the MacBook sit together in the middle */
@@ -317,12 +343,14 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
   .story-cam { margin-bottom: auto; padding-bottom: var(--nav-h); }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 940px) {
   .nav-links { display: none; }
   .nav-dl { margin-left: auto; }
 }
 
 @media (max-width: 719px) {
+  .shot-wheel { max-width: 260px; }
+  .toolbox-list { gap: 32px; }
   .lede { font-size: 16px; }
   .story-sub { font-size: 16px; }
   .specs { grid-template-columns: minmax(0, 1fr); gap: 2px; }
