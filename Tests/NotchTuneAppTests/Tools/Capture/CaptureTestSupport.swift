@@ -204,6 +204,10 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
     var asked: RecordingRequest? { lock.withLock { request } }
     var isStopped: Bool { lock.withLock { stops > 0 } }
 
+    /// Sound that ends before the pictures do.
+    var soundSeconds: Double?
+    /// The writer fails at the end, with a few more pictures to come.
+    var breaks = false
     func prepare(_ request: RecordingRequest) async throws -> CGSize {
         lock.withLock { self.request = request }
         return size
@@ -214,9 +218,9 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
         lock.withLock { self.onStop = onStop }
         let request = asked!
         let start = RecordingClock.now - seconds
-        queue.async { [size, seconds, frameRate] in
+        queue.async { [size, seconds, frameRate, soundSeconds, breaks] in
             var events: [(Double, RecordingSample.Kind, Int)] = (0..<Int(seconds * frameRate)).map { (Double($0) / frameRate, .video, $0) }
-            let sounds = Int(seconds * 48_000 / 1024)
+            let sounds = Int((soundSeconds ?? seconds) * 48_000 / 1024)
             for index in 0..<sounds {
                 let time = Double(index) * 1024 / 48_000
                 if request.systemAudio { events.append((time, .systemAudio, index)) }
@@ -241,7 +245,8 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
 
 /// A small movie, made with the recorder's own writer.
 func makeMovie(
-    in folder: URL, name: String = "Clip", seconds: Double = 2, size: CGSize = CGSize(width: 320, height: 180), sound: Bool = true, microphone: Bool = false
+    in folder: URL, name: String = "Clip", seconds: Double = 2, size: CGSize = CGSize(width: 320, height: 180), sound: Bool = true, microphone: Bool = false,
+    soundSeconds: Double? = nil
 ) async throws -> URL {
     let url = folder.appendingPathComponent("\(name).mp4")
     let source = FakeRecordingSource(size: size, seconds: seconds)
@@ -265,6 +270,7 @@ func renderLayers(_ view: NSView, size: CGSize, name: String, backdrop: CGImage?
     defer {
         window.contentView = nil
         window.close()
+    source.soundSeconds = soundSeconds
     }
     view.frame = CGRect(origin: .zero, size: size)
     view.wantsLayer = true

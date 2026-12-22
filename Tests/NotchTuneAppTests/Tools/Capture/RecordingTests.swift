@@ -182,6 +182,85 @@ struct RecordingTests {
         }
     }
 
+    /// A disk that goes away or an encoder that gives up: it ends at once,
+    /// and what was already written stays.
+    @Test
+    func aFailedWriteKeepsWhatWasRecorded() async throws {
+        let rig = CaptureRig(), source = FakeRecordingSource(seconds: 24, frameRate: 4), model = rig.listen()
+        source.breaks = true
+        let module = module(rig, source: source)
+        module.record(.area)
+        await module.settle()
+        #expect(module.phase == .recording(isPaused: false))
+        for _ in 0..<500 where module.phase == .recording(isPaused: false) {
+            try await Task.sleep(for: .milliseconds(10))
+            module.tick()
+        }
+        #expect(module.phase == .finishing("Saving"))
+        module.finish()
+        await module.settle()
+        #expect(module.phase == .idle)
+        let name = try #require(rig.files().first)
+        let asset = AVURLAsset(url: rig.folder.appendingPathComponent(name))
+        #expect(try await asset.load(.duration).seconds > 9)
+        #expect(model.notice?.message.contains("stopped early") == true)
+        #expect(model.notice?.message.contains(rig.folder.lastPathComponent) == true)
+    }
+
+    @Test
+    func aRecordingThatWasLostSaysSo() async throws {
+        let rig = CaptureRig()
+        #expect(await RecordingModule.earlyEnding(rig.folder.appendingPathComponent("Gone.mp4")) == "Nothing was recorded.")
+        let onLostDisk = rig.folder.appendingPathComponent("Lost/Clip.mp4")
+        #expect(await RecordingModule.earlyEnding(onLostDisk) == "The recording stopped because it couldn't be saved to “Lost”.")
+        let junk = rig.folder.appendingPathComponent("Junk.mp4")
+        try Data("x".utf8).write(to: junk)
+        #expect(await RecordingModule.earlyEnding(junk).contains("couldn't be saved"))
+    }
+
+    /// Some disks answer the first question with 0.
+    @Test
+    func freeSpaceHasASecondSource() {
+        typealias Surroundings = RecordingModule.Surroundings
+        #expect(Surroundings.free(important: 9, plain: 5) == 9)
+        #expect(Surroundings.free(important: 0, plain: 5) == 5)
+        #expect(Surroundings.free(important: nil, plain: 5) == 5)
+        #expect(Surroundings.free(important: 0, plain: 0) == 0)
+        #expect(Surroundings.free(important: nil, plain: nil) == nil)
+        #expect((Surroundings.live.freeBytes(FileManager.default.temporaryDirectory) ?? 0) > 0)
+    }
+
+    @Test
+    func closingTheTrimmerEndsItsWork() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        let window = module.prepareTrimmer(try await makeMovie(in: rig.folder))
+        let model = window.model
+        #expect(model.ready.count == 1)
+        model.run()
+        window.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        await model.settle()
+        #expect(rig.files() == ["Clip.mp4"])
+        #expect(module.prepareTrimmer(rig.folder.appendingPathComponent("Clip.mp4")) !== window)
+    }
+
+    /// Joining two sound tracks can take a while.
+    @Test
+    func turningItOffWhileSavingEndsWithTheFile() async throws {
+        let rig = CaptureRig(), model = rig.listen()
+        let module = module(rig)
+        module.options.makesGIF = true
+        module.options.showsResult = false
+        module.record(.area)
+        await module.settle()
+        module.finish()
+        module.stop()
+        await module.settle()
+        #expect(module.phase == .idle)
+        #expect(rig.files().map { ($0 as NSString).pathExtension } == ["mp4"])
+        #expect(model.notice == nil)
+    }
+
     @Test
     func turningItOffKeepsTheRecording() async throws {
         let rig = CaptureRig()

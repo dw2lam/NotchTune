@@ -460,7 +460,11 @@ struct MediaTranscoder: Sendable {
         // The earlier sample goes first, as from a live source. The writer
         // holds one input back while it waits for the other, so a pass takes
         // whichever input is ready rather than wait for the one it prefers.
-        for lane in lanes { lane.advance() }
+        for lane in lanes {
+            lane.advance()
+            // Nothing in this part: the writer would wait for it forever.
+            if lane.next == nil { lane.input.markAsFinished() }
+        }
         var reported = 0.0
         while lanes.contains(where: { $0.next != nil }) {
             if progress.isCancelled() {

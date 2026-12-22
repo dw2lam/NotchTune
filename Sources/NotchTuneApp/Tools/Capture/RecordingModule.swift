@@ -533,13 +533,19 @@ final class RecordingModule: ToolModule {
 
     /// The media window, opened on this recording. Works whether or not
     /// Media Tools is on.
-    private func trim(_ file: URL) {
+    private func trim(_ file: URL) { prepareTrimmer(file).show() }
+
+    func prepareTrimmer(_ file: URL) -> MediaToolsWindow {
         let window = trimmer ?? MediaToolsWindow(model: MediaToolsModel(saved: CaptureDefaults(defaults: context.defaults, feature: .mediaTools), outlet: outlet))
-        window.onClose = { [weak self] in self?.trimmer = nil }
+        window.onClose = { [weak self] in
+            // Nothing would show its work, or stop it.
+            self?.trimmer?.model.cancel()
+            self?.trimmer = nil
+        }
         trimmer = window
         window.model.add([file])
         window.model.operation = .video
-        window.show()
+        return window
     }
 }
 
