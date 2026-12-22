@@ -571,10 +571,14 @@ public final class HighStereoController {
         if prewarmMic {
             startKeeperForCurrentDevice()
         } else {
-            keeperDeferredUntilSCO = false
-            engine.stopKeeper { [weak self] in
-                Self.onMain { self?.isKeeperHolding = false }
-            }
+            stopKeeper()
+        }
+    }
+
+    private func stopKeeper() {
+        keeperDeferredUntilSCO = false
+        engine.stopKeeper { [weak self] in
+            Self.onMain { self?.isKeeperHolding = false }
         }
     }
 
@@ -665,7 +669,13 @@ public final class HighStereoController {
         switch outcome {
         case .engaged(let keeperHolding, let reachedSCO):
             isKeeperHolding = keeperHolding
-            keeperDeferredUntilSCO = wantedKeeper && !reachedSCO
+            keeperDeferredUntilSCO = prewarmMic && !reachedSCO
+            // Instant Mic was switched while the headset changed over.
+            if keeperHolding, !prewarmMic {
+                stopKeeper()
+            } else if prewarmMic, !wantedKeeper, reachedSCO {
+                startKeeperForCurrentDevice()
+            }
             refreshDevices()
             for delay in timing.postEngageRefreshDelays {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
