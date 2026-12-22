@@ -754,6 +754,22 @@ struct AdministratorPromptTests {
         try await waiting.value
     }
 
+    /// Side by side, one script's error could replace the other's.
+    @Test
+    func promptsTakeTurnsAndKeepTheirOwnErrors() async {
+        let prompts = (1...12).map { number in
+            Task { () -> AdministratorPrompt.Failure? in
+                do {
+                    try await AdministratorPrompt.run("error \"no \(number)\" number \(number)")
+                    return nil
+                } catch { return error as? AdministratorPrompt.Failure }
+            }
+        }
+        for (index, prompt) in prompts.enumerated() {
+            #expect(await prompt.value == .init(number: index + 1, message: "no \(index + 1)"))
+        }
+    }
+
     @Test
     func aNoIsToldFromAFailure() async {
         await #expect(throws: AdministratorPrompt.Failure(number: 7, message: "no luck")) {
