@@ -263,11 +263,11 @@ final class OverlayPanelController {
         }
     }
 
-    /// A click inside made the panel key (see `NotchHostingView.mouseDown`):
-    /// that focus stays until the notch closes.
     /// The user is typing in the notch (a reply, a note).
     var isEditingText: Bool { Self.isEditingText(panel?.firstResponder) }
 
+    /// A click inside made the panel key (see `NotchHostingView.mouseDown`):
+    /// that focus stays until the notch closes.
     fileprivate func panelBecameKeyByClick() {
         pointerMadePanelKey = false
     }

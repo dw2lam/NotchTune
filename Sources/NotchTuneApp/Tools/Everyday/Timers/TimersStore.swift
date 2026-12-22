@@ -92,7 +92,9 @@ struct TimersSystem {
             isMuted: { [weak context] in context?.model?.isSoundMuted ?? false },
             openNotch: { [weak context] in
                 guard let model = context?.model, model.notchStatus != .opened,
-                      model.isTabVisible(.tools), !model.isOverlayDisplayFullscreen else { return false }
+                      model.isTabVisible(.tools) else { return false }
+                model.overlay.refreshFullscreenState()
+                guard !model.isOverlayDisplayFullscreen else { return false }
                 model.islandActiveTab = .tools
                 // As a notification, so it never takes the keyboard from
                 // whatever the user is typing in.

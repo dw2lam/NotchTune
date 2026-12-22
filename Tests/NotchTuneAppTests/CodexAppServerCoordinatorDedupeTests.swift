@@ -131,7 +131,7 @@ struct CodexAppServerCoordinatorDedupeTests {
         #!/bin/sh
         read -r _
         echo '{"jsonrpc":"2.0","id":1,"result":{}}'
-        if [ -e "\(folder.path)/first" ]; then touch "\(folder.path)/second"; exec cat > /dev/null; fi
+        if [ -e "\(folder.path)/first" ]; then touch "\(folder.path)/second"; while read -r _; do :; done; exit; fi
         touch "\(folder.path)/first"
         """.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
@@ -145,6 +145,7 @@ struct CodexAppServerCoordinatorDedupeTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(FileManager.default.fileExists(atPath: second))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(coordinator.isConnected)
         coordinator.disconnect()
         #expect(!coordinator.isConnected)
@@ -164,9 +165,12 @@ struct CodexAppServerCoordinatorDedupeTests {
         coordinator.codexToolPath = { tool.path }
         coordinator.retryDelay = .milliseconds(1)
         coordinator.ensureConnected()
-        try await Task.sleep(for: .seconds(3))
-        let runs = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").count
-        #expect(runs == 7)
+        func runs() -> Int {
+            (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
+        }
+        for _ in 0..<3_000 where runs() < 7 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(runs() == 7)
         #expect(!coordinator.isConnected)
     }
 }
