@@ -213,31 +213,67 @@ struct SnippetTypingTests {
 
     /// Something new was copied as it was about to paste.
     @Test
-    func aTriggerComesBackWhenItsTextCantBePasted() async {
+    func aTriggerStaysWhenItsTextCantBePasted() async {
         await withShelfRig { rig in
             rig.copy("mine")
-            nonisolated(unsafe) let board = rig.pasteboard
-            let keys = rig.keys
-            let services = ShelfServices(
-                permissions: rig.context.permissions, board: rig.board,
-                keyboard: ShelfKeyboard(
-                    canReach: { _ in true },
-                    hasModifiersDown: {
-                        board.clearContents()
-                        return false
-                    },
-                    press: { keys.add(.press(Int($0), $1.rawValue)) }, type: { keys.add(.type($0)) }
-                ),
-                shortcuts: rig.shortcuts, makeTap: { _, _ in fatalError() }, storage: rig.folder, frontmost: { nil }
-            )
-            let inserter = SnippetInserter(services: services, hasSelection: { false })
+            rig.whileWaiting = { rig.pasteboard.clearContents() }
+            let inserter = SnippetInserter(services: rig.services, hasSelection: { false })
             let snippet = Snippet(trigger: ";two", text: "one\ntwo")
-            await inserter.insert(snippet, replacing: 4, thenPressing: CGKeyCode(kVK_Space))
-            #expect(keys.all.suffix(2) == [.type(";two"), .press(kVK_Space, 0)])
+            let target = await rig.services.target()
+            // The space that set it off was held back.
+            #expect(await inserter.insert(snippet, replacing: 4, thenPressing: CGKeyCode(kVK_Space), into: target))
+            #expect(rig.keys.all == [.press(kVK_Space, 0)])
+            // Or the trigger's own last key.
+            rig.keys.clear()
+            rig.whileWaiting = { rig.pasteboard.clearContents() }
+            #expect(await inserter.insert(snippet, replacing: 3, into: target))
+            #expect(rig.keys.all == [.type("o")])
             // Chosen from the list, there's nothing to put back.
-            keys.clear()
-            await inserter.insert(snippet)
-            #expect(keys.all.isEmpty)
+            rig.keys.clear()
+            rig.whileWaiting = { rig.pasteboard.clearContents() }
+            await inserter.insert(snippet, into: target)
+            #expect(rig.keys.all.isEmpty)
+        }
+    }
+
+    /// Clicked into another app, or a password field, while the text was
+    /// getting ready.
+    @Test(arguments: [false, true])
+    func aSnippetNeverFollowsTheUserSomewhereElse(isPassword: Bool) async {
+        await withShelfRig { rig in
+            rig.copy("mine")
+            rig.front = .init(1)
+            var replayed: [Int64]?
+            let module = await module(rig) { replayed = $0.map { $0.getIntegerValueField(.keyboardEventKeycode) } }
+            module.save(Snippet(trigger: ";two", text: "one\ntwo"))
+            guard let tap = rig.taps.last else { return #expect(Bool(false)) }
+            rig.whileWaiting = {
+                _ = tap.handler(.keyDown, keyEvent(kVK_ANSI_B, "b"))
+                _ = tap.handler(.leftMouseDown, keyEvent(0))
+                if isPassword { rig.isSecure.value = true } else { rig.front = .init(2) }
+                _ = tap.handler(.keyDown, keyEvent(kVK_ANSI_C, "c"))
+            }
+            #expect(type(";two", into: tap) == [true, true, true, false])
+            #expect(await rig.wait { replayed != nil })
+            // The trigger is still there, and only what was typed since the click goes on.
+            #expect(rig.keys.all.isEmpty)
+            #expect(replayed == [Int64(kVK_ANSI_C)])
+            #expect(rig.pasteboard.string(forType: .string) == "mine")
+            module.stop()
+        }
+    }
+
+    @Test
+    func aShortSnippetNeverFollowsTheUserEither() async {
+        await withShelfRig { rig in
+            rig.front = .init(1)
+            let inserter = SnippetInserter(services: rig.services, hasSelection: {
+                DispatchQueue.main.sync { MainActor.assumeIsolated { rig.front = .init(2) } }
+                return false
+            })
+            let target = await rig.services.target()
+            #expect(await !inserter.insert(Snippet(trigger: ";a", text: "secret"), replacing: 1, into: target))
+            #expect(rig.keys.all.isEmpty)
         }
     }
 

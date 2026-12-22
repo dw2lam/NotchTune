@@ -335,13 +335,15 @@ final class ClipboardHistoryModule: ToolModule {
     /// Copies, then presses ⌘V in the app the user was in.
     func paste(_ entry: ClipboardEntry, isPlain: Bool = false) async {
         guard context.ensurePermissions(for: id) else { return }
+        let start = await services.target()
         guard await copy(entry, isPlain: isPlain) else { return }
         guard await services.canPaste() else {
             context.notice(ShelfServices.pasteItYourself)
             return
         }
-        guard await services.returnKeyboardToFrontApp(context) else { return }
+        guard let target = await services.returnKeyboardToFrontApp(context, from: start) else { return }
         await TransientPaster.waitForModifiers(services.keyboard)
+        guard services.isStillIn(target) else { return }
         services.keyboard.press(ShelfKeyboard.keyCode(typing: "v", fallback: 9), .maskCommand)
     }
 

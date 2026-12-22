@@ -223,14 +223,20 @@ final class SnippetsModule: ToolModule {
     // MARK: Expanding
 
     private func expand(_ match: SnippetMatcher.Match, key: CGKeyCode) async {
+        var target = await services.target()
+        // No trigger is ever read from a password field.
+        target.isSecure = false
+        var isThere = true
         if await services.canPaste() {
-            await inserter.insert(match.snippet, replacing: match.typed, thenPressing: match.isFollowedByKey ? key : nil)
+            isThere = await inserter.insert(
+                match.snippet, replacing: match.typed, thenPressing: match.isFollowedByKey ? key : nil, into: target
+            )
         } else if let app = services.frontmost()?.bundleIdentifier {
             // Off in this app until the permission changes.
             refused.insert(app)
             updateSuspension()
         }
-        if let typer { replay(typer.finished()) }
+        if let typer { replay(typer.finished(hasLeft: !isThere)) }
     }
 
     /// Keys typed during an expansion, in order, marked so no tap sees them
@@ -245,16 +251,17 @@ final class SnippetsModule: ToolModule {
     /// From the list in the notch.
     func paste(_ snippet: Snippet) async {
         guard context.ensurePermissions(for: id) else { return }
+        let start = await services.target()
         guard await services.canPaste() else {
             await copy(snippet)
             context.notice(ShelfServices.pasteItYourself)
             return
         }
-        guard await services.returnKeyboardToFrontApp(context) else {
+        guard let target = await services.returnKeyboardToFrontApp(context, from: start) else {
             await copy(snippet)
             return
         }
-        await inserter.insert(snippet)
+        await inserter.insert(snippet, into: target)
     }
 
     func copy(_ snippet: Snippet) async {

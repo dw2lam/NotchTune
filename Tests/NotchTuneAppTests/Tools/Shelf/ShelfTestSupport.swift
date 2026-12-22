@@ -56,6 +56,23 @@ final class ShelfRig {
         }
     }
 
+    /// An app that isn't there, to be in front.
+    final class App: NSRunningApplication, @unchecked Sendable {
+        private let id: pid_t
+        init(_ id: pid_t) {
+            self.id = id
+            super.init()
+        }
+        override var processIdentifier: pid_t { id }
+        override var bundleIdentifier: String? { "com.example.app\(id)" }
+    }
+
+    /// The app in front, and whether a password field has the keyboard.
+    var front: App?
+    let isSecure = Allowance()
+    /// Runs once, while a paste waits for the shortcut's keys to be let go.
+    var whileWaiting: (() -> Void)?
+
     nonisolated(unsafe) let pasteboard: NSPasteboard
     let board: ShelfPasteboard
     let keys = Keys()
@@ -97,12 +114,23 @@ final class ShelfRig {
             permissions: PermissionCenter(probe: PermissionProbe(status: { _ in allowance.value ? .allowed : .denied }, notifications: { .allowed }))
         )
         let keys = keys
+        isSecure.value = false
+        let isSecure = isSecure
+        nonisolated(unsafe) weak var rig: ShelfRig?
         let keyboard = ShelfKeyboard(
-            canReach: { _ in true }, hasModifiersDown: { false },
-            press: { keys.add(.press(Int($0), $1.rawValue)) }, type: { keys.add(.type($0)) }
+            canReach: { _ in true },
+            hasModifiersDown: {
+                MainActor.assumeIsolated {
+                    let run = rig?.whileWaiting
+                    rig?.whileWaiting = nil
+                    run?()
+                }
+                return false
+            },
+            press: { keys.add(.press(Int($0), $1.rawValue)) }, type: { keys.add(.type($0)) },
+            isSecureInput: { isSecure.value }
         )
         var makeTap: ShelfKeyTap.Factory = { _, _ in fatalError() }
-        weak var rig: ShelfRig?
         makeTap = { events, handler in
             let tap = Tap(events: events, isAllowed: { rig?.isAllowed ?? false }, handler: handler)
             rig?.taps.append(tap)
@@ -110,7 +138,7 @@ final class ShelfRig {
         }
         services = ShelfServices(
             permissions: context.permissions, board: board, keyboard: keyboard, shortcuts: shortcuts, makeTap: { makeTap($0, $1) },
-            storage: folder.appendingPathComponent("Store", isDirectory: true), frontmost: { nil }
+            storage: folder.appendingPathComponent("Store", isDirectory: true), frontmost: { rig?.front }
         )
         rig = self
     }

@@ -586,6 +586,49 @@ struct ClipboardHelperTests {
         }
     }
 
+    /// Another app came to the front while the shortcut's keys were still held.
+    @Test
+    func aPasteNeverFollowsTheUserToAnotherApp() async {
+        await withShelfRig { rig in
+            let module = PlainPasteModule(context: rig.context, services: rig.services)
+            module.start()
+            for html in ["<b>Hi</b>", nil] {
+                rig.pasteboard.clearContents()
+                let item = NSPasteboardItem()
+                item.setString("Hi", forType: .string)
+                if let html { item.setString(html, forType: .html) }
+                rig.pasteboard.writeObjects([item])
+                rig.front = .init(1)
+                rig.whileWaiting = { rig.front = .init(2) }
+                await module.paste()
+                #expect(rig.keys.all.isEmpty)
+                #expect(rig.pasteboard.string(forType: .html) == html)
+                #expect(rig.pasteboard.string(forType: .string) == "Hi")
+            }
+            // Staying put, a password field gets it as before.
+            rig.isSecure.value = true
+            await module.paste()
+            #expect(rig.keys.all.count == 1)
+            module.stop()
+        }
+    }
+
+    @Test
+    func aHistoryItemNeverFollowsTheUserToAnotherApp() async {
+        await withShelfRig { rig in
+            let module = ClipboardHistoryModule(context: rig.context, services: rig.services)
+            module.start()
+            rig.front = .init(1)
+            rig.whileWaiting = { rig.front = .init(2) }
+            let entry = ClipboardEntry(kind: .text, text: "secret", byteCount: 6, copiedAt: Date())
+            await module.paste(entry)
+            #expect(rig.keys.all.isEmpty)
+            await module.paste(entry)
+            #expect(rig.keys.all.count == 1)
+            module.stop()
+        }
+    }
+
     @Test
     func whenItMayNotPasteThePlainTextIsLeftToPasteByHand() async {
         await withShelfRig { rig in
