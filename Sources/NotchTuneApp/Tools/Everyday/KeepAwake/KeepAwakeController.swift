@@ -335,6 +335,15 @@ final class KeepAwakeController {
         self.system = system
         options = KeepAwakeOptions(defaults)
         lid = LidGuard(defaults: defaults, system: system.lid)
+        lid.onNeedsRepair = { [weak self] in self?.sayLidSleepIsOff() }
+    }
+
+    /// With Keep Awake turned off its card isn't there to say it, and a Mac
+    /// that can't sleep runs hot in a bag.
+    private func sayLidSleepIsOff() {
+        system.notice(
+            "Sleep with the lid closed is still off. " + (isStarted ? "Fix it in Keep Awake." : "Turn Keep Awake back on to fix it.")
+        )
     }
 
     var now: Date { system.now() }
@@ -375,6 +384,7 @@ final class KeepAwakeController {
         message = nil
         isSuppressed = false
         lid.turnOff(sleepsNow: false)
+        if lid.state == .needsRepair { sayLidSleepIsOff() }
         observers.values.forEach { $0() }
         observers = [:]
     }
