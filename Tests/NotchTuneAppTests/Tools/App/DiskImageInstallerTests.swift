@@ -168,6 +168,23 @@ struct DiskImageInstallerTests {
         #expect(lab.commands.filter { $0.arguments.first == "detach" }.allSatisfy { $0.arguments.contains(lab.root + "/volume") })
     }
 
+    /// The window was closed while it copied.
+    @Test func offersAgainAfterAnInstallNobodyWatched() async throws {
+        let lab = try lab()
+        let module = DiskImageInstallerModule(lab.context, lab.services, workspaceCenter: NotificationCenter())
+        module.start()
+        let model = module.model
+        model.receive([lab.home + "/Downloads/Tool.dmg"])
+        await waitUntil("opened") { model.phase == .choosing }
+        model.ask(model.found[0])
+        model.confirmInstall()
+        module.windowClosed()
+        await waitUntil("installed") { self.isDone(model) }
+        module.mounted(lab.root + "/volume")
+        #expect(model.phase == .idle && model.image == nil)
+        module.stop()
+    }
+
     @Test func offersOnlyWhenAskedTo() async throws {
         let lab = try lab()
         try lab.file("volume/.mounted")
