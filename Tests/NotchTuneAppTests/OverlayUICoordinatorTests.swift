@@ -144,6 +144,37 @@ struct OverlayUICoordinatorTests {
     }
 
     @Test
+    func aClickOnACardLeavesItACard() async throws {
+        let model = makeModel()
+        let before = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
+        model.applyTrackedEvent(
+            .sessionStarted(SessionStarted(
+                sessionID: "a", title: "a", tool: .codex, origin: .live, summary: "Started", timestamp: Date()
+            )),
+            updateLastActionMessage: false, ingress: .bridge
+        )
+        model.applyTrackedEvent(
+            .permissionRequested(PermissionRequested(
+                sessionID: "a",
+                request: PermissionRequest(title: "Bash", summary: "ls", affectedPath: "/tmp", toolName: "Bash"),
+                timestamp: Date()
+            )),
+            updateLastActionMessage: false, ingress: .bridge
+        )
+        try await settle { model.islandSurface.sessionID == "a" }
+        let panel = try #require(NSApplication.shared.windows.first {
+            !before.contains(ObjectIdentifier($0)) && $0.contentView is NotchHostingView<IslandPanelView>
+        })
+        let point = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let controller = model.overlay.overlayPanelController
+        #expect(controller.isPointInExpandedArea(point))
+        controller.handleMouseDown(point, inOwnWindow: nil)
+        #expect(model.notchOpenReason == .notification)
+        #expect(model.islandSurface.sessionID == "a")
+        model.notchClose()
+    }
+
+    @Test
     func twoQuestionsWithTheSameTextCanBeAnswered() {
         let twice = [
             QuestionPromptItem(question: "Which one?", header: "A", options: [QuestionOption(label: "x")]),
