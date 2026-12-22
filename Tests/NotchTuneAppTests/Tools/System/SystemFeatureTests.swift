@@ -37,7 +37,7 @@ struct BluetoothSleepTests {
             world.wake.fire()
             await waitUntilTrue { !module.owesRestore }
             world.wake.fire()
-            #expect(world.changes == [false, true] && !module.owesRestore)
+            #expect(world.changes == [false, true] && world.isOn)
             module.stop()
             #expect(world.sleep.count == 0 && world.wake.count == 0)
         }
@@ -156,6 +156,19 @@ struct SystemAlertRulesTests {
         #expect(rules.battery(battery(20, plugged: true), now: now).isEmpty)
         #expect(rules.battery(battery(19), now: now).count == 1)
         #expect(rules.battery(nil, now: now).isEmpty)
+    }
+
+    @Test
+    func aLowBatteryIsSaidWhenTheAlertIsTurnedOn() {
+        var rules = SystemAlertRules(settings: .init(lowBattery: false, charger: true))
+        #expect(rules.battery(battery(15), now: now).isEmpty)
+        rules.settings.lowBattery = true
+        #expect(rules.battery(battery(15), now: now).count == 1)
+        // Off and on again on the same charge: said again, as it was asked for.
+        rules.settings.lowBattery = false
+        #expect(rules.battery(battery(14), now: now).isEmpty)
+        rules.settings.lowBattery = true
+        #expect(rules.battery(battery(14), now: now).count == 1)
     }
 
     @Test
@@ -397,19 +410,6 @@ struct MenuBarReadoutsTests {
         }
     }
 
-    @Test
-    func everySymbolExists() {
-        let symbols = MenuBarReadout.allCases.map(\.symbol)
-            + [nil, 5, 30, 50, 80, 100].map { MenuBarReadout.symbol(battery: $0.map { .init(percent: $0, isCharging: false, isPluggedIn: false) }) }
-            + [MenuBarReadout.symbol(battery: .init(percent: 50, isCharging: true, isPluggedIn: true))]
-        for symbol in symbols { #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)") }
-        #expect(MenuBarReadout.fan([]) == nil)
-    }
-}
-
-@MainActor
-struct SystemToolsTests {
-    @Test
     /// macOS keeps the place under this name, and may drop it with the item.
     @Test
     func aReadoutKeepsItsPlace() async {
@@ -425,6 +425,19 @@ struct SystemToolsTests {
         }
     }
 
+    @Test
+    func everySymbolExists() {
+        let symbols = MenuBarReadout.allCases.map(\.symbol)
+            + [nil, 5, 30, 50, 80, 100].map { MenuBarReadout.symbol(battery: $0.map { .init(percent: $0, isCharging: false, isPluggedIn: false) }) }
+            + [MenuBarReadout.symbol(battery: .init(percent: 50, isCharging: true, isPluggedIn: true))]
+        for symbol in symbols { #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)") }
+        #expect(MenuBarReadout.fan([]) == nil)
+    }
+}
+
+@MainActor
+struct SystemToolsTests {
+    @Test
     func whatIsBuilt() async {
         await withSystemContext { context in
             let modules = SystemTools.modules(context)
