@@ -358,6 +358,20 @@ struct ScreenshotTests {
         #expect(model.annotations.isEmpty)
     }
 
+    /// Undone after copying, what's shown isn't what was copied.
+    @Test
+    func undoingAfterACopyIsAChange() {
+        let model = ScreenshotEditorModel(picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1))
+        model.addText("One", at: .zero)
+        model.addText("Two", at: CGPoint(x: 0, y: 100))
+        model.markSaved()
+        #expect(!model.hasChanges)
+        model.undo()
+        #expect(model.hasChanges)
+        model.redo()
+        #expect(!model.hasChanges)
+    }
+
     @Test
     func theResultHidesWhatWasCovered() throws {
         // Fine stripes stand in for text.

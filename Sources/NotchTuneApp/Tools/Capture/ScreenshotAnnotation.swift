@@ -260,7 +260,9 @@ final class ScreenshotEditorModel {
     var selected: UUID?
     /// The one being drawn.
     private(set) var draft: ScreenshotAnnotation?
-    private(set) var hasChanges = false
+    /// The annotations as last copied, saved or pinned.
+    private var exported: [ScreenshotAnnotation] = []
+    var hasChanges: Bool { annotations != exported }
     private var undoStack: [[ScreenshotAnnotation]] = []
     private var redoStack: [[ScreenshotAnnotation]] = []
     @ObservationIgnored private var moveStart: (point: CGPoint, annotations: [ScreenshotAnnotation])?
@@ -367,7 +369,7 @@ final class ScreenshotEditorModel {
         selected = nil
     }
 
-    func markSaved() { hasChanges = false }
+    func markSaved() { exported = annotations }
 
     /// Replaced in tests.
     @ObservationIgnored var render: (CaptureImage, [ScreenshotAnnotation]) -> CaptureImage? = ScreenshotRenderer.flatten
@@ -377,7 +379,6 @@ final class ScreenshotEditorModel {
     private func remember(_ previous: [ScreenshotAnnotation]) {
         undoStack.append(previous)
         redoStack = []
-        hasChanges = true
     }
 
     private func restyle(_ change: (inout ScreenshotAnnotation) -> Void) {
