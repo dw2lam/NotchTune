@@ -6,7 +6,11 @@ extension AppModel {
     func connectUpdateChecker() {
         updateChecker.restartContext = { [weak self] in
             guard let self else { return UpdateRestartContext() }
-            return UpdateRestartContext(agentsWaiting: liveAttentionCount, mirrorOpen: mirror.isRunning)
+            return UpdateRestartContext(
+                agentsWaiting: liveAttentionCount,
+                mirrorOpen: mirror.isRunning,
+                toolAtWork: tools.closedActivity.map { $0.priority > .ambient } ?? false
+            )
         }
         updateChecker.confirmRestartWithAgentsWaiting = { [weak self] in
             self?.confirmRestartWithAgentsWaiting() ?? true
