@@ -109,7 +109,7 @@ struct FakeSpotifyResolver: SpotifyLinkMetadataResolving {
 /// debounced search task can take well over two seconds to be scheduled.
 @MainActor
 private func waitUntil(
-    timeout: Duration = .seconds(15),
+    timeout: Duration = .seconds(60),
     _ condition: @MainActor () -> Bool
 ) async {
     let clock = ContinuousClock()
@@ -550,7 +550,7 @@ struct MusicLibraryBrowserTests {
         browser.setPlayer(.spotify)
         browser.setPlayer(.appleMusic)
         apple.release()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitUntil { !browser.isLoadingLibrary && !browser.isSearchingLibrary }
 
         // The abandoned reads must not leave spinners (and the "Load Library"
         // guard) stuck on.

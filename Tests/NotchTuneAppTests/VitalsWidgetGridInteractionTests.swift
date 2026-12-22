@@ -353,8 +353,4 @@ struct VitalsWidgetGridInteractionTests {
         ) else { return }
         window.sendEvent(event)
     }
-
-    private func settle(seconds: TimeInterval) async {
-        try? await Task.sleep(for: .seconds(seconds))
-    }
 }

@@ -255,10 +255,11 @@ struct AppModelNotificationCardKeysTests {
     func cardClockStartsWhenTheCardAppears() async throws {
         let model = makeModel()
         start(model, id: "s1")
+        let before = Date()
         requestApproval(model, id: "s1")
         try await waitUntilOpened(model)
 
-        #expect(model.notificationCardAge() < 1)
+        #expect(try #require(model.notificationCardShownAt) >= before)
         model.notificationCardShownAt = Date().addingTimeInterval(-10)
         #expect(model.notificationCardAge() >= 10)
     }

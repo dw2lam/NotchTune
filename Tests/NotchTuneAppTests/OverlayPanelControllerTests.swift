@@ -3,6 +3,9 @@ import Testing
 import NotchTuneCore
 @testable import NotchTuneApp
 
+/// On the main actor: the first use of a font on another thread, while the main
+/// one sets up AppKit, can leave the two waiting for each other.
+@MainActor
 struct OverlayPanelControllerTests {
     @Test
     func missingSpacesListsDesktopsThePanelWasDroppedFrom() {

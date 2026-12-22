@@ -39,3 +39,26 @@ actor OffscreenGestureLock {
         }
     }
 }
+
+/// Waits `seconds`, then until the interface has caught up.
+///
+/// With the whole suite running, the main queue can stay busy past the time
+/// asked for, and a run loop with a busy main queue never gets round to
+/// drawing: the next click would land on the previous layout. Running the
+/// loop from inside a main-queue block drains nothing else, so it draws.
+/// Short waits (between a press and its release) only do that, or a press
+/// could turn into a hold while other tests run.
+@MainActor
+func settle(seconds: TimeInterval) async {
+    guard seconds > 0.05 else { return letInterfaceDraw(for: seconds) }
+    try? await Task.sleep(for: .seconds(seconds))
+    for _ in 0..<4 {
+        letInterfaceDraw(for: 0.02)
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+@MainActor
+private func letInterfaceDraw(for seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(max(seconds, 0.01)))
+}
