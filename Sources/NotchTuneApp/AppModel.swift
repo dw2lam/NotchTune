@@ -2398,7 +2398,12 @@ final class AppModel {
     }
     func refreshOverlayDisplayConfiguration() { overlay.refreshOverlayDisplayConfiguration() }
     func refreshOverlayPlacement() { overlay.refreshOverlayPlacement() }
-    private func refreshOverlayPlacementIfVisible() { overlay.refreshOverlayPlacementIfVisible() }
+    /// Runs for every agent event, so it doesn't ask the window server about
+    /// full screen again: `overlay` watches for that itself.
+    private func refreshOverlayPlacementIfVisible() {
+        guard !isOverlayDisplayFullscreen else { return }
+        overlay.refreshOverlayPlacement()
+    }
     func notePointerInsideIslandSurface() { overlay.notePointerInsideIslandSurface() }
     func handlePointerExitedIslandSurface() { overlay.handlePointerExitedIslandSurface() }
     private func presentNotificationSurface(_ surface: IslandSurface) { overlay.presentNotificationSurface(surface) }
