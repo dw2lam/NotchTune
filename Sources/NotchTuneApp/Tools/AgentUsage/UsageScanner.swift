@@ -142,6 +142,7 @@ final class UsageScanner: @unchecked Sendable {
         var done = 0.0
         var lastReport = Date(), lastSnapshot = Date()
         if reports { progress(Progress(fraction: 0, snapshot: nil)) }
+        var kept = cache.ledger.recent.count
 
         for file in changed {
             guard shouldContinue() else { break }
@@ -156,7 +157,11 @@ final class UsageScanner: @unchecked Sendable {
             } else {
                 read(file, cache: &cache, now: now, shouldContinue: shouldContinue)
             }
-            cache.ledger.settle(now: now)
+            // It goes through every recent reply, so not after each file.
+            if cache.ledger.recent.count > kept + 2000 {
+                cache.ledger.settle(now: now)
+                kept = cache.ledger.recent.count
+            }
             done += share
             guard reports, Date().timeIntervalSince(lastReport) > 0.4 else { continue }
             lastReport = Date()
@@ -168,6 +173,7 @@ final class UsageScanner: @unchecked Sendable {
             progress(Progress(fraction: min(1, done / max(1, total)), snapshot: partial))
             if lastReport.timeIntervalSince(lastSave) > 30 { save(cache, force: true) }
         }
+        cache.ledger.settle(now: now)
         guard shouldContinue() else { return nil }
         // The end of a first read is worth keeping at once.
         save(cache, force: reports)
