@@ -159,12 +159,14 @@ struct SiteCaptureTests {
                 context: context, player: player, finder: FakeLyricsServer([FakeLyricsServer.found(answer)]).finder(folder: folder),
                 clock: FakeMusicToolsClock().clock, screen: isolatedMusicToolsScreen()
             )
+            lyrics.options.showsClosedLine = true
+            player.showsClosedPill = true
             lyrics.start()
             let equalizer = EqualizerModule(context: context, player: player, screen: isolatedMusicToolsScreen())
             let pose = (0..<48).map { Float(max(0.06, (0.55 + 0.45 * sin(Double($0) * 1.7)) * (1 - 0.6 * Double($0) / 48))) }
             let bars = EqualizerBars(module: equalizer, isActive: false, count: 48, color: equalizer.barColor, pose: pose)
                 .frame(height: EqualizerSection.height)
-            try await capture("music", tab: .music, [lyrics, Shown(.equalizer, ToolCard { bars })] + Self.otherTabs, defaults)
+            try await capture("music", tab: .music, [lyrics, Shown(.equalizer, ToolCard { bars })] + Self.otherTabs, defaults, closed: "pill-lyrics", closedSessions: 0)
             lyrics.stop()
         }
     }
@@ -234,7 +236,7 @@ struct SiteCaptureTests {
 
     private func capture(
         _ name: String, tab: IslandTab, _ modules: [any ToolModule], _ defaults: UserDefaults, sessions: Int = 4,
-        closed: String? = nil, onceOpen: (AppModel) -> Void = { _ in }
+        closed: String? = nil, closedSessions: Int? = nil, onceOpen: (AppModel) -> Void = { _ in }
     ) async throws {
         let model = AppModel()
         let glass = model.glassSettings, usage = model.islandUsageDisplay
@@ -263,9 +265,12 @@ struct SiteCaptureTests {
         defer { panel.orderOut(nil) }
         let view = try #require(panel.contentView)
         if let closed {
+            let all = model.state
+            if let closedSessions { model.state = SessionState(sessions: Array(all.sessions.prefix(closedSessions))) }
             model.notchClose()
             await settle(seconds: 2)
             try save(view, closed)
+            model.state = all
             model.notchOpen(reason: .click)
             model.islandActiveTab = tab
             await settle(seconds: 2)

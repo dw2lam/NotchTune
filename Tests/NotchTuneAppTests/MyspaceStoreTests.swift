@@ -185,7 +185,8 @@ struct MyspaceStoreTests {
         let notes = store.thoughts.filter { !$0.isReminder }
         #expect(notes.count == 2)
         #expect(notes.contains { $0.attachments.first?.originalFilename == "moodboard.png" })
-        #expect(store.activeReminders.count == 3)
+        #expect(store.activeReminders.count == 1)
+        #expect(!store.activeReminders.contains { ($0.reminderAt ?? .now) < .now })
         #expect(store.archivedReminders.count == 1)
     }
 
