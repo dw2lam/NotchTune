@@ -44,11 +44,11 @@ struct KeepAwakeCard: View {
                     )
                 } else if asking == .lid {
                     EverydayPrompt(
-                        symbol: "laptopcomputer", title: "Stay awake with the lid closed?",
-                        detail: "It can run hot in a bag. macOS asks for your password.",
-                        actionTitle: "Continue",
+                        symbol: "laptopcomputer", title: "Keep going with the lid closed?",
+                        detail: "macOS asks for your password once. It can run hot in a bag.",
+                        actionTitle: "Allow…",
                         onDismiss: { asking = nil },
-                        onAction: { asking = nil; Task { await controller.lid.turnOn() } }
+                        onAction: { asking = nil; Task { await controller.allowLidClosed() } }
                     )
                 } else if controller.session != nil {
                     running
@@ -138,6 +138,7 @@ struct KeepAwakeCard: View {
                 asking = .until
             }
             Spacer(minLength: 0)
+            lidButton
             displayButton
             EverydayIconButton(symbol: "slider.horizontal.3", help: "Keep Awake options", action: openSettings)
         }
@@ -156,16 +157,7 @@ struct KeepAwakeCard: View {
                 text(line).padding(.leading, 6)
             }
             Spacer(minLength: 0)
-            if controller.lid.isAvailable {
-                EverydayIconButton(
-                    symbol: "laptopcomputer",
-                    help: controller.lid.isOn ? "Sleep when the lid closes" : "Stay awake with the lid closed",
-                    isOn: controller.lid.isOn
-                ) {
-                    if controller.lid.isOn { controller.lid.turnOff(sleepsNow: false) } else { asking = .lid }
-                }
-                .disabled(controller.lid.state == .restoring || controller.lid.state == .alreadyOff)
-            }
+            lidButton
             displayButton
             EverydayIconButton(symbol: "slider.horizontal.3", help: "Keep Awake options", action: openSettings)
         }
@@ -176,9 +168,30 @@ struct KeepAwakeCard: View {
         case .off: controller.lid.problem
         case .starting: "Turning lid sleep off…"
         case .on: "Lid can be closed"
-        case .alreadyOff: "Lid sleep is already off on this Mac"
-        case .restoring: "Turning lid sleep back on…"
+        case .restoring: controller.worksLidClosed ? nil : "Turning lid sleep back on…"
         case .needsRepair: nil
+        }
+    }
+
+    /// For this session and every other, like the display's.
+    @ViewBuilder
+    private var lidButton: some View {
+        if controller.lid.isAvailable {
+            let isOn = controller.worksLidClosed
+            EverydayIconButton(
+                symbol: "laptopcomputer",
+                help: isOn ? "Works with the lid closed. Click to let it sleep." : "Sleeps when the lid closes. Click to keep going.",
+                isOn: isOn
+            ) {
+                if isOn {
+                    options.worksLidClosed = false
+                } else if controller.lid.isAllowed {
+                    options.worksLidClosed = true
+                } else {
+                    asking = .lid
+                }
+            }
+            .disabled(controller.lid.isAsking)
         }
     }
 

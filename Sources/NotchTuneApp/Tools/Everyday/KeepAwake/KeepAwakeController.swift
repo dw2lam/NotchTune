@@ -25,6 +25,8 @@ final class KeepAwakeOptions {
     /// The last length picked, for the shortcut and at launch; 0 is no end.
     var lastMinutes: Int { didSet { saved.set("lastMinutes", lastMinutes) } }
     var keepsDisplayOn: Bool { didSet { save("keepsDisplayOn", keepsDisplayOn) } }
+    /// Every session goes on with the lid closed, once that's allowed.
+    var worksLidClosed: Bool { didSet { save("worksLidClosed", worksLidClosed) } }
     var rulesKeepDisplayOn: Bool { didSet { save("rulesKeepDisplayOn", rulesKeepDisplayOn) } }
     var rules: Set<KeepAwakeRule> { didSet { save("rules", rules.map(\.rawValue).sorted(), rules: true) } }
     var requiresAll: Bool { didSet { save("requiresAll", requiresAll, rules: true) } }
@@ -42,6 +44,7 @@ final class KeepAwakeOptions {
         self.saved = saved
         lastMinutes = saved.int("lastMinutes", 0, in: 0...KeepAwakeMath.maxMinutes)
         keepsDisplayOn = saved.bool("keepsDisplayOn", true)
+        worksLidClosed = saved.bool("worksLidClosed", false)
         rulesKeepDisplayOn = saved.bool("rulesKeepDisplayOn", false)
         rules = Set((saved.strings("rules") ?? []).compactMap(KeepAwakeRule.init(rawValue:)))
         requiresAll = saved.bool("requiresAll", false)
@@ -71,7 +74,7 @@ final class KeepAwakeOptions {
 @MainActor
 struct KeepAwakeSystem {
     enum Assertion { case system, display }
-    enum Source: CaseIterable { case agents, apps, power, display, lock }
+    enum Source: CaseIterable { case agents, apps, power, display, lock, lid }
 
     var now: () -> Date
     var schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
@@ -183,6 +186,8 @@ struct KeepAwakeSystem {
                 }
             }
             return { tokens.forEach(center.removeObserver) }
+        case .lid:
+            return LidSystem.watchLid(changed)
         case .apps:
             // The list itself, not launch and quit notifications: macOS posts
             // neither for some helper apps nested in another app's bundle.
@@ -329,6 +334,9 @@ final class KeepAwakeController {
     /// The user ended a session the rules still want. They start again only
     /// once the rules have let go.
     @ObservationIgnored private var isSuppressed = false
+    /// The lid is down and there's no other display: the built-in one would
+    /// stay lit under it.
+    @ObservationIgnored private var isLidShut = false
 
     init(defaults: UserDefaults, system: KeepAwakeSystem) {
         saved = EverydayDefaults(defaults, .keepAwake)
@@ -336,6 +344,7 @@ final class KeepAwakeController {
         options = KeepAwakeOptions(defaults)
         lid = LidGuard(defaults: defaults, system: system.lid)
         lid.onNeedsRepair = { [weak self] in self?.sayLidSleepIsOff() }
+        lid.onSettled = { [weak self] in self?.evaluate() }
     }
 
     /// With Keep Awake turned off its card isn't there to say it, and a Mac
@@ -357,6 +366,7 @@ final class KeepAwakeController {
         options.onChange = { [weak self] rulesChanged in
             guard let self else { return }
             if rulesChanged { isSuppressed = false }
+            lid.forgetProblem()
             evaluate()
         }
         lid.recover()
@@ -439,6 +449,7 @@ final class KeepAwakeController {
         guard isStarted else { return }
         isSuppressed = false
         message = nil
+        lid.forgetProblem()
         lastPower = system.power() ?? lastPower
         if let refusal = floorMessage(starting: true) {
             message = refusal
@@ -460,6 +471,34 @@ final class KeepAwakeController {
         syncObservers()
     }
 
+    // MARK: The lid
+
+    /// Every session is to go on with the lid closed, and may.
+    var worksLidClosed: Bool { options.worksLidClosed && lid.isAllowed && lid.isAvailable }
+
+    /// Asks for the password if that was never done.
+    func allowLidClosed() async {
+        let isAllowed = lid.isAllowed ? true : await lid.setUp()
+        if isAllowed { options.worksLidClosed = true }
+    }
+
+    func removeLidPermission() async {
+        await lid.removePermission()
+        guard !lid.isAllowed else { return }
+        options.worksLidClosed = false
+    }
+
+    /// Brings the guard and the display in line with the session.
+    private func syncLid() {
+        let isWanted = worksLidClosed && isAwake
+        if isWanted, lid.problem == nil { lid.turnOn() } else if !isWanted, lid.isOn { letLidSleep() }
+        let isShut = isWanted && system.lid.isLidClosed() && system.hasExternalDisplay() == false
+        guard isShut != isLidShut else { return }
+        isLidShut = isShut
+        takeHolds()
+        if isShut { system.lid.sleepDisplay() } else if !system.lid.isLidClosed() { system.lid.wakeDisplay() }
+    }
+
     private func letLidSleep() {
         lid.turnOff(sleepsNow: system.lid.isLidClosed() && system.hasExternalDisplay() == false)
     }
@@ -472,6 +511,7 @@ final class KeepAwakeController {
         cancelGrace = nil
         grace = KeepAwakePowerGrace()
         releaseHolds()
+        isLidShut = false
         session = nil
     }
 
@@ -527,8 +567,6 @@ final class KeepAwakeController {
             guard isSatisfied, !isSuppressed else { return close(message: nil) }
             session = Session(rules: matching)
             save()
-            // The password was given for the session that just ended.
-            letLidSleep()
         }
         if session?.isAutomatic == true {
             guard isSatisfied else { return close(message: nil) }
@@ -542,9 +580,10 @@ final class KeepAwakeController {
 
         // Closing the lid locks the screen, so a session meant for a closed
         // lid carries on.
-        let isPaused = options.pausesWhenLocked && !lid.isOn && system.isLocked()
+        let isPaused = options.pausesWhenLocked && !worksLidClosed && system.isLocked()
         if session?.isPaused != isPaused { session?.isPaused = isPaused }
         isPaused ? releaseHolds() : takeHolds()
+        syncLid()
 
         cancelEnd?()
         cancelEnd = session?.end.map { system.schedule($0) { [weak self] in self?.evaluate() } }
@@ -590,7 +629,7 @@ final class KeepAwakeController {
             isSuppressed = rulesHold()
             return close(message: "macOS wouldn't keep the Mac awake.")
         }
-        let wantsDisplay = session?.isAutomatic == true ? options.rulesKeepDisplayOn : options.keepsDisplayOn
+        let wantsDisplay = !isLidShut && (session?.isAutomatic == true ? options.rulesKeepDisplayOn : options.keepsDisplayOn)
         if wantsDisplay, displayHold == nil {
             displayHold = system.hold(.display)
         } else if !wantsDisplay, let hold = displayHold {
@@ -619,7 +658,8 @@ final class KeepAwakeController {
         if session == nil, !rules.isEmpty, KeepAwakeMath.isBelowFloor(lastPower, floor: options.batteryFloor) {
             wanted.insert(.power)
         }
-        if session != nil, options.pausesWhenLocked { wanted.insert(.lock) }
+        if session != nil, options.pausesWhenLocked, !worksLidClosed { wanted.insert(.lock) }
+        if session != nil, worksLidClosed { wanted.formUnion([.lid, .display]) }
         for (source, cancel) in observers where !wanted.contains(source) {
             cancel()
             observers[source] = nil

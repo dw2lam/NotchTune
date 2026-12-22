@@ -88,6 +88,10 @@ struct KeepAwakeSettings: View {
         @Bindable var options = controller.options
         let hasBattery = controller.hasBattery
         VStack(alignment: .leading, spacing: 0) {
+            if controller.lid.isAvailable {
+                KeepAwakeLidRows(controller: controller)
+                SettingsRowDivider()
+            }
             SettingsToggleRow(
                 "Keep awake while agents work", subtitle: "Starts when an agent in the notch is busy, ends when they're all done.",
                 isOn: rule(.agents)
@@ -157,11 +161,11 @@ struct KeepAwakeSettings: View {
                         )
                     }
                 }
-                SettingsRowDivider()
-                SettingsToggleRow(
-                    "Pause while the screen is locked", subtitle: "Unless the session is for a closed lid.",
-                    isOn: $options.pausesWhenLocked
-                )
+                // Closing the lid locks the screen.
+                if !controller.worksLidClosed {
+                    SettingsRowDivider()
+                    SettingsToggleRow("Pause while the screen is locked", isOn: $options.pausesWhenLocked)
+                }
                 SettingsRowDivider()
                 SettingsToggleRow(
                     "Start when NotchTune opens",
@@ -187,6 +191,45 @@ struct KeepAwakeSettings: View {
                 }
                 .id(shortcutChanges)
             }
+        }
+    }
+}
+
+/// Going on with the lid closed: the switch, and the permission behind it.
+private struct KeepAwakeLidRows: View {
+    var controller: KeepAwakeController
+
+    var body: some View {
+        let lid = controller.lid
+        SettingsToggleRow(
+            "Keep going with the lid closed",
+            subtitle: lid.isAllowed
+                ? "In every session. The Mac sleeps as usual once it ends."
+                : "macOS asks for your password once, to let NotchTune turn that sleep off and on and nothing else.",
+            isOn: Binding(
+                get: { controller.worksLidClosed || lid.isAsking },
+                set: { isOn in
+                    if isOn { Task { await controller.allowLidClosed() } } else { controller.options.worksLidClosed = false }
+                }
+            )
+        )
+        .disabled(lid.isAsking)
+        if let problem = lid.problem {
+            Label(problem, systemImage: "exclamationmark.circle.fill")
+                .font(SettingsMetrics.rowSubtitleFont)
+                .foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
+                .padding(.bottom, 12)
+        }
+        if lid.isAllowed, !controller.worksLidClosed {
+            HStack(spacing: 8) {
+                Text("NotchTune may still turn lid sleep off and on.")
+                    .font(SettingsMetrics.rowSubtitleFont)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("Remove Permission…") { Task { await controller.removeLidPermission() } }
+                    .disabled(lid.isAsking)
+            }
+            .padding(.bottom, 12)
         }
     }
 }

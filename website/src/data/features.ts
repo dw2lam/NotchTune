@@ -10,7 +10,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
     title: 'Everyday',
     features: [
       { id: 'timers', name: 'Timers', line: 'Countdowns, focus rounds and a stopwatch, with the time left in the closed notch.' },
-      { id: 'keepAwake', name: 'Keep Awake', line: 'For an hour, until a time, or for as long as an agent is working.' },
+      { id: 'keepAwake', name: 'Keep Awake', line: 'For an hour, until a time, or while an agent works. Even with the lid closed.' },
       { id: 'quickToggles', name: 'Quick Toggles', line: 'Dark mode, desktop icons, eject disks, empty the Trash, lock and more.' },
       { id: 'quitApps', name: 'Quit Apps', line: 'See every open app and quit them one by one, or all at once.' },
       { id: 'cleaningMode', name: 'Cleaning Mode', line: 'Lock the keyboard while you wipe it down.' },
