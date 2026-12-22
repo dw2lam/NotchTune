@@ -30,7 +30,7 @@ struct ToolShortcut: Codable, Hashable, Sendable {
             || Self.functionKeys.contains(Int(keyCode))
     }
 
-    private static let functionKeys: Set<Int> = [
+    fileprivate static let functionKeys: Set<Int> = [
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12,
         kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
     ]
@@ -89,6 +89,9 @@ final class ToolShortcutCenter {
     struct Registrar {
         var register: (ToolShortcut, UInt32) -> EventHotKeyRef?
         var unregister: (EventHotKeyRef) -> Void
+        var isSystems: (ToolShortcut) -> Bool = { _ in false }
+        /// Rests every app's shortcuts; what it returns brings them back.
+        var rest: () -> () -> Void = { {} }
     }
 
     private struct Entry {
@@ -113,6 +116,10 @@ final class ToolShortcutCenter {
     /// The row that's recording. This app's own shortcuts rest meanwhile, so
     /// their keys reach it instead of running a feature.
     private(set) var recording: String?
+    /// Pressed while recording, but macOS has it for something.
+    private(set) var refusedForSystem: ToolShortcut?
+    @ObservationIgnored private var takesAnyKey = false
+    @ObservationIgnored private var endRest: (() -> Void)?
     @ObservationIgnored private var onRecord: ((ToolShortcut) -> Void)?
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -214,15 +221,19 @@ final class ToolShortcutCenter {
 
     /// Records the next combination for a settings row, instead of any row
     /// that was recording. Ends by itself when the window or the app stops
-    /// being the one in front.
-    func record(_ name: String, onRecord: @escaping (ToolShortcut) -> Void) {
+    /// being the one in front. `anyKey`: for keys that won't be a global
+    /// shortcut, so whichever comes first will do, Esc included.
+    func record(_ name: String, anyKey: Bool = false, onRecord: @escaping (ToolShortcut) -> Void) {
         stopRecording()
         for (name, entry) in entries {
             entry.reference.map(unregister)
             entries[name]?.reference = nil
         }
         recording = name
+        takesAnyKey = anyKey
         self.onRecord = onRecord
+        // Another app's shortcut would run there and never get here.
+        endRest = registrar.map { $0.rest() } ?? Self.restEveryShortcut()
         observers = [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification].map {
             NotificationCenter.default.addObserver(forName: $0, object: nil, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.stopRecording() }
@@ -240,7 +251,10 @@ final class ToolShortcutCenter {
     func stopRecording(_ name: String? = nil) {
         guard let recording, name == nil || name == recording else { return }
         self.recording = nil
+        refusedForSystem = nil
         onRecord = nil
+        endRest?()
+        endRest = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         observers.forEach(NotificationCenter.default.removeObserver)
@@ -257,14 +271,26 @@ final class ToolShortcutCenter {
 
     func recordKey(_ shortcut: ToolShortcut) {
         guard let onRecord else { return }
-        if Int(shortcut.keyCode) == kVK_Escape, shortcut.modifiers == 0 {
-            stopRecording()
-        } else if shortcut.isUsable {
+        if takesAnyKey {
             stopRecording()
             onRecord(shortcut)
-        } else {
+        } else if Int(shortcut.keyCode) == kVK_Escape, shortcut.modifiers == 0 {
+            stopRecording()
+        } else if !shortcut.isUsable {
             NSSound.beep()
+        } else if registrar.map({ $0.isSystems(shortcut) }) ?? SystemShortcutList.current().contains(shortcut) {
+            refusedForSystem = shortcut
+        } else {
+            stopRecording()
+            onRecord(shortcut)
         }
+    }
+
+    /// macOS allows it only to apps with Accessibility, and only while they
+    /// are in front; for others this does nothing.
+    private static func restEveryShortcut() -> () -> Void {
+        let token = PushSymbolicHotKeyMode(OptionBits(kHIHotKeyModeAllDisabled))
+        return { PopSymbolicHotKeyMode(token) }
     }
 
     // MARK: Saved choices
@@ -287,6 +313,40 @@ final class ToolShortcutCenter {
     }
 }
 
+/// The shortcuts macOS has for itself (Settings › Keyboard) and that are on.
+/// It accepts another app asking for one, but never tells that app.
+struct SystemShortcutList {
+    private var taken: Set<[Int]> = []
+
+    init(_ list: [[String: Any]]) {
+        let plain = cmdKey | shiftKey | optionKey | controlKey
+        for one in list where (one[kHISymbolicHotKeyEnabled as String] as? NSNumber)?.boolValue == true {
+            guard let key = (one[kHISymbolicHotKeyCode as String] as? NSNumber)?.intValue,
+                  let modifiers = (one[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.intValue
+            else { continue }
+            // With 🌐 it's another shortcut, except on the keys that always
+            // count as pressed with it.
+            guard modifiers & ~plain == 0 || Self.alwaysWithGlobe.contains(key) else { continue }
+            taken.insert([key, modifiers & plain])
+        }
+    }
+
+    static func current() -> SystemShortcutList {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr else { return SystemShortcutList([]) }
+        return SystemShortcutList(list?.takeRetainedValue() as? [[String: Any]] ?? [])
+    }
+
+    func contains(_ shortcut: ToolShortcut) -> Bool {
+        taken.contains([Int(shortcut.keyCode), Int(shortcut.carbonModifiers)])
+    }
+
+    private static let alwaysWithGlobe: Set<Int> = ToolShortcut.functionKeys.union([
+        kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown,
+        kVK_ForwardDelete, kVK_Help,
+    ])
+}
+
 /// A settings row that shows a shortcut and records a new one. `onChange`
 /// saves it and registers it again.
 struct ToolShortcutRow: View {
@@ -302,7 +362,7 @@ struct ToolShortcutRow: View {
     var body: some View {
         let isTaken = center.conflicts.contains(name)
         let isRecording = center.recording == name
-        SettingsRow(title, subtitle: isTaken ? "Already used by something else. Pick another." : subtitle) {
+        SettingsRow(title, subtitle: note(isRecording: isRecording, isTaken: isTaken) ?? subtitle) {
             HStack(spacing: 6) {
                 Button(isRecording ? "Press keys…" : (shortcut?.label ?? "Record…")) {
                     if isRecording { center.stopRecording(name) } else { center.record(name, onRecord: onChange) }
@@ -318,5 +378,10 @@ struct ToolShortcutRow: View {
             }
         }
         .onDisappear { center.stopRecording(name) }
+    }
+
+    private func note(isRecording: Bool, isTaken: Bool) -> String? {
+        if isRecording, let refused = center.refusedForSystem { return "macOS uses \(refused.label). Pick another." }
+        return isTaken ? "Already used by something else. Pick another." : nil
     }
 }

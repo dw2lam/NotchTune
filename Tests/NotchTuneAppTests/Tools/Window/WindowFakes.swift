@@ -59,6 +59,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
 
     @MainActor var taps: [FakeTap] = []
+    /// NotchTune's Settings window, when open.
+    @MainActor var ownWindow: CGRect?
+    /// Accessibility for chosen apps only.
+    @MainActor var isLimited = false
     let workspace = NotificationCenter()
     var screens = [WindowScreen(
         id: 1, frame: CGRect(x: 0, y: 0, width: 1600, height: 1000), visibleFrame: CGRect(x: 0, y: 30, width: 1600, height: 890)
@@ -198,7 +202,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func system() -> WindowSystem {
         WindowSystem(
             access: self, dock: self,
-            accessStatus: { _ in self.isTrusted ? .allowed : .denied }, canCapture: { self.canCapture },
+            accessStatus: { _ in self.isTrusted ? (self.isLimited ? .limited : .allowed) : .denied }, canCapture: { self.canCapture },
             makeTap: { channel, events, onLost, handler in
                 let tap = FakeTap(
                     channel: channel, events: events, handler: handler, onLost: onLost, isAllowed: { self.isTrusted }
@@ -236,7 +240,14 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             capture: { targets, _, deliver in
                 for target in targets { await deliver(target.id, FakeDesktop.picture(target.id)) }
             },
-            workspace: workspace, ownPID: Self.ownPID
+            workspace: workspace, ownPID: Self.ownPID,
+            ownWindow: OwnWindow(
+                info: { self.ownWindow.map { WindowInfo(handle: WindowHandle(pid: Self.ownPID, id: 900), title: "Settings", frame: $0) } },
+                place: { frame, _ in
+                    self.ownWindow = frame
+                    return frame
+                }
+            )
         )
     }
 

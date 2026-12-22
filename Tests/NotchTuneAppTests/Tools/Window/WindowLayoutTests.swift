@@ -257,7 +257,7 @@ struct WindowLayoutModuleTests {
     }
 
     @Test
-    func leavesExcludedAppsFullScreenWindowsAndNotchTuneAlone() async {
+    func leavesExcludedAppsAndFullScreenWindowsAlone() async {
         await run { desktop, module, _, _, _ in
             module.options.value.excluded = ["test.notes"]
             #expect(await !module.engine.perform(.leftHalf))
@@ -267,13 +267,79 @@ struct WindowLayoutModuleTests {
             desktop.windows[0].info.isFullscreen = false
             desktop.silent = [20]
             #expect(await !module.engine.perform(.leftHalf))
-            desktop.silent = []
-            desktop.addApp(FakeDesktop.ownPID, "NotchTune")
-            desktop.addWindow(2, of: FakeDesktop.ownPID, "Settings")
-            desktop.front = FakeDesktop.ownPID
-            #expect(await !module.engine.perform(.leftHalf))
             #expect(desktop.log.isEmpty)
         }
+    }
+
+    /// Where a new shortcut is tried first: right where it was recorded.
+    @Test
+    func aShortcutWorksWithSettingsInFront() async {
+        await run { desktop, module, hub, _, _ in
+            desktop.addApp(FakeDesktop.ownPID, "NotchTune")
+            desktop.front = FakeDesktop.ownPID
+            desktop.ownWindow = original
+            module.useSuggestedShortcuts()
+            desktop.press(hub, "windowLayout.maximize")
+            await eventually { desktop.ownWindow == CGRect(x: 0, y: 30, width: 1600, height: 890) }
+            #expect(await module.engine.perform(.restore))
+            #expect(desktop.ownWindow == original && desktop.log.isEmpty && desktop.frame(1) == original)
+
+            // Settings closed: NotchTune is still in front, with the window
+            // behind it all there is to see.
+            desktop.ownWindow = nil
+            desktop.press(hub, "windowLayout.leftHalf")
+            await eventually { desktop.frame(1) == leftHalf }
+            module.options.value.excluded = ["test.notes"]
+            #expect(await !module.engine.perform(.rightHalf))
+        }
+    }
+
+    @Test
+    func aShortcutThatCantMoveAnythingSaysWhy() async {
+        await run { desktop, module, _, _, _ in
+            #expect(await module.problem() == nil)
+            desktop.isTrusted = false
+            #expect(await module.problem()?.contains("Window Layout needs") == true)
+            desktop.isTrusted = true
+            desktop.windows[0].info.isFullscreen = true
+            #expect(await module.problem() == "A full-screen window can't be arranged.")
+            desktop.windows = []
+            #expect(await module.problem() == "No window to arrange.")
+            // Allowed for chosen apps, and this isn't one of them.
+            desktop.isLimited = true
+            desktop.silent = [20]
+            #expect(await module.problem()?.contains("not Notes") == true)
+            // Left alone because the user said so.
+            module.options.value.excluded = ["test.notes"]
+            #expect(await module.problem() == nil)
+        }
+    }
+
+    /// A real window, off screen: it keeps to the limits its edges keep to.
+    @Test
+    func theSettingsWindowIsPlacedWithinItsLimits() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 860, height: 640), styleMask: [.titled, .resizable],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = CGSize(width: 700, height: 500)
+        window.contentMaxSize = CGSize(width: 1000, height: 100_000)
+        let before = OwnWindow.info(window).frame
+        let target = CGRect(x: -30000, y: 20_000, width: 1400, height: 900)
+        let maximized = OwnWindow.place(window, target, LayoutGeometry.anchor(for: CGRect(x: 0, y: 0, width: 1, height: 1)))
+        #expect(maximized == CGRect(x: -29_800, y: 20_000, width: 1000, height: 900), "centered, and under the menu bar")
+        #expect(OwnWindow.info(window).frame == maximized)
+        #expect(OwnWindow.place(window, CGRect(x: -30000, y: 20_000, width: 400, height: 900), .topLeft).width == 700)
+        #expect(OwnWindow.place(window, before, .topLeft) == before)
+        window.close()
+    }
+
+    @Test
+    func anotherWindowArrangerIsNamed() {
+        let rectangle = RunningApp(pid: 3, bundleID: "com.knollsoft.Rectangle", name: "Rectangle", isRegular: false)
+        #expect(OtherArranger.running([RunningApp(pid: 2, bundleID: "test.notes", name: "Notes"), rectangle]) == "Rectangle")
+        #expect(OtherArranger.running([]) == nil)
     }
 
     @Test

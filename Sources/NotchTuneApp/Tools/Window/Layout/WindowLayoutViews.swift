@@ -211,6 +211,7 @@ struct WindowLayoutSettings: View {
     var module: WindowLayoutModule
     @Bindable var options: OptionBox<WindowLayoutOptions>
     var systemAlsoSnaps = false
+    var otherArranger: String?
     @State var showsShortcuts = false
 
     var body: some View {
@@ -275,6 +276,16 @@ struct WindowLayoutSettings: View {
                 Button("Clear All", action: module.clearShortcuts).disabled(module.shortcuts.isEmpty)
             }
             .padding(.bottom, 6)
+            if let otherArranger {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
+                        .accessibilityHidden(true)
+                    Text("\(otherArranger) is open too. A shortcut you set in both moves the window twice.")
+                        .font(SettingsMetrics.rowSubtitleFont)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.bottom, 6)
+            }
             ForEach(LayoutAction.allCases) { action in
                 HStack(spacing: 12) {
                     LayoutGlyph(action: action, width: 26)

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import Testing
 @testable import NotchTuneApp
 
@@ -111,6 +112,90 @@ struct ToolShortcutTests {
         #expect(held.numbers.count == 2)
         center.set("snippets.menu", commandK) {}
         #expect(center.conflicts == ["snippets.menu"])
+    }
+
+    /// Another app's shortcut would run there and never reach the recorder.
+    @Test
+    func otherAppsShortcutsRestTooAndMacOSsOwnAreRefused() {
+        var resting = 0
+        let f5 = ToolShortcut(keyCode: UInt16(kVK_F5), modifiers: [])
+        let center = ToolShortcutCenter(registrar: .init(
+            register: { _, number in OpaquePointer(bitPattern: Int(number)) }, unregister: { _ in },
+            isSystems: { $0 == f5 }, rest: { resting += 1; return { resting -= 1 } }
+        ))
+        var recorded: [ToolShortcut] = []
+        center.record("a") { recorded.append($0) }
+        center.record("b") { recorded.append($0) }
+        #expect(resting == 1)
+        center.recordKey(f5)
+        #expect(center.refusedForSystem == f5 && center.recording == "b" && recorded.isEmpty)
+        center.recordKey(commandK)
+        #expect(recorded == [commandK] && center.refusedForSystem == nil && resting == 0)
+
+        // Keys that are only pressed, not taken: any will do.
+        let escape = ToolShortcut(keyCode: UInt16(kVK_Escape), modifiers: [])
+        for key in [f5, escape, ToolShortcut(keyCode: UInt16(kVK_ANSI_K), modifiers: [])] {
+            center.record("keys", anyKey: true) { recorded.append($0) }
+            center.recordKey(key)
+            #expect(recorded.last == key && center.recording == nil && resting == 0)
+        }
+    }
+
+    @Test
+    func readsMacOSsOwnShortcuts() {
+        func one(_ key: Int, _ modifiers: Int, isOn: Bool = true) -> [String: Any] {
+            [kHISymbolicHotKeyCode as String: key, kHISymbolicHotKeyModifiers as String: modifiers,
+             kHISymbolicHotKeyEnabled as String: isOn]
+        }
+        let globe = 1 << 17
+        let list = SystemShortcutList([
+            one(kVK_Space, cmdKey), one(kVK_ANSI_4, cmdKey | shiftKey, isOn: false),
+            one(kVK_LeftArrow, controlKey | globe), one(kVK_ANSI_F, controlKey | globe),
+        ])
+        func has(_ key: Int, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+            list.contains(ToolShortcut(keyCode: UInt16(key), modifiers: modifiers))
+        }
+        #expect(has(kVK_Space, .command) && has(kVK_LeftArrow, .control))
+        #expect(!has(kVK_ANSI_4, [.command, .shift]), "turned off")
+        #expect(!has(kVK_ANSI_F, .control), "that one needs 🌐 as well")
+        // None of the suggested layouts is one of this Mac's.
+        let current = SystemShortcutList.current()
+        #expect(LayoutAction.allCases.compactMap(\.suggestedShortcut).filter(current.contains).isEmpty)
+    }
+
+    @MainActor @Observable fileprivate final class Saved { var shortcut: ToolShortcut? }
+
+    /// The real row in a window of this process: a click, then a key.
+    @Test
+    func theRowRecordsWhatIsPressed() async throws {
+        _ = NSApplication.shared
+        struct Row: View {
+            let saved: Saved
+            var body: some View {
+                ToolShortcutRow(title: "Maximize", name: "tests.row", shortcut: saved.shortcut) { saved.shortcut = $0 }
+            }
+        }
+        let saved = Saved()
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 500, height: 60), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Row(saved: saved).frame(width: 500, height: 60))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 470, y: 30), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )))
+        }
+        await eventually { ToolShortcutCenter.shared.recording == "tests.row" }
+        NSApp.sendEvent(try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.control, .option], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return)
+        )))
+        #expect(saved.shortcut?.label == "⌃⌥↩" && ToolShortcutCenter.shared.recording == nil)
     }
 
     @Test

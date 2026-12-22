@@ -74,6 +74,7 @@ struct WindowSystem: Sendable {
     ) async -> Void
     var workspace: NotificationCenter
     var ownPID: pid_t
+    var ownWindow = OwnWindow()
 
     static func serverWindows(_ option: CGWindowListOption) -> [ServerWindow] {
         let list = CGWindowListCopyWindowInfo([option, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
@@ -159,8 +160,55 @@ struct WindowSystem: Sendable {
         observe: { await LiveWindowObservation.start($0, $1, $2) },
         capture: WindowCapture.live,
         workspace: NSWorkspace.shared.notificationCenter,
-        ownPID: getpid()
+        ownPID: getpid(),
+        ownWindow: .live
     ) }
+}
+
+/// NotchTune's own Settings window. Placed directly: an app needs no
+/// permission for its own windows.
+struct OwnWindow: Sendable {
+    /// Nil when none is open here.
+    var info: @MainActor () -> WindowInfo? = { nil }
+    /// Returns the frame it ended up with.
+    var place: @MainActor (CGRect, WindowAnchor) -> CGRect? = { _, _ in nil }
+
+    static let live = OwnWindow(
+        info: { current.map(info) },
+        place: { frame, anchor in current.map { place($0, frame, anchor) } }
+    )
+
+    @MainActor
+    private static var current: NSWindow? {
+        ([NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows).first {
+            NotchTuneAppDelegate.keepsDockIcon($0) && $0.styleMask.contains(.resizable) && $0.isOnActiveSpace
+        }
+    }
+
+    @MainActor
+    private static var top: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+
+    @MainActor
+    static func info(_ window: NSWindow) -> WindowInfo {
+        WindowInfo(
+            handle: WindowHandle(pid: getpid(), id: CGWindowID(max(window.windowNumber, 0))), title: window.title,
+            frame: window.frame.flipped(top: top), isMinimized: window.isMiniaturized,
+            isFullscreen: window.styleMask.contains(.fullScreen)
+        )
+    }
+
+    @MainActor
+    static func place(_ window: NSWindow, _ frame: CGRect, _ anchor: WindowAnchor) -> CGRect {
+        // Setting a frame skips the limits a drag of the edge keeps to.
+        let smallest = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMinSize)).size
+        let largest = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMaxSize)).size
+        let size = CGSize(
+            width: max(min(frame.width, largest.width), smallest.width),
+            height: max(min(frame.height, largest.height), smallest.height)
+        )
+        window.setFrame(anchor.frame(for: size, in: frame).integral.flipped(top: top), display: true)
+        return window.frame.flipped(top: top)
+    }
 }
 
 extension Notification.Name {

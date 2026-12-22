@@ -25,18 +25,46 @@ final class LayoutEngine {
 
     func record(for window: WindowHandle) -> LayoutRecord? { records[window] }
 
-    /// The front app's window, or nil when that's NotchTune, an excluded app
-    /// or one with nothing to move.
+    /// The front app's window, or nil when that's an excluded app or one
+    /// with nothing to move.
     func frontWindow() async -> (app: RunningApp, window: WindowInfo)? {
         guard let app = system.frontApp() else { return nil }
         return await window(of: app)
     }
 
     private func window(of app: RunningApp) async -> (app: RunningApp, window: WindowInfo)? {
+        guard app.pid != system.ownPID else {
+            guard let own = system.ownWindow.info() else { return await windowBehind() }
+            return own.isFullscreen || own.isMinimized ? nil : (app, own)
+        }
         guard allows(app) else { return nil }
         let window = await WindowWork.run { [system] in system.access.focusedWindow(of: app.pid) }
         guard let window, !window.isFullscreen, !window.isMinimized else { return nil }
         return (app, window)
+    }
+
+    /// NotchTune stays the app in front after its last window closes. What
+    /// the user sees there is the next app's window.
+    private func windowBehind() async -> (app: RunningApp, window: WindowInfo)? {
+        for next in system.windows(true) where next.looksLikeWindow && next.pid != system.ownPID {
+            guard let app = system.app(next.pid), app.isRegular else { continue }
+            guard allows(app) else { return nil }
+            let window = await WindowWork.run { [system] in system.access.window(next.id, of: next.pid) }
+            guard let window, !window.isFullscreen, !window.isMinimized else { return nil }
+            return (app, window)
+        }
+        return nil
+    }
+
+    /// Why a shortcut moved nothing, when the user can't tell.
+    func problem() async -> String? {
+        guard let app = system.frontApp(), app.pid == system.ownPID || allows(app), await window(of: app) == nil else { return nil }
+        guard app.pid != system.ownPID else { return "No window to arrange." }
+        let windows = await WindowWork.run { [system] in system.access.windows(of: app.pid) }
+        if windows == nil, system.accessStatus(false) == .limited {
+            return "macOS lets NotchTune control only some apps, and not \(app.name). Allow it in Settings."
+        }
+        return windows?.contains(where: \.isFullscreen) == true ? "A full-screen window can't be arranged." : "No window to arrange."
     }
 
     func allows(_ app: RunningApp) -> Bool {
@@ -67,8 +95,12 @@ final class LayoutEngine {
         guard let (placement, step) = LayoutGeometry.placement(
             action, current: target.frame, screens: screens ?? system.screens(), gaps: gaps, repeats: repeats, record: record
         ) else { return false }
-        let ended = await WindowWork.inOrder { [system] in
-            system.access.setFrame(placement.frame, anchor: placement.anchor, of: handle)
+        let ended = if handle.pid == system.ownPID {
+            system.ownWindow.place(placement.frame, placement.anchor)
+        } else {
+            await WindowWork.inOrder { [system] in
+                system.access.setFrame(placement.frame, anchor: placement.anchor, of: handle)
+            }
         }
         guard let ended else { return false }
         guard action != .restore else {
