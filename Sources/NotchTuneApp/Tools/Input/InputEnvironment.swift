@@ -54,6 +54,8 @@ final class SystemInputEnvironment: InputEnvironment {
         observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, .session)
         observe(workspace, NSWorkspace.willSleepNotification, .sleep)
         observe(workspace, NSWorkspace.didWakeNotification, .wake)
+        // A display can sleep and wake on its own, and glides follow its refresh.
+        observe(workspace, NSWorkspace.screensDidWakeNotification, .displays)
         observe(workspace, NSWorkspace.didActivateApplicationNotification, .frontApp)
         observe(.default, NSApplication.didBecomeActiveNotification, .trust)
         observe(.default, NSApplication.didChangeScreenParametersNotification, .displays)
