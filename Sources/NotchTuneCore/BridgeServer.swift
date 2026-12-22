@@ -1993,9 +1993,13 @@ public final class BridgeServer: @unchecked Sendable {
     }
 
     private func clearStaleOpenCodeInteractionIfNeeded(for sessionID: String) {
-        guard pendingOpenCodeInteractions.removeValue(forKey: sessionID) != nil else {
+        guard let settled = pendingOpenCodeInteractions.removeValue(forKey: sessionID) else {
             return
         }
+
+        // The plugin lives as long as OpenCode does, so nothing else would
+        // end its wait.
+        release(clientID: settled.clientID, requestID: settled.requestID)
 
         emit(
             .actionableStateResolved(

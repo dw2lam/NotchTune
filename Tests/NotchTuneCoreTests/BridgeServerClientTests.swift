@@ -147,6 +147,30 @@ struct BridgeServerClientTests {
         }
     }
 
+    /// OpenCode keeps running after an answer in its own window, so a
+    /// connection left waiting would pile up with every request.
+    @Test
+    func answeringInOpenCodeEndsTheWait() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let client = BridgeCommandClient(socketURL: socketURL)
+        let question = OpenCodeHookPayload(hookEventName: .questionAsked, sessionID: "opencode-1", cwd: "/tmp/worktree", questionText: "Which?")
+
+        for request in [openCodePermission("rm -rf build"), question] {
+            let plugin = try RawClient(socketURL: socketURL)
+            defer { plugin.close() }
+            try plugin.send(.processOpenCodeHook(request))
+            usleep(200_000)
+
+            let replied = OpenCodeHookPayload(hookEventName: .postToolUse, sessionID: "opencode-1", cwd: "/tmp/worktree")
+            #expect(try client.send(.processOpenCodeHook(replied), timeout: 3) == .acknowledged)
+
+            let received = try plugin.envelopes()
+            #expect(received.count == 2)
+            #expect(received.last == .response(.acknowledged))
+        }
+    }
+
     /// Ctrl-Z on an agent also stops the hook it's waiting for.
     @Test
     func aStoppedHookDoesNotHoldUpTheOthers() throws {
