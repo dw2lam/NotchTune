@@ -81,6 +81,8 @@ struct ToolLightnessTests {
         let allowed: Set<String> = [
             "Sources/NotchTuneApp/Tools/Window/DockPreview/DockPreviewModule.swift",
             "Sources/NotchTuneApp/Tools/Window/FocusFollowsMouse/FocusFollowsMouseModule.swift",
+            // Not a tap: the crosshair's own window, up only while picking.
+            "Sources/NotchTuneApp/Tools/Capture/CaptureSelection.swift",
         ]
         var found: Set<String> = []
         for (path, text) in try Self.sources() where Self.code(text).contains(".mouseMoved") {

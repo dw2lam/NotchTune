@@ -161,7 +161,8 @@ struct SnippetTypingTests {
     private func module(_ rig: ShelfRig, replayed: @escaping @MainActor ([CGEvent]) -> Void = { _ in }) async -> SnippetsModule {
         let module = SnippetsModule(
             context: rig.context, services: rig.services,
-            inserter: SnippetInserter(services: rig.services, hasSelection: { false }), replay: replayed
+            inserter: SnippetInserter(services: rig.services, hasSelection: { false }),
+            isSecureInput: { false }, replay: replayed
         )
         module.start()
         await module.waitUntilLoaded()

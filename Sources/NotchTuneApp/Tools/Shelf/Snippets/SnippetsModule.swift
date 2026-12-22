@@ -32,6 +32,8 @@ final class SnippetsModule: ToolModule {
     @ObservationIgnored private let inserter: SnippetInserter
     @ObservationIgnored private let replay: @MainActor ([CGEvent]) -> Void
     @ObservationIgnored private var typer: SnippetTyper?
+    /// A password field has the keyboard, or the Mac is locked.
+    @ObservationIgnored private let isSecureInput: @Sendable () -> Bool
     @ObservationIgnored private var tap: ShelfKeyTap?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -43,11 +45,13 @@ final class SnippetsModule: ToolModule {
 
     init(
         context: ToolContext, services: ShelfServices, inserter: SnippetInserter? = nil,
+        isSecureInput: @escaping @Sendable () -> Bool = { IsSecureEventInputEnabled() },
         replay: @escaping @MainActor ([CGEvent]) -> Void = SnippetsModule.post
     ) {
         self.context = context
         self.services = services
         self.inserter = inserter ?? SnippetInserter(services: services)
+        self.isSecureInput = isSecureInput
         self.replay = replay
         options = ShelfOptions(context.defaults, .snippets)
         store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Snippets", isDirectory: true))
@@ -60,7 +64,7 @@ final class SnippetsModule: ToolModule {
         isRunning = true
         exclusions = options.strings("exclusions", [])
         refused = []
-        let typer = SnippetTyper { [weak self] match, key in
+        let typer = SnippetTyper(isSecureInput: isSecureInput) { [weak self] match, key in
             Task { @MainActor in await self?.expand(match, key: key) }
         }
         self.typer = typer

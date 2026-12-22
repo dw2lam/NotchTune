@@ -21,7 +21,7 @@ final class SnippetTyper: @unchecked Sendable {
     private let onMatch: @Sendable (SnippetMatcher.Match, CGKeyCode) -> Void
 
     init(
-        isSecureInput: @escaping @Sendable () -> Bool = { IsSecureEventInputEnabled() },
+        isSecureInput: @escaping @Sendable () -> Bool,
         onMatch: @escaping @Sendable (SnippetMatcher.Match, CGKeyCode) -> Void
     ) {
         self.isSecureInput = isSecureInput
