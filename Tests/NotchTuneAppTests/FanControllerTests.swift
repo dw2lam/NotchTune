@@ -43,12 +43,13 @@ struct FanModelTests {
 
     @Test
     func safetyEngagesHotAndReleasesOnlyOnceCool() {
-        #expect(!FanThermalSafety.isEngaged(previously: false, celsius: 90, state: .nominal))
-        #expect(FanThermalSafety.isEngaged(previously: false, celsius: 95, state: .nominal))
+        let hot = FanThermalSafety.engageCelsius, cool = FanThermalSafety.releaseCelsius
+        #expect(!FanThermalSafety.isEngaged(previously: false, celsius: hot - 1, state: .nominal))
+        #expect(FanThermalSafety.isEngaged(previously: false, celsius: hot, state: .nominal))
         #expect(FanThermalSafety.isEngaged(previously: false, celsius: 60, state: .serious))
         #expect(FanThermalSafety.isEngaged(previously: false, celsius: nil, state: .critical))
-        #expect(FanThermalSafety.isEngaged(previously: true, celsius: 88, state: .fair))
-        #expect(!FanThermalSafety.isEngaged(previously: true, celsius: 85, state: .fair))
+        #expect(FanThermalSafety.isEngaged(previously: true, celsius: cool + 1, state: .fair))
+        #expect(!FanThermalSafety.isEngaged(previously: true, celsius: cool, state: .fair))
         #expect(!FanThermalSafety.isEngaged(previously: true, celsius: nil, state: .nominal))
     }
 
@@ -379,6 +380,110 @@ struct FanControllerTests {
         #expect(!rig.controller.isControlling)
     }
 
+    /// The notch asks the helper its version and nothing else, so its chips
+    /// can't wait for a reading that only Settings asks for.
+    @Test
+    func theFansCanBeCommandedBeforeAnythingReadThem() async {
+        let rig = rig()
+        rig.controller.start()
+        await rig.controller.refreshHelperStatus()
+        #expect(rig.controller.helperState == .ready)
+        #expect(rig.controller.reading == nil)
+        #expect(rig.controller.canControl)
+
+        // A Mac without fans still says so once it has been read.
+        rig.controller.loadForPreview(helperState: .ready, reading: ThermalReading(cpuCelsius: 50, sensorNames: [], fans: [], thermalState: .nominal))
+        #expect(!rig.controller.canControl)
+    }
+
+    /// An M5 Pro takes a new speed at once but reads back the old one for
+    /// about 190 ms, longer than the helper waits before it answers.
+    @Test
+    func aSpeedTheMacTakesAMomentToShowIsNotAnError() async {
+        let rig = rig()
+        rig.smc.targetsLag = true
+        rig.controller.select(.fullSpeed)
+        await rig.controller.tick()
+        #expect(rig.controller.lastError == nil)
+        #expect(rig.controller.targets == [0: 7826, 1: 7826])
+
+        rig.smc.settle()
+        await rig.controller.tick()
+        #expect(rig.controller.lastError == nil)
+        #expect(rig.smc.value("F0Tg") == 7826)
+        // It landed, so it isn't sent again.
+        #expect(rig.smc.writes(to: "F0Tg") == [7826])
+    }
+
+    /// A curve asks for a new speed nearly every round, so each answer still
+    /// shows the round before.
+    @Test
+    func aCurveThatKeepsMovingShowsNoError() async {
+        let rig = rig(celsius: 72)
+        rig.smc.targetsLag = true
+        rig.controller.select(.preset(FanSettings.defaultPresets[1].id))
+        for celsius in [72.0, 75, 78, 81, 84] {
+            rig.thermal.reading.cpuCelsius = celsius
+            await rig.controller.tick()
+            #expect(rig.controller.lastError == nil)
+            rig.smc.settle()
+        }
+        #expect(rig.smc.writes(to: "F0Tg").count == 5)
+    }
+
+    @Test
+    func aSpeedThatNeverArrivesIsSaidAndTriedAgain() async {
+        let rig = rig()
+        rig.smc.dropsTargets = true
+        rig.controller.select(.fullSpeed)
+        await rig.controller.tick()
+        await rig.controller.tick()
+        #expect(rig.controller.lastError?.contains("didn't take 7826 rpm") == true)
+        #expect(rig.smc.writes(to: "F0Tg").count == 2)
+        await rig.controller.tick()
+        #expect(rig.controller.lastError != nil)
+
+        rig.smc.dropsTargets = false
+        await rig.controller.tick()
+        await rig.controller.tick()
+        #expect(rig.controller.lastError == nil)
+        #expect(rig.smc.value("F0Tg") == 7826)
+    }
+
+    /// Back to Automatic before the first speed was confirmed: the fans were
+    /// left held until the helper's watchdog noticed, 15 s later.
+    @Test(arguments: [true, false])
+    func automaticHandsTheFansBackAtOnceWhateverBecameOfTheLastSpeed(lags: Bool) async {
+        let rig = rig()
+        rig.smc.targetsLag = lags
+        rig.smc.dropsTargets = !lags
+        rig.controller.select(.fullSpeed)
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0md") == 1)
+        rig.controller.select(.automatic)
+        #expect(rig.controller.wantsLoop)
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0md") == 0)
+        #expect(rig.smc.value("F1md") == 0)
+        #expect(!rig.controller.wantsLoop)
+    }
+
+    /// A long build keeps these Macs near 90 °C with macOS reporting no
+    /// strain. One spike used to hold the fans at full speed until it ended.
+    @Test
+    func aBusyMacStillGetsTheSpeedItsOwnerChose() async {
+        let rig = rig(celsius: 91)
+        let slow = rig.controller.addPreset(name: "Slow", kind: .fixed(level: 0.45))
+        let speed = FanLevel.rpm(0.45, minRPM: 2317, maxRPM: 7826).rounded()
+        rig.controller.select(.preset(slow.id))
+        for celsius in [91.0, 96, 91] {
+            rig.thermal.reading.cpuCelsius = celsius
+            await rig.controller.tick()
+            #expect(!rig.controller.isSafetyEngaged)
+            #expect(rig.smc.value("F0Tg") == speed)
+        }
+    }
+
     @Test
     func theSafetyOverrideForcesFullSpeedUntilItCools() async {
         let rig = rig(celsius: 70)
@@ -387,17 +492,17 @@ struct FanControllerTests {
         await rig.controller.tick()
         #expect(rig.smc.value("F0Tg") == 2317)
 
-        rig.thermal.reading.cpuCelsius = 96
+        rig.thermal.reading.cpuCelsius = FanThermalSafety.engageCelsius + 1
         await rig.controller.tick()
         #expect(rig.controller.isSafetyEngaged)
         #expect(rig.smc.value("F0Tg") == 7826)
 
-        rig.thermal.reading.cpuCelsius = 88
+        rig.thermal.reading.cpuCelsius = FanThermalSafety.releaseCelsius + 1
         await rig.controller.tick()
         #expect(rig.controller.isSafetyEngaged)
         #expect(rig.smc.value("F0Tg") == 7826)
 
-        rig.thermal.reading.cpuCelsius = 84
+        rig.thermal.reading.cpuCelsius = FanThermalSafety.releaseCelsius - 1
         await rig.controller.tick()
         #expect(!rig.controller.isSafetyEngaged)
         #expect(rig.smc.value("F0Tg") == 2317)

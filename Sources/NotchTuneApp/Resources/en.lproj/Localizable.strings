@@ -797,9 +797,9 @@
 "settings.fans.boost.minutes" = "%d min";
 "settings.fans.boost.left" = "%@ left";
 "settings.fans.boost.stop" = "Stop";
-"settings.fans.safety.footer" = "Whatever the mode, NotchTune runs the fans at full speed once the CPU reaches 95°C or macOS reports serious thermal pressure, until it cools below 85°C. Automatic leaves the fans to macOS and costs nothing.";
+"settings.fans.safety.footer" = "Whatever the mode, NotchTune runs the fans at full speed once the CPU averages %1$@ or macOS reports serious thermal pressure, until it cools below %2$@. Automatic leaves the fans to macOS and costs nothing.";
 "settings.fans.safety.engaged" = "Running hot";
-"settings.fans.safety.engaged.detail" = "Fans are at full speed until the CPU cools below 85°C.";
+"settings.fans.safety.engaged.detail" = "Fans are at full speed until the CPU cools below %@, then go back to your choice.";
 "settings.fans.error" = "The last change didn't take";
 "settings.fans.unsupported.detail" = "The SMC on this Mac doesn't accept fan speeds.";
 "settings.fans.presets.title" = "Presets";

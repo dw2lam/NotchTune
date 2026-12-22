@@ -19,6 +19,17 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
     /// With Ftst present, mode writes of 1 are ignored until Ftst = 1.
     var requiresUnlock = false
     private var ignoredSoFar = 0
+    /// Speeds are taken but read back as the old one until `settle()`, as on
+    /// an M5 Pro (about 190 ms).
+    var targetsLag = false
+    /// Speeds are accepted and then dropped.
+    var dropsTargets = false
+    private var landing: [String: [UInt8]] = [:]
+
+    func settle() {
+        for (key, bytes) in landing { keys[key]?.bytes = bytes }
+        landing = [:]
+    }
 
     func keyInfo(_ key: String) throws(SMCError) -> SMCKeyInfo {
         guard let entry = keys[key] else { throw .smc(SMCError.keyNotFound) }
@@ -39,6 +50,13 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
             guard value("Ftst") == 1 else { return }
             if ignoredSoFar < modeWritesIgnoredAfterUnlock {
                 ignoredSoFar += 1
+                return
+            }
+        }
+        if key.hasSuffix("Tg") {
+            if dropsTargets { return }
+            if targetsLag {
+                landing[key] = bytes
                 return
             }
         }

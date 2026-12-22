@@ -229,9 +229,19 @@ struct FanCurveFollower: Equatable {
 /// Forces full speed while the Mac is running hot, whatever the preset:
 /// on at `engageCelsius` or macOS's serious/critical thermal state, off
 /// again only once below `releaseCelsius` and back to nominal/fair.
+///
+/// Apple silicon is meant to work hot: an M5 Pro building code averages
+/// 86 to 92 °C across its cores with macOS reporting no strain, whether the
+/// fans run at 5,000 or 7,800 rpm. Limits inside that range would take the
+/// fans from their owner for as long as the work lasts.
 enum FanThermalSafety {
+    #if arch(arm64)
+    static let engageCelsius: Double = 100
+    static let releaseCelsius: Double = 93
+    #else
     static let engageCelsius: Double = 95
     static let releaseCelsius: Double = 85
+    #endif
 
     static func isEngaged(previously: Bool, celsius: Double?, state: ThermalPressure) -> Bool {
         let stressed = state.rawValue >= ThermalPressure.serious.rawValue

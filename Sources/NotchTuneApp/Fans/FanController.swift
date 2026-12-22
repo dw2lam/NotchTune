@@ -71,6 +71,14 @@ final class FanController {
     @ObservationIgnored private var observers: Set<UUID> = []
     @ObservationIgnored private var follower = FanCurveFollower()
     @ObservationIgnored private var lastSent: [Int: FanCommand] = [:]
+    /// Speeds sent but not yet seen in the fans' own reading. An M5 Pro takes
+    /// about 190 ms to show one, and the helper answers well before that.
+    @ObservationIgnored private var unconfirmed: [Int: Double] = [:]
+    /// Something was asked of the fans since they were last handed back,
+    /// whether or not it worked.
+    @ObservationIgnored private var mayHoldFans = false
+    /// A choice was made while a round was running: don't wait for the next.
+    @ObservationIgnored private var isPoked = false
     @ObservationIgnored private var lastStatusCheck: Date?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var hasStarted = false
@@ -118,9 +126,12 @@ final class FanController {
     /// first reading).
     var fans: [FanReading] { reading?.fans ?? [] }
 
+    /// False only once something said so. In Automatic nothing reads the
+    /// fans unless Settings shows them, and the notch's controls have to
+    /// work without that.
     var canControl: Bool {
         if let helperSnapshot { return helperSnapshot.canControl }
-        return !fans.isEmpty
+        return reading == nil || !fans.isEmpty
     }
 
     var activePreset: FanPreset? {
@@ -160,7 +171,7 @@ final class FanController {
     func prepareForQuit() {
         loop?.cancel()
         sleeper?.cancel()
-        guard isControlling || !targets.isEmpty else { return }
+        guard isControlling || needsRelease else { return }
         helper.resetAllBlocking(timeout: 1.5)
         helper.disconnect()
     }
@@ -314,7 +325,7 @@ final class FanController {
 
     /// NotchTune told a fan something it hasn't taken back yet.
     private var needsRelease: Bool {
-        !lastSent.isEmpty || !targets.isEmpty
+        mayHoldFans || !lastSent.isEmpty || !targets.isEmpty
     }
 
     /// Starts the loop when there's something to do. The loop ends itself
@@ -342,6 +353,7 @@ final class FanController {
     }
 
     private func sleepUntilNextTick() async {
+        guard !isPoked else { return }
         let interval = interval
         let sleeper = Task<Void, Never> { _ = try? await Task.sleep(for: interval, tolerance: interval / 4) }
         self.sleeper = sleeper
@@ -350,13 +362,17 @@ final class FanController {
 
     /// Ends the current wait so the next round runs now.
     private func poke() {
+        isPoked = true
         sleeper?.cancel()
     }
 
     /// Back to automatic: one reset through the helper.
     private func releaseFans() async {
         lastSent = [:]
+        unconfirmed = [:]
         targets = [:]
+        mayHoldFans = false
+        lastError = nil
         follower.reset()
         isSafetyEngaged = false
         // Without a helper there's nothing to undo here; dropping the
@@ -366,11 +382,14 @@ final class FanController {
             apply(try await helper.resetAll())
         } catch {
             lastError = error.localizedDescription
+            // The helper resets them itself once nobody is connected.
+            helper.disconnect()
         }
     }
 
     /// One round. Internal so tests can drive it.
     func tick() async {
+        isPoked = false
         if let boost, boost.isExpired(at: now()) {
             self.boost = nil
             lastSent = [:]
@@ -406,6 +425,18 @@ final class FanController {
             fans: ranges
         )
 
+        var failure: String?
+        if !unconfirmed.isEmpty {
+            do {
+                apply(try await helper.readFans())
+            } catch {
+                helperUnreachable(error)
+                return
+            }
+            failure = confirmSpeeds()
+            guard isControlling else { return }
+        }
+
         // A fan the helper says isn't manual any more (wake, watchdog,
         // thermalmonitord) gets its speed again.
         if let snapshot = helperSnapshot {
@@ -415,9 +446,9 @@ final class FanController {
         }
 
         var sent = false
-        var failure: String?
         for (fan, command) in plan.sorted(by: { $0.key < $1.key }) where !command.isClose(to: lastSent[fan]) {
             do {
+                mayHoldFans = true
                 let response: FanHelperResponse
                 switch command {
                 case .automatic:
@@ -427,15 +458,18 @@ final class FanController {
                 }
                 sent = true
                 apply(response)
-                if let error = response.error {
+                if let error = response.error, !isLanding(command, fan: fan, response) {
                     failure = error
                     lastSent[fan] = nil
+                    unconfirmed[fan] = nil
                 } else {
                     lastSent[fan] = command
                     if case .target(let rpm) = command {
                         targets[fan] = rpm
+                        unconfirmed[fan] = response.error == nil ? nil : rpm
                     } else {
                         targets[fan] = nil
+                        unconfirmed[fan] = nil
                     }
                 }
             } catch {
@@ -459,6 +493,28 @@ final class FanController {
         lastError = failure
     }
 
+    /// The fan was taken over, and only its speed doesn't read back yet: too
+    /// soon to call it a failure.
+    private func isLanding(_ command: FanCommand, fan: Int, _ response: FanHelperResponse) -> Bool {
+        guard case .target = command, !response.notPrivileged else { return false }
+        return response.snapshot?.fans.first { $0.index == fan }?.isManual == true
+    }
+
+    /// Looks for the last round's speeds in the reading just taken. Returns
+    /// what to say about one that never arrived; it's sent again.
+    private func confirmSpeeds() -> String? {
+        var failure: String?
+        for (fan, rpm) in unconfirmed.sorted(by: { $0.key < $1.key }) {
+            guard let status = helperSnapshot?.fans.first(where: { $0.index == fan }), status.isManual,
+                  !FanControlMath.matches(status.targetRPM, rpm) else { continue }
+            failure = FanControlError.targetNotApplied(fan: fan, wrote: rpm, readBack: status.targetRPM).description
+            lastSent[fan] = nil
+            targets[fan] = nil
+        }
+        unconfirmed = [:]
+        return failure
+    }
+
     private func apply(_ response: FanHelperResponse) {
         if let snapshot = response.snapshot, snapshot != helperSnapshot {
             helperSnapshot = snapshot
@@ -472,6 +528,7 @@ final class FanController {
         helperState = installer.isInstalled ? .notResponding : (installer.isBundled ? .notInstalled : .notBundled)
         lastError = error.localizedDescription
         lastSent = [:]
+        unconfirmed = [:]
         helper.disconnect()
     }
 
