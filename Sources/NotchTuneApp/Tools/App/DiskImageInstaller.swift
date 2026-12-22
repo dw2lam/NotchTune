@@ -228,6 +228,8 @@ final class DiskImageModel {
     private(set) var image: DiskImage?
     private(set) var found: [DiskImageApp] = []
     private(set) var imageTrashed = false
+    /// Something was using the image, so it couldn't be ejected.
+    private(set) var isStillOpen = false
     var question: Question?
     var isConfirmingTrash = false
     var offersOnMount: Bool { didSet { options.set("offersOnMount", offersOnMount); onOfferChange() } }
@@ -368,23 +370,37 @@ final class DiskImageModel {
             }.value
             // Done with it either way. One you opened yourself is ejected
             // only when it has served its purpose.
-            if image.isOurs || (try? result.get()) != nil { await worker.eject(image) }
+            var isEjected = true
+            if image.isOurs || (try? result.get()) != nil { isEjected = await worker.eject(image) }
             guard let self else { return }
+            isStillOpen = !isEjected
             switch result {
             case .success(let path):
                 phase = .done(path)
                 if trashesImage { trashImage() }
             case .failure(let problem):
-                self.image = nil
+                if isEjected { self.image = nil }
                 phase = .failed(problem.text)
             }
+        }
+    }
+
+    /// Once whatever was using it has let go.
+    func ejectAgain() {
+        guard case .done = phase, isStillOpen, let image else { return }
+        let worker = DiskImageWorker(services: services)
+        Task { [weak self] in
+            let isEjected = await Task.detached(priority: .userInitiated) { await worker.eject(image) }.value
+            guard isEjected, let self, self.image == image, case .done = phase else { return }
+            isStillOpen = false
+            if trashesImage { trashImage() }
         }
     }
 
     /// Only the file that was opened, not whatever now has its name.
     func trashImage() {
         isConfirmingTrash = false
-        guard case .done = phase, let image, let identity = image.identity, SafePath.identity(image.path) == identity,
+        guard case .done = phase, !isStillOpen, let image, let identity = image.identity, SafePath.identity(image.path) == identity,
               image.path.lowercased().hasSuffix(".dmg") else { return }
         let services = services
         Task { [weak self] in
@@ -402,7 +418,8 @@ final class DiskImageModel {
     private var opened: DiskImage? {
         switch phase {
         case .choosing, .packages: image.flatMap { $0.isOurs ? $0 : nil }
-        case .idle, .opening, .installing, .done, .failed: nil
+        case .done, .failed: image.flatMap { $0.isOurs && isStillOpen ? $0 : nil }
+        case .idle, .opening, .installing: nil
         }
     }
 
@@ -429,6 +446,7 @@ final class DiskImageModel {
         found = []
         question = nil
         imageTrashed = false
+        isStillOpen = false
         isConfirmingTrash = false
     }
 

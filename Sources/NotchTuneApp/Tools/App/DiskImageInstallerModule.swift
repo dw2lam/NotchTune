@@ -215,11 +215,16 @@ struct DiskImageView: View {
     private func done(_ path: String) -> some View {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         AppToolPlaceholder(symbol: "checkmark.circle", title: "\(name) is installed",
-                           text: model.imageTrashed ? "The image is in the Trash." : "The image was ejected.") {
+                           text: model.imageTrashed ? "The image is in the Trash."
+                               : model.isStillOpen ? "Something is using the image, so it couldn't be ejected." : "The image was ejected.") {
             HStack(spacing: 8) {
                 AppToolButton("Open", kind: .primary, label: "Open \(name)") { model.services.open(URL(fileURLWithPath: path)) }
                 AppToolButton("Show in Finder") { model.services.reveal([path]) }
-                if !model.imageTrashed { AppToolButton("Trash Image…") { model.isConfirmingTrash = true } }
+                if model.isStillOpen {
+                    AppToolButton("Eject Image") { model.ejectAgain() }
+                } else if !model.imageTrashed {
+                    AppToolButton("Trash Image…") { model.isConfirmingTrash = true }
+                }
             }
         }
     }
