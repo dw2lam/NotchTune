@@ -67,7 +67,7 @@ struct TakeoverNote: View {
 
     static func detail(_ made: Takeover.Switch) -> String {
         switch made.stage {
-        case .needsPermission: "\(made.app.name) stays open until NotchTune can do its job."
+        case .needsPermission: "\(made.app.name) stays open until NotchTune can do its job in every app."
         case .quitting: made.note ?? ""
         case .stillOpen: "Close whatever it's asking, then try again."
         case .done:

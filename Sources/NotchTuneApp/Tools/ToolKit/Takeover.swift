@@ -232,8 +232,8 @@ final class Takeover {
         context.permissions.refresh()
         let needed = feature.permissions + feature.optionalPermissions.keys.filter { $0 == .accessibility && feature == .displays }
         return needed.first { kind in
-            let status = context.permissions.status(kind)
-            return status == .denied || status == .notAsked
+            // The other app worked everywhere, so a few chosen apps won't do.
+            [.denied, .notAsked, .limited].contains(context.permissions.status(kind))
         }
     }
 }

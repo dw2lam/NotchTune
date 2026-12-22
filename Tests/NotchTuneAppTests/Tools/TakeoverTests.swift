@@ -134,6 +134,10 @@ struct TakeoverTests {
         world.returned.fire()
         world.takeover.refresh()
         #expect(world.asked == 1 && world.quits.isEmpty, "it doesn't ask again by itself")
+        // Allowed for a few apps, windows in the others wouldn't snap.
+        world.status.withLock { $0 = .limited }
+        world.returned.fire()
+        #expect(world.takeover.switches[.windowLayout]?.stage == .needsPermission(.accessibility) && world.quits.isEmpty)
         world.status.withLock { $0 = .allowed }
         world.returned.fire()
         world.returned.fire()
