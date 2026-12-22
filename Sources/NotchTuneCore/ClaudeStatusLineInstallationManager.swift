@@ -289,7 +289,8 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
         if fileManager.fileExists(atPath: backupURL.path) {
             try fileManager.removeItem(at: backupURL)
         }
-        try fileManager.copyItem(at: url, to: backupURL)
+        // A copied link would lead to the file about to be changed.
+        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backupURL)
     }
 
     /// The wrapper script executed as Claude Code's `statusLine.command` in wrap mode.

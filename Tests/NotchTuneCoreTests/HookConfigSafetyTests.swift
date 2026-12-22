@@ -185,6 +185,60 @@ struct HookConfigSafetyTests {
         #expect(try String(contentsOf: dotfiles, encoding: .utf8).contains("NotchTuneHooks"))
     }
 
+    /// A copy of the link would show the new settings, not the old ones.
+    @Test
+    func theBackupOfASymlinkedConfigKeepsTheOldSettings() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let binary = root.appendingPathComponent("managed/NotchTuneHooks")
+        let cases: [(folder: String, file: String, contents: String, install: (URL) throws -> Void)] = [
+            ("claude", "settings.json", #"{"theme":"dark"}"#, {
+                try ClaudeHookInstallationManager(claudeDirectory: $0, managedHooksBinaryURL: binary).install(hooksBinaryURL: source)
+            }),
+            ("statusline", "settings.json", #"{"theme":"dark"}"#, {
+                try ClaudeStatusLineInstallationManager(
+                    claudeDirectory: $0,
+                    scriptDirectoryURL: root.appendingPathComponent("bin"),
+                    legacyScriptDirectoryURL: root.appendingPathComponent("legacy-bin")
+                ).install()
+            }),
+            ("codex", "hooks.json", #"{"note":"mine"}"#, {
+                try CodexHookInstallationManager(codexDirectory: $0, managedHooksBinaryURL: binary, featureKeyProvider: { .current }).install(hooksBinaryURL: source)
+            }),
+            ("cursor", "hooks.json", #"{"note":"mine"}"#, {
+                try CursorHookInstallationManager(cursorDirectory: $0, managedHooksBinaryURL: binary).install(hooksBinaryURL: source)
+            }),
+            ("gemini", "settings.json", #"{"note":"mine"}"#, {
+                try GeminiHookInstallationManager(geminiDirectory: $0, managedHooksBinaryURL: binary).install(hooksBinaryURL: source)
+            }),
+            ("antigravity", "hooks.json", #"{"note":{}}"#, {
+                try AntigravityHookInstallationManager(configDirectory: $0, managedHooksBinaryURL: binary).install(hooksBinaryURL: source)
+            }),
+            ("kimi", "config.toml", "default_model = \"k2\"\n", {
+                try KimiHookInstallationManager(kimiDirectory: $0, managedHooksBinaryURL: binary).install(hooksBinaryURL: source)
+            }),
+            ("opencode", "config.json", #"{"plugin":["file:///x/open-island.js"]}"#, {
+                try OpenCodePluginInstallationManager(openCodeConfigDirectory: $0).install(pluginSourceData: Data("// plugin".utf8))
+            }),
+        ]
+
+        for (folder, file, contents, install) in cases {
+            let dotfile = root.appendingPathComponent("dotfiles/\(folder)-\(file)")
+            let directory = root.appendingPathComponent(folder)
+            try fileManager.createDirectory(at: dotfile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(contents.utf8).write(to: dotfile)
+            try fileManager.createSymbolicLink(at: directory.appendingPathComponent(file), withDestinationURL: dotfile)
+
+            try install(directory)
+
+            let backup = try #require(try fileManager.contentsOfDirectory(atPath: directory.path).first { $0.contains(".backup.") }, "\(folder)")
+            #expect(try String(contentsOf: directory.appendingPathComponent(backup), encoding: .utf8) == contents, "\(folder)")
+        }
+    }
+
     /// Asking `codex` which flag it wants can take seconds.
     @Test
     func aCodexConfigSavedDuringTheInstallIsKept() throws {
