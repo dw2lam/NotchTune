@@ -293,7 +293,10 @@ final class ClipboardHistoryModule: ToolModule {
         if entry.hasFormats, !isPlain, let data = await data(entry.formatsFile) {
             formats = (try? PropertyListDecoder().decode([String: Data].self, from: data)) ?? [:]
         }
-        let urls = entry.paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        // A file on a network disk that went away can take a minute to answer.
+        let urls = await Task.detached(priority: .userInitiated) { [paths = entry.paths] in
+            paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }.value
         switch entry.kind {
         case .image where picture == nil:
             context.notice("That image is no longer saved.")
