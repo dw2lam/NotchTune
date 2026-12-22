@@ -7,6 +7,7 @@ enum WindowTools {
     static func modules(_ context: ToolContext) -> [any ToolModule] {
         let hub = WindowHub()
         return [
+            WindowLayoutModule(context: context, hub: hub),
             DockClicksModule(context: context, hub: hub),
             MaximizeModule(context: context, hub: hub),
             SpacesOrderModule(context: context),

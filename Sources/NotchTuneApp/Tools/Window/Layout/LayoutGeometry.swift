@@ -1,0 +1,399 @@
+// Ported from Vorssaint (Services/WindowLayout/WindowLayoutSupport.swift, WindowGestureSupport.swift), GPL-3.0-or-later.
+// Copyright (C) 2026 Vorssaint. Modified for NotchTune.
+
+import AppKit
+import Carbon.HIToolbox
+
+enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
+    case leftHalf, rightHalf, topHalf, bottomHalf
+    case topLeft, topRight, bottomLeft, bottomRight
+    case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
+    case maximize, almostMaximize, center
+    case nextDisplay, previousDisplay, restore
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .leftHalf: "Left half"
+        case .rightHalf: "Right half"
+        case .topHalf: "Top half"
+        case .bottomHalf: "Bottom half"
+        case .topLeft: "Top left"
+        case .topRight: "Top right"
+        case .bottomLeft: "Bottom left"
+        case .bottomRight: "Bottom right"
+        case .leftThird: "Left third"
+        case .centerThird: "Center third"
+        case .rightThird: "Right third"
+        case .leftTwoThirds: "Left two thirds"
+        case .rightTwoThirds: "Right two thirds"
+        case .maximize: "Maximize"
+        case .almostMaximize: "Almost maximize"
+        case .center: "Center"
+        case .nextDisplay: "Next display"
+        case .previousDisplay: "Previous display"
+        case .restore: "Restore"
+        }
+    }
+
+    /// The part of the screen it fills, 0…1 from the top left. Nil for
+    /// actions that depend on where the window is now.
+    var part: CGRect? {
+        let third = 1.0 / 3
+        return switch self {
+        case .leftHalf: CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        case .rightHalf: CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        case .topHalf: CGRect(x: 0, y: 0, width: 1, height: 0.5)
+        case .bottomHalf: CGRect(x: 0, y: 0.5, width: 1, height: 0.5)
+        case .topLeft: CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
+        case .topRight: CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5)
+        case .bottomLeft: CGRect(x: 0, y: 0.5, width: 0.5, height: 0.5)
+        case .bottomRight: CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+        case .leftThird: CGRect(x: 0, y: 0, width: third, height: 1)
+        case .centerThird: CGRect(x: third, y: 0, width: third, height: 1)
+        case .rightThird: CGRect(x: 2 * third, y: 0, width: third, height: 1)
+        case .leftTwoThirds: CGRect(x: 0, y: 0, width: 2 * third, height: 1)
+        case .rightTwoThirds: CGRect(x: third, y: 0, width: 2 * third, height: 1)
+        case .maximize: CGRect(x: 0, y: 0, width: 1, height: 1)
+        case .almostMaximize: CGRect(x: 0.05, y: 0.05, width: 0.9, height: 0.9)
+        case .center, .nextDisplay, .previousDisplay, .restore: nil
+        }
+    }
+
+    /// The common ⌃⌥ set, offered as a starting point.
+    var suggestedShortcut: ToolShortcut? {
+        let key: Int? = switch self {
+        case .leftHalf: kVK_LeftArrow
+        case .rightHalf: kVK_RightArrow
+        case .topHalf: kVK_UpArrow
+        case .bottomHalf: kVK_DownArrow
+        case .topLeft: kVK_ANSI_U
+        case .topRight: kVK_ANSI_I
+        case .bottomLeft: kVK_ANSI_J
+        case .bottomRight: kVK_ANSI_K
+        case .leftThird: kVK_ANSI_D
+        case .centerThird: kVK_ANSI_F
+        case .rightThird: kVK_ANSI_G
+        case .leftTwoThirds: kVK_ANSI_E
+        case .rightTwoThirds: kVK_ANSI_T
+        case .maximize: kVK_Return
+        case .almostMaximize: nil
+        case .center: kVK_ANSI_C
+        case .nextDisplay, .previousDisplay: nil
+        case .restore: kVK_Delete
+        }
+        if let key { return ToolShortcut(keyCode: UInt16(key), modifiers: [.control, .option]) }
+        return switch self {
+        case .nextDisplay: ToolShortcut(keyCode: UInt16(kVK_RightArrow), modifiers: [.control, .option, .command])
+        case .previousDisplay: ToolShortcut(keyCode: UInt16(kVK_LeftArrow), modifiers: [.control, .option, .command])
+        default: nil
+        }
+    }
+}
+
+struct LayoutGaps: Equatable, Sendable {
+    /// Between windows.
+    var inner: CGFloat = 0
+    /// Between windows and the screen's edges.
+    var outer: CGFloat = 0
+}
+
+/// What pressing the same half again does.
+enum LayoutRepeat: String, CaseIterable, Sendable {
+    case nothing, resize, nextDisplay
+}
+
+struct LayoutPlacement: Equatable, Sendable {
+    var frame: CGRect
+    var anchor: WindowAnchor
+}
+
+/// What was last done to a window, so it can be repeated or undone.
+struct LayoutRecord: Equatable, Sendable {
+    var original: CGRect
+    var action: LayoutAction
+    /// How often in a row.
+    var step = 0
+    /// Where the window ended up.
+    var placed: CGRect
+}
+
+enum LayoutGeometry {
+    static func frame(of part: CGRect, in visible: CGRect, gaps: LayoutGaps) -> CGRect {
+        let outer = min(gaps.outer, min(visible.width, visible.height) / 4)
+        let area = visible.insetBy(dx: outer, dy: outer)
+        // An edge shared with a neighbor gives up half the gap; so does the
+        // neighbor's.
+        let half = min(gaps.inner, min(area.width, area.height) / 6) / 2
+        let left = area.minX + part.minX * area.width + (part.minX > 0.001 ? half : 0)
+        let right = area.minX + part.maxX * area.width - (part.maxX < 0.999 ? half : 0)
+        let top = area.minY + part.minY * area.height + (part.minY > 0.001 ? half : 0)
+        let bottom = area.minY + part.maxY * area.height - (part.maxY < 0.999 ? half : 0)
+        return CGRect(
+            x: left.rounded(), y: top.rounded(), width: right.rounded() - left.rounded(),
+            height: bottom.rounded() - top.rounded()
+        )
+    }
+
+    /// The side of its place a window keeps when the app won't take the size.
+    static func anchor(for part: CGRect) -> WindowAnchor {
+        func side(_ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            let (touchesLow, touchesHigh) = (low < 0.001, high > 0.999)
+            return touchesLow == touchesHigh ? 0.5 : (touchesLow ? 0 : 1)
+        }
+        // A full-height window stays under the menu bar rather than centered.
+        return WindowAnchor(x: side(part.minX, part.maxX), y: part.height > 0.999 ? 0 : side(part.minY, part.maxY))
+    }
+
+    /// Where `action` puts a window that is at `current`, or nil when it
+    /// changes nothing. `step` is how often in a row it ran.
+    static func placement(
+        _ action: LayoutAction, current: CGRect, screens: [WindowScreen], gaps: LayoutGaps,
+        repeats: LayoutRepeat = .nothing, record: LayoutRecord? = nil
+    ) -> (placement: LayoutPlacement, step: Int)? {
+        guard let screen = screens.containing(current) else { return nil }
+        let isUntouched = record.map { current.isClose(to: $0.placed) } ?? false
+        let step = isUntouched && record?.action == action ? (record?.step ?? 0) + 1 : 0
+
+        func place(_ part: CGRect, on screen: WindowScreen) -> LayoutPlacement {
+            // "Almost maximize" is a margin already.
+            let gaps = action == .almostMaximize ? LayoutGaps() : gaps
+            return LayoutPlacement(frame: frame(of: part, in: screen.visibleFrame, gaps: gaps), anchor: anchor(for: part))
+        }
+
+        switch action {
+        case .restore:
+            guard let record else { return nil }
+            return (LayoutPlacement(frame: record.original, anchor: .topLeft), 0)
+
+        case .center:
+            let area = screen.visibleFrame
+            let size = CGSize(width: min(current.width, area.width), height: min(current.height, area.height))
+            let middle = WindowAnchor(x: 0.5, y: 0.5)
+            return (LayoutPlacement(frame: middle.frame(for: size, in: area).integral, anchor: middle), 0)
+
+        case .nextDisplay, .previousDisplay:
+            guard screens.count > 1 else { return nil }
+            let ordered = screens.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
+            let index = ordered.firstIndex(of: screen) ?? 0
+            let target = ordered[(index + (action == .nextDisplay ? 1 : ordered.count - 1)) % ordered.count]
+            // A laid-out window keeps its layout on the other display.
+            if isUntouched, let part = record?.action.part {
+                return (LayoutPlacement(frame: frame(of: part, in: target.visibleFrame, gaps: gaps), anchor: anchor(for: part)), 0)
+            }
+            return (LayoutPlacement(frame: carry(current, from: screen.visibleFrame, to: target.visibleFrame), anchor: .topLeft), 0)
+
+        default:
+            guard let part = action.part else { return nil }
+            guard step > 0 else { return (place(part, on: screen), 0) }
+            switch repeats {
+            case .nothing: return (place(part, on: screen), step)
+            case .resize: return (place(resized(action, step: step) ?? part, on: screen), step)
+            case .nextDisplay:
+                guard let (neighbor, mirrored) = neighbor(action, of: screen, in: screens), let part = mirrored.part else {
+                    return (place(part, on: screen), step)
+                }
+                return (place(part, on: neighbor), step)
+            }
+        }
+    }
+
+    /// Half, two thirds, one third, and around again.
+    private static func resized(_ action: LayoutAction, step: Int) -> CGRect? {
+        let size = [0.5, 2.0 / 3, 1.0 / 3][step % 3]
+        return switch action {
+        case .leftHalf: CGRect(x: 0, y: 0, width: size, height: 1)
+        case .rightHalf: CGRect(x: 1 - size, y: 0, width: size, height: 1)
+        case .topHalf: CGRect(x: 0, y: 0, width: 1, height: size)
+        case .bottomHalf: CGRect(x: 0, y: 1 - size, width: 1, height: size)
+        default: nil
+        }
+    }
+
+    /// Pushing a left half further left lands on the right half of the
+    /// display over there.
+    private static func neighbor(
+        _ action: LayoutAction, of screen: WindowScreen, in screens: [WindowScreen]
+    ) -> (WindowScreen, LayoutAction)? {
+        let here = screen.frame
+        func overlapsX(_ other: CGRect) -> Bool { other.minX < here.maxX && other.maxX > here.minX }
+        func overlapsY(_ other: CGRect) -> Bool { other.minY < here.maxY && other.maxY > here.minY }
+        let others = screens.filter { $0 != screen }
+        switch action {
+        case .leftHalf:
+            return others.filter { $0.frame.maxX <= here.minX + 1 && overlapsY($0.frame) }
+                .max { $0.frame.maxX < $1.frame.maxX }.map { ($0, .rightHalf) }
+        case .rightHalf:
+            return others.filter { $0.frame.minX >= here.maxX - 1 && overlapsY($0.frame) }
+                .min { $0.frame.minX < $1.frame.minX }.map { ($0, .leftHalf) }
+        case .topHalf:
+            return others.filter { $0.frame.maxY <= here.minY + 1 && overlapsX($0.frame) }
+                .max { $0.frame.maxY < $1.frame.maxY }.map { ($0, .bottomHalf) }
+        case .bottomHalf:
+            return others.filter { $0.frame.minY >= here.maxY - 1 && overlapsX($0.frame) }
+                .min { $0.frame.minY < $1.frame.minY }.map { ($0, .topHalf) }
+        default: return nil
+        }
+    }
+
+    /// The same size in the same relative place, trimmed to fit.
+    static func carry(_ frame: CGRect, from: CGRect, to: CGRect) -> CGRect {
+        let size = CGSize(width: min(frame.width, to.width), height: min(frame.height, to.height))
+        func along(_ origin: CGFloat, _ length: CGFloat, _ start: CGFloat, _ span: CGFloat) -> CGFloat {
+            let room = span - length
+            return room > 1 ? min(max((origin - start) / room, 0), 1) : 0.5
+        }
+        let x = along(frame.minX, frame.width, from.minX, from.width)
+        let y = along(frame.minY, frame.height, from.minY, from.height)
+        return CGRect(
+            x: (to.minX + (to.width - size.width) * x).rounded(), y: (to.minY + (to.height - size.height) * y).rounded(),
+            width: size.width, height: size.height
+        )
+    }
+}
+
+// MARK: - Snapping at the screen's edges
+
+enum SnapTopEdge: String, CaseIterable, Sendable { case maximize, topHalf, off }
+enum SnapBottomEdge: String, CaseIterable, Sendable { case off, bottomHalf, thirds }
+
+struct SnapEdges: Equatable, Sendable {
+    var top = SnapTopEdge.maximize
+    var bottom = SnapBottomEdge.off
+    var corners = true
+}
+
+enum SnapGeometry {
+    static let reach: CGFloat = 12
+    /// Points per second. An edge between two displays snaps only when the
+    /// pointer slows down there, so windows can still cross it.
+    static let crossingSpeed: CGFloat = 400
+
+    static func zone(at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges) -> LayoutAction? {
+        // The pointer stops exactly on the far edges, which `contains` leaves out.
+        guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) && $0.frame.contains(CGPoint(
+            x: min(point.x, $0.frame.maxX - 0.5), y: min(point.y, $0.frame.maxY - 0.5)
+        )) }) else { return nil }
+        let frame = screen.frame
+        let others = screens.filter { $0 != screen }.map(\.frame)
+        func isOpen(_ probe: CGPoint) -> Bool { !others.contains { $0.contains(probe) } }
+
+        let isSlow = speed < crossingSpeed
+        let left = point.x - frame.minX <= reach && (isSlow || isOpen(CGPoint(x: frame.minX - 2, y: point.y)))
+        let right = frame.maxX - point.x <= reach && (isSlow || isOpen(CGPoint(x: frame.maxX + 2, y: point.y)))
+        let top = point.y - frame.minY <= reach && (isSlow || isOpen(CGPoint(x: point.x, y: frame.minY - 2)))
+        let bottom = frame.maxY - point.y <= reach && (isSlow || isOpen(CGPoint(x: point.x, y: frame.maxY + 2)))
+        guard left || right || top || bottom else { return nil }
+
+        if edges.corners {
+            let cornerX = min(120, frame.width * 0.12), cornerY = min(120, frame.height * 0.12)
+            let nearLeft = point.x - frame.minX <= cornerX, nearRight = frame.maxX - point.x <= cornerX
+            let nearTop = point.y - frame.minY <= cornerY, nearBottom = frame.maxY - point.y <= cornerY
+            if (left && nearTop) || (top && nearLeft) { return .topLeft }
+            if (right && nearTop) || (top && nearRight) { return .topRight }
+            if (left && nearBottom) || (bottom && nearLeft) { return .bottomLeft }
+            if (right && nearBottom) || (bottom && nearRight) { return .bottomRight }
+        }
+        if left { return .leftHalf }
+        if right { return .rightHalf }
+        if top {
+            return switch edges.top {
+            case .maximize: .maximize
+            case .topHalf: .topHalf
+            case .off: nil
+            }
+        }
+        switch edges.bottom {
+        case .off: return nil
+        case .bottomHalf: return .bottomHalf
+        case .thirds:
+            let across = (point.x - frame.minX) / frame.width
+            return across < 1.0 / 3 ? .leftThird : (across < 2.0 / 3 ? .centerThird : .rightThird)
+        }
+    }
+
+    enum Drag: Equatable { case waiting, moving, unrelated }
+
+    /// Whether the press that started at `start` is moving the window, or is
+    /// a resize, a text selection or anything else inside it.
+    static func drag(from start: CGRect, now: CGRect, samples: Int) -> Drag {
+        if abs(now.width - start.width) > 1 || abs(now.height - start.height) > 1 { return .unrelated }
+        if hypot(now.minX - start.minX, now.minY - start.minY) > 3 { return .moving }
+        return samples > 20 ? .unrelated : .waiting
+    }
+
+    /// The old size again, for a window pulled out of its place, keeping the
+    /// pointer at the same relative spot of the title bar.
+    static func pulledOut(_ frame: CGRect, size: CGSize, pointer: CGPoint) -> CGRect {
+        let across = frame.width > 1 ? min(max((pointer.x - frame.minX) / frame.width, 0.05), 0.95) : 0.5
+        return CGRect(x: (pointer.x - size.width * across).rounded(), y: frame.minY, width: size.width, height: size.height)
+    }
+}
+
+/// The pointer's speed over its last few positions.
+struct PointerSpeed: Sendable {
+    private var samples: [(point: CGPoint, time: TimeInterval)] = []
+
+    mutating func add(_ point: CGPoint, at time: TimeInterval) -> CGFloat {
+        samples.append((point, time))
+        samples.removeAll { time - $0.time > 0.1 }
+        guard let first = samples.first, time - first.time > 0.001 else { return .greatestFiniteMagnitude }
+        return point.distance(to: first.point) / (time - first.time)
+    }
+}
+
+// MARK: - Moving and resizing with a modifier
+
+enum GestureModifiers: String, CaseIterable, Sendable {
+    case controlCommand, optionCommand, controlOption
+
+    var flags: CGEventFlags {
+        switch self {
+        case .controlCommand: [.maskControl, .maskCommand]
+        case .optionCommand: [.maskAlternate, .maskCommand]
+        case .controlOption: [.maskControl, .maskAlternate]
+        }
+    }
+
+    var symbols: String {
+        switch self {
+        case .controlCommand: "⌃⌘"
+        case .optionCommand: "⌥⌘"
+        case .controlOption: "⌃⌥"
+        }
+    }
+}
+
+enum WindowGesture: Equatable, Sendable {
+    case move
+    /// Which edges follow the pointer: -1 left/top, 1 right/bottom, 0 neither.
+    case resize(x: Int, y: Int)
+
+    /// The third of the window the press is in picks the edges; the middle
+    /// takes the nearest corner.
+    static func resize(at point: CGPoint, in frame: CGRect) -> WindowGesture {
+        func third(_ value: CGFloat, _ start: CGFloat, _ length: CGFloat) -> Int {
+            let across = length > 0 ? (value - start) / length : 0.5
+            return across < 1.0 / 3 ? -1 : (across > 2.0 / 3 ? 1 : 0)
+        }
+        let x = third(point.x, frame.minX, frame.width), y = third(point.y, frame.minY, frame.height)
+        guard x == 0, y == 0 else { return .resize(x: x, y: y) }
+        return .resize(x: point.x < frame.midX ? -1 : 1, y: point.y < frame.midY ? -1 : 1)
+    }
+
+    static let smallest = CGSize(width: 120, height: 80)
+
+    func frame(from original: CGRect, by delta: CGPoint) -> CGRect {
+        switch self {
+        case .move: return original.offsetBy(dx: delta.x, dy: delta.y)
+        case .resize(let x, let y):
+            let width = max(Self.smallest.width, original.width + CGFloat(x) * delta.x)
+            let height = max(Self.smallest.height, original.height + CGFloat(y) * delta.y)
+            return CGRect(
+                x: x < 0 ? original.maxX - width : original.minX, y: y < 0 ? original.maxY - height : original.minY,
+                width: width, height: height
+            )
+        }
+    }
+}
