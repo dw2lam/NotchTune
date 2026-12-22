@@ -127,6 +127,10 @@ final class HookInstallationCoordinator {
     @ObservationIgnored
     private var codexUsageMonitorTask: Task<Void, Never>?
 
+    /// Replaces the user's own logs for tests.
+    @ObservationIgnored
+    var codexUsageLoader: @Sendable () throws -> CodexUsageSnapshot? = { try CodexUsageLoader.load() }
+
     @ObservationIgnored
     private var geminiUsageMonitorTask: Task<Void, Never>?
 
@@ -955,8 +959,8 @@ final class HookInstallationCoordinator {
             guard let self else { return }
 
             do {
-                let snapshot = try await Task.detached(priority: .utility) {
-                    try CodexUsageLoader.load()
+                let snapshot = try await Task.detached(priority: .utility) { [codexUsageLoader] in
+                    try codexUsageLoader()
                 }.value
                 if self.codexUsageSnapshot != snapshot {
                     self.codexUsageSnapshot = snapshot
@@ -1322,6 +1326,11 @@ final class HookInstallationCoordinator {
                 try? await Task.sleep(for: .seconds(120))
             }
         }
+    }
+
+    func stopCodexUsageMonitoring() {
+        codexUsageMonitorTask?.cancel()
+        codexUsageMonitorTask = nil
     }
 
     func startGeminiUsageMonitoringIfNeeded() {

@@ -104,6 +104,30 @@ struct HomebrewTests {
         try renderSettings(AnyView(HomebrewSettings(model: model)), name: "homebrew")
     }
 
+    /// "Up to date" needs an answer from Homebrew first.
+    @Test func updatesCountAsCheckedOnlyOnceTheyAre() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        lab.respond = { $0.arguments.first == "outdated" ? AppToolOutput(status: 1, errors: "Error: no network") : BrewSample.respond($0) }
+        let model = HomebrewModel(services: lab.services, options: lab.options(.homebrew))
+        model.checksUpdatesOnOpen = false
+        model.load()
+        await waitUntil("listed") { model.hasLoaded && !model.isLoading }
+        #expect(!model.hasCheckedUpdates)
+        model.filter = .updates
+        try renderWindow(AnyView(HomebrewView(model: model)), name: "homebrew-unchecked", size: CGSize(width: 680, height: 600))
+        model.load(checkUpdates: true)
+        await waitUntil("failed") { model.problem != nil }
+        #expect(!model.hasCheckedUpdates)
+        lab.respond = BrewSample.respond
+        model.load(checkUpdates: true)
+        await waitUntil("checked") { model.hasCheckedUpdates }
+        // An install lists the packages again, which takes nothing back.
+        model.load(checkUpdates: false)
+        await waitUntil("listed again") { !model.isLoading }
+        #expect(model.hasCheckedUpdates && !model.updates.isEmpty)
+    }
+
     /// A listed model with an install going on, held at `gate`.
     private func installing(_ lab: AppToolLab, _ model: HomebrewModel, until gate: AppToolGate, stopped: CaptureFlag = CaptureFlag()) async {
         lab.respond = BrewSample.respond

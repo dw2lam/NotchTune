@@ -94,38 +94,31 @@ public enum WarpProcessResolver {
 
     // MARK: - Default providers (production)
 
+    // Read in process: this runs in every hook, once per ancestor, so a helper
+    // like `ps` would hold the agent up each time.
+
     static let defaultParentPIDProvider: @Sendable (pid_t) -> pid_t? = { pid in
-        guard let output = runSubprocess(
-            executable: "/bin/ps",
-            arguments: ["-o", "ppid=", "-p", "\(pid)"]
-        ) else { return nil }
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        return pid_t(trimmed)
+        HookTerminalProbe.processInfo(pid: pid)?.parent
     }
 
     static let defaultCommandProvider: @Sendable (pid_t) -> String? = { pid in
-        guard let output = runSubprocess(
-            executable: "/bin/ps",
-            arguments: ["-o", "command=", "-p", "\(pid)"]
-        ) else { return nil }
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func runSubprocess(executable: String, arguments: [String]) -> String? {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: executable)
-        task.arguments = arguments
-        let stdout = Pipe()
-        task.standardOutput = stdout
-        task.standardError = Pipe()
-        do {
-            try task.run()
-            task.waitUntilExit()
-        } catch {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else {
             return nil
         }
-        guard task.terminationStatus == 0 else { return nil }
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, u_int(mib.count), &bytes, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else {
+            return nil
+        }
+
+        // The argument count, the executable's path, padding, the arguments.
+        let count = bytes.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
+        let afterPath = bytes[MemoryLayout<Int32>.size..<size].drop { $0 != 0 }.drop { $0 == 0 }
+        return afterPath
+            .split(separator: 0, maxSplits: max(count, 0), omittingEmptySubsequences: false)
+            .prefix(max(count, 0))
+            .map { String(decoding: $0, as: UTF8.self) }
+            .joined(separator: " ")
     }
 }

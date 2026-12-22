@@ -7,6 +7,9 @@ import NotchTuneCore
 /// - **tmux**: `tmux send-keys -l "text" Enter`
 /// - **Ghostty**: AppleScript `input text` (requires Automation permission)
 ///
+/// A shell runs what is typed into it, so nothing is sent unless the agent is
+/// what the terminal is showing at that moment.
+///
 /// The static ``canReply(to:)`` method gates the UI — the reply input field
 /// is only shown when the session's terminal supports text injection.
 struct TerminalTextSender {
@@ -16,8 +19,10 @@ struct TerminalTextSender {
     static func canReply(to session: AgentSession, enabled: Bool) -> Bool {
         guard enabled else { return false }
         guard session.phase == .completed else { return false }
-        guard let target = session.jumpTarget else { return false }
+        return session.jumpTarget.map(isReachable) ?? false
+    }
 
+    private static func isReachable(_ target: JumpTarget) -> Bool {
         // tmux sessions: any terminal can receive send-keys.
         if target.tmuxTarget != nil { return true }
 
@@ -32,28 +37,124 @@ struct TerminalTextSender {
     // MARK: - Send
 
     /// Send `text` followed by Enter to the terminal that owns `session`.
-    /// Returns `true` on success.
+    /// Returns `true` on success. Looks at the running processes and waits for
+    /// the terminal: not for the main thread.
     @discardableResult
     static func send(_ text: String, to session: AgentSession) -> Bool {
-        guard let target = session.jumpTarget else { return false }
+        guard let target = session.jumpTarget, isReachable(target),
+              let processes = NativeProcessInspector.processTable() else { return false }
 
-        // Prefer tmux when available — it targets a specific pane without
-        // needing to activate/focus the terminal window.
-        if let tmuxTarget = target.tmuxTarget {
-            return sendViaTmux(text, tmuxTarget: tmuxTarget, socketPath: target.tmuxSocketPath)
+        let reader = NativeProcessInspector.CommandLineReader()
+        func findAgent(on tty: String) -> RunningAgent? {
+            runningAgent(session.tool, on: tty, processes: processes) {
+                reader.commandLine(pid: $0.pid, shortName: $0.shortName)
+            }
         }
 
-        let app = target.terminalApp.lowercased()
-        if app == "ghostty", target.hasTerminalSessionID {
-            return sendViaGhostty(text, target: target)
+        // The TTY is the agent's own. A tmux address may since have gone to
+        // another pane, and a Ghostty id may be a guess from the tab's folder.
+        guard let tty = normalizedTTY(target.terminalTTY) ?? discoveredTTY(of: session) else {
+            guard let tmuxTarget = target.tmuxTarget else { return false }
+            return sendViaTmux(text, socketPath: target.tmuxSocketPath) { pane in
+                (pane.id == tmuxTarget || pane.address == tmuxTarget) && findAgent(on: pane.tty) != nil
+            }
         }
 
-        return false
+        guard let agent = findAgent(on: tty) else { return false }
+        if agent.isInTmux || target.tmuxTarget != nil {
+            return sendViaTmux(text, socketPath: agent.tmuxSocketPath ?? target.tmuxSocketPath) { pane in
+                agent.ttys.contains(pane.tty)
+            }
+        }
+        return sendViaGhostty(text, target: target, ttys: agent.ttys)
+    }
+
+    // MARK: - The agent's terminal
+
+    struct RunningAgent: Equatable {
+        /// The agent's own terminal, then any that shows it from outside (it
+        /// was started inside `script` or an editor's terminal).
+        var ttys: [String]
+        var isInTmux = false
+        var tmuxSocketPath: String?
+    }
+
+    /// The agent, if it is what typing in `tty` reaches. `nil` once it has
+    /// quit or been stopped and the shell is back.
+    static func runningAgent(
+        _ tool: AgentTool,
+        on tty: String,
+        processes: [NativeProcessInspector.ProcessEntry],
+        command: (NativeProcessInspector.ProcessEntry) -> String
+    ) -> RunningAgent? {
+        let discovery = ActiveAgentProcessDiscovery()
+        guard let process = processes.first(where: {
+            guard $0.isForeground, $0.terminalTTY == tty else { return false }
+            let command = command($0)
+            return discovery.runs(tool, command: command) ?? !isShell(command)
+        }) else { return nil }
+
+        var agent = RunningAgent(ttys: [tty])
+        let byPID = Dictionary(processes.map { ($0.pid, $0) }) { first, _ in first }
+        var parent = byPID[process.parentPID]
+        for _ in 0..<32 {
+            guard let ancestor = parent, ancestor.pid > 1 else { break }
+            if ancestor.shortName == "tmux" {
+                agent.isInTmux = true
+                agent.tmuxSocketPath = ActiveAgentProcessDiscovery.tmuxSocketPath(inServerCommand: command(ancestor))
+                break
+            }
+            if ancestor.isForeground, let outer = ancestor.terminalTTY, !agent.ttys.contains(outer) {
+                agent.ttys.append(outer)
+            }
+            parent = byPID[ancestor.parentPID]
+        }
+        return agent
+    }
+
+    private static let shells: Set<String> = [
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "elvish", "xonsh", "login",
+    ]
+
+    private static func isShell(_ command: String) -> Bool {
+        guard let program = command.split(separator: " ").first else { return true }
+        // A login shell's name starts with "-".
+        return shells.contains((String(program) as NSString).lastPathComponent.trimmingCharacters(in: ["-"]).lowercased())
+    }
+
+    /// For a session found without its TTY (from a log, say).
+    private static func discoveredTTY(of session: AgentSession) -> String? {
+        let running = ActiveAgentProcessDiscovery().discover().filter { $0.tool == session.tool }
+        if let own = running.first(where: { $0.sessionID == session.id.lowercased() }) {
+            return own.terminalTTY
+        }
+        let inFolder = running.filter {
+            $0.sessionID == nil && $0.workingDirectory != nil
+                && $0.workingDirectory == session.jumpTarget?.workingDirectory
+        }
+        return inFolder.count == 1 ? inFolder[0].terminalTTY : nil
+    }
+
+    private static func normalizedTTY(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value.hasPrefix("/dev/") ? value : "/dev/\(value)"
     }
 
     // MARK: - tmux
 
-    private static func sendViaTmux(_ text: String, tmuxTarget: String, socketPath: String?) -> Bool {
+    struct TmuxPane: Equatable {
+        /// `%12`: the pane's own, wherever it is moved to.
+        var id: String
+        var tty: String
+        /// `session:window.pane`
+        var address: String
+    }
+
+    private static func sendViaTmux(
+        _ text: String,
+        socketPath: String?,
+        to isAgents: (TmuxPane) -> Bool
+    ) -> Bool {
         guard let tmuxPath = resolveTmuxPath() else { return false }
 
         var baseArgs: [String] = []
@@ -61,26 +162,50 @@ struct TerminalTextSender {
             baseArgs = ["-S", socketPath]
         }
 
+        guard let listing = try? TimedProcess.run(tmuxPath, arguments: baseArgs + tmuxListArguments, timeout: 5),
+              listing.status == 0,
+              let pane = tmuxPanes(in: listing.text).first(where: isAgents) else { return false }
+
         // Send the literal text (no Enter yet).
-        let textResult = runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "-l", text])
-        guard textResult else { return false }
+        guard runProcess(tmuxPath, arguments: baseArgs + tmuxTypeArguments(text, target: pane.id)) else { return false }
 
         // Send Enter as a separate command.
-        return runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "Enter"])
+        return runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", pane.id, "Enter"])
+    }
+
+    private static let tmuxListArguments = [
+        "-u", "list-panes", "-a", "-F",
+        "#{pane_id} #{pane_tty} #{session_name}:#{window_index}.#{pane_index}",
+    ]
+
+    static func tmuxPanes(in listing: String) -> [TmuxPane] {
+        listing.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+            return parts.count == 3 ? TmuxPane(id: parts[0], tty: parts[1], address: parts[2]) : nil
+        }
+    }
+
+    /// tmux reads a leading "-" as an option and a ";" at the end as the end
+    /// of its own command.
+    static func tmuxTypeArguments(_ text: String, target: String) -> [String] {
+        ["send-keys", "-t", target, "-l", "--", text.hasSuffix(";") ? text.dropLast() + "\\;" : text]
     }
 
     // MARK: - Ghostty
 
-    private static func sendViaGhostty(_ text: String, target: JumpTarget) -> Bool {
-        runAppleScript(ghosttySendScript(text: text, target: target))
+    private static func sendViaGhostty(_ text: String, target: JumpTarget, ttys: [String]) -> Bool {
+        runAppleScript(ghosttySendScript(text: text, target: target, ttys: ttys))
     }
 
-    /// Typing here runs as a command, so the terminal must be the session's
-    /// own: an id that no longer exists fails rather than settling for a
-    /// tab that merely shares a folder or a title.
-    static func ghosttySendScript(text: String, target: JumpTarget) -> String {
+    /// Typing here runs as a command, so the terminal must be the one the
+    /// agent is in. Before 1.4 Ghostty doesn't tell a terminal's TTY: then it
+    /// goes by the session's id, unless the title is the folder a shell
+    /// writes there while it waits for a command. Nothing else will do: tabs
+    /// share folders and titles.
+    static func ghosttySendScript(text: String, target: JumpTarget, ttys: [String]) -> String {
         let terminalSessionID = escapeAppleScript(target.terminalSessionID)
         let escapedText = escapeAppleScript(text)
+        let agentTTYs = ttys.map { "\"\(escapeAppleScript($0))\"" }.joined(separator: ", ")
 
         return """
         tell application "Ghostty"
@@ -91,9 +216,20 @@ struct TerminalTextSender {
             repeat with aWindow in windows
                 repeat with aTab in tabs of aWindow
                     repeat with aTerminal in terminals of aTab
-                        if (id of aTerminal as text) is "\(terminalSessionID)" then
+                        set aTTY to ""
+                        try
+                            set aTTY to (tty of aTerminal as text)
+                        end try
+                        if {\(agentTTYs)} contains aTTY then
                             set targetTerminal to aTerminal
                             exit repeat
+                        end if
+                        if {"", "missing value"} contains aTTY and (id of aTerminal as text) is "\(terminalSessionID)" then
+                            set aTitle to (name of aTerminal as text)
+                            if not (aTitle starts with "~" or aTitle starts with "/" or aTitle starts with "…/") then
+                                set targetTerminal to aTerminal
+                                exit repeat
+                            end if
                         end if
                     end repeat
                     if targetTerminal is not missing value then exit repeat
@@ -121,18 +257,16 @@ struct TerminalTextSender {
             .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
+    /// In a process of its own: this isn't the main thread, where
+    /// `NSAppleScript` belongs, and Ghostty may have stopped answering.
     private static func runAppleScript(_ script: String) -> Bool {
-        var error: NSDictionary?
-        guard let appleScript = NSAppleScript(source: script) else {
-            NSLog("[NotchTune] TerminalTextSender: AppleScript compilation failed")
-            return false
-        }
-        let result = appleScript.executeAndReturnError(&error)
-        if let error {
-            NSLog("[NotchTune] TerminalTextSender AppleScript error: %@", String(describing: error))
-            return false
-        }
-        return result.stringValue == "ok"
+        let output = BoundedProcess.run(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-"],
+            deadline: 20,
+            input: Data(script.utf8)
+        )
+        return output?.status == 0 && output?.text?.trimmingCharacters(in: .whitespacesAndNewlines) == "ok"
     }
 
     private static func resolveTmuxPath() -> String? {
@@ -169,18 +303,7 @@ struct TerminalTextSender {
 
     @discardableResult
     private static func runProcess(_ path: String, arguments: [String]) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        } catch {
-            return false
-        }
+        (try? TimedProcess.run(path, arguments: arguments, timeout: 10))?.status == 0
     }
 }
 

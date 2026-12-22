@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -178,5 +179,58 @@ struct ActiveAgentProcessDiscoveryTests {
                 terminalApp: expectedTerminal
             ),
         ])
+    }
+
+    // MARK: tmux
+
+    /// Discovery of one `claude` in a pane of a tmux server started with
+    /// `server`, shown in Ghostty. Prints like tmux does for an app opened
+    /// from Finder, which has no locale: tabs and é come out as "_" without -u.
+    private func discoverInTmux(server: String) -> (snapshots: [ActiveAgentProcessDiscovery.ProcessSnapshot], tmuxCalls: [[String]]) {
+        let calls = OSAllocatedUnfairLock(initialState: [[String]]())
+        let discovery = ActiveAgentProcessDiscovery { executablePath, arguments in
+            switch (executablePath as NSString).lastPathComponent {
+            case "ps":
+                return """
+                  102 301 ttys005 claude
+                  301 400 ttys005 -/bin/zsh
+                  400 1 ?? \(server)
+                  500 600 ttys001 tmux attach
+                  600 900 ttys001 -/bin/zsh
+                  900 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+                """
+            case "lsof":
+                return "fcwd\nn/tmp/repo"
+            case "which":
+                return "/opt/local/bin/tmux"
+            case "tmux":
+                calls.withLock { $0.append(arguments) }
+                let printed = arguments.contains("list-panes") ? "/dev/ttys005\tcafé:1.0" : "/dev/ttys001"
+                guard !arguments.contains("-u") else { return printed }
+                return printed.replacingOccurrences(of: "\t", with: "_").replacingOccurrences(of: "é", with: "__")
+            default:
+                return nil
+            }
+        }
+        let snapshots = discovery.discover()
+        return (snapshots, calls.withLock { $0 })
+    }
+
+    @Test
+    func aTmuxPaneIsFoundWithoutALocale() {
+        let found = discoverInTmux(server: "tmux new-session -s café").snapshots
+        #expect(found.map(\.tmuxTarget) == ["café:1.0"])
+        #expect(found.map(\.terminalApp) == ["Ghostty"])
+        #expect(found.map(\.tmuxSocketPath) == [nil])
+    }
+
+    /// `-L` names a socket and `-S` is its path; the name was used as a path.
+    @Test
+    func aTmuxServerWithANamedSocketIsAskedAtItsPath() {
+        let path = "/private/tmp/tmux-\(getuid())/work"
+        let named = discoverInTmux(server: "tmux -L work new-session")
+        #expect(named.snapshots.map(\.tmuxSocketPath) == [path])
+        #expect(named.tmuxCalls.allSatisfy { $0.starts(with: ["-S", path]) })
+        #expect(discoverInTmux(server: "tmux -S /tmp/mine new-session").snapshots.map(\.tmuxSocketPath) == ["/tmp/mine"])
     }
 }

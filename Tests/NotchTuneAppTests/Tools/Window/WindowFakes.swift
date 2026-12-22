@@ -58,6 +58,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     var frameReads: Int { lock.withLock { _frameReads } }
     var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
 
+    /// Shortcuts something else has already.
+    var takenShortcuts: Set<ToolShortcut> = []
     @MainActor var taps: [FakeTap] = []
     /// NotchTune's Settings window, when open.
     @MainActor var ownWindow: CGRect?
@@ -255,6 +257,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func hub() -> WindowHub {
         WindowHub(system: system(), shortcuts: ToolShortcutCenter(registrar: .init(
             register: { shortcut, number in
+                guard !self.takenShortcuts.contains(shortcut) else { return nil }
                 self.lock.withLock { self._registered[shortcut] = number }
                 return OpaquePointer(bitPattern: Int(number))
             },

@@ -47,6 +47,15 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
     var callsOnMainThread: [String] { lock.withLock { mainThreadCalls } }
     var discoveries: Int { lock.withLock { discoveryCount } }
 
+    /// The link as a crashed NotchTune leaves it: in High Stereo, with
+    /// nobody left to send btfo=0.
+    func leaveInHighStereo(sampleRate rate: Double = 48_000) {
+        lock.withLock {
+            profile = .sco
+            sampleRate = rate
+        }
+    }
+
     func record(_ event: String) {
         lock.withLock { events.append(event) }
     }
@@ -427,6 +436,44 @@ final class HighStereoTransitionTests: XCTestCase {
         waitUntil("reports High Stereo") { controller.state == .activeHighStereo }
     }
 
+    // Instant Mic switched while the headset is still changing over.
+    func testInstantMicTurnedOffWhileEngagingLetsTheMicGo() {
+        hardware.scoDelay = 0.25
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("changing over") { self.hardware.btfoWrites == [1] }
+        controller.prewarmMic = false
+
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+        waitUntil("the mic is let go") { !self.keeper.isHolding && !controller.isKeeperHolding }
+        spin(0.2)
+        XCTAssertFalse(keeper.isHolding)
+    }
+
+    func testInstantMicTurnedOnWhileEngagingStarts() {
+        hardware.scoDelay = 0.25
+        let controller = makeController(instantMic: false)
+        controller.isEnabled = true
+        waitUntil("changing over") { self.hardware.btfoWrites == [1] }
+        controller.prewarmMic = true
+
+        waitUntil("the mic is held") { self.keeper.isHolding && controller.isKeeperHolding }
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+    }
+
+    func testChoosingNeverEndsAnIdlePause() {
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+        controller.idleTimeout = .fiveMinutes
+        controller.checkUserIdle(idleSeconds: 600)
+        waitUntil("paused") { controller.state == .paused(.idle) }
+
+        controller.idleTimeout = .never
+        waitUntil("engaged again") { controller.state == .activeHighStereo }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1])
+    }
+
     func testLandingInLowStereoRecoversOnceWhenOutputIsIdle() {
         hardware.forcedLowStereoEngages = 1
         let controller = makeController()
@@ -515,6 +562,60 @@ final class HighStereoTransitionTests: XCTestCase {
         XCTAssertTrue(controller.isActive, "stays installed until btfo=0 has landed")
         waitUntil("released and torn down") { controller.state == .off && !controller.isActive }
         XCTAssertEqual(hardware.btfoWrites, [1, 0])
+    }
+
+    /// NotchTune crashed (or was force quit) with the AirPods in High Stereo:
+    /// the next launch takes them over, so quitting or turning it off still
+    /// hands them back.
+    private func relaunchAfterACrash(sampleRate: Double = 48_000) -> HighStereoController {
+        let suite = "HighStereoTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        addTeardownBlock { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
+        func launch() -> HighStereoController {
+            HighStereoController(
+                hardware: hardware,
+                inputKeeper: keeper,
+                defaults: defaults,
+                timing: Self.timing,
+                volumeConfig: Self.fastVolumeConfig,
+                micAuthorization: { .authorized },
+                requestMicAccess: { _ in },
+                platformSupported: true,
+                integratesWithSystem: false
+            )
+        }
+        var crashed: HighStereoController? = launch()
+        crashed?.isEnabled = true
+        waitUntil("engaged") { crashed?.state == .activeHighStereo }
+        crashed = nil
+        hardware.leaveInHighStereo(sampleRate: sampleRate)
+        return launch()
+    }
+
+    func testARelaunchAfterACrashTakesHighStereoOver() {
+        let controller = relaunchAfterACrash()
+        waitUntil("taken over") { controller.state == .activeHighStereo }
+        XCTAssertEqual(hardware.btfoWrites, [1], "no second switch, so no gap in the sound")
+
+        controller.isEnabled = false
+        waitUntil("handed back") { controller.state == .off && !controller.isActive }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0])
+        XCTAssertEqual(hardware.profileName, "tacl")
+    }
+
+    func testQuittingAfterARelaunchHandsTheAirPodsBack() {
+        let controller = relaunchAfterACrash()
+        waitUntil("taken over") { controller.state == .activeHighStereo }
+        controller.shutdownForTermination()
+        XCTAssertEqual(hardware.btfoWrites, [1, 0])
+    }
+
+    /// The same AirPods in another app's call after the crash: not ours.
+    func testACallAfterACrashIsLeftAlone() {
+        let controller = relaunchAfterACrash(sampleRate: 24_000)
+        waitUntil("waiting for the call") { controller.state == .pendingMicReset }
+        spin(0.2)
+        XCTAssertEqual(hardware.btfoWrites, [1])
     }
 
     func testUnsupportedPlatformCannotBeTurnedOn() {

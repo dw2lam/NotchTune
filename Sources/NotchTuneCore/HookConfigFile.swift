@@ -53,4 +53,21 @@ public enum HookConfigFile {
     public static func write(_ text: String, to url: URL) throws {
         try write(Data(text.utf8), to: url)
     }
+
+    /// Keeps a dated copy beside the file, if there is one.
+    static func backUp(_ url: URL, fileManager: FileManager) throws {
+        guard fileManager.fileExists(atPath: url.path) else {
+            return
+        }
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        let timestamp = formatter.string(from: .now).replacingOccurrences(of: ":", with: "-")
+        let backupURL = url.appendingPathExtension("backup.\(timestamp)")
+        if fileManager.fileExists(atPath: backupURL.path) {
+            try fileManager.removeItem(at: backupURL)
+        }
+        // A copied link would lead to the file about to be changed.
+        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backupURL)
+    }
 }

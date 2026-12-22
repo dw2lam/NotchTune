@@ -126,8 +126,8 @@ public struct CodexHookToolInput: Equatable, Codable, Sendable {
             return
         }
 
-        command = object["command"]?.stringScalar
-        description = object["description"]?.stringScalar
+        command = object["command"]?.stringValue
+        description = object["description"]?.stringValue
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -139,16 +139,6 @@ public struct CodexHookToolInput: Equatable, Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(command, forKey: .command)
         try container.encodeIfPresent(description, forKey: .description)
-    }
-}
-
-private extension CodexHookJSONValue {
-    var stringScalar: String? {
-        if case let .string(value) = self {
-            return value
-        }
-
-        return nil
     }
 }
 
@@ -523,57 +513,12 @@ public extension CodexHookPayload {
             return nil
         }
 
-        return clipped(stringValue(for: toolResponse))
+        return clipped(toolResponse.rendered)
     }
 
     private func isBashToolName(_ toolName: String) -> Bool {
         let normalized = toolName.lowercased()
         return normalized == "bash" || normalized == "shell"
-    }
-
-    private func clipped(_ value: String?, limit: Int = 110) -> String? {
-        guard let value else {
-            return nil
-        }
-
-        let collapsed = value
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-            .split(separator: " ", omittingEmptySubsequences: true)
-            .joined(separator: " ")
-
-        guard collapsed.count > limit else {
-            return collapsed
-        }
-
-        let endIndex = collapsed.index(collapsed.startIndex, offsetBy: limit - 1)
-        return "\(collapsed[..<endIndex])…"
-    }
-
-    private func stringValue(for value: CodexHookJSONValue) -> String {
-        switch value {
-        case let .string(text):
-            return text
-        case let .number(number):
-            return String(number)
-        case let .boolean(flag):
-            return flag ? "true" : "false"
-        case .null:
-            return "null"
-        case let .array(items):
-            let rendered = items.map(stringValue(for:)).joined(separator: ", ")
-            return "[\(rendered)]"
-        case let .object(object):
-            let rendered = object
-                .keys
-                .sorted()
-                .map { key in
-                    let value = object[key].map(stringValue(for:)) ?? "null"
-                    return "\(key): \(value)"
-                }
-                .joined(separator: ", ")
-            return "{\(rendered)}"
-        }
     }
 }
 
@@ -581,304 +526,41 @@ public extension CodexHookPayload {
     func withRuntimeContext(environment: [String: String]) -> CodexHookPayload {
         withRuntimeContext(
             environment: environment,
-            currentTTYProvider: { HookTerminalProbe.currentTTY() },
-            terminalLocatorProvider: { terminalLocator(for: $0) },
-            warpPaneResolver: Self.defaultWarpPaneResolver
+            currentTTYProvider: HookTerminalProbe.currentTTY,
+            terminalLocatorProvider: TerminalInference.location
         )
     }
+}
 
-    /// Default production resolver — PID-based lookup first, cwd-based
-    /// as the fallback. Mirrors ClaudeHookPayload.defaultWarpPaneResolver;
-    /// see that file for the rationale.
-    static let defaultWarpPaneResolver: @Sendable (String) -> String? = { cwd in
-        let reader = WarpSQLiteReader()
-        if let context = WarpProcessResolver.resolveCurrentPaneContext(),
-           let uuid = reader.lookupPaneUUIDByShellPID(
-               context.shellPID,
-               terminalServerPID: context.terminalServerPID
-           ) {
-            return uuid
-        }
-        return reader.lookupPaneUUID(forCwd: cwd)
-    }
-
+extension CodexHookPayload: HookTerminalContext {
     func withRuntimeContext(
         environment: [String: String],
         currentTTYProvider: () -> String?,
-        terminalLocatorProvider: (String) -> (sessionID: String?, tty: String?, title: String?),
-        warpPaneResolver: (String) -> String? = Self.defaultWarpPaneResolver
+        terminalLocatorProvider: (String) -> TerminalLocation,
+        warpPaneResolver: (String) -> String? = TerminalInference.warpPane
     ) -> CodexHookPayload {
         var payload = self
-
-        if payload.terminalApp == nil {
-            payload.terminalApp = inferTerminalApp(from: environment)
-        }
-
+        payload.addTerminalContext(
+            environment: environment,
+            isUserHere: hookEventName == .sessionStart || hookEventName == .userPromptSubmit,
+            desktopApp: Self.desktopApp,
+            currentTTY: currentTTYProvider,
+            locate: terminalLocatorProvider
+        )
         if payload.terminalApp == "Warp", payload.warpPaneUUID == nil {
             payload.warpPaneUUID = warpPaneResolver(payload.cwd)
-        }
-
-        // For cmux, use CMUX_SURFACE_ID as the terminal session identifier.
-        if payload.terminalApp == "cmux" {
-            if payload.terminalSessionID == nil {
-                payload.terminalSessionID = environment["CMUX_SURFACE_ID"]
-            }
-        }
-
-        if payload.terminalApp == RexTerminal.name, payload.terminalSessionID == nil {
-            payload.terminalSessionID = RexTerminal.blockID(environment["REX_BLOCK"])
-        }
-
-        // For Zellij, encode pane ID and session name so the jump service
-        // can focus the correct pane via the Zellij CLI.
-        if isZellijTerminalApp(payload.terminalApp) {
-            if payload.terminalSessionID == nil {
-                let paneID = environment["ZELLIJ_PANE_ID"] ?? ""
-                let sessionName = environment["ZELLIJ_SESSION_NAME"] ?? ""
-                if !paneID.isEmpty {
-                    payload.terminalSessionID = "\(paneID):\(sessionName)"
-                }
-            }
-        }
-
-        if payload.terminalTTY == nil {
-            payload.terminalTTY = currentTTYProvider()
-        }
-
-        let useLocator: Bool
-        if isCmuxTerminalApp(payload.terminalApp) || isZellijTerminalApp(payload.terminalApp) {
-            // cmux/Zellij session IDs come from environment variables;
-            // no AppleScript locator is available, so skip entirely.
-            useLocator = false
-        } else if let terminalApp = payload.terminalApp, isGhosttyTerminalApp(terminalApp) {
-            if payload.hookEventName == .sessionStart || payload.hookEventName == .userPromptSubmit {
-                useLocator = true
-            } else {
-                payload.terminalSessionID = nil
-                payload.terminalTitle = nil
-                useLocator = false
-            }
-        } else {
-            // The same rule as Ghostty above: only these two events are sure
-            // to find the user in this terminal, and asking later would
-            // stall a tool call to return some other tab.
-            useLocator = (payload.hookEventName == .sessionStart || payload.hookEventName == .userPromptSubmit)
-                && shouldUseFocusedTerminalLocator(for: payload.terminalApp ?? "")
-        }
-
-        if useLocator, let terminalApp = payload.terminalApp {
-            let locator = terminalLocatorProvider(terminalApp)
-            if payload.terminalSessionID == nil {
-                payload.terminalSessionID = locator.sessionID
-            }
-            if payload.terminalTTY == nil {
-                payload.terminalTTY = locator.tty
-            }
-            if payload.terminalTitle == nil {
-                payload.terminalTitle = locator.title
-            }
         }
 
         return payload
     }
 
-    private static let noLocatorTerminalApps: Set<String> = [
-        "cmux", "codex.app", "kaku", "rex", "wezterm", "zellij",
-        "vs code", "vs code insiders", "cursor", "windsurf", "trae",
-        "intellij idea", "webstorm", "pycharm", "goland", "clion",
-        "rubymine", "phpstorm", "rider", "rustrover",
-    ]
-
-    private func shouldUseFocusedTerminalLocator(for terminalApp: String) -> Bool {
-        let lower = terminalApp.lowercased()
-        if lower.contains("ghostty") || lower.contains("jetbrains") {
-            return false
+    /// Codex.app runs its hooks with its own bundle ID. A real terminal
+    /// session has that terminal's instead (e.g. com.mitchellh.ghostty).
+    private static func desktopApp(_ environment: [String: String]) -> String? {
+        guard let bundleID = environment["__CFBundleIdentifier"]?.lowercased(),
+              bundleID.contains("openai"), bundleID.contains("codex") else {
+            return nil
         }
-        return !Self.noLocatorTerminalApps.contains(lower)
-    }
-
-    private func isGhosttyTerminalApp(_ terminalApp: String?) -> Bool {
-        guard let app = terminalApp?.lowercased() else { return false }
-        return app.contains("ghostty")
-    }
-
-    private func isCmuxTerminalApp(_ terminalApp: String?) -> Bool {
-        terminalApp?.lowercased() == "cmux"
-    }
-
-    private func isZellijTerminalApp(_ terminalApp: String?) -> Bool {
-        terminalApp?.lowercased() == "zellij"
-    }
-
-    private func inferTerminalApp(from environment: [String: String]) -> String? {
-        // Multiplexers run inside a host terminal but expose their own pane
-        // context. Detect them first so the captured jumpTarget points at
-        // the multiplexer pane instead of the outer terminal.
-        if environment["CMUX_WORKSPACE_ID"] != nil || environment["CMUX_SOCKET_PATH"] != nil {
-            return "cmux"
-        }
-        if environment["ZELLIJ"] != nil {
-            return "Zellij"
-        }
-
-        // Codex desktop app — the hook binary runs as a child of Codex.app,
-        // which sets __CFBundleIdentifier to its own bundle ID.  Must be
-        // checked BEFORE TERM_PROGRAM: when Codex.app is launched from a
-        // terminal (e.g. `open -a Codex` from Ghostty), TERM_PROGRAM leaks
-        // from the parent shell env, which would incorrectly classify
-        // Codex.app's hook subprocess as the launching terminal.
-        // __CFBundleIdentifier is safe here because a real terminal session
-        // would have its own terminal's bundle ID (e.g. com.mitchellh.ghostty),
-        // not one containing both "openai" and "codex".
-        if let bundleID = environment["__CFBundleIdentifier"]?.lowercased(),
-           bundleID.contains("openai") && bundleID.contains("codex") {
-            return "Codex.app"
-        }
-
-        if RexTerminal.isHost(environment) {
-            return RexTerminal.name
-        }
-
-        // TERM_PROGRAM is the only authoritative terminal signal. Each
-        // terminal sets it explicitly when it execs the user's shell, so
-        // unlike per-app env vars (GHOSTTY_RESOURCES_DIR,
-        // WARP_IS_LOCAL_SHELL_SESSION, ITERM_SESSION_ID, ...) it cannot
-        // leak across apps via macOS GUI app environment inheritance. See
-        // ClaudeHooks.swift:inferTerminalApp for the full leak rationale.
-        if let termProgram = environment["TERM_PROGRAM"]?.lowercased(), !termProgram.isEmpty {
-            switch termProgram {
-            case "apple_terminal":
-                return "Terminal"
-            case "iterm.app", "iterm2":
-                return "iTerm"
-            case let value where value.contains("warp"):
-                return "Warp"
-            case let value where value.contains("ghostty"):
-                return "Ghostty"
-            case let value where value.contains("wezterm"):
-                return "WezTerm"
-            case "kaku":
-                return "Kaku"
-            case "vscode":
-                return "VS Code"
-            case "vscode-insiders":
-                return "VS Code Insiders"
-            case "windsurf":
-                return "Windsurf"
-            case "trae":
-                return "Trae"
-            default:
-                break
-            }
-        }
-
-        // Fallback for terminals that don't set TERM_PROGRAM. Vulnerable to
-        // GUI inheritance leaks; only consulted when TERM_PROGRAM is empty.
-        // Check Warp before Ghostty so a leaked GHOSTTY_RESOURCES_DIR cannot
-        // win over a real WARP_IS_LOCAL_SHELL_SESSION on the same shell.
-        if environment["ITERM_SESSION_ID"] != nil || environment["LC_TERMINAL"] == "iTerm2" {
-            return "iTerm"
-        }
-        if environment["WARP_IS_LOCAL_SHELL_SESSION"] != nil {
-            return "Warp"
-        }
-        if environment["GHOSTTY_RESOURCES_DIR"] != nil {
-            return "Ghostty"
-        }
-
-        // JetBrains IDEs set TERMINAL_EMULATOR=JetBrains-JediTerm.
-        if let terminalEmulator = environment["TERMINAL_EMULATOR"]?.lowercased(),
-           terminalEmulator.contains("jetbrains") {
-            if let bundleID = environment["__CFBundleIdentifier"]?.lowercased() {
-                if bundleID.contains("webstorm") { return "WebStorm" }
-                if bundleID.contains("pycharm") { return "PyCharm" }
-                if bundleID.contains("goland") { return "GoLand" }
-                if bundleID.contains("clion") { return "CLion" }
-                if bundleID.contains("rubymine") { return "RubyMine" }
-                if bundleID.contains("phpstorm") { return "PhpStorm" }
-                if bundleID.contains("rider") { return "Rider" }
-                if bundleID.contains("rustrover") { return "RustRover" }
-                if bundleID.contains("intellij") { return "IntelliJ IDEA" }
-            }
-            return "IntelliJ IDEA"
-        }
-
-        return nil
-    }
-
-    private func terminalLocator(for terminalApp: String) -> (sessionID: String?, tty: String?, title: String?) {
-        let normalized = terminalApp.lowercased()
-
-        if normalized.contains("iterm") {
-            let values = osascriptValues(script: """
-            tell application "iTerm"
-                if not (it is running) then return ""
-                tell current session of current window
-                    return (id as text) & (ASCII character 31) & (tty as text) & (ASCII character 31) & (name as text)
-                end tell
-            end tell
-            """)
-            return (
-                sessionID: values[safe: 0],
-                tty: values[safe: 1],
-                title: values[safe: 2]
-            )
-        }
-
-        if normalized == "cmux" {
-            // cmux uses its own socket API; AppleScript locator is not available.
-            return (sessionID: nil, tty: nil, title: nil)
-        }
-
-        if normalized.contains("ghostty") {
-            let values = osascriptValues(script: """
-            tell application "Ghostty"
-                if not (it is running) then return ""
-                tell focused terminal of selected tab of front window
-                    return (id as text) & (ASCII character 31) & (working directory as text) & (ASCII character 31) & (name as text)
-                end tell
-            end tell
-            """)
-            return (
-                sessionID: values[safe: 0],
-                tty: nil,
-                title: values[safe: 2]
-            )
-        }
-
-        if normalized.contains("terminal") {
-            let values = osascriptValues(script: """
-            tell application "Terminal"
-                if not (it is running) then return ""
-                tell selected tab of front window
-                    return (tty as text) & (ASCII character 31) & (custom title as text)
-                end tell
-            end tell
-            """)
-            return (
-                sessionID: nil,
-                tty: values[safe: 0],
-                title: values[safe: 1]
-            )
-        }
-
-        return (nil, nil, nil)
-    }
-
-    private func osascriptValues(script: String) -> [String] {
-        guard let raw = HookTerminalProbe.osascript(script) else {
-            return []
-        }
-
-        let separator = String(UnicodeScalar(31)!)
-        return raw
-            .components(separatedBy: separator)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
-}
-
-private extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
+        return "Codex.app"
     }
 }

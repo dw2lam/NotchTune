@@ -23,12 +23,6 @@ final class InputKeeper: @unchecked Sendable {
         return ioProcID != nil && heldDeviceID != 0
     }
 
-    var currentHeldDeviceID: AudioDeviceID {
-        lock.lock()
-        defer { lock.unlock() }
-        return heldDeviceID
-    }
-
     @discardableResult
     func startHolding(inputDeviceID: AudioDeviceID) -> Bool {
         lock.lock()

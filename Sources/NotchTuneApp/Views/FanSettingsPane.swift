@@ -1,27 +1,27 @@
 import SwiftUI
 
-/// Settings → Fans: the helper (install, update, remove), what the fans do,
-/// Boost, and the presets with their curve editor.
-struct FanSettingsPane: View {
-    var model: AppModel
+extension View {
+    /// Keeps the fans' readings coming (`FanController.observe`) only while
+    /// this can be seen: a view in a minimized or covered Settings window
+    /// never disappears.
+    func readsFansWhileSeen(_ fans: FanController) -> some View {
+        modifier(FanReadingsWhileSeen(fans: fans))
+    }
+}
 
+private struct FanReadingsWhileSeen: ViewModifier {
+    let fans: FanController
+
+    @Environment(\.settingsWindowIsOnScreen) private var isOnScreen
     @State private var observer = UUID()
 
-    private var lang: LanguageManager { model.lang }
-
-    var body: some View {
-        SettingsPane(
-            title: lang.t("settings.tab.fans"),
-            subtitle: lang.t("settings.fans.hero"),
-            systemImage: "fan"
-        ) {
-            FanSettingsContent(fans: model.fans, lang: lang)
-        }
-        .onAppear {
-            model.fans.observe(observer)
-            Task { await model.fans.refreshHelperStatus() }
-        }
-        .onDisappear { model.fans.stopObserving(observer) }
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if isOnScreen { fans.observe(observer) } }
+            .onChange(of: isOnScreen) { _, isOnScreen in
+                if isOnScreen { fans.observe(observer) } else { fans.stopObserving(observer) }
+            }
+            .onDisappear { fans.stopObserving(observer) }
     }
 }
 

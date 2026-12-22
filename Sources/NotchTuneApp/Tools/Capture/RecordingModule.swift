@@ -290,7 +290,7 @@ final class RecordingModule: ToolModule {
     func begin(_ target: CaptureTarget) {
         guard !isBusy else { return }
         let options = options
-        let folder = options.folder ?? RecordingOptions.defaultFolder
+        let folder = CaptureFiles.reachable(options.folder) ?? RecordingOptions.defaultFolder
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -380,7 +380,9 @@ final class RecordingModule: ToolModule {
     func togglePause() {
         guard let session, case .recording(let isPaused) = phase else { return }
         let now = RecordingClock.now
-        if isPaused { session.clock.resume(at: now) } else { session.clock.pause(at: now) }
+        // Before the first picture there's nothing to pause, and showing it
+        // as paused would record on behind the user's back.
+        guard isPaused ? session.clock.resume(at: now) : session.clock.pause(at: now) else { return }
         elapsed = session.clock.elapsed(at: now)
         phase = .recording(isPaused: !isPaused)
     }
@@ -413,12 +415,14 @@ final class RecordingModule: ToolModule {
         case .recording:
             guard let session else { return }
             let options = options
-            let joins = options.systemAudio && options.microphone
             tidy(keepingSession: true)
             phase = .finishing("Saving")
             work = Task { [weak self] in
                 let ok = await session.finish()
-                if ok, joins { await MediaVideos.joinSound(in: session.url, container: options.format.container) }
+                // As it was started: the options may have changed since.
+                if ok, session.request.systemAudio, session.request.microphone {
+                    await MediaVideos.joinSound(in: session.url, container: session.format.container)
+                }
                 self?.session = nil
                 await self?.deliver(session.url, isWhole: ok, options: options, tell: tell)
             }
@@ -491,6 +495,13 @@ final class RecordingModule: ToolModule {
         }
     }
 
+    /// From a finished recording's card. Never over one started since, which
+    /// would lose its Stop button.
+    func makeGIFFromCard(of file: URL) async {
+        guard !isBusy, let gif = await makeGIF(of: file) else { return }
+        outlet.reveal([gif])
+    }
+
     // MARK: Windows
 
     private func showPanels(_ target: CaptureTarget) {
@@ -527,12 +538,15 @@ final class RecordingModule: ToolModule {
 
     private func showResult(_ file: URL) async {
         guard showsWindows else { return }
+        let length = RecordingClock.label(elapsed)
         let poster = await MediaVideos.poster(file, maxPixels: 480)
+        // Turned off, or already on to the next recording.
+        guard stored != nil, !isBusy, lastFile == file else { return }
         result?.close()
         let controller = CaptureThumbnailController(size: ScreenshotThumbnailView.panelSize, corner: .right, seconds: 12)
         controller.show { controller in
             RecordingResultView(
-                poster: poster, file: file, length: RecordingClock.label(elapsed), size: MediaFiles.size(file),
+                poster: poster, file: file, length: length, size: MediaFiles.size(file),
                 actions: RecordingResultActions(
                     open: { [weak self] in self?.outlet.open(file) },
                     reveal: { [weak self] in self?.outlet.reveal([file]) },
@@ -543,9 +557,7 @@ final class RecordingModule: ToolModule {
                     },
                     gif: { [weak self, weak controller] in
                         controller?.close()
-                        Task { [weak self] in
-                            if let gif = await self?.makeGIF(of: file) { self?.outlet.reveal([gif]) }
-                        }
+                        Task { [weak self] in await self?.makeGIFFromCard(of: file) }
                     },
                     close: { [weak controller] in controller?.close() }
                 ),

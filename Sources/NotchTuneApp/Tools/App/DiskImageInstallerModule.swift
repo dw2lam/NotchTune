@@ -34,6 +34,11 @@ final class DiskImageInstallerModule: AppWindowModule {
         model.rest()
     }
 
+    override func prepareForQuit() {
+        model.ejectNow()
+        stop()
+    }
+
     private func watchMounts() {
         let isWanted = isRunning && model.offersOnMount
         if isWanted, mountObserver == nil {
@@ -50,7 +55,9 @@ final class DiskImageInstallerModule: AppWindowModule {
         }
     }
 
-    private func mounted(_ volume: String) {
+    func mounted(_ volume: String) {
+        // Left by an install that finished after the window closed.
+        if !isWindowOpen, case .done = model.phase { model.rest() }
         Task { [weak self] in
             guard let self, await model.offer(volume: volume), isRunning else { return }
             // Beside what you're doing, without taking the keyboard.
@@ -208,11 +215,16 @@ struct DiskImageView: View {
     private func done(_ path: String) -> some View {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         AppToolPlaceholder(symbol: "checkmark.circle", title: "\(name) is installed",
-                           text: model.imageTrashed ? "The image is in the Trash." : "The image was ejected.") {
+                           text: model.imageTrashed ? "The image is in the Trash."
+                               : model.isStillOpen ? "Something is using the image, so it couldn't be ejected." : "The image was ejected.") {
             HStack(spacing: 8) {
                 AppToolButton("Open", kind: .primary, label: "Open \(name)") { model.services.open(URL(fileURLWithPath: path)) }
                 AppToolButton("Show in Finder") { model.services.reveal([path]) }
-                if !model.imageTrashed { AppToolButton("Trash Image…") { model.isConfirmingTrash = true } }
+                if model.isStillOpen {
+                    AppToolButton("Eject Image") { model.ejectAgain() }
+                } else if !model.imageTrashed {
+                    AppToolButton("Trash Image…") { model.isConfirmingTrash = true }
+                }
             }
         }
     }

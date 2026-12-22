@@ -13,6 +13,10 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
     private(set) var writes: [(key: String, bytes: [UInt8])] = []
     /// Fails writes (e.g. not privileged) before they land.
     var failWrite: ((String) -> SMCError?)?
+    /// Fails reads of a key the Mac has.
+    var failRead: ((String) -> SMCError?)?
+    /// The same for asking what kind of key it is.
+    var failKeyInfo: ((String) -> SMCError?)?
     /// Mode keys ignore this many writes of 1 after Ftst is set, like
     /// thermalmonitord letting go slowly on M3/M4 Pro/Max.
     var modeWritesIgnoredAfterUnlock = 0
@@ -24,6 +28,8 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
     var targetsLag = false
     /// Speeds are accepted and then dropped.
     var dropsTargets = false
+    /// Writes to these keys show only after `settle()`.
+    var lagging: Set<String> = []
     private var landing: [String: [UInt8]] = [:]
 
     func settle() {
@@ -33,11 +39,13 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
 
     func keyInfo(_ key: String) throws(SMCError) -> SMCKeyInfo {
         guard let entry = keys[key] else { throw .smc(SMCError.keyNotFound) }
+        if let error = failKeyInfo?(key) { throw error }
         return entry.info
     }
 
     func read(_ key: String) throws(SMCError) -> (info: SMCKeyInfo, bytes: [UInt8]) {
         guard let entry = keys[key] else { throw .smc(SMCError.keyNotFound) }
+        if let error = failRead?(key) { throw error }
         return (entry.info, entry.bytes)
     }
 
@@ -52,6 +60,10 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
                 ignoredSoFar += 1
                 return
             }
+        }
+        if lagging.contains(key) {
+            landing[key] = bytes
+            return
         }
         if key.hasSuffix("Tg") {
             if dropsTargets { return }
@@ -142,9 +154,11 @@ final class MemoryFloorStore: FanFloorStore {
 final class FakeClock: @unchecked Sendable {
     var now = Date(timeIntervalSinceReferenceDate: 1_000_000)
     var sleeps = 0
+    var onSleep: (() -> Void)?
 
     func sleep(_ seconds: TimeInterval) {
         sleeps += 1
+        onSleep?()
         now = now.addingTimeInterval(seconds)
     }
 }

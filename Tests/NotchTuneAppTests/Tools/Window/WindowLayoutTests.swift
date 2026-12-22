@@ -484,6 +484,23 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    @Test
+    func aModifierDragSnapsOnlyWithOptionWhenAsked() async {
+        await run { desktop, module, _, preview, _ in
+            module.options.value.snap = .withOption
+            module.options.value.gesture = true
+            let hold: CGEventFlags = [.maskControl, .maskCommand], edge = CGPoint(x: 0, y: 500)
+            #expect(desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 300), flags: hold))
+            #expect(desktop.send(.leftMouseDragged, at: edge, flags: hold))
+            await eventually { desktop.frame(1) == original.offsetBy(dx: -400, dy: 200) }
+            #expect(preview.shown.isEmpty)
+            #expect(desktop.send(.leftMouseDragged, at: CGPoint(x: 0, y: 501), flags: hold.union(.maskAlternate)))
+            await eventually { preview.frame == leftHalf }
+            #expect(desktop.send(.leftMouseUp, at: CGPoint(x: 0, y: 501), flags: hold))
+            await eventually { desktop.frame(1) == leftHalf }
+        }
+    }
+
     /// The app needs the press itself to answer a drag of its own.
     @Test
     func aModifierDragWithNothingToMoveBelongsToTheApp() async {

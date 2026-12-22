@@ -6,8 +6,9 @@ struct MusicCustomSliderView: View {
     @Binding var value: CGFloat
     @Binding var isDragging: Bool
 
-    @State private var lastOffset: CGFloat = 0
     @State private var sliderHeight: CGFloat = 7
+    /// Goes back to false however the drag ends, also when it's cut short.
+    @GestureState private var isPressed = false
 
     let range: ClosedRange<CGFloat>
     var onEndedDragging: ((DragGesture.Value) -> Void)?
@@ -50,6 +51,10 @@ struct MusicCustomSliderView: View {
             .gesture(dragGesture(geometry))
         }
         .frame(height: sliderHeight)
+        .onChange(of: isPressed) { _, isPressed in
+            if !isPressed { endDragging() }
+        }
+        .onDisappear(perform: endDragging)
         .onHover { hovering in
             withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                 sliderHeight += hovering ? 3 : -3
@@ -65,8 +70,15 @@ struct MusicCustomSliderView: View {
         max(0, knobOffset(geometry))
     }
 
+    /// `onEnded` never comes when the notch closes or the slider goes away
+    /// mid-drag.
+    private func endDragging() {
+        if isDragging { isDragging = false }
+    }
+
     private func dragGesture(_ geometry: GeometryProxy) -> some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($isPressed) { _, isPressed, _ in isPressed = true }
             .onChanged { drag in
                 isDragging = true
                 let clamped = drag.location.x.musicClamped(to: 0...geometry.size.width)

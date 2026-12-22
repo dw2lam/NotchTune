@@ -151,13 +151,21 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
 
         let settingsData = try serializeSettings(mutatedSettings)
         if fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
-        let scriptContents = Self.managedScript(cacheURL: currentStatus.cacheURL)
         try HookConfigFile.write(settingsData, to: settingsURL)
-        try scriptContents.write(to: scriptURL, atomically: true, encoding: .utf8)
-        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        let original = (existingSettings[notchTuneOriginalStatusLineKey]
+            ?? existingSettings[legacyOriginalStatusLineKey]) as? [String: Any]
+        if currentStatus.managedStatusLineIsWrapper,
+           let originalCommand = original?["command"] as? String, !originalCommand.isEmpty {
+            // A repair. Our own line here would take the place of the user's.
+            try writeWrapperScripts(originalCommand: originalCommand, status: currentStatus)
+        } else {
+            let scriptContents = Self.managedScript(cacheURL: currentStatus.cacheURL)
+            try scriptContents.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        }
         let legacyScriptURL = legacyScriptDirectoryURL.appendingPathComponent(Self.legacyManagedScriptName)
         if fileManager.fileExists(atPath: legacyScriptURL.path) {
             try fileManager.removeItem(at: legacyScriptURL)
@@ -184,7 +192,6 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
 
         let settingsURL = currentStatus.settingsURL
         let scriptURL = currentStatus.scriptURL
-        let delegateScriptURL = scriptDirectoryURL.appendingPathComponent(Self.wrappedDelegateScriptName)
         var mutatedSettings = try loadSettings(at: settingsURL)
 
         // Preserve the user's original statusLine dict so uninstall can restore it verbatim.
@@ -195,22 +202,24 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
 
         let settingsData = try serializeSettings(mutatedSettings)
         if fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
-        let wrapperContents = Self.wrappedScript(
-            cacheURL: currentStatus.cacheURL,
-            delegateScriptURL: delegateScriptURL
-        )
-        let delegateContents = Self.wrappedDelegateScript(originalCommand: originalCommand)
-
         try HookConfigFile.write(settingsData, to: settingsURL)
-        try wrapperContents.write(to: scriptURL, atomically: true, encoding: .utf8)
-        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
-        try delegateContents.write(to: delegateScriptURL, atomically: true, encoding: .utf8)
-        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: delegateScriptURL.path)
+        try writeWrapperScripts(originalCommand: originalCommand, status: currentStatus)
 
         return try status()
+    }
+
+    private func writeWrapperScripts(originalCommand: String, status: ClaudeStatusLineInstallationStatus) throws {
+        let delegateScriptURL = scriptDirectoryURL.appendingPathComponent(Self.wrappedDelegateScriptName)
+        let wrapperContents = Self.wrappedScript(cacheURL: status.cacheURL, delegateScriptURL: delegateScriptURL)
+        let delegateContents = Self.wrappedDelegateScript(originalCommand: originalCommand)
+
+        try wrapperContents.write(to: status.scriptURL, atomically: true, encoding: .utf8)
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: status.scriptURL.path)
+        try delegateContents.write(to: delegateScriptURL, atomically: true, encoding: .utf8)
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: delegateScriptURL.path)
     }
 
     @discardableResult
@@ -232,7 +241,7 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
                 settings.removeValue(forKey: "statusLine")
             }
             if fileManager.fileExists(atPath: settingsURL.path) {
-                try backupFile(at: settingsURL)
+                try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
             }
             let settingsData = try serializeSettings(settings)
             try HookConfigFile.write(settingsData, to: settingsURL)
@@ -275,21 +284,6 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
             "command": scriptURL.path,
             "padding": 2,
         ]
-    }
-
-    private func backupFile(at url: URL) throws {
-        guard fileManager.fileExists(atPath: url.path) else {
-            return
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let timestamp = formatter.string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let backupURL = url.appendingPathExtension("backup.\(timestamp)")
-        if fileManager.fileExists(atPath: backupURL.path) {
-            try fileManager.removeItem(at: backupURL)
-        }
-        try fileManager.copyItem(at: url, to: backupURL)
     }
 
     /// The wrapper script executed as Claude Code's `statusLine.command` in wrap mode.

@@ -128,11 +128,25 @@ enum AdministratorPrompt {
         var isCancelled: Bool { number == -128 }
     }
 
+    private static var latest: Task<Failure?, Never>?
+
+    /// One at a time: AppleScript keeps the last error for the whole app, so
+    /// a No to one prompt could reach whoever asked with another.
     static func run(_ source: String) async throws(Failure) {
+        let earlier = latest
+        let turn = Task { () -> Failure? in
+            _ = await earlier?.value
+            return await execute(source)
+        }
+        latest = turn
+        if let failure = await turn.value { throw failure }
+    }
+
+    private static func execute(_ source: String) async -> Failure? {
         // AppleScript sets itself up at its first use, which fails if two
         // threads get there together. This does it here, on the main one.
         NSAppleScript(source: "return")?.compileAndReturnError(nil)
-        let failure: Failure? = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             Thread.detachNewThread {
                 continuation.resume(returning: autoreleasepool {
                     guard let script = NSAppleScript(source: source) else { return Failure() }
@@ -144,7 +158,6 @@ enum AdministratorPrompt {
                 })
             }
         }
-        if let failure { throw failure }
     }
 }
 

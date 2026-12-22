@@ -456,8 +456,12 @@ final class KeepAwakeController {
         finish()
         saved.set("session", nil)
         self.message = message
-        lid.turnOff(sleepsNow: system.lid.isLidClosed() && system.hasExternalDisplay() == false)
+        letLidSleep()
         syncObservers()
+    }
+
+    private func letLidSleep() {
+        lid.turnOff(sleepsNow: system.lid.isLidClosed() && system.hasExternalDisplay() == false)
     }
 
     /// Lets go of everything the session holds.
@@ -523,6 +527,8 @@ final class KeepAwakeController {
             guard isSatisfied, !isSuppressed else { return close(message: nil) }
             session = Session(rules: matching)
             save()
+            // The password was given for the session that just ended.
+            letLidSleep()
         }
         if session?.isAutomatic == true {
             guard isSatisfied else { return close(message: nil) }

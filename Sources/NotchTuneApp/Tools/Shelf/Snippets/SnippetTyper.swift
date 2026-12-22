@@ -17,6 +17,8 @@ final class SnippetTyper: @unchecked Sendable {
     private var matcher = SnippetMatcher()
     private var expandingSince: Date?
     private var held: [CGEvent] = []
+    /// How many of them were typed before the cursor went somewhere else.
+    private var heldElsewhere = 0
     private let isSecureInput: @Sendable () -> Bool
     private let onMatch: @Sendable (SnippetMatcher.Match, CGKeyCode) -> Void
 
@@ -41,13 +43,19 @@ final class SnippetTyper: @unchecked Sendable {
         lock.withLock {
             if isSuspended { suspensions.insert(reason) } else { suspensions.remove(reason) }
             matcher.reset()
+            heldElsewhere = held.count
         }
     }
 
     var isSuspended: Bool { lock.withLock { !suspensions.isEmpty } }
 
     /// The cursor is somewhere else now.
-    func reset() { lock.withLock { matcher.reset() } }
+    func reset() {
+        lock.withLock {
+            matcher.reset()
+            heldElsewhere = held.count
+        }
+    }
 
     private static let editingKeys: Set<Int> = [
         kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Escape, kVK_Home, kVK_End, kVK_PageUp,
@@ -103,14 +111,17 @@ final class SnippetTyper: @unchecked Sendable {
         return .expand(match, CGKeyCode(keyCode))
     }
 
-    /// The text is in: hands back what was typed meanwhile.
-    func finished() -> [CGEvent] {
+    /// The text is in: hands back what was typed meanwhile. When the user
+    /// left for another app instead, what was meant for the first one is
+    /// left out.
+    func finished(hasLeft: Bool = false) -> [CGEvent] {
         lock.withLock {
             defer {
                 held = []
+                heldElsewhere = 0
                 expandingSince = nil
             }
-            return held
+            return hasLeft ? Array(held.dropFirst(heldElsewhere)) : held
         }
     }
 
@@ -150,35 +161,52 @@ final class SnippetInserter {
         return SnippetTemplate.fill(snippet.text, values)
     }
 
-    func insert(_ snippet: Snippet, replacing typed: Int = 0, thenPressing key: CGKeyCode? = nil) async {
+    /// False when the user left `target` first. Nothing is typed then, nor
+    /// is the trigger removed.
+    @discardableResult
+    func insert(
+        _ snippet: Snippet, replacing typed: Int = 0, thenPressing key: CGKeyCode? = nil, into target: ShelfServices.Target
+    ) async -> Bool {
         let result = await fill(snippet)
+        let services = services
         let keyboard = services.keyboard
         let hasSelection = hasSelection
-        if typed > 0 {
+        var isRemoved = false
+        /// Takes the trigger out, at the last moment.
+        func makeRoom() async -> Bool {
+            guard typed > 0 else { return services.isStillIn(target) }
+            let extra = await Task.detached(priority: .userInitiated) { hasSelection() ? 1 : 0 }.value
+            guard services.isStillIn(target) else { return false }
+            isRemoved = true
             await Task.detached(priority: .userInitiated) {
-                let extra = hasSelection() ? 1 : 0
                 for _ in 0..<(typed + extra) {
                     keyboard.press(CGKeyCode(kVK_Delete), [])
                     usleep(1200)
                 }
             }.value
+            return services.isStillIn(target)
         }
         let isPasted = result.text.count > Self.maxTyped || result.text.contains(where: \.isNewline)
         if isPasted {
-            guard await services.paster.paste(result.text) == .pasted else {
-                // Nothing came in its place, so what was typed goes back.
+            let outcome = await services.paster.paste(result.text, ifStill: makeRoom)
+            guard outcome != .leftApp, services.isStillIn(target) else { return false }
+            guard outcome == .pasted else {
+                // Nothing came in its place, so the trigger stays as it was typed.
                 if typed > 0 {
-                    keyboard.type(snippet.trigger)
+                    let missing = isRemoved ? snippet.trigger : String(snippet.trigger.dropFirst(typed))
+                    if !missing.isEmpty { keyboard.type(missing) }
                     if let key { keyboard.press(key, []) }
                 }
-                return
+                return true
             }
-        } else if !result.text.isEmpty {
-            keyboard.type(result.text)
+        } else {
+            guard await makeRoom() else { return false }
+            if !result.text.isEmpty { keyboard.type(result.text) }
         }
         if result.charactersAfterCursor > 0 {
             // A paste lands when the app gets round to it.
             if isPasted { try? await Task.sleep(for: .milliseconds(160)) }
+            guard services.isStillIn(target) else { return false }
             await Task.detached(priority: .userInitiated) {
                 for _ in 0..<min(result.charactersAfterCursor, Self.maxCursorSteps) {
                     keyboard.press(CGKeyCode(kVK_LeftArrow), [])
@@ -187,8 +215,10 @@ final class SnippetInserter {
             }.value
         } else if let key, !snippet.text.contains(SnippetTemplate.cursor) {
             if isPasted { try? await Task.sleep(for: .milliseconds(160)) }
+            guard services.isStillIn(target) else { return false }
             keyboard.press(key, [])
         }
+        return true
     }
 
     nonisolated static func focusHasSelection() -> Bool {

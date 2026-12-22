@@ -8,19 +8,11 @@ public enum CursorTranscriptReader {
         defer { handle.closeFile() }
 
         let data = handle.readData(ofLength: 32_768)
-        guard !data.isEmpty,
-              let text = String(data: data, encoding: .utf8) else { return nil }
-
-        guard let newlineIndex = text.firstIndex(of: "\n") else {
-            return extractPrompt(from: text, limit: limit)
-        }
-
-        return extractPrompt(from: String(text[..<newlineIndex]), limit: limit)
+        return extractPrompt(from: data.prefix { $0 != UInt8(ascii: "\n") }, limit: limit)
     }
 
-    private static func extractPrompt(from jsonLine: String, limit: Int) -> String? {
-        guard let lineData = jsonLine.data(using: .utf8),
-              let entry = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+    private static func extractPrompt(from jsonLine: Data, limit: Int) -> String? {
+        guard let entry = try? JSONSerialization.jsonObject(with: jsonLine) as? [String: Any],
               entry["role"] as? String == "user",
               let message = entry["message"] as? [String: Any],
               let content = message["content"] as? [[String: Any]] else {
@@ -46,26 +38,12 @@ public enum CursorTranscriptReader {
     /// Cursor wraps user queries in `<user_query>` tags when system context is present.
     private static func extractUserQuery(from text: String) -> String? {
         guard let startRange = text.range(of: "<user_query>"),
-              let endRange = text.range(of: "</user_query>") else {
+              let endRange = text.range(of: "</user_query>", range: startRange.upperBound..<text.endIndex) else {
             return nil
         }
 
         let query = text[startRange.upperBound..<endRange.lowerBound]
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty ? nil : query
-    }
-
-    private static func clipped(_ value: String, limit: Int) -> String? {
-        let collapsed = value
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-            .split(separator: " ", omittingEmptySubsequences: true)
-            .joined(separator: " ")
-
-        guard !collapsed.isEmpty else { return nil }
-        guard collapsed.count > limit else { return collapsed }
-
-        let endIndex = collapsed.index(collapsed.startIndex, offsetBy: limit - 1)
-        return "\(collapsed[..<endIndex])\u{2026}"
     }
 }

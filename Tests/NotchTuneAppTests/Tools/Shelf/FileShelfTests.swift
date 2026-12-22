@@ -136,6 +136,52 @@ struct FileShelfTests {
         }
     }
 
+    /// Its disk was ejected, so it never went along with the rest.
+    @Test
+    func draggingOutKeepsWhatWasntThereToTake() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            let here = try rig.file("here.txt"), away = try rig.file("away.txt")
+            module.add(urls: [here, away])
+            try FileManager.default.removeItem(at: away)
+            await module.refresh()
+            #expect(module.stacks.count == 1 && module.missing.count == 1)
+            module.dragFinished(module.stacks[0], .copy)
+            #expect(module.items.map(\.title) == ["away.txt"])
+            module.stop()
+        }
+    }
+
+    @Test
+    func copyingAMissingFileLeavesTheClipboardAlone() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            let file = try rig.file("gone.txt")
+            module.add(urls: [file])
+            try FileManager.default.removeItem(at: file)
+            await module.refresh()
+            rig.copy("mine")
+            await module.copy(module.stacks[0].items)
+            #expect(rig.pasteboard.string(forType: .string) == "mine")
+            #expect(!ShelfMenuItem.items(for: module.stacks[0], module: module).contains { $0.title == "Copy" })
+            module.stop()
+        }
+    }
+
+    /// Other disks have a Trash of their own, by another name.
+    @Test(arguments: [".Trash", ".Trashes/501"])
+    func aFileInTheTrashIsGone(trash: String) async throws {
+        try await withShelfRig { rig in
+            let file = try rig.file("note.txt")
+            let content = ShelfList.file(file)
+            #expect(ShelfList.locate(content).exists)
+            let bin = rig.folder.appendingPathComponent(trash, isDirectory: true)
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: bin.appendingPathComponent("note.txt"))
+            #expect(!ShelfList.locate(content).exists)
+        }
+    }
+
     @Test
     func removingForgetsFilesButDiscardsTheShelfsOwn() async throws {
         try await withShelfRig { rig in

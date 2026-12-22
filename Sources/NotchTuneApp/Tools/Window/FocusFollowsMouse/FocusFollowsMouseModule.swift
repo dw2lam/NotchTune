@@ -164,6 +164,11 @@ final class FocusFollowsMouseModule: ToolModule {
             return (AppWindow(app: app, handle: info.handle, title: info.title, frame: info.frame), previous)
         }
         guard let target, !Task.isCancelled, !tokens.isEmpty else { return }
+        // A slow app can take its time to answer, and the pointer moves on.
+        guard system.windowUnder(pointer.value.location) == window else {
+            settled = nil
+            return
+        }
         if options.raises {
             hub.activator.activate(target.window)
         } else {

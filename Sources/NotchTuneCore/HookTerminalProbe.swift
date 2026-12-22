@@ -40,7 +40,7 @@ enum HookTerminalProbe {
         return nil
     }
 
-    private static func processInfo(pid: pid_t) -> (parent: pid_t, tty: String?)? {
+    static func processInfo(pid: pid_t) -> (parent: pid_t, tty: String?)? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]

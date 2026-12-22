@@ -211,6 +211,15 @@ def encode_codex_stdout(response):
     if dtype == "deny":
         output = {"decision": "block", "reason": directive.get("reason", "")}
         return json.dumps(output, sort_keys=True) + "\n"
+    if dtype == "permissionRequest" and directive.get("decision"):
+        output = {
+            "continue": True,
+            "hookSpecificOutput": {
+                "hookEventName": "PermissionRequest",
+                "decision": directive["decision"],
+            },
+        }
+        return json.dumps(output, sort_keys=True) + "\n"
 
     return None
 
@@ -272,11 +281,11 @@ def main():
             encoder = encode_claude_stdout
         elif source == "opencode":
             command = {"type": "processOpenCodeHook", "openCodeHook": payload}
-            timeout = 86400 if payload.get("hook_event_name") == "PermissionRequest" else 45
+            timeout = 86400 if payload.get("hook_event_name") in ("PermissionRequest", "QuestionAsked") else 45
             encoder = encode_opencode_stdout
         else:
             command = {"type": "processCodexHook", "codexHook": payload}
-            timeout = 45
+            timeout = 3600 if payload.get("hook_event_name") == "PermissionRequest" else 45
             encoder = encode_codex_stdout
 
         envelope = json.dumps({"type": "command", "command": command})

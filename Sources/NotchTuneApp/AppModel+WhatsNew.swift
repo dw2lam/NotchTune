@@ -85,13 +85,7 @@ extension AppModel {
             overlay.notchOpen(reason: .click, surface: .sessionList())
         case let .openSettings(tab, anchor):
             closeWhatsNew()
-            showSettings()
-            let target = anchor.map { "\(tab.rawValue)#\($0)" } ?? tab.rawValue
-            // `showSettings` may be what first mounts SettingsView, and the
-            // tab selection is only heard once it has.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: target)
-            }
+            showSettings(at: anchor.map { "\(tab.rawValue)#\($0)" } ?? tab.rawValue)
         }
     }
 }

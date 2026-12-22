@@ -166,8 +166,9 @@ export default function Story({ onSection }: { onSection: (id: string | null) =>
         const z = P / pt;
         return { z, x: vw / 2 - cam.offsetLeft - (sx + fx * pt) * z, y: top - cam.offsetTop - (sy + fy * pt) * z };
       };
-      // as close as fits: the card's full height, above the caption
-      const fit = (w: number, h: number) => Math.min(1, (vw - pad * 2) / w, (vh - top - room) / h);
+      // as close as fits: the card's full height, above the caption (a window
+      // shorter than the caption leaves less than nothing, which would flip it)
+      const fit = (w: number, h: number) => Math.max(0.06, Math.min(1, (vw - pad * 2) / w, (vh - top - room) / h));
       const layers = FRAMES.map((f) => LAYERS.find((l) => l.id === f.layer)!);
       cams = FRAMES.map(({ cam }, i) => {
         const l = layers[i];

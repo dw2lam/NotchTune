@@ -392,6 +392,24 @@ struct ClipboardModuleTests {
         }
     }
 
+    /// Four bytes a pixel, however small the file was.
+    @Test
+    func bigPicturesDontPileUpInMemory() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            for index in 0..<24 {
+                rig.pasteboard.clearContents()
+                rig.pasteboard.setData(testPNG(width: 960, height: 960, red: CGFloat(index) / 24), forType: .png)
+                await rig.services.watcher.checkAndWait()
+            }
+            #expect(module.list.entries.count == 24)
+            for entry in module.list.entries { #expect(await module.thumbnail(entry) != nil) }
+            let held = module.list.entries.compactMap { module.cachedThumbnail($0) }.count
+            #expect(held > 4 && held * 960 * 960 * 4 <= 64 << 20)
+            module.stop()
+        }
+    }
+
     @Test
     func optionsAreSavedAndNonsenseReadsAsTheDefault() async {
         await withShelfRig { rig in
@@ -565,6 +583,49 @@ struct ClipboardHelperTests {
             module.stop()
             #expect(rig.pasteboard.string(forType: .html) == "<b> Hi </b>")
             #expect(rig.shortcuts.shortcut("plainPaste.paste") == nil)
+        }
+    }
+
+    /// Another app came to the front while the shortcut's keys were still held.
+    @Test
+    func aPasteNeverFollowsTheUserToAnotherApp() async {
+        await withShelfRig { rig in
+            let module = PlainPasteModule(context: rig.context, services: rig.services)
+            module.start()
+            for html in ["<b>Hi</b>", nil] {
+                rig.pasteboard.clearContents()
+                let item = NSPasteboardItem()
+                item.setString("Hi", forType: .string)
+                if let html { item.setString(html, forType: .html) }
+                rig.pasteboard.writeObjects([item])
+                rig.front = .init(1)
+                rig.whileWaiting = { rig.front = .init(2) }
+                await module.paste()
+                #expect(rig.keys.all.isEmpty)
+                #expect(rig.pasteboard.string(forType: .html) == html)
+                #expect(rig.pasteboard.string(forType: .string) == "Hi")
+            }
+            // Staying put, a password field gets it as before.
+            rig.isSecure.value = true
+            await module.paste()
+            #expect(rig.keys.all.count == 1)
+            module.stop()
+        }
+    }
+
+    @Test
+    func aHistoryItemNeverFollowsTheUserToAnotherApp() async {
+        await withShelfRig { rig in
+            let module = ClipboardHistoryModule(context: rig.context, services: rig.services)
+            module.start()
+            rig.front = .init(1)
+            rig.whileWaiting = { rig.front = .init(2) }
+            let entry = ClipboardEntry(kind: .text, text: "secret", byteCount: 6, copiedAt: Date())
+            await module.paste(entry)
+            #expect(rig.keys.all.isEmpty)
+            await module.paste(entry)
+            #expect(rig.keys.all.count == 1)
+            module.stop()
         }
     }
 

@@ -211,7 +211,12 @@ public enum HookHealthCheck {
                 if (try? JSONSerialization.jsonObject(with: data)) == nil {
                     issues.append(.configMalformedJSON(path: hooksPath))
                 } else {
-                    let staleCommands = findStaleCommandPaths(in: data, fileManager: fileManager)
+                    // Only ones an install replaces, or the repair never ends.
+                    let staleCommands = findStaleCommandPaths(
+                        in: data,
+                        isOurs: { ManagedHooksBinary.isOurs($0) },
+                        fileManager: fileManager
+                    )
                     for cmd in staleCommands {
                         issues.append(.staleCommandPath(recorded: cmd, configPath: hooksPath))
                     }
@@ -417,9 +422,9 @@ public enum HookHealthCheck {
             : body.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
     }
 
-    private static func isOurCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        return normalized.contains("notchtunehooks") || normalized.contains("openislandhooks")
+    static func isOurCommand(_ command: String) -> Bool {
+        let program = ManagedHooksBinary.program(ofHookCommand: command).name
+        return program == "notchtunehooks" || program == "openislandhooks"
     }
 
     private static func resolveBinaryPath(
@@ -448,6 +453,7 @@ public enum HookHealthCheck {
     /// Extracts command paths from hooks JSON and checks if they point to existing files.
     private static func findStaleCommandPaths(
         in data: Data,
+        isOurs: (String) -> Bool = { _ in true },
         fileManager: FileManager
     ) -> [String] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -468,7 +474,8 @@ public enum HookHealthCheck {
                     // Only check Open Island / Vibe Island commands
                     let normalized = command.lowercased()
                     guard normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks")
-                        || normalized.contains("open-island") || normalized.contains("vibe-island") else {
+                        || normalized.contains("open-island") || normalized.contains("vibe-island"),
+                        isOurs(command) else {
                         continue
                     }
 
@@ -564,8 +571,8 @@ public enum HookHealthCheck {
                 guard let hookEntries = group["hooks"] as? [[String: Any]] else { continue }
                 for hook in hookEntries {
                     if let command = hook["command"] as? String {
-                        let normalized = command.lowercased()
-                        if normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks") {
+                        let program = ManagedHooksBinary.program(ofHookCommand: command).name
+                        if program == "notchtunehooks" || program == "openislandhooks" || program == "vibeislandhooks" {
                             return true
                         }
                     }

@@ -3,8 +3,9 @@ import SwiftUI
 import Testing
 @testable import NotchTuneApp
 
+/// `SettingsWindowSizeTests`: in the same suite, so they take turns.
 @MainActor
-struct SettingsWindowSizeTests {
+extension SettingsRenderTests {
     /// The size each pane makes the Settings content ask for. The window uses
     /// `.windowResizability(.contentSize)`, so a pane that asks for more
     /// resizes (and shifts) the window when you switch to it.

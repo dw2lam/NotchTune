@@ -22,7 +22,7 @@ struct AirPodsModelView: View {
             Image(nsImage: snapshot)
                 .resizable()
                 .interpolation(.high)
-        } else if let scene = holder.current {
+        } else if let scene = holder.scene {
             SceneHost(
                 scene: scene,
                 leftInEar: leftInEar,
@@ -42,19 +42,21 @@ struct AirPodsModelView: View {
 @Observable
 final class AirPodsSceneHolder {
     @ObservationIgnored private var requested: UInt32??
-    private(set) var current: AirPodsScene?
+    private var current: (productID: UInt32?, scene: AirPodsScene)?
+
+    /// Nothing while the asked-for model loads. Never written while drawing.
+    var scene: AirPodsScene? { current.flatMap { requested == .some($0.productID) ? $0.scene : nil } }
 
     /// The model for `productID`, or nil while it loads or when none ships
     /// (the card draws glyphs instead).
     func scene(for productID: UInt32?) -> AirPodsScene? {
         if requested != .some(productID) {
             requested = .some(productID)
-            if current != nil { current = nil }
             if let url = AirPodsModelAsset.url(for: productID) {
                 load(url, for: productID)
             }
         }
-        return current
+        return scene
     }
 
     private func load(_ url: URL, for productID: UInt32?) {
@@ -62,7 +64,7 @@ final class AirPodsSceneHolder {
             let file = await Task.detached(priority: .userInitiated) { LoadedFile(scene: AirPodsScene.read(url)) }.value
             guard let self, self.requested == .some(productID), let loaded = file.scene,
                   let scene = AirPodsScene(loaded: loaded) else { return }
-            withAnimation(.easeOut(duration: 0.35)) { self.current = scene }
+            withAnimation(.easeOut(duration: 0.35)) { self.current = (productID, scene) }
         }
     }
 

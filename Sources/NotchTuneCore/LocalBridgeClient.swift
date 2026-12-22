@@ -121,10 +121,8 @@ public final class LocalBridgeClient: @unchecked Sendable {
             let bytesRead = read(fileDescriptor, &localBuffer, localBuffer.count)
 
             if bytesRead > 0 {
-                buffer.append(localBuffer, count: bytesRead)
-
                 do {
-                    let messages = try BridgeCodec.decodeLines(from: &buffer)
+                    let messages = try BridgeCodec.append(localBuffer[..<bytesRead], to: &buffer)
 
                     for message in messages {
                         if case let .event(event) = message {

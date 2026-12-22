@@ -428,13 +428,3 @@ public enum AgentEvent: Equatable, Codable, Sendable {
         }
     }
 }
-
-public struct ScheduledAgentEvent: Equatable, Sendable {
-    public var delay: TimeInterval
-    public var event: AgentEvent
-
-    public init(delay: TimeInterval, event: AgentEvent) {
-        self.delay = delay
-        self.event = event
-    }
-}

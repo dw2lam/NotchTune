@@ -498,7 +498,7 @@
 "doctor.test.help" = "Sends a test through the installed hook to NotchTune. No agent runs, and no session appears.";
 "doctor.test.passed" = "Test passed: the hook reached NotchTune.";
 "doctor.test.failed.config" = "Test failed: the hook isn't in the agent's config.";
-"doctor.test.failed.plugin" = "Test failed: this plugin version doesn't load on OpenCode 2.";
+"doctor.test.failed.plugin" = "Test failed: this plugin is out of date. Update it, then restart OpenCode.";
 "doctor.test.failed.binaryMissing" = "Test failed: the hook points at a helper that doesn't exist.";
 "doctor.test.failed.binaryNotExecutable" = "Test failed: the hook helper can't be run.";
 "doctor.test.failed.binaryOutdated" = "Test failed: the hook helper is older than this app. Restart NotchTune to update it.";
@@ -511,7 +511,7 @@
 "doctor.finding.binaryNotExecutable" = "The NotchTune hook helper can't be run.";
 "doctor.finding.staleCommand" = "Its hooks point at a helper that's no longer there.";
 "doctor.finding.pluginMissing" = "The NotchTune plugin is missing.";
-"doctor.finding.pluginOutdated" = "This plugin version doesn't load on OpenCode 2. Update it, then restart OpenCode.";
+"doctor.finding.pluginOutdated" = "This plugin is out of date. Update it, then restart OpenCode.";
 "doctor.finding.claudeHooksDisabled" = "Claude Code's disableAllHooks setting is on, so no hooks run.";
 "doctor.finding.claudeManagedHooksOnly" = "Your organization only allows managed hooks, so Claude Code skips NotchTune's.";
 "doctor.finding.codexHooksOff" = "Hooks are turned off in Codex's config.toml.";
@@ -761,7 +761,6 @@
 "fans.unsupported" = "This Mac's fans can't be controlled";
 
 /* Fan control: Settings → Vitals → Fan control */
-"settings.tab.fans" = "Fans";
 "settings.fans.hero" = "Set your Mac's fan speeds: Automatic, full speed, a Boost, or your own curves.";
 "settings.fans.temperature" = "CPU temperature";
 "settings.fans.fanless.title" = "No fans";

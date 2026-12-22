@@ -41,10 +41,6 @@ public struct SessionState: Equatable, Sendable {
         sessionsByID.values.filter { $0.isVisibleInIsland && $0.phase == .running }.count
     }
 
-    public var completedCount: Int {
-        sessionsByID.values.filter { $0.phase == .completed }.count
-    }
-
     public func session(id: String?) -> AgentSession? {
         guard let id else {
             return nil
@@ -253,6 +249,23 @@ public struct SessionState: Equatable, Sendable {
         }
     }
 
+    /// For the bridge, which hears back from the app a moment after sending it
+    /// events. A session those events changed keeps the bridge's version until
+    /// the app has them too, or the next hook would build on the older one and
+    /// undo them. The limit lets the app win if it never takes an event.
+    mutating func keepUnseenChanges(from bridge: SessionState, now: Date = .now) {
+        for (id, session) in sessionsByID {
+            // Dates cross the socket as milliseconds and lose a hair.
+            guard let sent = bridge.sessionsByID[id],
+                  sent.updatedAt.timeIntervalSince(session.updatedAt) > 0.000_01,
+                  now.timeIntervalSince(sent.updatedAt) < 5 else {
+                continue
+            }
+
+            sessionsByID[id] = sent
+        }
+    }
+
     public mutating func resolvePermission(
         sessionID: String,
         resolution: PermissionResolution,
@@ -383,12 +396,15 @@ public struct SessionState: Equatable, Sendable {
         upsert(session)
     }
 
+    private static let silenceLimitWithoutTerminal: TimeInterval = 15 * 60
+
     /// Update process liveness for all tracked sessions based on process discovery.
     /// Returns the set of session IDs whose `isProcessAlive` changed.
     @discardableResult
     public mutating func markProcessLiveness(
         aliveSessionIDs: Set<String>,
-        isCodexAppRunning: Bool = false
+        isCodexAppRunning: Bool = false,
+        now: Date = .now
     ) -> Set<String> {
         var changed: Set<String> = []
 
@@ -444,6 +460,11 @@ public struct SessionState: Equatable, Sendable {
 
                 if aliveSessionIDs.contains(id) {
                     session.processNotSeenCount = 0
+                } else if session.jumpTarget?.terminalTTY == nil, session.tool != .cursor,
+                          now.timeIntervalSince(session.updatedAt) < Self.silenceLimitWithoutTerminal {
+                    // Nor can one that is working: only a silence longer than
+                    // a tool call says it's gone. Cursor is judged by its app.
+                    continue
                 } else {
                     session.processNotSeenCount += 1
                     if session.processNotSeenCount >= 2 {

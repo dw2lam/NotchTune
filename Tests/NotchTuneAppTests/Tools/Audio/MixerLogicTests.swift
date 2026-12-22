@@ -337,6 +337,30 @@ struct VolumeMixerModuleTests {
         }
     }
 
+    /// Two hiccups hours apart aren't an app that can't be adjusted.
+    @Test
+    func aStallLongAfterAnotherIsStillRepaired() async throws {
+        try await withAudioDefaults { defaults in
+            let hardware = playing([40])
+            let mixer = mixer(hardware, defaults)
+            mixer.engines.stallWindow = .milliseconds(10)
+            mixer.start()
+            mixer.setLive(true)
+            await mixer.settle()
+            mixer.setVolume(0.5, for: try app(mixer, 40))
+            await mixer.settle()
+            hardware.runningEngines.first?.isHealthy.withLock { $0 = false }
+            #expect(await becomesTrue { hardware[\.engines].count == 2 })
+            let second = try #require(hardware[\.engines].last)
+            #expect(await becomesTrue { second.signalCycles > 60 })
+            second.isHealthy.withLock { $0 = false }
+            #expect(await becomesTrue { second.isStopped })
+            #expect(await becomesTrue { hardware.runningEngines.count == 1 || !mixer.engines.failed.isEmpty })
+            #expect(hardware[\.engines].count == 3 && mixer.engines.failed.isEmpty)
+            mixer.stop()
+        }
+    }
+
     @Test
     func aChangedFormatGetsANewEngine() async throws {
         try await withAudioDefaults { defaults in

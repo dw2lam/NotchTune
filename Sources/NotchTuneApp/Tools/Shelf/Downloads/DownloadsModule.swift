@@ -37,13 +37,21 @@ final class DownloadsModule: ToolModule {
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let options: ShelfOptions
     @ObservationIgnored private let feed: ProgressFeed
+    @ObservationIgnored private let workspaceCenter: NotificationCenter
+    @ObservationIgnored private var mountObserver: NSObjectProtocol?
     @ObservationIgnored private var watcher: DownloadsWatcher?
     @ObservationIgnored private var subscription: Any?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var hasScanned = false
+    /// The file that already had a download's name when it began, by the
+    /// download's id.
+    @ObservationIgnored private var earlier: [String: DownloadItem] = [:]
 
-    init(context: ToolContext, feed: ProgressFeed = .system) {
+    init(
+        context: ToolContext, feed: ProgressFeed = .system, workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+    ) {
         self.context = context
+        self.workspaceCenter = workspaceCenter
         self.feed = feed
         options = ShelfOptions(context.defaults, .downloads)
     }
@@ -58,18 +66,37 @@ final class DownloadsModule: ToolModule {
         showsInNotch = options.bool("showsInNotch", true)
         // Only a folder the user picked is ever opened, so macOS never has
         // to ask about ~/Downloads.
-        if let bookmark = context.defaults.data(forKey: options.key("folder")) {
-            var isStale = false
-            if let url = try? URL(
-                resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            ) { watch(url) }
+        if let url = savedFolder { watch(url) }
+        mountObserver = workspaceCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] note in
+            guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            MainActor.assumeIsolated { self?.mounted(volume) }
         }
+    }
+
+    private var savedFolder: URL? {
+        guard let bookmark = context.defaults.data(forKey: options.key("folder")) else { return nil }
+        var isStale = false
+        return try? URL(
+            resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+    }
+
+    /// The folder's disk is there now. If it was ejected, what watched the
+    /// folder went with it.
+    private func mounted(_ volume: URL) {
+        guard let url = savedFolder else { return }
+        let disk = volume.resolvingSymlinksInPath().path, path = url.resolvingSymlinksInPath().path
+        guard path == disk || path.hasPrefix(disk + "/") else { return }
+        unwatch()
+        watch(url)
     }
 
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        if let mountObserver { workspaceCenter.removeObserver(mountObserver) }
+        mountObserver = nil
         unwatch()
         folder = nil
     }
@@ -122,10 +149,17 @@ final class DownloadsModule: ToolModule {
         stalled = []
         justFinished = nil
         hasScanned = false
+        earlier = [:]
     }
 
     func apply(_ new: DownloadScan, now: Date) {
-        let done = hasScanned ? DownloadFiles.completed(from: scan.active, in: new) : []
+        let done = hasScanned ? DownloadFiles.completed(from: scan.active, in: new, earlier: earlier) : []
+        let known = Set(scan.active.map(\.id)), before = hasScanned ? scan.finished : new.finished
+        var earlier: [String: DownloadItem] = [:]
+        for item in new.active {
+            earlier[item.id] = known.contains(item.id) ? self.earlier[item.id] : before.first { $0.name == item.name }
+        }
+        self.earlier = earlier
         hasScanned = true
         if scan != new { scan = new }
         var rates: [String: DownloadRate] = [:]

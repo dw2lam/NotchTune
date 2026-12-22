@@ -18,7 +18,15 @@ struct PlayerTrack: Equatable {
     /// Remote cover URL when the player exposes one (Spotify).
     var artworkURL: URL?
 
-    var isPodcast: Bool { self.duration > MusicConstants.podcastThresholdDurationSec }
+    /// Spoken word, which is skipped through 15 seconds at a time. Spotify
+    /// says what it is; anything else counts as one when it's long.
+    var isPodcast: Bool {
+        if let playbackURI {
+            if playbackURI.hasPrefix("spotify:episode:") { return true }
+            if playbackURI.hasPrefix("spotify:track:") { return false }
+        }
+        return duration > MusicConstants.podcastThresholdDurationSec
+    }
 
     static func == (lhs: PlayerTrack, rhs: PlayerTrack) -> Bool {
         if lhs.title == "" && lhs.artist == "" && lhs.album == "" { return false }

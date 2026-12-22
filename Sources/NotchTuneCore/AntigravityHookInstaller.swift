@@ -59,13 +59,13 @@ public enum AntigravityHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String, mappedEvent: String) -> String {
-        "\(shellQuote(binaryPath)) --source antigravity --event \(mappedEvent)"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source antigravity --event \(mappedEvent)"
     }
 
     /// Command without the per-event suffix — used by the manifest as a stable
     /// identifier for "these are our hooks".
     public static func baseHookCommand(for binaryPath: String) -> String {
-        "\(shellQuote(binaryPath)) --source antigravity"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source antigravity"
     }
 
     public static func installHooksJSON(
@@ -153,18 +153,7 @@ public enum AntigravityHookInstaller {
         guard let hooks = group["hooks"] as? [[String: Any]] else { return false }
         return hooks.contains { hook in
             guard let command = hook["command"] as? String else { return false }
-            return isNotchTuneAntigravityHookCommand(command)
+            return ManagedHooksBinary.isOurs(command, for: "antigravity")
         }
-    }
-
-    private static func isNotchTuneAntigravityHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        return (normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks"))
-            && normalized.contains("antigravity")
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else { return "''" }
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }

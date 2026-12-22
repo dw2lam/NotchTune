@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import NotchTuneCore
 
@@ -98,12 +99,7 @@ struct OpenCodePluginInstallationTests {
     /// doctor nags about a plugin it just installed.
     @Test
     func bundledPluginMatchesTheExpectedRevisionAndWritesNoDebugLog() throws {
-        let resource = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("Sources/NotchTuneApp/Resources/notchtune-opencode.js")
-        let data = try Data(contentsOf: resource)
+        let data = try Data(contentsOf: bundledPlugin)
         let source = String(decoding: data, as: UTF8.self)
 
         #expect(
@@ -114,5 +110,40 @@ struct OpenCodePluginInstallationTests {
         #expect(!source.contains("appendFileSync"))
         // The approval card marks a long command as cut; cut here, it can't.
         #expect(!source.contains("JSON.stringify(toolInput).slice(0, 200)"))
+    }
+    /// OpenCode 1 takes a list for each question it asked, OpenCode 2 a value
+    /// for each field. Neither got more than the first one answered.
+    @Test
+    func bundledPluginAnswersEveryQuestion() throws {
+        // Without the module parts, which a plain script can't have.
+        let script = try String(contentsOf: bundledPlugin, encoding: .utf8)
+            .components(separatedBy: "\n")
+            .filter { !$0.hasPrefix("import ") && !$0.hasPrefix("const runsOnV2") && !$0.hasPrefix("export default") }
+            .joined(separator: "\n")
+        let context = try #require(JSContext())
+        context.evaluateScript("var process = { env: {} }; var homedir = () => '/tmp';\n" + script)
+        func result(_ call: String) -> String? {
+            context.evaluateScript("JSON.stringify(\(call))")?.toString()
+        }
+
+        let answer = #"{"type":"answer","text":"all of it","answers":[["Postgres"],["Lint","Unit"]]}"#
+        let typed = #"{"type":"answer","text":"MySQL"}"#
+        #expect(result("answersV1(\(answer), [false, true, true])") == #"[[],["Postgres"],["Lint","Unit"]]"#)
+        #expect(result("answersV1(\(typed), [true, true])") == #"[["MySQL"]]"#)
+
+        let database = #"{"key":"q0","type":"string","options":[{"label":"Postgres","value":"pg"}]}"#
+        let checks = #"{"key":"q1","type":"multiselect","options":[{"label":"Lint","value":"lint"},{"label":"Unit"}]}"#
+        #expect(result("answerV2(\(answer), [\(database), \(checks)])") == #"{"q0":"pg","q1":["lint","Unit"]}"#)
+        #expect(result("answerV2(\(typed), [\(database), \(checks)])") == #"{"q0":"MySQL"}"#)
+        #expect(result("answerV2(\(typed), [\(checks)])") == #"{"q1":["MySQL"]}"#)
+        #expect(context.exception == nil)
+    }
+
+    private var bundledPlugin: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/NotchTuneApp/Resources/notchtune-opencode.js")
     }
 }

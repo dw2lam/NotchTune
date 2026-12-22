@@ -87,6 +87,9 @@ public enum CodexAppServerNotification: Sendable {
 public final class CodexAppServerClient: @unchecked Sendable {
     private let codexPath: String
     private var process: Process?
+    /// The server's stdout and stderr. A closed pipe is always readable, so a
+    /// handler left on one runs non-stop until the app quits.
+    private(set) var readers: [FileHandle] = []
     /// Internal access so tests can inject a discard `Pipe` and drive
     /// the request path without launching a real codex subprocess.
     var stdin: FileHandle?
@@ -106,6 +109,12 @@ public final class CodexAppServerClient: @unchecked Sendable {
     private let lock = NSLock()
 
     public var onNotification: (@Sendable (CodexAppServerNotification) -> Void)?
+    /// The server ended by itself. Not called after `stop()`.
+    public var onClose: (@Sendable () -> Void)?
+    private var closed = false
+
+    /// True once the server has ended, before `onClose` is called.
+    public var isClosed: Bool { lock.withLock { closed } }
 
     public init(codexPath: String = "/Applications/Codex.app/Contents/Resources/codex") {
         self.codexPath = codexPath
@@ -138,14 +147,20 @@ public final class CodexAppServerClient: @unchecked Sendable {
         // Read stdout in a background thread.
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                self?.serverDidClose()
+                return
+            }
             self?.handleIncomingData(data)
         }
 
         // Drain stderr so a full pipe can't block the child process.
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            _ = handle.availableData
+            if handle.availableData.isEmpty { handle.readabilityHandler = nil }
         }
+        readers = [stdoutPipe.fileHandleForReading, stderrPipe.fileHandleForReading]
+        BoundedProcess.ignoreBrokenPipe(on: stdinPipe.fileHandleForWriting)
 
         try proc.run()
 
@@ -168,6 +183,18 @@ public final class CodexAppServerClient: @unchecked Sendable {
         process?.terminate()
         process = nil
         stdin = nil
+        readers.forEach { $0.readabilityHandler = nil }
+        readers = []
+        failPendingRequests()
+    }
+
+    private func serverDidClose() {
+        lock.withLock { closed = true }
+        failPendingRequests()
+        onClose?()
+    }
+
+    private func failPendingRequests() {
         lock.lock()
         let pending = pendingRequests
         pendingRequests.removeAll()
@@ -184,15 +211,6 @@ public final class CodexAppServerClient: @unchecked Sendable {
         struct Params: Encodable {}
         struct Result: Decodable { let threads: [CodexThread] }
         let data = try await sendRequest(method: "thread/loaded/list", params: Params())
-        let result = try JSONDecoder().decode(Result.self, from: data)
-        return result.threads
-    }
-
-    /// List all threads (including not-loaded) from the app-server.
-    public func listThreads(limit: Int? = nil) async throws -> [CodexThread] {
-        struct Params: Encodable { let limit: Int? }
-        struct Result: Decodable { let threads: [CodexThread] }
-        let data = try await sendRequest(method: "thread/list", params: Params(limit: limit))
         let result = try JSONDecoder().decode(Result.self, from: data)
         return result.threads
     }
@@ -248,7 +266,11 @@ public final class CodexAppServerClient: @unchecked Sendable {
             lock.lock()
             pendingRequests[requestID] = continuation
             lock.unlock()
-            stdin.write(line)
+            do {
+                try stdin.write(contentsOf: line)
+            } catch {
+                failPendingRequest(id: requestID, with: .disconnected)
+            }
         }
     }
 

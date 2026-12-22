@@ -80,12 +80,10 @@ final class NotificationFeedModule: ToolModule {
     private func read(after delay: Duration = .zero) {
         guard let path = system.path else { return }
         reading?.cancel()
-        // Hidden apps are taken out afterwards, so read past them.
-        let count = hiddenApps.isEmpty ? limit : limit * 6
-        reading = Task { [weak self] in
+        reading = Task { [weak self, limit, hiddenApps] in
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
-            let found = await systemOffMain { NotificationDatabase(path: path).newest(count) }
+            let found = await systemOffMain { NotificationDatabase(path: path).newest(limit, hiding: hiddenApps) }
             guard !Task.isCancelled, let self, self.isLive else { return }
             if found != self.result { self.result = found }
             if case .items = found, self.watcher == nil {

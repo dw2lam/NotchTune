@@ -31,13 +31,37 @@ final class CodexAppServerCoordinator {
     @ObservationIgnored
     var isSessionTracked: ((String) -> Bool)?
 
+    /// The request a session is waiting on, if any.
+    @ObservationIgnored
+    var pendingRequestID: ((String) -> UUID?)?
+
     private(set) var isConnected = false
+
+    private static let maxRetries = 6
+    @ObservationIgnored
+    var retryDelay: Duration = .seconds(5)
+    @ObservationIgnored
+    private var retries = 0
+    @ObservationIgnored
+    private var retryTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var connectedAt: ContinuousClock.Instant?
+
+    /// The `codex` tool inside Codex.app (injectable for tests).
+    @ObservationIgnored
+    var codexToolPath: () -> String? = {
+        // Users may have Codex outside `/Applications` (e.g. ~/Applications).
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")?
+            .appendingPathComponent("Contents/Resources/codex").path
+    }
 
     /// Last attention phase emitted per thread. The app-server re-sends
     /// `thread/status/changed` with the same `waitingOnApproval` /
     /// `waitingOnUserInput` flag on every status tick, and each re-emit would
     /// otherwise bump the notch again for a request the user already saw.
     private var lastEmittedWaitingPhaseByThread: [String: SessionPhase] = [:]
+    /// The request that went with it.
+    private var emittedRequestIDByThread: [String: UUID] = [:]
 
     // MARK: - Public API
 
@@ -47,54 +71,88 @@ final class CodexAppServerCoordinator {
     func ensureConnected() {
         guard !isConnected, connectTask == nil else { return }
 
-        // Resolve the Codex.app bundle location dynamically — users may
-        // have installed Codex outside `/Applications` (e.g. ~/Applications).
-        guard let bundleURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.openai.codex"
-        ) else {
-            return
-        }
-        let codexPath = bundleURL
-            .appendingPathComponent("Contents/Resources/codex")
-            .path
-        guard FileManager.default.isExecutableFile(atPath: codexPath) else {
+        guard let codexPath = codexToolPath(), FileManager.default.isExecutableFile(atPath: codexPath) else {
             return
         }
 
         connectTask = Task { [weak self] in
             guard let self else { return }
+            let newClient = CodexAppServerClient(codexPath: codexPath)
             do {
-                let newClient = CodexAppServerClient(codexPath: codexPath)
                 newClient.onNotification = { [weak self] notification in
                     Task { @MainActor [weak self] in
                         self?.handleNotification(notification)
                     }
                 }
+                newClient.onClose = { [weak self, weak newClient] in
+                    Task { @MainActor [weak self, weak newClient] in
+                        guard let self, let newClient, self.client === newClient else { return }
+                        self.serverDidClose()
+                    }
+                }
                 try await newClient.start()
+                // Codex quit meanwhile: `disconnect()` had no client to stop.
+                try Task.checkCancellation()
+                // It can end before there's a client here for `onClose` to match.
+                guard !newClient.isClosed else { throw CodexAppServerError.disconnected }
 
                 self.client = newClient
                 self.isConnected = true
                 self.connectTask = nil
+                self.connectedAt = .now
 
                 self.onStatusMessage?("Connected to Codex app-server.")
 
                 // Fetch currently loaded threads and create sessions.
                 await self.syncLoadedThreads()
             } catch {
+                if newClient.isRunning { newClient.stop() }
+                guard !Task.isCancelled else { return }
                 self.connectTask = nil
                 self.onStatusMessage?("Failed to connect to Codex app-server: \(error.localizedDescription)")
+                self.scheduleRetry()
             }
+        }
+    }
+
+    /// The server crashed or was replaced by an update while Codex.app runs on.
+    private func serverDidClose() {
+        client?.stop()
+        client = nil
+        isConnected = false
+        lastEmittedWaitingPhaseByThread.removeAll()
+        if let connectedAt, ContinuousClock.now - connectedAt > .seconds(60) { retries = 0 }
+        connectedAt = nil
+        scheduleRetry()
+    }
+
+    /// Waits twice as long each time, and gives up on a server that never
+    /// stays up. `disconnect()`, when Codex.app quits, starts the count over.
+    private func scheduleRetry() {
+        guard retries < Self.maxRetries else { return }
+        let delay = retryDelay * (1 << retries)
+        retries += 1
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.ensureConnected()
         }
     }
 
     /// Disconnect and clean up.  Called when Codex.app is no longer running.
     func disconnect() {
+        retryTask?.cancel()
+        retryTask = nil
+        retries = 0
+        connectedAt = nil
         connectTask?.cancel()
         connectTask = nil
         client?.stop()
         client = nil
         isConnected = false
         lastEmittedWaitingPhaseByThread.removeAll()
+        emittedRequestIDByThread.removeAll()
     }
 
     // MARK: - Thread sync
@@ -138,40 +196,25 @@ final class CodexAppServerCoordinator {
                     // Dedupe: still waiting on the same approval → no re-emit.
                     guard lastEmittedWaitingPhaseByThread[threadId] != .waitingForApproval else { return }
                     lastEmittedWaitingPhaseByThread[threadId] = .waitingForApproval
+                    let request = PermissionRequest(
+                        title: "Approval Required",
+                        summary: "Codex is waiting for approval.",
+                        affectedPath: ""
+                    )
+                    emittedRequestIDByThread[threadId] = request.id
                     onEvent?(.permissionRequested(
-                        PermissionRequested(
-                            sessionID: threadId,
-                            request: PermissionRequest(
-                                title: "Approval Required",
-                                summary: "Codex is waiting for approval.",
-                                affectedPath: ""
-                            ),
-                            timestamp: .now
-                        )
+                        PermissionRequested(sessionID: threadId, request: request, timestamp: .now)
                     ))
                 } else if status.isWaitingOnUserInput {
                     guard lastEmittedWaitingPhaseByThread[threadId] != .waitingForAnswer else { return }
                     lastEmittedWaitingPhaseByThread[threadId] = .waitingForAnswer
+                    let prompt = QuestionPrompt(title: "Codex is waiting for input.", options: [])
+                    emittedRequestIDByThread[threadId] = prompt.id
                     onEvent?(.questionAsked(
-                        QuestionAsked(
-                            sessionID: threadId,
-                            prompt: QuestionPrompt(
-                                title: "Codex is waiting for input.",
-                                options: []
-                            ),
-                            timestamp: .now
-                        )
+                        QuestionAsked(sessionID: threadId, prompt: prompt, timestamp: .now)
                     ))
                 } else {
-                    lastEmittedWaitingPhaseByThread[threadId] = nil
-                    onEvent?(.activityUpdated(
-                        SessionActivityUpdated(
-                            sessionID: threadId,
-                            summary: "Codex is working…",
-                            phase: .running,
-                            timestamp: .now
-                        )
-                    ))
+                    emitWorking(threadId)
                 }
             case .idle:
                 // Idle means "between turns" in the same thread — the thread
@@ -191,6 +234,7 @@ final class CodexAppServerCoordinator {
 
         case .threadClosed(let threadId):
             lastEmittedWaitingPhaseByThread[threadId] = nil
+            emittedRequestIDByThread[threadId] = nil
             onEvent?(.sessionCompleted(
                 SessionCompleted(
                     sessionID: threadId,
@@ -208,15 +252,7 @@ final class CodexAppServerCoordinator {
             break
 
         case .turnStarted(let threadId, _):
-            lastEmittedWaitingPhaseByThread[threadId] = nil
-            onEvent?(.activityUpdated(
-                SessionActivityUpdated(
-                    sessionID: threadId,
-                    summary: "Codex is working…",
-                    phase: .running,
-                    timestamp: .now
-                )
-            ))
+            emitWorking(threadId)
 
         case .turnCompleted(let threadId, let turn):
             lastEmittedWaitingPhaseByThread[threadId] = nil
@@ -246,6 +282,22 @@ final class CodexAppServerCoordinator {
     }
 
     // MARK: - Helpers
+
+    /// Work going on doesn't end a request by itself (a hook may still hold
+    /// one), so the one we made has to be ended first.
+    private func emitWorking(_ threadId: String) {
+        let summary = "Codex is working…"
+        lastEmittedWaitingPhaseByThread[threadId] = nil
+        if let requestID = emittedRequestIDByThread.removeValue(forKey: threadId),
+           pendingRequestID?(threadId) == requestID {
+            onEvent?(.actionableStateResolved(
+                ActionableStateResolved(sessionID: threadId, summary: summary, timestamp: .now)
+            ))
+        }
+        onEvent?(.activityUpdated(
+            SessionActivityUpdated(sessionID: threadId, summary: summary, phase: .running, timestamp: .now)
+        ))
+    }
 
     private func emitSessionStarted(from thread: CodexThread) {
         let workspaceName = URL(fileURLWithPath: thread.cwd).lastPathComponent

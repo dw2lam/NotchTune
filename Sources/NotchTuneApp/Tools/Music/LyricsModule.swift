@@ -381,7 +381,11 @@ final class LyricsModule: ToolModule {
         var hasOnlyPlain = false
         if case .ready(let sheet) = phase { hasOnlyPlain = !sheet.isSynced && !sheet.isInstrumental }
         let wantsTimed = old.showsPlain && !options.showsPlain && hasOnlyPlain
-        guard wantsMore || wantsTimed else { return }
+        // A lookup under way must send nothing more.
+        let mustStop = !options.looksOnline && old.looksOnline && phase == .loading
+        guard wantsMore || wantsTimed || mustStop else { return }
+        search?.cancel()
+        search = nil
         // Off screen, it's looked up when the lyrics next show.
         if isShowing { find() } else { phase = .idle }
     }

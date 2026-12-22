@@ -27,6 +27,34 @@ struct GeminiHooksTests {
         #expect(payload.renderedDetails == "{file_path: /tmp/worktree/package.json, tool_name: run_shell_command}")
     }
 
+    /// The bridge and the hook write one file, and the app reads it one way.
+    @Test
+    func usageWithAResetDateCanBeReadBack() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-gemini-usage-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cacheURL = root.appendingPathComponent("gemini-usage.json")
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        let server = BridgeServer(socketURL: socketURL, geminiUsageCacheURL: cacheURL)
+        try server.start()
+        defer { server.stop() }
+
+        let payload = try JSONDecoder().decode(GeminiHookPayload.self, from: Data("""
+        {
+          "cwd": "/tmp/worktree",
+          "hook_event_name": "AfterAgent",
+          "session_id": "gemini-session-usage",
+          "details": {"usage": {"daily": {"used_percentage": 25, "resets_at": "2026-12-23T00:00:00Z"}}}
+        }
+        """.utf8))
+        _ = try BridgeCommandClient(socketURL: socketURL).send(.processGeminiHook(payload), timeout: 3)
+
+        let usage = try #require(try GeminiUsageLoader.load(from: cacheURL))
+        #expect(usage.windows == [
+            GeminiUsageWindow(label: "daily", usedPercentage: 25, resetsAt: Date(timeIntervalSince1970: 1_797_984_000)),
+        ])
+    }
+
     @Test
     func geminiHookInstallerInstallsIntoEmptySettingsFile() throws {
         let mutation = try GeminiHookInstaller.installSettingsJSON(
@@ -221,7 +249,7 @@ struct GeminiHooksTests {
 
     @Test
     func geminiGhosttyLocatorScriptSeparatesIDWorkingDirectoryAndTitle() {
-        let script = GeminiHookPayload.terminalLocatorAppleScript(for: "Ghostty")
+        let script = TerminalInference.ghosttyScript
 
         #expect(script.contains("(id as text) & (ASCII character 31) & (working directory as text)"))
         #expect(script.contains("(working directory as text) & (ASCII character 31) & (name as text)"))
@@ -311,6 +339,51 @@ struct GeminiHooksTests {
         #expect(completion?.hasPrefix("Updated the API query parameter guide with typed examples:") == true)
         #expect(completion?.contains("Updated the API query parameter guide with typed examples:\n- Added the recommended annotated syntax .") == false)
         #expect(completion?.components(separatedBy: "- Updated the snippets for Python 3.10+.").count == 2)
+    }
+
+    @Test
+    func aHookTheUserAddedToOurGroupStays() throws {
+        let command = GeminiHookInstaller.hookCommand(for: "/opt/NotchTuneHooks")
+        let settings = Data("""
+        {"hooks":{"AfterAgent":[{"matcher":"*","hooks":[
+          {"type":"command","command":"\(command)"},
+          {"type":"command","command":"say done"}
+        ]}]}}
+        """.utf8)
+
+        let installed = try GeminiHookInstaller.installSettingsJSON(existingData: settings, hookCommand: command)
+        #expect(String(decoding: try #require(installed.contents), as: UTF8.self).contains("say done"))
+
+        let removed = try GeminiHookInstaller.uninstallSettingsJSON(existingData: installed.contents, managedCommand: command)
+        let left = String(decoding: try #require(removed.contents), as: UTF8.self)
+        #expect(removed.managedHooksPresent)
+        #expect(left.contains("say done"))
+        #expect(!left.contains("NotchTuneHooks"))
+    }
+
+    /// Cards read this text while drawing, so a long answer that repeats
+    /// nothing must not cost more than a short one can.
+    @Test
+    func aLongGeminiAnswerIsReadyAtOnce() {
+        let response = (0..<400).map { "Step \($0 &* 7919) of the plan." }.joined(separator: " ")
+        let session = AgentSession(
+            id: "gemini-session-long",
+            title: "Gemini CLI · repo",
+            tool: .geminiCLI,
+            phase: .completed,
+            summary: "summary",
+            updatedAt: Date(timeIntervalSince1970: 1_002),
+            geminiMetadata: GeminiSessionMetadata(
+                lastAssistantMessage: "preview",
+                lastAssistantMessageBody: String(response.prefix(3_000))
+            )
+        )
+
+        var completion: String?
+        let elapsed = ContinuousClock().measure { completion = session.completionAssistantMessageText }
+
+        #expect(completion == String(response.prefix(3_000)).trimmingCharacters(in: .whitespaces))
+        #expect(elapsed < .seconds(1))
     }
 }
 

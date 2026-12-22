@@ -47,9 +47,9 @@ mkdir -p "$bundle_dir/Contents/MacOS" "$bundle_dir/Contents/Helpers" "$bundle_di
 osascript -e 'tell application "NotchTune Dev" to quit' 2>/dev/null || true
 osascript -e 'tell application "Notch Tune Dev" to quit' 2>/dev/null || true
 osascript -e 'tell application "Open Island Dev" to quit' 2>/dev/null || true
-pkill -9 -f "NotchTune Dev" 2>/dev/null || true
-pkill -9 -f "Notch Tune Dev" 2>/dev/null || true
-pkill -9 -f "Open Island Dev" 2>/dev/null || true
+pkill -9 -x "NotchTune Dev" 2>/dev/null || true
+pkill -9 -x "Notch Tune Dev" 2>/dev/null || true
+pkill -9 -x "Open Island Dev" 2>/dev/null || true
 sleep 2
 
 # Remove the pre-rename executable so stale copies don't linger in the bundle.
@@ -97,7 +97,7 @@ cat > "$plist_path" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.5.2</string>
+    <string>2.5.3</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -152,7 +152,7 @@ fi
 # identity locally with zero Apple Developer Program involvement.
 sign_identity="-"
 local_identity_sha=$(security find-identity -p codesigning -v "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null \
-       | grep '"Open Island Dev Local"' | head -n 1 | awk '{print $2}')
+       | grep '"Open Island Dev Local"' | head -n 1 | awk '{print $2}' || true)
 if [[ -n "$local_identity_sha" ]]; then
     sign_identity="$local_identity_sha"
 else

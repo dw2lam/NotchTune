@@ -22,6 +22,7 @@ final class MusicNoneManager: MusicPlayerProtocol {
     var isLikeAuthorized: Bool { false }
     var shuffleIsOn: Bool { false }
     var shuffleContextEnabled: Bool { false }
+    var repeatIsOn: Bool { false }
     var repeatContextEnabled: Bool { false }
     var playbackSeekerEnabled: Bool { false }
 

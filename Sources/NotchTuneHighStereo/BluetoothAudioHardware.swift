@@ -43,15 +43,6 @@ enum BluetoothAudioProfile: UInt32, Equatable, Sendable {
     /// `'leca'` — LE Connected Audio
     case leConnectedAudio = 0x6C65_6361
 
-    var displayName: String {
-        switch self {
-        case .a2dp: return "A2DP (tacl)"
-        case .sco: return "Stereo HFP (tsco)"
-        case .leAudio: return "LE Audio (tlea)"
-        case .leConnectedAudio: return "LE Connected (leca)"
-        }
-    }
-
     static func fourCCString(_ raw: UInt32) -> String {
         let bytes: [UInt8] = [
             UInt8((raw >> 24) & 0xFF),
@@ -167,26 +158,12 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
         currentProfileRaw.flatMap(BluetoothAudioProfile.init(rawValue:))
     }
 
-    var profileLabel: String {
-        if let profile = currentProfile {
-            return profile.displayName
-        }
-        if let raw = currentProfileRaw {
-            return BluetoothAudioProfile.fourCCString(raw)
-        }
-        return "Unknown"
-    }
-
     var isInSCO: Bool {
         currentProfileRaw == BluetoothAudioProfile.sco.rawValue
     }
 
     var isInA2DP: Bool {
         currentProfileRaw == BluetoothAudioProfile.a2dp.rawValue
-    }
-
-    var isDegradedMono: Bool {
-        isInSCO && nominalSampleRate > 0 && nominalSampleRate <= 16_000.0
     }
 
     var isLowStereo: Bool {

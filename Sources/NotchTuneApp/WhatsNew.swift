@@ -65,6 +65,28 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.5.3", pages: [
+            WhatsNewPage(
+                id: "lighter",
+                visual: .symbol("leaf.fill", .completed),
+                title: "Lighter all day",
+                body: "The closed notch rests while music plays and agents work, and checks that ran in the background all day are gone."
+            ),
+            WhatsNewPage(
+                id: "answers",
+                visual: .symbol("checkmark.bubble.fill", .answer),
+                title: "Answers that get through",
+                body: "One click answers a card, and requests hidden by a full-screen app come back. A stuck terminal no longer freezes the notch.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "fan-helper",
+                visual: .fans,
+                title: "Fan control needs one update",
+                body: "If you set your fan speeds here, click Update and enter your password once. Until then macOS runs the fans.",
+                button: .init(title: "Open Fan Settings", action: .openSettings(.vitals, anchor: SettingsAnchor.fanControl))
+            ),
+        ]),
         WhatsNewEntry(version: "2.5.2", pages: [
             WhatsNewPage(
                 id: "rex",

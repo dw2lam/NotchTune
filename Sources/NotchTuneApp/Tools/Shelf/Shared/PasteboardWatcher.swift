@@ -168,7 +168,8 @@ final class PasteboardWatcher {
     }
 
     private func schedule(_ seconds: TimeInterval) {
-        guard interval != seconds else { return }
+        // It may have been paused while a copy was being read.
+        guard pauses.isEmpty, interval != seconds else { return }
         timer?.cancel()
         interval = seconds
         let timer = DispatchSource.makeTimerSource(queue: .main)

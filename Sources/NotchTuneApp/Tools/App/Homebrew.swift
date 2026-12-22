@@ -34,6 +34,17 @@ enum Brew {
             && token.range(of: #"^[A-Za-z0-9][A-Za-z0-9._+@/-]*$"#, options: .regularExpression) != nil
     }
 
+    /// Homebrew keeps a link to each app a cask installed, where that app went.
+    static func isLinked(_ token: String, to path: String, brew: String) -> Bool {
+        let folder = ((brew as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent + "/Caskroom/" + token
+        return SafePath.names(in: folder).filter { !$0.hasPrefix(".") }.contains { version in
+            SafePath.names(in: folder + "/" + version).contains { name in
+                let link = folder + "/" + version + "/" + name
+                return SafePath.isLink(link) && (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == path
+            }
+        }
+    }
+
     static func command(_ brew: String, _ arguments: [String], timeout: TimeInterval = 60, isLong: Bool = false,
                         updates: Bool = false) -> AppToolCommand {
         var environment = [
@@ -275,6 +286,8 @@ final class HomebrewModel {
     private(set) var hasLoaded = false
     private(set) var isLoading = false
     private(set) var isCheckingUpdates = false
+    /// Homebrew has said what's outdated, so no update means there's none.
+    private(set) var hasCheckedUpdates = false
     private(set) var problem: String?
     private(set) var packages: [BrewPackage] = []
     private(set) var results: [BrewPackage]?
@@ -347,12 +360,14 @@ final class HomebrewModel {
                 found.contains { $0.id == old.id && $0.installed != old.latest }
             }, to: found)
             guard checkUpdates else { return }
+            hasCheckedUpdates = false
             isCheckingUpdates = true
             let outdated = await services.run(Brew.outdated(brew), nil)
             guard !Task.isCancelled else { return }
             isCheckingUpdates = false
             if outdated.status == 0, let updates = Brew.parseOutdated(outdated.output) {
                 packages = Brew.applying(updates, to: packages)
+                hasCheckedUpdates = true
             } else {
                 problem = Self.lastLines(outdated.errors) ?? "Homebrew couldn't check for updates."
             }
@@ -455,6 +470,7 @@ final class HomebrewModel {
         searching?.cancel()
         isLoading = false
         isCheckingUpdates = false
+        hasCheckedUpdates = false
         isSearching = false
         pending = nil
         results = nil

@@ -111,6 +111,8 @@ class AppWindowModule: ToolModule {
         window = nil
     }
 
+    func prepareForQuit() { stop() }
+
     var tiles: [ToolTile] {
         [ToolTile(id: "\(id.rawValue).open", feature: id, title: tileTitle, symbol: id.info.symbol) { [weak self] in
             self?.open()

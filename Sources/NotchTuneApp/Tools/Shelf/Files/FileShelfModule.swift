@@ -368,7 +368,14 @@ final class FileShelfModule: ToolModule {
     }
 
     func copy(_ items: [ShelfItem]) async {
-        let contents = items.filter { !missing.contains($0.id) }.map(\.content)
+        let contents = items.filter { item in
+            if case .text = item.content { true } else { url(item) != nil }
+        }.map(\.content)
+        // Writing nothing would still empty the clipboard.
+        guard !contents.isEmpty else {
+            context.notice("Those files have moved or been deleted.")
+            return
+        }
         await services.board.write(as: .copied) { board in
             board.writeObjects(contents.compactMap { content -> (any NSPasteboardWriting)? in
                 switch content {
@@ -396,7 +403,8 @@ final class FileShelfModule: ToolModule {
     /// A drag out finished somewhere that took it.
     func dragFinished(_ stack: ShelfStack, _ operation: NSDragOperation, now: Date = Date()) {
         guard operation != [], removesAfterDrag else { return }
-        letGo(Set(stack.items.filter { !$0.isPinned }.map(\.id)), now: now)
+        // What's on an ejected disk didn't go along.
+        letGo(Set(stack.items.filter { !$0.isPinned && !missing.contains($0.id) }.map(\.id)), now: now)
     }
 
     // MARK: Pictures

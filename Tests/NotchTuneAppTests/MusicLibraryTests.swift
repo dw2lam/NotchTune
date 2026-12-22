@@ -81,7 +81,8 @@ final class FakeMusicLibraryBackend: MusicLibraryBackend, @unchecked Sendable {
     func artworkData(for item: MusicLibraryItem) async -> Data? {
         locked {
             _artworkRequests.append(item.id)
-            guard _running else { return nil }
+            // Spotify's scripting has no covers to give.
+            guard _running, kind == .appleMusic else { return nil }
             return MusicHarnessSamples.coverPNG(seed: item.id)
         }
     }
@@ -457,6 +458,28 @@ struct MusicLibraryBrowserTests {
 
         browser.unpin(browser.collections[0])
         #expect(browser.collections.isEmpty)
+    }
+
+    /// The new row asks for its cover before the link's details are in.
+    @Test
+    func aPinnedLinkGetsItsCoverOnceItsAddressIsKnown() async throws {
+        let cover = FileManager.default.temporaryDirectory.appendingPathComponent("notchtune-cover-\(UUID().uuidString).png")
+        try #require(MusicHarnessSamples.coverPNG(seed: "cover")).write(to: cover)
+        defer { try? FileManager.default.removeItem(at: cover) }
+        let backend = FakeMusicLibraryBackend(kind: .spotify, running: true)
+        let browser = makeBrowser(
+            player: .spotify, backend: backend, resolver: FakeSpotifyResolver(title: "Night Swims", artworkURL: cover))
+
+        browser.pin(link: "spotify:album:79dL7FLiJFOO0EoehUHQBv")
+        let generation = browser.artworkGeneration
+        browser.requestArtwork(for: browser.collections[0])
+        await waitUntil { browser.collections[0].artworkURL == cover }
+
+        // What the row does when the generation changes.
+        #expect(browser.artworkGeneration != generation)
+        browser.requestArtwork(for: browser.collections[0])
+        await waitUntil(timeout: .seconds(10)) { browser.artwork[browser.collections[0].id] != nil }
+        #expect(browser.artwork[browser.collections[0].id] != nil)
     }
 
     @Test

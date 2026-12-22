@@ -27,6 +27,34 @@ struct NativeProcessInspectorTests {
         return String(cString: resolved)
     }
 
+    /// Replies are typed only where the agent is in the foreground.
+    @Test
+    func theProgramATerminalIsRunningIsInTheForeground() async throws {
+        let terminal = Process()
+        terminal.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        terminal.arguments = ["-q", "/dev/null", "/bin/sleep", "30"]
+        terminal.standardInput = FileHandle.nullDevice
+        terminal.standardOutput = FileHandle.nullDevice
+        try terminal.run()
+        defer {
+            terminal.terminate()
+            terminal.waitUntilExit()
+        }
+
+        var child: NativeProcessInspector.ProcessEntry?
+        for _ in 0..<500 where child == nil {
+            try await Task.sleep(for: .milliseconds(10))
+            child = NativeProcessInspector.processTable()?.first {
+                $0.parentPID == terminal.processIdentifier && $0.shortName == "sleep"
+            }
+        }
+        let sleep = try #require(child)
+        #expect(sleep.terminalTTY != nil)
+        #expect(sleep.isForeground)
+        let table = try #require(NativeProcessInspector.processTable())
+        #expect(table.allSatisfy { $0.terminalTTY != nil || !$0.isForeground })
+    }
+
     @Test
     func processTableAndCommandLineMatchPSForAChildProcess() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())

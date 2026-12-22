@@ -98,6 +98,19 @@ struct UsageOpenCodeTests {
         #expect(read(&cursor).map(\.billable.tokens.input) == [400])
     }
 
+    @Test func aCostNoReplyCanHaveIsNotCounted() throws {
+        let home = try ScratchHome()
+        defer { home.remove() }
+        let path = home.url.appendingPathComponent("opencode.db").path
+        let database = Database(path, version2: false), time = milliseconds(now)
+        for (index, cost) in [0.5, 1e300].enumerated() {
+            database.run("INSERT INTO message VALUES ('\(index)', 's', \(time), \(time), '\(data("assistant", input: 1, version2: false, cost: cost))')")
+        }
+        try touch(path, 0)
+        var cursor = UsageOpenCodeCursor(path: path)
+        #expect(read(&cursor).map(\.reportedCost) == [0.5, nil])
+    }
+
     private func contents(_ folder: URL) throws -> [String: Data] {
         var found: [String: Data] = [:]
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {

@@ -183,6 +183,7 @@ public enum CodexUsageLoader {
     private static func usageWindow(for key: String, in rateLimits: [String: Any]) -> CodexUsageWindow? {
         guard let payload = rateLimits[key] as? [String: Any],
               let usedPercentage = number(from: payload["used_percent"]),
+              usedPercentage.isPlausiblePercentage,
               let windowMinutes = integer(from: payload["window_minutes"]) else {
             return nil
         }

@@ -1249,29 +1249,6 @@ public enum CodexRolloutReducer {
             || text.hasPrefix("<skills_instructions>")
     }
 
-    private static func clipped(_ value: String?, limit: Int = 110) -> String? {
-        guard let value else {
-            return nil
-        }
-
-        let collapsed = value
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-            .split(separator: " ", omittingEmptySubsequences: true)
-            .joined(separator: " ")
-
-        guard !collapsed.isEmpty else {
-            return nil
-        }
-
-        guard collapsed.count > limit else {
-            return collapsed
-        }
-
-        let endIndex = collapsed.index(collapsed.startIndex, offsetBy: limit - 1)
-        return "\(collapsed[..<endIndex])…"
-    }
-
     private static func jsonObject(for line: String) -> [String: Any]? {
         codexRolloutJSONObject(for: line)
     }
@@ -1310,12 +1287,15 @@ public final class CodexRolloutWatcher: @unchecked Sendable {
     }
 
     deinit {
-        stop()
+        // Not `stop()`: the last reference can go away on the queue itself.
+        timer?.cancel()
     }
 
+    /// Returns at once: a log seen for the first time takes megabytes of
+    /// parsing, and the caller is the main thread.
     public func sync(targets: [CodexRolloutWatchTarget]) {
-        queue.sync {
-            syncLocked(targets: targets)
+        queue.async { [weak self] in
+            self?.syncLocked(targets: targets)
         }
     }
 
@@ -1391,9 +1371,8 @@ public final class CodexRolloutWatcher: @unchecked Sendable {
 
         let fileSize = (try? fileHandle.seekToEnd()) ?? 0
         if fileSize < observation.offset {
-            observation.offset = 0
-            observation.pendingBuffer.removeAll(keepingCapacity: false)
-            observation.snapshot = CodexRolloutSnapshot()
+            // Replaced by a shorter log, which can still be a very long one.
+            observation = makeObservation(for: observation.target)
         }
 
         do {

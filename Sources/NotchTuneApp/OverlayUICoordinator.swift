@@ -238,6 +238,18 @@ final class OverlayUICoordinator {
             name: NSWorkspace.sessionDidBecomeActiveNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleScreensSlept),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleScreensWoke),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
     }
 
     deinit {
@@ -247,15 +259,54 @@ final class OverlayUICoordinator {
     }
 
     private var isScreenLocked = false
+    private var areScreensAsleep = false
+    /// Set until a lock or unlock is heard. The app can start behind the lock
+    /// screen (an update or a crash restart overnight), long after the
+    /// notification, so until then the session is asked.
+    private var asksSessionForLock = !HarnessHeadless.isRunningTests
+    /// Test seam: the login session's state.
+    @ObservationIgnored var loginSession: () -> [String: Any]? = { CGSessionCopyCurrentDictionary() as? [String: Any] }
 
-    @objc private func handleScreenLocked() {
+    /// Locked, or another user's session is in front.
+    nonisolated static func isBehindLockScreen(_ session: [String: Any]?) -> Bool {
+        guard let session else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+            || (session["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == false
+    }
+
+    func askSessionForLock() {
+        asksSessionForLock = true
+        refreshFullscreenState()
+    }
+
+    @objc func handleScreenLocked() {
+        asksSessionForLock = false
         isScreenLocked = true
         refreshFullscreenState()
     }
 
-    @objc private func handleScreenUnlocked() {
+    @objc func handleScreenUnlocked() {
+        asksSessionForLock = false
         isScreenLocked = false
+        checkFullscreenAfterBreak()
+    }
+
+    @objc func handleScreensSlept() {
+        areScreensAsleep = true
+    }
+
+    @objc func handleScreensWoke() {
+        areScreensAsleep = false
+        checkFullscreenAfterBreak()
+    }
+
+    /// The desktops can still be settling right after an unlock or a wake.
+    private func checkFullscreenAfterBreak() {
         refreshFullscreenState()
+        scheduleDeferredFullscreenRefresh()
+        if fullscreenPollTask != nil {
+            startFullscreenPolling()
+        }
     }
 
     @objc private func handleScreenParametersChanged() {
@@ -280,7 +331,8 @@ final class OverlayUICoordinator {
     private func scheduleDeferredFullscreenRefresh() {
         fullscreenRefreshTask?.cancel()
         fullscreenRefreshTask = Task { @MainActor in
-            for delayMs in [150, 500, 1_200] {
+            // The last one is for a slow full-screen animation.
+            for delayMs in [150, 500, 1_200, 3_000] {
                 try? await Task.sleep(for: .milliseconds(delayMs))
                 guard !Task.isCancelled else { return }
                 refreshFullscreenState()
@@ -294,27 +346,57 @@ final class OverlayUICoordinator {
         ) ?? OverlayDisplayOption.automaticID
     }
 
+    /// Backstop for what no notification reports: the keyboard moving between
+    /// one app's windows on two displays, and a Mission Control edit dropping
+    /// the panel from a desktop. Everything else is an event, so this is slow,
+    /// and stops while the screen is locked or off. Quicker while the notch is
+    /// hidden: a missed event would leave it gone.
     func startFullscreenPolling() {
         fullscreenPollTask?.cancel()
         fullscreenPollTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                // Coarse backstop only — activeSpaceDidChange / didActivateApplication
-                // observers drive the perceptible fullscreen transitions; this just
-                // covers edge cases, so 2s is plenty and far fewer wakeups than 400ms.
-                try? await Task.sleep(for: .seconds(2))
+            while let pace = self?.fullscreenPollPace {
+                try? await Task.sleep(for: pace.interval, tolerance: pace.tolerance)
                 guard !Task.isCancelled else { return }
                 self?.refreshFullscreenState()
             }
         }
     }
 
+    struct FullscreenPollPace: Equatable {
+        let interval: Duration
+        let tolerance: Duration
+    }
+
+    /// Nil while nobody can see the notch.
+    var fullscreenPollPace: FullscreenPollPace? {
+        guard !isScreenLocked, !areScreensAsleep else { return nil }
+        return Self.fullscreenPollPace(
+            displayCount: NSScreen.screens.count,
+            followsKeyboardFocus: preferredOverlayScreenID == nil,
+            isHidden: appModel?.isOverlayDisplayFullscreen == true
+        )
+    }
+
+    nonisolated static func fullscreenPollPace(
+        displayCount: Int, followsKeyboardFocus: Bool, isHidden: Bool
+    ) -> FullscreenPollPace {
+        isHidden || (displayCount > 1 && followsKeyboardFocus)
+            ? FullscreenPollPace(interval: .seconds(4), tolerance: .seconds(1))
+            : FullscreenPollPace(interval: .seconds(10), tolerance: .seconds(5))
+    }
+
     // MARK: - Overlay transitions
 
     func toggleOverlay() {
-        if notchStatus == .closed {
-            notchOpen(reason: .click)
-        } else {
+        let wasClosed = notchStatus == .closed
+        // Hidden: it would open (or drop a waiting card) where nobody sees it.
+        refreshFullscreenState()
+        guard appModel?.isOverlayDisplayFullscreen != true else { return }
+        if !wasClosed {
             notchClose()
+        } else if notchStatus == .closed {
+            // Not when looking again already brought a waiting card back.
+            notchOpen(reason: .click)
         }
     }
 
@@ -511,10 +593,10 @@ final class OverlayUICoordinator {
                    appModel.state.session(id: sessionID)?.phase == .completed {
                     NotchHaptics.play(.agentFinished)
                 }
-                overlayPlacementDiagnostics = overlayPanelController.show(
+                updatePlacementDiagnostics(overlayPanelController.show(
                     model: appModel,
                     preferredScreenID: preferredOverlayScreenID
-                )
+                ))
             }
         }
 
@@ -597,7 +679,7 @@ final class OverlayUICoordinator {
         }
     }
 
-    private func scheduleMusicTrackNotificationDismiss(for track: PlayerTrack) {
+    func scheduleMusicTrackNotificationDismiss(for track: PlayerTrack) {
         musicTrackNotificationTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(for: .seconds(Self.musicTrackNotificationDuration))
@@ -605,9 +687,8 @@ final class OverlayUICoordinator {
                 return
             }
 
-            guard let self,
-                  self.notchStatus != .opened,
-                  self.appModel?.musicNotificationTrack == track else {
+            // Also while the notch is open: nothing asks again after it closes.
+            guard let self, self.appModel?.musicNotificationTrack == track else {
                 return
             }
 
@@ -618,7 +699,7 @@ final class OverlayUICoordinator {
     func performBootAnimation() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             // A launch failure already has the notch: it matters more.
-            guard let self, self.appModel?.notice == nil else { return }
+            guard let self, let appModel, appModel.notice == nil, !appModel.isOverlayDisplayFullscreen else { return }
             self.notchOpen(reason: .boot, surface: .sessionList())
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard self?.notchOpenReason == .boot else { return }
@@ -632,7 +713,13 @@ final class OverlayUICoordinator {
         reconcileOverlayVisibility()
     }
 
+    /// Test seam: what the full-screen check answers.
+    @ObservationIgnored var fullscreenForTests: Bool?
+
     func refreshFullscreenState() {
+        if asksSessionForLock {
+            isScreenLocked = Self.isBehindLockScreen(loginSession())
+        }
         guard let appModel else { return }
         // Harness scenarios and unit tests behave the same whatever the user
         // has full-screen on that display (it blanked captures, and failed
@@ -640,21 +727,32 @@ final class OverlayUICoordinator {
         // The notch sits above the lock screen's desktop layer
         // (`NotchWindowLayer`), so it hides while locked, like for a
         // fullscreen app: agent sessions must never show there.
-        let fullscreen = !appModel.disablesOverlayEventMonitoringDuringHarness
+        lazy var displays = CGSSpaceQuery.displaySpaces()
+        let fullscreen = fullscreenForTests ?? (!appModel.disablesOverlayEventMonitoringDuringHarness
             && !HarnessHeadless.isRunningTests
             && (isScreenLocked || FullscreenDisplayDetection.isOverlayScreenInFullscreen(
-                preferredScreenID: preferredOverlayScreenID
-            ))
+                preferredScreenID: preferredOverlayScreenID, displays: displays
+            )))
         // Only write when it actually changed — assigning an @Observable
         // property re-notifies SwiftUI every time, even with the same value.
         if appModel.isOverlayDisplayFullscreen != fullscreen {
             appModel.isOverlayDisplayFullscreen = fullscreen
             reconcileOverlayVisibility()
             deliverNotice()
+            // The card that was up when the notch had to hide.
+            if !fullscreen, notchStatus == .closed {
+                onNotchClosed?()
+            }
             deliverWhatsNew()
         }
         // Runs on every desktop switch and its deferred re-checks.
-        overlayPanelController.keepPanelOffDesktops()
+        overlayPanelController.keepPanelOffDesktops(displays: displays)
+        // Automatic: the pill moves to the display the user went to work on.
+        // A close still settling places the panel itself.
+        if !fullscreen, notchStatus == .closed, !isClosing,
+           overlayPanelController.isMisplaced(preferredScreenID: preferredOverlayScreenID) {
+            refreshOverlayPlacement()
+        }
     }
 
     private func reconcileOverlayVisibility() {
@@ -665,20 +763,26 @@ final class OverlayUICoordinator {
             return
         }
 
-        overlayPlacementDiagnostics = overlayPanelController.ensurePanel(
+        updatePlacementDiagnostics(overlayPanelController.ensurePanel(
             model: appModel,
             preferredScreenID: preferredOverlayScreenID
-        )
+        ))
     }
 
     private func suppressNotchForFullscreen() {
         overlayPanelController.setPanelHiddenForFullscreen(true)
         musicTrackNotificationTask?.cancel()
+        if appModel?.musicNotificationTrack != nil {
+            appModel?.musicNotificationTrack = nil
+        }
         notificationAutoCollapseTask?.cancel()
         notificationAutoCollapseTask = nil
 
         guard notchStatus != .closed else { return }
 
+        if notchStatus == .opened, islandSurface == .whatsNew {
+            appModel?.whatsNew.requeue()
+        }
         notchStatus = .closed
         notchOpenReason = nil
         islandSurface = .sessionList()
@@ -737,21 +841,34 @@ final class OverlayUICoordinator {
     // MARK: - Display configuration
 
     func refreshOverlayDisplayConfiguration() {
+        // A chosen display that is unplugged stays chosen: the panel goes to
+        // the main one meanwhile, and back once it returns.
         overlayDisplayOptions = overlayPanelController.availableDisplayOptions()
-
-        let validSelectionIDs = Set(overlayDisplayOptions.map(\.id))
-        if overlayDisplaySelectionID != OverlayDisplayOption.automaticID && !validSelectionIDs.contains(overlayDisplaySelectionID) {
-            overlayDisplaySelectionID = OverlayDisplayOption.automaticID
-            return
-        }
-
         refreshOverlayPlacementIfVisible()
+        // Drawn again even if the placement is the same: it doesn't hold the
+        // width of the display's notch.
+        withMutation(keyPath: \.overlayPlacementDiagnostics) {}
+    }
+
+    /// The choice to show in Settings: a display that isn't connected can't
+    /// be picked out of the list, so the notch is on Automatic until it is.
+    var shownDisplaySelectionID: String {
+        overlayDisplayOptions.contains { $0.id == overlayDisplaySelectionID }
+            ? overlayDisplaySelectionID
+            : OverlayDisplayOption.automaticID
     }
 
     func refreshOverlayPlacement() {
-        overlayPlacementDiagnostics = overlayPanelController.reposition(
+        updatePlacementDiagnostics(overlayPanelController.reposition(
             preferredScreenID: preferredOverlayScreenID
-        )
+        ))
+    }
+
+    /// Only when it changed: the whole island reads this, and it is placed
+    /// again on every agent event and track change.
+    private func updatePlacementDiagnostics(_ diagnostics: OverlayPlacementDiagnostics?) {
+        guard diagnostics != overlayPlacementDiagnostics else { return }
+        overlayPlacementDiagnostics = diagnostics
     }
 
     func refreshOverlayPlacementIfVisible() {
@@ -803,11 +920,16 @@ final class OverlayUICoordinator {
             return false
         }
 
-        if appModel?.shouldAutoHideIsland == true {
+        if notchOpenReason == .hover && !islandSurface.isNotificationCard {
             return true
         }
 
-        if notchOpenReason == .hover && !islandSurface.isNotificationCard {
+        // Closing it would throw away the reply being typed in it.
+        if overlayPanelController.isEditingText {
+            return false
+        }
+
+        if appModel?.shouldAutoHideIsland == true {
             return true
         }
 
@@ -906,6 +1028,7 @@ final class OverlayUICoordinator {
         noticeExpiryTask?.cancel()
         noticeExpiryTask = nil
         undeliveredNoticeID = appModel?.notice?.id
+        if undeliveredNoticeID != nil { refreshFullscreenState() }
         deliverNotice()
     }
 
@@ -1052,7 +1175,7 @@ final class OverlayUICoordinator {
             return true
         }
 
-        return isPointerInsideCurrentNotificationCard
+        return isPointerInsideCurrentNotificationCard || overlayPanelController.isEditingText
     }
 
     func reconcileIslandSurfaceAfterStateChange() {

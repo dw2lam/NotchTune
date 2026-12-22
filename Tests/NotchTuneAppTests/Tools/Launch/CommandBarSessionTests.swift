@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import Testing
 @testable import NotchTuneApp
@@ -157,6 +158,32 @@ struct CommandBarSessionTests {
             #expect(bar.recorder.log.isEmpty)
             await bar.session.settle()
             #expect(bar.recorder.log == ["open /System/Applications/Target.app"])
+        }
+    }
+
+    /// The same for ⌘1 to ⌘9, with an earlier search still on screen.
+    @Test
+    func aFastNumberWaitsForItsRowsToo() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.index((0..<2000).map { "Filler \($0)" } + ["Mail", "Target"])
+            bar.session.begin()
+            bar.session.query = "mail"
+            await bar.session.settle()
+            #expect(bar.session.rows.first?.title == "Mail")
+            bar.session.query = "target"
+            bar.session.run(at: 0)
+            #expect(bar.recorder.log.isEmpty)
+            await bar.session.settle()
+            #expect(bar.recorder.log == ["open /System/Applications/Target.app"])
+            // Typing on takes it back.
+            bar.session.end()
+            bar.session.begin()
+            bar.session.query = "target"
+            bar.session.run(at: 0)
+            bar.session.query = "mail"
+            await bar.session.settle()
+            #expect(bar.recorder.log.count == 1)
         }
     }
 
@@ -410,6 +437,37 @@ struct CommandBarSessionTests {
             _ = module.aliasTargets
             await turns()
             #expect(redraws.count == 1)
+            module.stop()
+        }
+    }
+
+    /// An app was just installed, and a short name typed before the folders
+    /// had been read again.
+    @Test
+    func aChangedOptionKeepsAScanThatIsRunning() async {
+        await withLaunchDefaults { defaults in
+            let isInstalled = OSAllocatedUnfairLock(initialState: false), gate = DispatchSemaphore(value: 0)
+            var changed: (@Sendable () -> Void)?
+            let module = CommandBarModule(launchContext(defaults), environment: .init(
+                shortcuts: FakeShortcuts().center, system: LaunchRecorder().system,
+                scanApps: {
+                    guard isInstalled.withLock({ $0 }) else { return [LaunchableApp(path: "/Applications/One.app", name: "One")] }
+                    gate.wait()
+                    return ["One", "Two"].map { LaunchableApp(path: "/Applications/\($0).app", name: $0) }
+                }, scanPages: { [] },
+                watchApps: { changed = $0; return {} }, makePresenter: { _ in FakePresenter() },
+                windows: { [] }, files: { _, _, _ in [] }, cancelFiles: {}
+            ))
+            module.start()
+            await module.settle()
+            isInstalled.withLock { $0 = true }
+            changed?()
+            await turns()
+            module.options.setAlias("o", for: "app./Applications/One.app")
+            gate.signal()
+            gate.signal()
+            await module.settle()
+            #expect(module.apps.map(\.name) == ["One", "Two"])
             module.stop()
         }
     }

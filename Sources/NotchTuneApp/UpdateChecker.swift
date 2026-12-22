@@ -10,6 +10,8 @@ struct UpdateRestartContext: Equatable, Sendable {
     /// the notch.
     var agentsWaiting = 0
     var mirrorOpen = false
+    /// A recording, timer, conversion or the like is running.
+    var toolAtWork = false
 }
 
 /// When a prepared update may restart NotchTune without being asked.
@@ -36,6 +38,7 @@ enum UpdateAutoInstall {
             && idleFor >= idleThreshold
             && context.agentsWaiting == 0
             && !context.mirrorOpen
+            && !context.toolAtWork
     }
 }
 

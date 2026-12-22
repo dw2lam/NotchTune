@@ -63,6 +63,21 @@ struct MessagingDownloadsTests {
         #expect(MessagingDownloadsModel(services: lab.services, options: lab.options(.messagingDownloads)).kept.count == 1)
     }
 
+    /// macOS may number the disk differently after a restart.
+    @Test func whatYouKeepStaysKeptAfterARestart() async throws {
+        let lab = try AppToolLab()
+        let photo = try chatFile(lab, "photo.jpg")
+        let identity = try #require(SafePath.identity(photo))
+        lab.options(.messagingDownloads).set("kept", ["\(identity.device + 1):\(identity.inode)"])
+        let model = MessagingDownloadsModel(services: lab.services, options: lab.options(.messagingDownloads))
+        model.load()
+        await waitUntil("listed") { model.hasLoaded }
+        let file = try #require(model.files.first)
+        #expect(model.isKept(file) && model.selected.isEmpty)
+        model.toggleKept(file)
+        #expect(!model.isKept(file) && model.kept.isEmpty)
+    }
+
     @Test func organizingNeverOverwrites() throws {
         let lab = try AppToolLab()
         try lab.file("home/Downloads/WhatsApp/photo.jpg", text: "another photo")

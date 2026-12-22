@@ -722,6 +722,20 @@ struct ActiveAgentProcessDiscovery {
         return "/dev/\(trimmed)"
     }
 
+    /// Whether `command` is this agent, or `nil` for the agents discovery
+    /// doesn't look for.
+    func runs(_ tool: AgentTool, command: String) -> Bool? {
+        switch tool {
+        case .claudeCode: isClaudeProcess(command: command)
+        case .codex: isCodexProcess(command: command)
+        case .openCode: isOpenCodeProcess(command: command)
+        case .geminiCLI: isGeminiProcess(command: command)
+        case .antigravity: isAntigravityProcess(command: command)
+        case .kimiCLI: isKimiProcess(command: command)
+        case .qoder, .qwenCode, .factory, .codebuddy, .cursor: nil
+        }
+    }
+
     private func isCodexProcess(command: String) -> Bool {
         let lowered = command.lowercased()
         guard let firstToken = lowered.split(separator: " ").first.map(String.init) else {
@@ -984,17 +998,22 @@ struct ActiveAgentProcessDiscovery {
             }
 
             if isTmuxServerProcess(command: process.command) {
-                // Extract socket path from tmux-server command line
-                let parts = process.command.split(separator: " ").map(String.init)
-                for (index, part) in parts.enumerated() {
-                    if (part == "-S" || part == "-L"), parts.indices.contains(index + 1) {
-                        return String(parts[index + 1])
-                    }
-                }
-                return nil
+                return Self.tmuxSocketPath(inServerCommand: process.command)
             }
         }
 
+        return nil
+    }
+
+    /// The socket a tmux server was started with, or `nil` for the usual one.
+    static func tmuxSocketPath(inServerCommand command: String) -> String? {
+        let parts = command.split(separator: " ").map(String.init)
+        for (index, part) in parts.enumerated() {
+            guard parts.indices.contains(index + 1) else { continue }
+            if part == "-S" { return parts[index + 1] }
+            // A name, not a path: tmux keeps those in one folder.
+            if part == "-L" { return "/private/tmp/tmux-\(getuid())/\(parts[index + 1])" }
+        }
         return nil
     }
 
@@ -1004,7 +1023,9 @@ struct ActiveAgentProcessDiscovery {
         if let cached = pass.tmuxPaneOutputs[cacheKey] {
             output = cached
         } else {
-            var args: [String] = ["list-panes", "-a", "-F", "#{pane_tty}\t#{session_name}:#{window_index}.#{pane_index}"]
+            // -u: an app opened from Finder has no locale, and without one
+            // tmux prints tabs and every non-ASCII letter as "_".
+            var args: [String] = ["-u", "list-panes", "-a", "-F", "#{pane_tty}\t#{session_name}:#{window_index}.#{pane_index}"]
 
             if let socketPath = socketPath {
                 args = ["-S", socketPath] + args
@@ -1045,7 +1066,7 @@ struct ActiveAgentProcessDiscovery {
         if let cached = pass.tmuxClientOutputs[cacheKey] {
             output = cached
         } else {
-            var args: [String] = ["list-clients", "-F", "#{client_tty}"]
+            var args: [String] = ["-u", "list-clients", "-F", "#{client_tty}"]
 
             if let socketPath = socketPath {
                 args = ["-S", socketPath] + args

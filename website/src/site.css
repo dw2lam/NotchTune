@@ -366,6 +366,15 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 @media (max-width: 380px) {
   .features-line { min-height: 4.26em; }
 }
+/* a phone on its side: stacked, the screen would cover every name */
+@media (max-width: 899px) and (max-height: 480px) {
+  .features-in { --screen-h: clamp(110px, 44svh, 210px); grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  .features-head { grid-column: 1 / -1; }
+  .features-stage { grid-column: 1; }
+  .features-stage::after { content: none; }
+  .features-line { font-size: 14px; }
+  .features-list { grid-column: 2; padding-top: 16px; }
+}
 
 /* tall screens: the headline and the MacBook sit together in the middle */
 @media (max-aspect-ratio: 3 / 4) {

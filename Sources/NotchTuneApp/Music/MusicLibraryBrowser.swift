@@ -457,6 +457,8 @@ final class MusicLibraryBrowser {
             self.spotifyPins[index].title = resolved.title
             if let artworkURL = resolved.artworkURL {
                 self.spotifyPins[index].artworkURL = artworkURL
+                // Its row asked while there was no address to load from.
+                self.retryMissingArtwork()
             }
             self.persistSpotify()
         }

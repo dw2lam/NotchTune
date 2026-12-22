@@ -9,6 +9,8 @@ final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
         var controls: [MicControl]
         /// Controls that accept a write and ignore it.
         var ignoresWrites = false
+        /// How many more writes it turns down.
+        var refusals = 0
     }
 
     struct World {
@@ -115,6 +117,10 @@ final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
             guard let mic = world.mics[device.uid],
                   let index = mic.controls.firstIndex(where: { $0.kind == control.kind && $0.element == control.element })
             else { return false }
+            if mic.refusals > 0 {
+                world.mics[device.uid]?.refusals -= 1
+                return false
+            }
             if !mic.ignoresWrites { world.mics[device.uid]?.controls[index].value = control.value }
             return true
         }

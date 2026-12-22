@@ -119,10 +119,26 @@ struct Uninstaller: Sendable {
 
     func plan(for app: InstalledApp) -> UninstallPlan? {
         guard let bundle = item(app.path, .app, isExact: true) else { return nil }
-        let id = app.bundleID.lowercased()
-        let hasOtherCopy = InstalledApps.scan(services.applicationFolders).contains { $0.path != app.path && $0.bundleID.lowercased() == id }
+        let hasOtherCopy = hasOtherCopy(of: app)
         return UninstallPlan(app: app, bundle: bundle, leftovers: hasOtherCopy ? [] : leftovers(of: app),
                              hasOtherCopy: hasOtherCopy, cask: cask(of: app))
+    }
+
+    /// Another copy that uses the same files: with the installed apps, or
+    /// anywhere else macOS knows one. The Trash, a disk image and Xcode's
+    /// own folder don't count. Nothing in the copy is read, which could make
+    /// macOS ask about the folder it's in.
+    private func hasOtherCopy(of app: InstalledApp) -> Bool {
+        let id = app.bundleID.lowercased()
+        if InstalledApps.scan(services.applicationFolders).contains(where: { $0.path != app.path && $0.bundleID.lowercased() == id }) {
+            return true
+        }
+        let identity = SafePath.identity(app.path)
+        return services.appPaths(app.bundleID).contains { path in
+            SafePath.isFolder(path) && SafePath.identity(path) != identity && !path.hasPrefix(app.path + "/")
+                && !path.split(separator: "/").contains { $0 == ".Trash" || $0 == ".Trashes" }
+                && !path.hasPrefix(services.home + "/Library/Developer/") && !SafePath.isOnReadOnlyDisk(path)
+        }
     }
 
     private func leftovers(of app: InstalledApp) -> [UninstallItem] {
@@ -196,6 +212,11 @@ struct Uninstaller: Sendable {
         }
         outcome.moved = 1
         outcome.bytes = plan.bundle.size
+        // One may have turned up since the plan was made.
+        guard !leftovers.isEmpty, !hasOtherCopy(of: plan.app) else {
+            outcome.kept = leftovers
+            return outcome
+        }
         for item in leftovers {
             // Its login item may point into the bundle that just moved; the
             // path it names still says whose it is.

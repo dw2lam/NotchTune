@@ -118,6 +118,26 @@ struct RecordingTests {
         return try await AVURLAsset(url: rig.folder.appendingPathComponent(name)).load(.isPlayable)
     }
 
+    private func firstPicture(_ module: RecordingModule) async throws {
+        for _ in 0..<1_000 where module.elapsed == 0 {
+            module.tick()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// It showed "paused" and went on recording.
+    @Test
+    func pausingBeforeTheFirstPictureDoesntClaimToPause() async throws {
+        let rig = CaptureRig()
+        let module = module(rig, source: FakeRecordingSource(seconds: 0))
+        module.record(.area)
+        await module.settle()
+        module.togglePause()
+        #expect(module.phase == .recording(isPaused: false))
+        module.finish()
+        await module.settle()
+    }
+
     @Test
     func recordingStartsStopsAndCleansUp() async throws {
         let rig = CaptureRig(), room = Room(), source = FakeRecordingSource()
@@ -130,6 +150,7 @@ struct RecordingTests {
         #expect(module.closedActivity?.text == "0:00")
         #expect(module.tiles.map(\.id) == ["recording.stop", "recording.pause"])
         #expect(source.asked?.microphone == false && source.asked?.systemAudio == false)
+        try await firstPicture(module)
         module.togglePause()
         #expect(module.phase == .recording(isPaused: true))
         module.togglePause()
@@ -300,6 +321,20 @@ struct RecordingTests {
         #expect(other.phase == .idle)
     }
 
+    /// Cancelled in the moment before the capture begins: stopping finds
+    /// nothing yet, and what starts right after would never end.
+    @Test
+    func aCancelJustBeforeTheCaptureBeginsStillEndsIt() async throws {
+        let rig = CaptureRig(), source = FakeRecordingSource()
+        let session = try await RecordingSession(
+            source: source, request: RecordingRequest(target: .display(1)), format: RecordingFormat(codec: .h264),
+            url: rig.folder.appendingPathComponent("early.mp4")
+        )
+        _ = await session.finish()
+        await #expect(throws: CaptureFailure.self) { try await session.start {} }
+        #expect(source.stops == 2)
+    }
+
     @Test
     func theMicrophoneIsAskedForOnlyWhenItsOn() async {
         let rig = CaptureRig(microphone: .denied)
@@ -330,6 +365,40 @@ struct RecordingTests {
         await module.settle()
         #expect(rig.files().map { ($0 as NSString).pathExtension }.sorted() == ["gif", "mp4"])
         #expect(module.phase == .idle)
+    }
+
+    /// It took the new recording's Stop button and never gave it back.
+    @Test
+    func aCardsGIFNeverTouchesANewRecording() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        let old = try await makeMovie(in: rig.folder)
+        module.record(.area)
+        await module.settle()
+        await module.makeGIFFromCard(of: old)
+        #expect(module.phase == .recording(isPaused: false) && rig.revealed.isEmpty)
+        module.finish()
+        await module.settle()
+        await module.makeGIFFromCard(of: old)
+        #expect(module.phase == .idle && rig.revealed.map(\.pathExtension) == ["gif"])
+    }
+
+    /// Settings can change while it records; the file is as it was started.
+    @Test
+    func turningSoundOffMidRecordingStillJoinsIt() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        module.options.systemAudio = true
+        module.options.microphone = true
+        module.record(.area)
+        await module.settle()
+        module.options.microphone = false
+        module.options.format.container = .mov
+        module.finish()
+        await module.settle()
+        let name = try #require(rig.files().first)
+        #expect(name.hasSuffix(".mp4"))
+        #expect(try await tracks(rig.folder.appendingPathComponent(name)).sound.count == 1)
     }
 
     @Test

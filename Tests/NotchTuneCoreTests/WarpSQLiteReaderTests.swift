@@ -409,6 +409,16 @@ struct WarpSQLiteReaderTests {
         #expect(reader.tabCountInActiveWindow() == 3)
     }
 
+    /// The jump gives up after this many tabs, so 0 stops it early.
+    @Test
+    func tabCountInActiveWindowUsesTheSameWindowWhenActiveWindowIsNull() throws {
+        let tmp = NSTemporaryDirectory() + "warp-fixture-\(UUID().uuidString).sqlite"
+        try WarpSQLiteFixture.write(to: tmp, scenario: .twoWindowsActiveNull)
+        defer { try? FileManager.default.removeItem(atPath: tmp) }
+
+        #expect(WarpSQLiteReader(databasePath: tmp).tabCountInActiveWindow() == 2)
+    }
+
     @Test
     func tabCountInActiveWindowReturnsZeroForMissingDatabase() {
         let reader = WarpSQLiteReader(databasePath: "/nonexistent.sqlite")

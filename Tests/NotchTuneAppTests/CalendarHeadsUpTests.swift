@@ -134,6 +134,47 @@ struct MeetingLinkExtractorTests {
         )
         #expect(url?.host == "acme.webex.com")
     }
+
+    /// A page on a call service's site isn't the call: the invitation further
+    /// down is what Join opens.
+    @Test
+    func aCallLinkWinsOverAnotherPageOnACallSite() {
+        let invitation = "Get the app: https://zoom.us/download\nJoin: https://meet.google.com/abc-defg-hij"
+        for page in ["https://zoom.us/download", "https://support.zoom.us/hc/en-us/articles/201362193", "https://www.webex.com/downloads.html",
+                     "https://teams.microsoft.com/l/channel/19%3aabc/General", "https://meet.google.com/landing"] {
+            let link = MeetingLinkExtractor.joinURL(url: URL(string: page), location: nil, notes: invitation)
+            #expect(link?.absoluteString == "https://meet.google.com/abc-defg-hij", "\(page)")
+        }
+        // The first call link still wins, in the order the fields are read.
+        #expect(MeetingLinkExtractor.joinURL(
+            url: nil, location: "https://zoom.us/j/1", notes: invitation
+        )?.host == "zoom.us")
+    }
+
+    @Test(arguments: [
+        "https://us02web.zoom.us/j/8123456789?pwd=x", "https://acme.zoom.us/my/jane", "https://zoom.us/s/8123456789",
+        "https://zoom.us/w/8123456789?tk=x", "https://app.zoom.us/wc/8123456789/join", "https://acme.zoomgov.com/j/16123",
+        "https://meet.google.com/xyz-abcd-efg?authuser=1", "https://meet.google.com/lookup/abcdefg",
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=y",
+        "https://teams.microsoft.com/_#/l/meetup-join/19:meeting_x@thread.v2/0",
+        "https://teams.microsoft.com/meet/2345678901?p=x", "https://teams.live.com/meet/9876543210",
+        "https://acme.webex.com/acme/j.php?MTID=m123", "https://acme.webex.com/meet/jane", "https://acme.webex.com/join/jane",
+        "https://acme.webex.com/wbxmjs/joinservice/sites/acme/meeting/download/123",
+        "https://facetime.apple.com/join#v=1&p=abc",
+    ])
+    func everyKindOfCallLinkInTheEventUrlIsKept(link: String) {
+        let found = MeetingLinkExtractor.joinURL(
+            url: URL(string: link), location: nil, notes: "Old room: https://meet.google.com/abc-defg-hij"
+        )
+        #expect(found?.absoluteString == link)
+    }
+
+    /// A shape of link that isn't known is better offered than lost.
+    @Test
+    func anUnfamiliarLinkOnACallSiteIsStillOfferedOnItsOwn() {
+        let link = "https://acme.webex.com/webappng/sites/acme/meeting/info/123"
+        #expect(MeetingLinkExtractor.joinURL(url: nil, location: link, notes: "Bring slides")?.absoluteString == link)
+    }
 }
 
 @MainActor
@@ -236,6 +277,20 @@ struct CalendarHeadsUpServiceTests {
     }
 
     @Test
+    func theNextMeetingIsNeverTheOneUnderWay() async {
+        let source = StubCalendarSource(authorization: .granted, events: [event("now", startsIn: -30, length: 60), event("later", startsIn: 30)])
+        let service = CalendarHeadsUpService(source: source, defaults: makeDefaults(), clock: { now })
+        await service.setEnabled(true)
+        #expect(service.nextEvent?.id == "later")
+        #expect(service.isInMeeting)
+
+        source.stubEvents = [event("now", startsIn: -30, length: 60)]
+        await service.refreshNow()
+        #expect(service.nextEvent == nil)
+        #expect(service.isInMeeting)
+    }
+
+    @Test
     func settingsPersistAndCalendarChoiceNarrowsTheFetch() async {
         let defaults = makeDefaults()
         let source = StubCalendarSource(authorization: .granted, events: [event("a", startsIn: 2)])
@@ -256,6 +311,30 @@ struct CalendarHeadsUpServiceTests {
         #expect(reloaded.isEnabled)
         #expect(reloaded.leadTime == .ten)
         #expect(reloaded.quietDuringMeetings)
+    }
+
+    /// Only "work" was ticked, and it was removed from macOS: the one left
+    /// can still be ticked, or no meeting would ever show again.
+    @Test
+    func theOnlyCalendarLeftCanBeTickedAgain() async {
+        let source = StubCalendarSource(authorization: .granted, events: [event("a", startsIn: 2)])
+        let service = CalendarHeadsUpService(source: source, defaults: makeDefaults(), clock: { now })
+        await service.setEnabled(true)
+        #expect(service.offersCalendarChoice)
+        service.setCalendar("home", selected: false)
+        await service.settle()
+
+        source.stubCalendars.removeAll { $0.id == "work" }
+        await service.refreshNow()
+        #expect(!service.isCalendarSelected("home"))
+        #expect(service.offersCalendarChoice)
+
+        service.setCalendar("home", selected: true)
+        #expect(service.selectedCalendarIDs == nil)
+        // One calendar, and it's read: nothing to choose.
+        #expect(!service.offersCalendarChoice)
+        await service.settle()
+        #expect(source.lastCalendarIDs == .some(nil))
     }
 
     @Test

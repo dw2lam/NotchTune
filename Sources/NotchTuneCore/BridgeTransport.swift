@@ -341,6 +341,9 @@ public enum BridgeEnvelope: Equatable, Codable, Sendable {
 
 public enum BridgeCodec {
     private static let newline = UInt8(ascii: "\n")
+    /// Far more than any real message. Past it, a line that never ends would
+    /// only fill the app's memory.
+    private static let maxLineLength = 128 * 1_024 * 1_024
 
     public static func encodeLine(_ envelope: BridgeEnvelope) throws -> Data {
         let encoder = JSONEncoder()
@@ -349,6 +352,19 @@ public enum BridgeCodec {
         var data = try encoder.encode(envelope)
         data.append(newline)
         return data
+    }
+
+    /// Adds what was just read and returns the messages it completed. A tool
+    /// result can be megabytes on one line, so only the new bytes are searched.
+    static func append(_ bytes: ArraySlice<UInt8>, to buffer: inout Data) throws -> [BridgeEnvelope] {
+        buffer.append(contentsOf: bytes)
+        guard bytes.contains(newline) else {
+            guard buffer.count <= maxLineLength else {
+                throw BridgeTransportError.malformedEnvelope
+            }
+            return []
+        }
+        return try decodeLines(from: &buffer)
     }
 
     public static func decodeLines(from buffer: inout Data) throws -> [BridgeEnvelope] {
@@ -437,7 +453,10 @@ func disableSocketSigPipe(_ fileDescriptor: Int32) throws {
     }
 }
 
-func writeAll(_ data: Data, to fileDescriptor: Int32) throws {
+/// Gives up after `timeout`: a stopped process keeps its socket open and never
+/// reads, and the bridge has every other agent waiting behind this write.
+func writeAll(_ data: Data, to fileDescriptor: Int32, timeout: TimeInterval = 2) throws {
+    let deadline = DispatchTime.now() + timeout
     var remaining = data[...]
 
     while !remaining.isEmpty {
@@ -451,11 +470,19 @@ func writeAll(_ data: Data, to fileDescriptor: Int32) throws {
             continue
         }
 
-        if bytesWritten == -1 && (errno == EAGAIN || errno == EWOULDBLOCK) {
-            usleep(1_000)
+        let failure = errno
+        if bytesWritten == -1, failure == EAGAIN || failure == EWOULDBLOCK || failure == EINTR {
+            let now = DispatchTime.now()
+            guard now < deadline else {
+                throw BridgeTransportError.responseTimedOut
+            }
+
+            var descriptor = pollfd(fd: fileDescriptor, events: Int16(POLLOUT), revents: 0)
+            let milliseconds = (deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000 + 1
+            _ = poll(&descriptor, 1, Int32(clamping: milliseconds))
             continue
         }
 
-        throw BridgeTransportError.systemCallFailed("write", errno)
+        throw BridgeTransportError.systemCallFailed("write", failure)
     }
 }

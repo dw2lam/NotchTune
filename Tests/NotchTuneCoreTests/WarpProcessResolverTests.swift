@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import NotchTuneCore
 
@@ -135,5 +136,34 @@ struct WarpProcessResolverTests {
         )
 
         #expect(ctx == nil)
+    }
+
+    /// `claude "$(cat notes.md)"` puts the whole file on the command line.
+    @Test
+    func aVeryLongCommandLineIsStillRead() async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "read line", String(repeating: "x", count: 200_000)]
+        let input = Pipe()
+        process.standardInput = input
+        try process.run()
+        let pid = process.processIdentifier
+
+        let command = await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            let answered = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func answer(_ command: String?) {
+                let isFirst = answered.withLock { value in
+                    defer { value = true }
+                    return !value
+                }
+                if isFirst { continuation.resume(returning: command) }
+            }
+            DispatchQueue.global().async { answer(WarpProcessResolver.defaultCommandProvider(pid)) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { answer(nil) }
+        }
+        #expect(command?.hasPrefix("/bin/sh -c read line xxx") == true)
+        #expect(WarpProcessResolver.defaultParentPIDProvider(pid) == getpid())
+        try input.fileHandleForWriting.close()
+        process.terminate()
     }
 }

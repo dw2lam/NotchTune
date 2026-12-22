@@ -270,14 +270,16 @@ struct ProcessMonitorCadenceTests {
 
     private func makeCoordinator(
         processes: FakeProcesses,
-        counter: FetchCounter
+        counter: FetchCounter,
+        codexAppLookup: @escaping @MainActor () -> Bool = { false }
     ) -> (ProcessMonitoringCoordinator, StateBox) {
         let box = StateBox()
         let coordinator = ProcessMonitoringCoordinator(
             activeAgentProcessDiscovery: ActiveAgentProcessDiscovery { executable, arguments in
                 processes.run(executable, arguments)
             },
-            terminalRoundFetcher: { _, _ in counter.fetch() }
+            terminalRoundFetcher: { _, _ in counter.fetch() },
+            codexAppLookup: codexAppLookup
         )
         coordinator.syntheticClaudeSessionPrefix = "claude-process:"
         // Only as old as the tests make it, however long they take.
@@ -330,6 +332,33 @@ struct ProcessMonitorCadenceTests {
         coordinator.invalidateTerminalSnapshots()
         await coordinator.runMonitorTick()
         #expect(counter.value == 5)
+    }
+
+    /// Every hook event names the pane its own way ("Claude 1a2b3c4d"), which
+    /// sent AppleScript to every terminal every 2 s while an agent worked.
+    @Test
+    func aHooksOwnWordingOfTheTabTitleDoesntAskTheTerminalsAgain() async throws {
+        let processes = FakeProcesses()
+        processes.set(Self.oneAgent)
+        let counter = FetchCounter()
+        let (coordinator, box) = makeCoordinator(processes: processes, counter: counter)
+        defer { coordinator.stopMonitoring() }
+        box.state = SessionState(sessions: [session(id: "s-1", cwd: Self.firstAgentCWD)])
+        await coordinator.runMonitorTick()
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 1)
+
+        var target = try #require(box.state.session(id: "s-1")?.jumpTarget)
+        target.paneTitle = "Claude s-1"
+        _ = box.state.reconcileJumpTargets(["s-1": target])
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 1)
+
+        // Another tab is another matter.
+        target.terminalSessionID = "moved"
+        _ = box.state.reconcileJumpTargets(["s-1": target])
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 2)
     }
 
     @Test
@@ -404,6 +433,106 @@ struct ProcessMonitorCadenceTests {
         #expect(await coordinator.runMonitorTick() == coordinator.idleTickInterval)
         coordinator.isResolvingInitialLiveSessions = true
         #expect(await coordinator.runMonitorTick() == ProcessMonitoringCoordinator.activeTickInterval)
+    }
+
+    /// A `claude` no hook reported gets a stand-in session. It used to be
+    /// rebuilt with the current time on every tick, which counted as a change.
+    @Test
+    func anUntrackedAgentDoesntKeepTheMonitorBusy() async throws {
+        let processes = FakeProcesses()
+        processes.set(Self.oneAgent)
+        let counter = FetchCounter()
+        let (coordinator, box) = makeCoordinator(processes: processes, counter: counter)
+        defer { coordinator.stopMonitoring() }
+        coordinator.fastCadenceWindow = .zero
+
+        await coordinator.runMonitorTick()
+        await coordinator.runMonitorTick()
+        let settled = try #require(box.state.sessions.first)
+        #expect(settled.id.hasPrefix("claude-process:"))
+
+        var writes = 0
+        coordinator.stateUpdater = { box.state = $0; writes += 1 }
+        for _ in 0..<3 {
+            #expect(await coordinator.runMonitorTick() == coordinator.idleTickInterval)
+        }
+        #expect(writes == 0)
+        #expect(box.state.sessions == [settled])
+
+        processes.set("  900 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty")
+        await coordinator.runMonitorTick()
+        #expect(box.state.sessions.isEmpty)
+    }
+
+    @Test
+    func codexAppIsLookedForWhenAnAppComesOrGoesNotOnEveryTick() async {
+        let processes = FakeProcesses()
+        processes.set(Self.oneAgent)
+        var lookups = 0
+        var isRunning = false
+        let (coordinator, box) = makeCoordinator(processes: processes, counter: FetchCounter()) {
+            lookups += 1
+            return isRunning
+        }
+        defer { coordinator.stopMonitoring() }
+        box.state = SessionState(sessions: [session(id: "s-1", cwd: Self.firstAgentCWD)])
+        var reported: [Bool] = []
+        coordinator.onCodexAppRunningChanged = { reported.append($0) }
+
+        // Nobody would say it changed, so every tick has to look.
+        await coordinator.runMonitorTick()
+        await coordinator.runMonitorTick()
+        #expect(lookups == 2)
+
+        coordinator.observeRelevantAppLaunches()
+        for _ in 0..<5 { await coordinator.runMonitorTick() }
+        #expect(lookups == 3)
+        #expect(reported.isEmpty)
+
+        // Launched: true at once, even if the list of apps is a moment behind.
+        coordinator.appCameOrWent(bundleIdentifier: "com.openai.codex", isRunning: true)
+        await coordinator.runMonitorTick()
+        #expect(reported == [true])
+
+        // One copy quit; another may still be open, so it looks again.
+        isRunning = true
+        coordinator.appCameOrWent(bundleIdentifier: "com.openai.codex", isRunning: false)
+        await coordinator.runMonitorTick()
+        #expect(reported == [true])
+        isRunning = false
+        coordinator.appCameOrWent(bundleIdentifier: "com.openai.codex", isRunning: false)
+        await coordinator.runMonitorTick()
+        #expect(reported == [true, false])
+
+        // A missed notification is caught by a look now and then.
+        isRunning = true
+        coordinator.codexAppAnswerMaxAge = .zero
+        await coordinator.runMonitorTick()
+        #expect(reported == [true, false, true])
+    }
+
+    @Test
+    func anEventForASessionAlreadyAttachedAndAliveRewritesNothing() {
+        let (coordinator, box) = makeCoordinator(processes: FakeProcesses(), counter: FetchCounter())
+        var stale = session(id: "s-1", cwd: Self.firstAgentCWD)
+        stale.attachmentState = .stale
+        stale.processNotSeenCount = 1
+        box.state = SessionState(sessions: [stale])
+        var writes = 0
+        coordinator.stateUpdater = { box.state = $0; writes += 1 }
+        let event = AgentEvent.activityUpdated(SessionActivityUpdated(
+            sessionID: "s-1", summary: "Working", phase: .running, timestamp: .now
+        ))
+
+        coordinator.markSessionAttached(for: event)
+        coordinator.markSessionProcessAlive(for: event)
+        #expect(writes == 2)
+        #expect(box.state.session(id: "s-1")?.attachmentState == .attached)
+        #expect(box.state.session(id: "s-1")?.processNotSeenCount == 0)
+
+        coordinator.markSessionAttached(for: event)
+        coordinator.markSessionProcessAlive(for: event)
+        #expect(writes == 2)
     }
 
     @Test

@@ -58,6 +58,8 @@ final class CommandBarModule: ToolModule {
     private var presenter: (any CommandBarPresenting)?
     private var stopWatching: (() -> Void)?
     private var indexTask: Task<Void, Never>?
+    /// The folders changed and haven't been read to the end since.
+    private var needsScan = false
     private var isObservingHeight = false
     private(set) var apps: [LaunchableApp] = []
     private var pages: [SystemSettingsPages.Page] = []
@@ -132,7 +134,8 @@ final class CommandBarModule: ToolModule {
     /// opening the bar never waits for the disk.
     private func rebuild(rescan: Bool, prepares: Bool = false) {
         // A change of alias mustn't drop a scan that's still running.
-        let rescan = rescan || indexTask != nil && apps.isEmpty
+        if rescan { needsScan = true }
+        let rescan = needsScan
         indexTask?.cancel()
         let environment = environment, options = options, apps = apps, pages = pages
         let saved = options.saved, aliases = options.aliases, disabled = options.disabled
@@ -142,6 +145,7 @@ final class CommandBarModule: ToolModule {
                 scanApps: environment.scanApps, scanPages: environment.scanPages
             )
             guard let self, !Task.isCancelled else { return }
+            self.needsScan = false
             self.apps = built.apps
             self.pages = built.pages
             options.indexes += 1

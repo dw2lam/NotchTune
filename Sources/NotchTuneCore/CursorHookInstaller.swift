@@ -46,7 +46,7 @@ public enum CursorHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String) -> String {
-        "\(shellQuote(binaryPath)) --source cursor"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source cursor"
     }
 
     public static func installHooksJSON(
@@ -143,17 +143,6 @@ public enum CursorHookInstaller {
             return true
         }
 
-        return isNotchTuneCursorHookCommand(command)
-    }
-
-    private static func isNotchTuneCursorHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        return (normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks"))
-            && normalized.contains("cursor")
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else { return "''" }
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
+        return ManagedHooksBinary.isOurs(command, for: "cursor")
     }
 }

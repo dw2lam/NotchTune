@@ -90,6 +90,32 @@ struct ClaudeUsageTests {
         #expect(snapshot?.sevenDay?.resetsAt == formatter.date(from: "2026-02-09T12:00:00.462679+00:00"))
     }
 
+    /// Written by a status line script, so anything can be in it. Showing a
+    /// reading like these used to end the app.
+    @Test
+    func readingsThatAreNotPercentagesAreSkipped() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-usage-nonsense-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+
+        let claude = rootURL.appendingPathComponent("claude.json")
+        try Data(#"{"five_hour":{"used_percentage":"nan"},"seven_day":{"used_percentage":1e300},"seven_day_opus":{"used_percentage":12}}"#.utf8).write(to: claude)
+        let snapshot = try ClaudeUsageLoader.load(from: claude)
+        #expect(snapshot?.fiveHour?.roundedUsedPercentage == nil)
+        #expect(snapshot?.sevenDay?.roundedUsedPercentage == nil)
+
+        let gemini = rootURL.appendingPathComponent("gemini.json")
+        for contents in [
+            #"{"windows":[{"label":"RPM","usedPercentage":1e300},{"label":"TPM","usedPercentage":7}]}"#,
+            #"[{"label":"RPM","usedPercentage":1e300},{"label":"TPM","usedPercentage":7}]"#,
+            #"{"RPM":{"used_percentage":1e300},"TPM":{"used_percentage":7}}"#,
+        ] {
+            try Data(contents.utf8).write(to: gemini)
+            #expect(try GeminiUsageLoader.load(from: gemini)?.windows.map(\.roundedUsedPercentage) == [7], "\(contents)")
+        }
+    }
+
     @Test
     func claudeUsageLoaderPrefersMostRecentLegacyOrCurrentCache() throws {
         let rootURL = FileManager.default.temporaryDirectory
@@ -376,6 +402,49 @@ struct ClaudeUsageTests {
         let restored = settingsAfterUninstall["statusLine"] as? [String: Any]
         #expect(restored?["command"] as? String == originalCommand)
         #expect(restored?["padding"] as? Int == 0)
+    }
+
+    /// Cleaning up ~/.notchtune takes our scripts, not the user's own line,
+    /// which only the settings remember then.
+    @Test
+    func repairingAMissingWrapperKeepsTheCustomStatusLine() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-wrapper-repair-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let originalCommand = "/usr/local/bin/custom-status --flag"
+
+        for key in [notchTuneOriginalStatusLineKey, legacyOriginalStatusLineKey] {
+            let home = rootURL.appendingPathComponent(key, isDirectory: true)
+            let claudeDirectory = home.appendingPathComponent(".claude", isDirectory: true)
+            let scriptDirectory = home.appendingPathComponent("bin", isDirectory: true)
+            let settingsURL = claudeDirectory.appendingPathComponent("settings.json")
+            let manager = ClaudeStatusLineInstallationManager(
+                claudeDirectory: claudeDirectory,
+                scriptDirectoryURL: scriptDirectory,
+                legacyScriptDirectoryURL: home.appendingPathComponent("legacy-bin", isDirectory: true)
+            )
+            try FileManager.default.createDirectory(at: claudeDirectory, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: [
+                "statusLine": [
+                    "type": "command",
+                    "command": scriptDirectory.appendingPathComponent(ClaudeStatusLineInstallationManager.managedScriptName).path,
+                ],
+                key: ["type": "command", "command": originalCommand],
+            ]).write(to: settingsURL)
+            #expect(try manager.status().managedStatusLineNeedsRepair)
+
+            let repaired = try manager.install()
+            #expect(repaired.managedStatusLineInstalled)
+            #expect(repaired.managedStatusLineIsWrapper)
+            let delegateURL = scriptDirectory.appendingPathComponent(ClaudeStatusLineInstallationManager.wrappedDelegateScriptName)
+            #expect(try String(contentsOf: repaired.scriptURL, encoding: .utf8).contains(delegateURL.path))
+            #expect(try String(contentsOf: delegateURL, encoding: .utf8).contains(originalCommand))
+            #expect(FileManager.default.isExecutableFile(atPath: delegateURL.path))
+
+            try manager.uninstall()
+            let restored = try jsonObject(from: Data(contentsOf: settingsURL))["statusLine"] as? [String: Any]
+            #expect(restored?["command"] as? String == originalCommand)
+        }
     }
 
     @Test

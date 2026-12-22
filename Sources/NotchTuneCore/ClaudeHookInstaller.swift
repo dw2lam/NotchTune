@@ -64,7 +64,7 @@ public enum ClaudeHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String, source: String = "claude") -> String {
-        "\(shellQuote(binaryPath)) --source \(source)"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source \(source)"
     }
 
     public static func installSettingsJSON(
@@ -77,7 +77,7 @@ public enum ClaudeHookInstaller {
 
         for (eventName, value) in existingHooksObject {
             let existingGroups = value as? [Any] ?? []
-            let cleanedGroups = sanitizeForInstall(groups: existingGroups, replacingCommand: hookCommand)
+            let cleanedGroups = sanitize(groups: existingGroups, managedCommand: hookCommand)
 
             if !cleanedGroups.isEmpty {
                 hooksObject[eventName] = cleanedGroups
@@ -86,7 +86,7 @@ public enum ClaudeHookInstaller {
 
         for spec in eventSpecs {
             let existingGroups = hooksObject[spec.name] as? [Any] ?? []
-            let cleanedGroups = sanitizeForInstall(groups: existingGroups, replacingCommand: hookCommand)
+            let cleanedGroups = sanitize(groups: existingGroups, managedCommand: hookCommand)
             hooksObject[spec.name] = cleanedGroups + [managedGroup(matcher: spec.matcher, timeout: spec.timeout, hookCommand: hookCommand)]
         }
 
@@ -189,30 +189,6 @@ public enum ClaudeHookInstaller {
         }
     }
 
-    private static func sanitizeForInstall(groups: [Any], replacingCommand: String) -> [[String: Any]] {
-        groups.compactMap { item in
-            guard var group = item as? [String: Any] else {
-                return nil
-            }
-
-            let existingHooks = group["hooks"] as? [Any] ?? []
-            let filteredHooks = existingHooks.compactMap { hook -> [String: Any]? in
-                guard let hook = hook as? [String: Any] else {
-                    return nil
-                }
-
-                return isManagedHookForInstall(hook, replacingCommand: replacingCommand) ? nil : hook
-            }
-
-            guard !filteredHooks.isEmpty else {
-                return nil
-            }
-
-            group["hooks"] = filteredHooks
-            return group
-        }
-    }
-
     private static func containsManagedHook(in groups: [Any], managedCommand: String?) -> Bool {
         groups.contains { item in
             guard let group = item as? [String: Any],
@@ -284,36 +260,6 @@ public enum ClaudeHookInstaller {
             return true
         }
 
-        return isLegacyNotchTuneHookCommand(command)
-    }
-
-    private static func isManagedHookForInstall(_ hook: [String: Any], replacingCommand: String) -> Bool {
-        if isManagedHook(hook, managedCommand: replacingCommand) {
-            return true
-        }
-
-        guard let command = hook["command"] as? String else {
-            return false
-        }
-
-        return isLegacyNotchTuneHookCommand(command)
-    }
-
-    private static func isLegacyNotchTuneHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        if (normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks")) && normalized.contains("--source claude") {
-            return true
-        }
-
-        return (normalized.contains("open-island-bridge") || normalized.contains("vibe-island-bridge"))
-            && normalized.contains("claude")
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else {
-            return "''"
-        }
-
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
+        return ManagedHooksBinary.isOurs(command, for: "claude")
     }
 }

@@ -166,6 +166,11 @@ public final class HighStereoController {
     public var idleTimeout: HighStereoIdleTimeout {
         didSet {
             defaults.set(idleTimeout.rawValue, forKey: Keys.idleTimeout)
+            if idleTimeout == .never, isIdlePaused {
+                // The timer that would end this pause is about to stop.
+                isIdlePaused = false
+                refreshDevices()
+            }
             updateIdleTimer()
         }
     }
@@ -177,6 +182,8 @@ public final class HighStereoController {
         static let pauseOnScreenLock = "gadgets.highStereo.pauseOnScreenLock"
         static let deferReleaseWhilePlaying = "gadgets.highStereo.deferReleaseWhilePlaying"
         static let idleTimeout = "gadgets.highStereo.idleMinutes"
+        /// The headset's UID while it's engaged; still there at launch after a crash.
+        static let engagedDevice = "gadgets.highStereo.engagedDevice"
     }
 
     /// Stereo HFP's High Stereo exists on Apple silicon Macs running macOS 26 or later.
@@ -202,7 +209,15 @@ public final class HighStereoController {
 
     // Transition bookkeeping (main actor). The engine owns the hardware truth on its queue.
     @ObservationIgnored private var opGeneration: UInt64 = 0
-    @ObservationIgnored private var activeBtfoDeviceID: AudioDeviceID = 0
+    @ObservationIgnored private var activeBtfoDeviceID: AudioDeviceID = 0 {
+        didSet {
+            if activeBtfoDeviceID == 0, oldValue != 0 { defaults.removeObject(forKey: Keys.engagedDevice) }
+        }
+    }
+    /// The headset a crashed run left in High Stereo; nothing else will ever
+    /// switch it back. Only good for the first scan: after that, 'tsco' is
+    /// another app's.
+    @ObservationIgnored private var leftEngagedUID: String?
     @ObservationIgnored private var activeInputDeviceID: AudioDeviceID = 0
     @ObservationIgnored private var engageInFlight = false
     @ObservationIgnored private var releasesInFlight = 0
@@ -276,6 +291,7 @@ public final class HighStereoController {
         self.pauseOnScreenLock = defaults.bool(forKey: Keys.pauseOnScreenLock)
         self.deferReleaseWhilePlaying = defaults.bool(forKey: Keys.deferReleaseWhilePlaying)
         self.idleTimeout = HighStereoIdleTimeout(rawValue: defaults.integer(forKey: Keys.idleTimeout)) ?? .tenMinutes
+        self.leftEngagedUID = defaults.string(forKey: Keys.engagedDevice)
 
         let hwQueue = DispatchQueue(label: "app.notchtune.highStereo.hardwareOps", qos: .userInitiated)
         let volume = StereoHFPVolumeController(hardware: hardware, config: volumeConfig)
@@ -448,6 +464,8 @@ public final class HighStereoController {
     private func finishDiscovery(_ discovered: [BluetoothHeadsetDevice]) {
         discoveryInFlight = false
         applyDiscovery(discovered)
+        if leftEngagedUID != nil, activeBtfoDeviceID == 0 { defaults.removeObject(forKey: Keys.engagedDevice) }
+        leftEngagedUID = nil
         if discoveryPending {
             discoveryPending = false
             refreshDevices()
@@ -558,10 +576,14 @@ public final class HighStereoController {
         if prewarmMic {
             startKeeperForCurrentDevice()
         } else {
-            keeperDeferredUntilSCO = false
-            engine.stopKeeper { [weak self] in
-                Self.onMain { self?.isKeeperHolding = false }
-            }
+            stopKeeper()
+        }
+    }
+
+    private func stopKeeper() {
+        keeperDeferredUntilSCO = false
+        engine.stopKeeper { [weak self] in
+            Self.onMain { self?.isKeeperHolding = false }
         }
     }
 
@@ -596,9 +618,11 @@ public final class HighStereoController {
             disengage(reason: "switching devices")
         }
 
+        let takesOver = headset.isHighStereo && leftEngagedUID == headset.outputUID
+
         // Apple only upgrades to 48 kHz High Stereo when output IO is idle at btfo=1
         // (BTUnifiedAudioDevice::SetFormat checks the virtual output device's IO count).
-        if headset.isOutputRunning {
+        if headset.isOutputRunning, !takesOver {
             if pendingAudioPauseDeviceID != outputID {
                 HighStereoLog.log(
                     "Audio is playing on \(headset.name); waiting for playback to pause before btfo=1 so it lands in 48 kHz instead of 24 kHz"
@@ -617,6 +641,7 @@ public final class HighStereoController {
         let inputID = headset.inputDeviceID ?? 0
         activeBtfoDeviceID = outputID
         activeInputDeviceID = inputID
+        defaults.set(headset.outputUID, forKey: Keys.engagedDevice)
         engageInFlight = true
         keeperDeferredUntilSCO = false
         state = .enabling
@@ -628,7 +653,9 @@ public final class HighStereoController {
 
         HighStereoLog.log("Engaging High Stereo HFP on \(headset.name) (output=\(outputID), input=\(inputID))")
 
-        engine.engage(outputID: outputID, inputID: inputID, holdInput: holdInput, generation: gen) { [weak self] outcome in
+        engine.engage(
+            outputID: outputID, inputID: inputID, holdInput: holdInput, takesOver: takesOver, generation: gen
+        ) { [weak self] outcome in
             Self.onMain {
                 self?.handleEngageOutcome(outcome, outputID: outputID, generation: gen, wantedKeeper: holdInput)
             }
@@ -647,7 +674,13 @@ public final class HighStereoController {
         switch outcome {
         case .engaged(let keeperHolding, let reachedSCO):
             isKeeperHolding = keeperHolding
-            keeperDeferredUntilSCO = wantedKeeper && !reachedSCO
+            keeperDeferredUntilSCO = prewarmMic && !reachedSCO
+            // Instant Mic was switched while the headset changed over.
+            if keeperHolding, !prewarmMic {
+                stopKeeper()
+            } else if prewarmMic, !wantedKeeper, reachedSCO {
+                startKeeperForCurrentDevice()
+            }
             refreshDevices()
             for delay in timing.postEngageRefreshDelays {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -937,7 +970,8 @@ public final class HighStereoController {
         if needed, idleTimer == nil {
             let timer = Timer(timeInterval: 15.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    self?.checkUserIdle()
+                    guard let self else { return }
+                    self.checkUserIdle(idleSeconds: self.currentUserIdleSeconds())
                 }
             }
             timer.tolerance = 5
@@ -949,7 +983,7 @@ public final class HighStereoController {
         }
     }
 
-    private func checkUserIdle() {
+    func checkUserIdle(idleSeconds: TimeInterval) {
         guard isEnabled, idleTimeout != .never else {
             if isIdlePaused {
                 isIdlePaused = false
@@ -958,7 +992,6 @@ public final class HighStereoController {
             return
         }
 
-        let idleSeconds = currentUserIdleSeconds()
         let limitSeconds = Double(idleTimeout.rawValue * 60)
 
         if idleSeconds >= limitSeconds {

@@ -37,16 +37,16 @@ final class SessionDiscoveryCoordinator {
     var onStateChanged: (() -> Void)?
 
     @ObservationIgnored
-    private let codexSessionStore = CodexSessionStore()
+    private let codexSessionStore: CodexSessionStore
 
     @ObservationIgnored
-    private let claudeSessionRegistry = ClaudeSessionRegistry()
+    private let claudeSessionRegistry: ClaudeSessionRegistry
 
     @ObservationIgnored
-    private let openCodeSessionRegistry = OpenCodeSessionRegistry()
+    private let openCodeSessionRegistry: OpenCodeSessionRegistry
 
     @ObservationIgnored
-    private let cursorSessionRegistry = CursorSessionRegistry()
+    private let cursorSessionRegistry: CursorSessionRegistry
 
     @ObservationIgnored
     let codexRolloutWatcher = CodexRolloutWatcher()
@@ -69,12 +69,40 @@ final class SessionDiscoveryCoordinator {
     @ObservationIgnored
     private var cursorSessionPersistenceTask: Task<Void, Never>?
 
+    /// What each store was last given to save. Saving is asked for on every
+    /// event, for all four, though rarely more than one of them changed.
+    @ObservationIgnored
+    private var savedRecords = SavedRecords()
+
+    private struct SavedRecords {
+        var codex: [CodexTrackedSessionRecord]?
+        var claude: [ClaudeTrackedSessionRecord]?
+        var openCode: [OpenCodeTrackedSessionRecord]?
+        var cursor: [CursorTrackedSessionRecord]?
+    }
+
     private var state: SessionState {
         get { stateAccessor?() ?? SessionState() }
         set {
             stateUpdater?(newValue)
             onStateChanged?()
         }
+    }
+
+    /// Tests save beside themselves, never over the sessions of the app
+    /// that's running on this Mac.
+    nonisolated static var defaultDirectory: URL {
+        HarnessHeadless.isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("NotchTuneTests-\(getpid())", isDirectory: true)
+            : CodexSessionStore.defaultDirectoryURL
+    }
+
+    init(directory: URL = SessionDiscoveryCoordinator.defaultDirectory) {
+        func file(_ defaultURL: URL) -> URL { directory.appendingPathComponent(defaultURL.lastPathComponent) }
+        codexSessionStore = CodexSessionStore(fileURL: file(CodexSessionStore.defaultFileURL))
+        claudeSessionRegistry = ClaudeSessionRegistry(fileURL: file(ClaudeSessionRegistry.defaultFileURL))
+        openCodeSessionRegistry = OpenCodeSessionRegistry(fileURL: file(OpenCodeSessionRegistry.defaultFileURL))
+        cursorSessionRegistry = CursorSessionRegistry(fileURL: file(CursorSessionRegistry.defaultFileURL))
     }
 
     // MARK: - Startup discovery
@@ -362,7 +390,13 @@ final class SessionDiscoveryCoordinator {
 
     // MARK: - Rollout tracking
 
-    func refreshCodexRolloutTracking() {
+    /// The logs being watched.
+    @ObservationIgnored
+    var codexRolloutTargets: [CodexRolloutWatchTarget] = []
+
+    /// `onlyIfChanged` leaves the logs to their own pace when the same ones
+    /// are watched; an agent's event has them read at once.
+    func refreshCodexRolloutTracking(onlyIfChanged: Bool = false) {
         let targets = state.sessions.compactMap { session -> CodexRolloutWatchTarget? in
             guard session.tool == .codex,
                   let transcriptPath = session.codexMetadata?.transcriptPath,
@@ -381,84 +415,19 @@ final class SessionDiscoveryCoordinator {
                 transcriptPath: transcriptPath
             )
         }
+        .sorted { $0.sessionID < $1.sessionID }
 
+        guard !onlyIfChanged || targets != codexRolloutTargets else { return }
+        codexRolloutTargets = targets
         codexRolloutWatcher.sync(targets: targets)
-    }
-
-    // MARK: - Codex.app periodic re-discovery
-
-    @ObservationIgnored
-    private var lastCodexAppRescanDate: Date = .distantPast
-    @ObservationIgnored
-    private var isRescanningCodexApp = false
-
-    /// Re-scan `~/.codex/sessions/` for rollout files not yet tracked.
-    /// Called periodically when Codex.app is running as a fallback when
-    /// the app-server connection is unavailable.  Throttled to at most
-    /// once per 10 seconds.
-    func rediscoverCodexAppSessionsIfNeeded() {
-        let now = Date.now
-        // One at a time: scans slower than the throttle used to pile up.
-        guard !isRescanningCodexApp, now.timeIntervalSince(lastCodexAppRescanDate) >= 10 else { return }
-        lastCodexAppRescanDate = now
-        isRescanningCodexApp = true
-
-        let discovery = codexRolloutDiscovery
-        Task.detached(priority: .utility) { [weak self] in
-            let discovered = discovery.discoverRecentSessions()
-            await MainActor.run { [weak self] in
-                self?.isRescanningCodexApp = false
-                guard !discovered.isEmpty else { return }
-                self?.applyCodexAppRediscovery(discovered)
-            }
-        }
-    }
-
-    private func applyCodexAppRediscovery(_ records: [CodexTrackedSessionRecord]) {
-        let existingIDs = Set(state.sessions.filter { $0.tool == .codex }.map(\.id))
-        let existingPaths = Set(state.sessions.compactMap(\.codexMetadata?.transcriptPath))
-
-        let newRecords = records.filter { record in
-            !existingIDs.contains(record.sessionID)
-                && (record.codexMetadata?.transcriptPath).map { !existingPaths.contains($0) } ?? true
-        }
-        guard !newRecords.isEmpty else { return }
-
-        let newSessions = newRecords.map { record -> AgentSession in
-            var session = record.session
-            session.isCodexAppSession = true
-            session.isProcessAlive = true
-            // Prefer the discovered record's cwd (sourced from the rollout
-            // file's session_meta) over an empty fallback.
-            let cwd = record.jumpTarget?.workingDirectory ?? ""
-            if session.jumpTarget == nil {
-                session.jumpTarget = JumpTarget(
-                    terminalApp: "Codex.app",
-                    workspaceName: URL(fileURLWithPath: cwd).lastPathComponent,
-                    paneTitle: session.title,
-                    workingDirectory: cwd.isEmpty ? nil : cwd,
-                    codexThreadID: session.id
-                )
-            } else {
-                session.jumpTarget?.terminalApp = "Codex.app"
-                session.jumpTarget?.codexThreadID = session.id
-            }
-            return session
-        }
-
-        let merged = mergeDiscoveredSessions(newSessions)
-        state = SessionState(sessions: merged)
-        refreshCodexRolloutTracking()
-        scheduleCodexSessionPersistence()
-        onStatusMessage?("Discovered \(newRecords.count) new Codex.app session(s) via rollout re-scan.")
     }
 
     // MARK: - Persistence scheduling
 
-    private static func persistenceTask(
+    private func persistenceTask(
         operation: @escaping @Sendable () throws -> Void
     ) -> Task<Void, Never> {
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(250))
                 try Task.checkCancellation()
@@ -466,27 +435,31 @@ final class SessionDiscoveryCoordinator {
             } catch is CancellationError {
                 return
             } catch {
-                return
+                // Not saved after all: the next request must try again.
+                await self?.forgetSavedRecords()
             }
         }
     }
 
-    func scheduleCodexSessionPersistence() {
-        codexSessionPersistenceTask?.cancel()
+    private func forgetSavedRecords() {
+        savedRecords = SavedRecords()
+    }
 
+    func scheduleCodexSessionPersistence() {
         let records = state.sessions
             .filter { $0.isTrackedLiveCodexSession && $0.updatedAt >= Date.now.addingTimeInterval(-86_400) }
             .map(CodexTrackedSessionRecord.init(session:))
+        guard records != savedRecords.codex else { return }
+        savedRecords.codex = records
         let store = codexSessionStore
 
-        codexSessionPersistenceTask = Self.persistenceTask {
+        codexSessionPersistenceTask?.cancel()
+        codexSessionPersistenceTask = persistenceTask {
             try store.save(records)
         }
     }
 
     func scheduleClaudeSessionPersistence() {
-        claudeSessionPersistenceTask?.cancel()
-
         let prefix = syntheticClaudeSessionPrefix
         let records = state.sessions
             .filter {
@@ -497,16 +470,17 @@ final class SessionDiscoveryCoordinator {
                     && ($0.jumpTarget != nil || $0.claudeMetadata?.transcriptPath != nil)
             }
             .map(ClaudeTrackedSessionRecord.init(session:))
+        guard records != savedRecords.claude else { return }
+        savedRecords.claude = records
         let registry = claudeSessionRegistry
 
-        claudeSessionPersistenceTask = Self.persistenceTask {
+        claudeSessionPersistenceTask?.cancel()
+        claudeSessionPersistenceTask = persistenceTask {
             try registry.save(records)
         }
     }
 
     func scheduleOpenCodeSessionPersistence() {
-        openCodeSessionPersistenceTask?.cancel()
-
         let records = state.sessions
             .filter {
                 $0.tool == .openCode
@@ -514,16 +488,17 @@ final class SessionDiscoveryCoordinator {
                     && $0.updatedAt >= Date.now.addingTimeInterval(-86_400)
             }
             .map(OpenCodeTrackedSessionRecord.init(session:))
+        guard records != savedRecords.openCode else { return }
+        savedRecords.openCode = records
         let registry = openCodeSessionRegistry
 
-        openCodeSessionPersistenceTask = Self.persistenceTask {
+        openCodeSessionPersistenceTask?.cancel()
+        openCodeSessionPersistenceTask = persistenceTask {
             try registry.save(records)
         }
     }
 
     func scheduleCursorSessionPersistence() {
-        cursorSessionPersistenceTask?.cancel()
-
         let records = state.sessions
             .filter {
                 $0.tool == .cursor
@@ -532,9 +507,12 @@ final class SessionDiscoveryCoordinator {
                     && ($0.jumpTarget != nil || $0.cursorMetadata?.conversationId != nil)
             }
             .map(CursorTrackedSessionRecord.init(session:))
+        guard records != savedRecords.cursor else { return }
+        savedRecords.cursor = records
         let registry = cursorSessionRegistry
 
-        cursorSessionPersistenceTask = Self.persistenceTask {
+        cursorSessionPersistenceTask?.cancel()
+        cursorSessionPersistenceTask = persistenceTask {
             try registry.save(records)
         }
     }

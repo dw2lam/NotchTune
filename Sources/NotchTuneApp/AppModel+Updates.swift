@@ -6,7 +6,11 @@ extension AppModel {
     func connectUpdateChecker() {
         updateChecker.restartContext = { [weak self] in
             guard let self else { return UpdateRestartContext() }
-            return UpdateRestartContext(agentsWaiting: liveAttentionCount, mirrorOpen: mirror.isRunning)
+            return UpdateRestartContext(
+                agentsWaiting: liveAttentionCount,
+                mirrorOpen: mirror.isRunning,
+                toolAtWork: tools.closedActivity.map { $0.priority > .ambient } ?? false
+            )
         }
         updateChecker.confirmRestartWithAgentsWaiting = { [weak self] in
             self?.confirmRestartWithAgentsWaiting() ?? true
@@ -17,8 +21,7 @@ extension AppModel {
     /// comes forward to show the answer; it also holds "Restart to Update"
     /// when an update is already prepared.
     func checkForUpdatesFromMenu() {
-        showSettings()
-        NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: SettingsTab.general.rawValue)
+        showSettings(at: SettingsTab.general.rawValue)
         updateChecker.checkForUpdates()
     }
 

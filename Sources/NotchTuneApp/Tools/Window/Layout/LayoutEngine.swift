@@ -381,7 +381,7 @@ final class WindowDragger {
     private var lookup: Task<Target?, Never>?
     private var raisedPress = 0
     var excluded: Set<String> = [] { didSet { shared.withLock { [excluded] in $0.excluded = excluded } } }
-    var snaps = true
+    var snap = SnapMode.always
     var raises = true
 
     private struct Shared: Sendable {
@@ -391,6 +391,7 @@ final class WindowDragger {
         var presses = 0
         /// Where the pointer is now; written fast, read once per frame.
         var point = CGPoint.zero
+        var flags: CGEventFlags = []
         var isScheduled = false
     }
 
@@ -455,6 +456,7 @@ final class WindowDragger {
                 let isOurs: (ours: Bool, schedule: Bool) = shared.withLock { state in
                     guard var press = state.press, press.isRight == isRight else { return (false, false) }
                     state.point = event.location
+                    state.flags = event.flags
                     if !press.isDragging { press.isDragging = press.location.distance(to: event.location) > 4 }
                     state.press = press
                     guard press.isDragging, !state.isScheduled else { return (true, false) }
@@ -560,9 +562,9 @@ final class WindowDragger {
         }
         // Not before it really is a drag: a modifier-click must change nothing.
         raise(target)
-        let point = shared.value.point
+        let (point, flags) = shared.withLock { ($0.point, $0.flags) }
         let frame = frame(target, from: press.location, to: point), resizing = target.gesture != .move
-        if !resizing, snaps { snapper.move(to: point, allowed: true) }
+        if !resizing, snap != .off { snapper.move(to: point, allowed: snap == .always || flags.contains(.maskAlternate)) }
         Task { [weak self, system] in
             await WindowWork.inOrder { system.access.nudge(target.window.handle, to: frame, resizing: resizing) }
             guard let self else { return }
@@ -578,12 +580,12 @@ final class WindowDragger {
     private func finish(_ press: Press) {
         let point = shared.value.point
         target = nil
-        Task { [lookup, snapper, snaps, system] in
+        Task { [lookup, snapper, snap, system] in
             guard let target = await lookup?.value, target.press == press.number else { return snapper.cancel() }
             raise(target)
             let frame = frame(target, from: press.location, to: point), resizing = target.gesture != .move
             await WindowWork.inOrder { system.access.nudge(target.window.handle, to: frame, resizing: resizing) }
-            guard !resizing, snaps else { return }
+            guard !resizing, snap != .off else { return }
             await snapper.finish(target.window.handle, start: target.window.frame, at: point)
         }
     }

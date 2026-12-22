@@ -258,6 +258,7 @@ Where:
 | `AppModel.swift` | `agentsAreIdle`, `shouldShowCompactMusicView`, `isIslandInactive`, `islandClosedMode`, `musicNotificationTrack`, session bucketing |
 | `OverlayUICoordinator.swift` | `notchStatus`, open/close, music notification present/dismiss, agent notification surfaces |
 | `IslandPanelView.swift` | Closed/open rendering, view priority, clip width, tab content |
+| `IslandSessionRow.swift` | A session's row in the list and its notification card |
 | `Views/V6NotchContent.swift` | `V6ClosedPill`, `V6ClosedMusicSurface`, right-slot grid, notification marquee |
 | `IslandChromeMetrics.swift` | Wing width math for agent pill, music notification, compact music |
 | `NotchShape.swift` | `GrowingNotchShape`, `NotchSurfaceClipModifier`, `MusicNotificationClipShape` |

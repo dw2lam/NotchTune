@@ -296,6 +296,8 @@ final class InputHub {
     @ObservationIgnored private var hasClock = false
 
     private func attachClock(_ isNeeded: Bool) {
+        // Nothing would move it any more, and it'd swallow the next notches.
+        scroll.stopGlide()
         dependencies.glideClock.detach()
         hasClock = false
         if isNeeded, let loop = taps[.scroll]?.tap.runLoop {

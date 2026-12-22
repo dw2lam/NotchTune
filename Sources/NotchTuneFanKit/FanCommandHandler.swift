@@ -8,6 +8,7 @@ import Foundation
 ///   automatic.
 /// - If the owner goes quiet for `watchdogInterval` while a fan is manual,
 ///   every fan goes back to automatic.
+/// - A fan the SMC wouldn't take back is tried again until it does.
 /// - `startUp()` and `shutDown()` put every fan back too.
 ///
 /// Calls arrive on XPC's queues; one lock serialises them (a mode switch
@@ -22,8 +23,10 @@ public final class FanCommandHandler: @unchecked Sendable {
 
     private var owner: ClientID?
     private var lastContact: Date
-    /// Called (under no lock) when fans go manual or all return, so the
-    /// helper arms its watchdog timer only while it's needed.
+    /// Called when fans go manual or all return, so the helper arms its
+    /// watchdog timer only while it's needed. Called under the lock, or two
+    /// changes at once could arrive in the wrong order and leave the watchdog
+    /// off over a held fan: it mustn't call back into this handler.
     public var onManualChange: (@Sendable (Bool) -> Void)?
     /// Diagnostics (the helper prints them to its log).
     public var log: (@Sendable (String) -> Void)?
@@ -31,7 +34,7 @@ public final class FanCommandHandler: @unchecked Sendable {
     public init(
         engine: FanControlEngine,
         watchdogInterval: TimeInterval = FanHelperConstants.watchdogInterval,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = FanHelperConstants.steadyNow
     ) {
         self.engine = engine
         self.watchdogInterval = watchdogInterval
@@ -72,22 +75,18 @@ public final class FanCommandHandler: @unchecked Sendable {
     }
 
     public func resetAll(from client: ClientID) -> FanHelperResponse {
-        let (response, change) = lock.withLock { () -> (FanHelperResponse, Bool?) in
+        lock.withLock {
             touch(client)
-            let wasManual = !engine.manualFans.isEmpty
+            let wasHolding = engine.holdsFans
             let errors = engine.resetAll()
             owner = nil
-            return (
-                FanHelperResponse(
-                    snapshot: engine.snapshot(),
-                    error: errors.isEmpty ? nil : errors.map(\.description).joined(separator: "; "),
-                    notPrivileged: errors.contains { $0.isNotPrivileged }
-                ),
-                wasManual ? false : nil
+            reportChange(since: wasHolding)
+            return FanHelperResponse(
+                snapshot: engine.snapshot(),
+                error: errors.isEmpty ? nil : errors.map(\.description).joined(separator: "; "),
+                notPrivileged: errors.contains { $0.isNotPrivileged }
             )
         }
-        if let change { onManualChange?(change) }
-        return response
     }
 
     // MARK: Lifecycle
@@ -95,20 +94,17 @@ public final class FanCommandHandler: @unchecked Sendable {
     /// A client's connection was invalidated. If it owned manual control,
     /// hand every fan back.
     public func clientDisconnected(_ client: ClientID) {
-        let shouldReset = lock.withLock { owner == client }
-        guard shouldReset else { return }
-        log?("Client went away: fans back to automatic")
-        reset(reason: "disconnect")
+        reset(reason: "disconnect", ownedBy: client)
     }
 
     /// Run periodically while manual. Returns true when it reset the fans.
     @discardableResult
     public func watchdogCheck() -> Bool {
         let expired = lock.withLock {
-            !engine.manualFans.isEmpty && now().timeIntervalSince(lastContact) > watchdogInterval
+            // Held without an owner: an earlier reset didn't take.
+            engine.holdsFans && (owner == nil || now().timeIntervalSince(lastContact) > watchdogInterval)
         }
         guard expired else { return false }
-        log?("Watchdog: no word from the app for \(Int(watchdogInterval)) s, fans back to automatic")
         reset(reason: "watchdog")
         return true
     }
@@ -118,20 +114,32 @@ public final class FanCommandHandler: @unchecked Sendable {
         reset(reason: "startup")
     }
 
-    /// On SIGTERM (bootout, uninstall, shutdown).
+    /// On SIGTERM (bootout, uninstall, shutdown). launchd kills a helper that
+    /// takes more than 5 s: less than an unlock may wait, so that ends first.
+    /// After an uninstall nothing would ever hand the fans back.
     public func shutDown() {
-        reset(reason: "shutdown")
+        engine.stop()
+        reset(reason: "shutdown", forGood: true)
     }
 
-    private func reset(reason: String) {
-        let (errors, wasManual) = lock.withLock { () -> ([FanControlError], Bool) in
-            let wasManual = !engine.manualFans.isEmpty
-            let errors = engine.resetAll()
+    /// With `client`, only while it owns the fans: another one may have just
+    /// taken over.
+    private func reset(reason: String, ownedBy client: ClientID? = nil, forGood: Bool = false) {
+        let result = lock.withLock { () -> (errors: [FanControlError], wasHolding: Bool)? in
+            guard client == nil || owner == client else { return nil }
+            let wasHolding = engine.holdsFans
+            let errors = forGood ? engine.resetForGood() : engine.resetAll()
             owner = nil
-            return (errors, wasManual)
+            reportChange(since: wasHolding)
+            return (errors, wasHolding)
         }
-        for error in errors { log?("Reset (\(reason)) failed: \(error)") }
-        if wasManual { onManualChange?(false) }
+        guard let result else { return }
+        if result.wasHolding, result.errors.isEmpty { log?("Fans back to automatic (\(reason))") }
+        for error in result.errors { log?("Reset (\(reason)) failed: \(error)") }
+    }
+
+    private func reportChange(since wasHolding: Bool) {
+        if engine.holdsFans != wasHolding { onManualChange?(!wasHolding) }
     }
 
     // MARK: Plumbing
@@ -141,31 +149,29 @@ public final class FanCommandHandler: @unchecked Sendable {
         takesControl: Bool,
         _ body: (FanControlEngine) throws(FanControlError) -> Void
     ) -> FanHelperResponse {
-        let (response, change) = lock.withLock { () -> (FanHelperResponse, Bool?) in
-            let wasManual = !engine.manualFans.isEmpty
+        lock.withLock {
+            let wasManual = engine.holdsFans
             var failure: FanControlError?
             do throws(FanControlError) {
                 try body(engine)
             } catch {
                 failure = error
             }
-            let isManual = !engine.manualFans.isEmpty
+            // An unlock that didn't drop when the last fan went back.
+            engine.relockIfIdle()
+            let isManual = engine.holdsFans
             // The last client to command the fans owns them (an app that
             // relaunched before the old connection died takes over).
             if takesControl, isManual { owner = client }
             if !isManual { owner = nil }
             touch(client)
-            return (
-                FanHelperResponse(
-                    snapshot: engine.snapshot(),
-                    error: failure?.description,
-                    notPrivileged: failure?.isNotPrivileged ?? false
-                ),
-                isManual != wasManual ? isManual : nil
+            reportChange(since: wasManual)
+            return FanHelperResponse(
+                snapshot: engine.snapshot(),
+                error: failure?.description,
+                notPrivileged: failure?.isNotPrivileged ?? false
             )
         }
-        if let change { onManualChange?(change) }
-        return response
     }
 
     private func touch(_ client: ClientID) {

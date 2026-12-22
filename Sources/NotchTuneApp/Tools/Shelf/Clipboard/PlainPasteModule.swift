@@ -97,13 +97,14 @@ final class PlainPasteModule: ToolModule {
         guard !isPasting else { return }
         isPasting = true
         defer { isPasting = false }
+        let target = await services.target()
         switch await services.board.read(PlainText.content) {
         case .empty: break
-        case .asIs: await pasteAsUsual()
+        case .asIs: await pasteAsUsual(into: target)
         case let .plain(text):
             let trimmed = trimmed(text)
-            if trimmed == text { await pasteAsUsual() } else { await paste(trimmed) }
-        case let .formatted(text): await paste(trimmed(text))
+            if trimmed == text { await pasteAsUsual(into: target) } else { await paste(trimmed, into: target) }
+        case let .formatted(text): await paste(trimmed(text), into: target)
         }
     }
 
@@ -113,19 +114,20 @@ final class PlainPasteModule: ToolModule {
 
     /// A shortcut never brings up a permission question: Settings has the
     /// button for that.
-    private func pasteAsUsual() async {
+    private func pasteAsUsual(into target: ShelfServices.Target) async {
         guard await services.canPaste() else {
             context.notice("NotchTune isn’t allowed to paste there. Press ⌘V instead.")
             return
         }
         await TransientPaster.waitForModifiers(services.keyboard)
+        guard services.isStillIn(target) else { return }
         services.keyboard.press(ShelfKeyboard.keyCode(typing: "v", fallback: kVK_ANSI_V), .maskCommand)
     }
 
-    private func paste(_ text: String) async {
+    private func paste(_ text: String, into target: ShelfServices.Target) async {
         guard !text.isEmpty else { return }
-        switch await services.paster.paste(text) {
-        case .pasted, .interrupted: break
+        switch await services.paster.paste(text, ifStill: { services.isStillIn(target) }) {
+        case .pasted, .interrupted, .leftApp: break
         case .tooLarge: context.notice("There’s too much on the clipboard to set aside.")
         case .notAllowed:
             // The text without its formatting is what was wanted: one ⌘V away.

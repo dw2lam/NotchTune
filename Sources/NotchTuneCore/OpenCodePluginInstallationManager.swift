@@ -77,7 +77,7 @@ public enum OpenCodePluginInstallationError: Error, LocalizedError, Equatable {
 public final class OpenCodePluginInstallationManager: @unchecked Sendable {
     public static let pluginFileName = "open-island.js"
     /// Keep in step with `notchtune-plugin-revision` in notchtune-opencode.js.
-    public static let currentPluginRevision = 3
+    public static let currentPluginRevision = 5
 
     public let openCodeConfigDirectory: URL
     private let fileManager: FileManager
@@ -225,7 +225,7 @@ public final class OpenCodePluginInstallationManager: @unchecked Sendable {
         }
 
         plugins.removeAll(where: isOurReference)
-        try backupFile(at: configURL)
+        try HookConfigFile.backUp(configURL, fileManager: fileManager)
 
         if plugins.isEmpty {
             json.removeValue(forKey: "plugin")
@@ -251,20 +251,5 @@ public final class OpenCodePluginInstallationManager: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(OpenCodePluginInstallerManifest.self, from: data)
-    }
-
-    private func backupFile(at url: URL) throws {
-        guard fileManager.fileExists(atPath: url.path) else {
-            return
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let timestamp = formatter.string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let backupURL = url.appendingPathExtension("backup.\(timestamp)")
-        if fileManager.fileExists(atPath: backupURL.path) {
-            try fileManager.removeItem(at: backupURL)
-        }
-        try fileManager.copyItem(at: url, to: backupURL)
     }
 }

@@ -64,8 +64,9 @@ final class CommandBarSession {
     @ObservationIgnored private var windowTask: Task<Void, Never>?
     /// Scripts still running, by their output's id.
     @ObservationIgnored private var scripts: [UUID: Task<Void, Never>] = [:]
-    /// Return came before the rows for what was typed.
-    @ObservationIgnored private var runsWhenRanked = false
+    private enum Run { case selected, row(Int) }
+    /// Return, or ⌘1 to ⌘9, came before the rows for what was typed.
+    @ObservationIgnored private var runsWhenRanked: Run?
     /// The rows on screen still answer the text before the last keystroke.
     @ObservationIgnored private var selectionIsStale = false
     /// The arrows or the pointer chose the row, for this text.
@@ -121,7 +122,7 @@ final class CommandBarSession {
         confirmingID = nil
         output = nil
         isSearching = false
-        runsWhenRanked = false
+        runsWhenRanked = nil
     }
 
     /// Lets go of the index and stops scripts too, for when the feature is
@@ -155,7 +156,7 @@ final class CommandBarSession {
         guard isOpen else { return }
         output = nil
         confirmingID = nil
-        runsWhenRanked = false
+        runsWhenRanked = nil
         selectionIsStale = true
         hasMoved = false
         refresh()
@@ -280,9 +281,12 @@ final class CommandBarSession {
             confirmingID = nil
         }
         selectionIsStale = false
-        if runsWhenRanked {
-            runsWhenRanked = false
-            runSelected()
+        let run = runsWhenRanked
+        runsWhenRanked = nil
+        switch run {
+        case .selected: runSelected()
+        case let .row(index): self.run(at: index)
+        case nil: break
         }
     }
 
@@ -327,6 +331,10 @@ final class CommandBarSession {
 
     /// ⌘1 to ⌘9.
     func run(at index: Int) {
+        guard !selectionIsStale else {
+            runsWhenRanked = .row(index)
+            return
+        }
         guard rows.indices.contains(index) else { return }
         selectedID = rows[index].id
         run(rows[index])
@@ -334,7 +342,7 @@ final class CommandBarSession {
 
     func runSelected() {
         if rankTask != nil {
-            runsWhenRanked = true
+            runsWhenRanked = .selected
         } else if let output {
             if let text = output.result?.output { system.copy(text); close() }
         } else if let selected {

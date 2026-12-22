@@ -85,6 +85,24 @@ struct AppUpdatesTests {
         #expect(lab.commands.map(\.arguments) == [["info", "--json=v2", "--installed"], ["outdated", "--cask", "--greedy", "--json=v2"]])
     }
 
+    /// A second copy of an app Homebrew looks after, in the other folder.
+    @Test func onlyTheCopyHomebrewInstalledIsHomebrews() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        let info = ["SUFeedURL": "https://x.example.com/appcast.xml"]
+        let managed = try lab.app("Applications/Harbor.app", id: "com.harbor.App", version: "4.12.1", info: info)
+        let own = try lab.app("home/Applications/Harbor.app", id: "com.harbor.App", version: "4.0", info: info)
+        lab.respond = BrewSample.respond
+        let feed = appcast("<item><sparkle:version>4.13.0</sparkle:version><enclosure url=\"https://x.example.com/2.zip\"/></item>")
+        lab.answer = { _ in .data(feed) }
+        // Without the link there's no telling which one it is.
+        #expect(await check(lab).run().items.map(\.source) == [.feed, .feed])
+        try lab.link("brew/Caskroom/harbor/4.12.1,8790/Harbor.app", to: managed)
+        let items = await check(lab).run().items
+        #expect(items.first { $0.path == managed }?.cask == "harbor")
+        #expect(items.first { $0.path == own }?.source == .feed)
+    }
+
     @Test func ignoredAppsArentAskedAbout() async throws {
         let lab = try AppToolLab()
         try lab.app("Applications/Tool.app", id: "com.maker.Tool", info: ["SUFeedURL": "https://x.example.com/appcast.xml"])
@@ -149,6 +167,19 @@ struct AppUpdatesTests {
         #expect(again.rules == [AppUpdateRule(bundleID: "com.maker.Tool", name: "Tool", version: "2.0")])
         again.removeRule(again.rules[0])
         #expect(again.rules.isEmpty)
+    }
+
+    @Test func aCheckWithoutTheInternetDoesntAnnounceItAgain() async throws {
+        let lab = try AppToolLab()
+        try lab.app("Applications/Tool.app", id: "com.maker.Tool", info: ["SUFeedURL": "https://x.example.com/appcast.xml"])
+        let feed = appcast("<item><sparkle:version>2.0</sparkle:version><enclosure url=\"https://x.example.com/2.zip\"/></item>")
+        let model = AppUpdatesModel(services: lab.services, options: lab.options(.appUpdates))
+        for answer in [AppToolFetch.data(feed), .failed, .data(feed)] {
+            lab.answer = { _ in answer }
+            model.check(isScheduled: true)
+            await waitUntil("checked") { !model.isChecking }
+        }
+        #expect(lab.events("notify").count == 1)
     }
 
     @Test func updatingACaskNeedsTheConfirmation() async throws {

@@ -54,18 +54,23 @@ enum SystemMetricsMath {
     }
 
     /// Interfaces whose traffic counts towards throughput: real links only.
-    /// Tunnels (`utun`) would double-count VPN traffic, and AirDrop/Wi-Fi
-    /// Aware (`awdl`, `llw`) and bridges carry nothing the user means by
-    /// "my network".
+    /// VPN tunnels and virtual machines (`vmenet`, `feth`) would count it
+    /// twice, and AirDrop/Wi-Fi Aware (`awdl`, `llw`) and bridges carry
+    /// nothing the user means by "my network".
     static func countsTowardsThroughput(name: String, isUp: Bool, isLoopback: Bool) -> Bool {
-        guard isUp, !isLoopback else { return false }
-        let excluded = ["lo", "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap"]
+        guard isUp, !isLoopback, !isTunnelInterface(name) else { return false }
+        let excluded = ["lo", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap", "vmenet", "feth"]
         return !excluded.contains { name.hasPrefix($0) }
     }
 
     /// VPN tunnels by BSD name: their traffic also crosses a physical link.
     static func isTunnelInterface(_ name: String) -> Bool {
         ["utun", "ipsec", "ppp", "tun", "tap"].contains { name.hasPrefix($0) }
+    }
+
+    /// A mounted volume on this Mac that Finder shows, by its `statfs` flags.
+    static func isLocalUserVolume(mountFlags: UInt32) -> Bool {
+        mountFlags & UInt32(MNT_LOCAL) != 0 && mountFlags & UInt32(MNT_DONTBROWSE) == 0
     }
 
     /// The IPv6 address worth showing: a global one, else a unique-local

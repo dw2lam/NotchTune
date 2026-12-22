@@ -26,6 +26,10 @@ clean_path() {
     fi
 }
 
+# How the installers stamp a backup (2026-12-22T09-30-00Z). Any other name is
+# somebody's own backup and stays.
+BACKUP_STAMP='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]-[0-9][0-9]-[0-9][0-9]Z'
+
 clean_glob() {
     local pattern="$1"
     for f in $~pattern(N); do
@@ -36,7 +40,7 @@ clean_glob() {
 echo "==> Quit NotchTune if running"
 if ! $DRY_RUN; then
     pkill -x NotchTune 2>/dev/null || true
-    pkill -f "NotchTune Dev" 2>/dev/null || true
+    pkill -x "NotchTune Dev" 2>/dev/null || true
     pkill -x NotchTuneApp 2>/dev/null || true
     pkill -x OpenIslandApp 2>/dev/null || true
     sleep 0.5
@@ -69,13 +73,25 @@ import json, pathlib, sys
 MARKERS = ('notchtunehooks', 'openislandhooks')
 STATUS_LINE_MARKERS = ('notchtune', 'open-island', 'vibe-island')
 PLUGIN_MARKERS = ('notchtune', 'open-island')
+ORIGINAL_STATUS_LINE_KEYS = ('_notchTuneOriginalStatusLine', '_openIslandOriginalStatusLine')
 
-def is_ours(entry):
-    if not isinstance(entry, dict):
-        return False
-    commands = [entry.get('command', '')]
-    commands += [h.get('command', '') for h in entry.get('hooks', []) if isinstance(h, dict)]
-    return any(marker in str(command).lower() for command in commands for marker in MARKERS)
+def is_ours(hook):
+    return isinstance(hook, dict) and any(m in str(hook.get('command', '')).lower() for m in MARKERS)
+
+def without_ours(entries):
+    # A matcher can hold someone else's command next to ours: only ours goes.
+    kept = []
+    for entry in entries:
+        if is_ours(entry):
+            continue
+        nested = entry.get('hooks') if isinstance(entry, dict) else None
+        if isinstance(nested, list) and any(is_ours(hook) for hook in nested):
+            rest = [hook for hook in nested if not is_ours(hook)]
+            if not rest:
+                continue
+            entry = {**entry, 'hooks': rest}
+        kept.append(entry)
+    return kept
 
 path = pathlib.Path(sys.argv[1])
 data = json.loads(path.read_text())
@@ -88,8 +104,8 @@ if isinstance(hooks, dict):
         original = hooks[event]
         if not isinstance(original, list):
             continue
-        kept = [entry for entry in original if not is_ours(entry)]
-        if len(kept) != len(original):
+        kept = without_ours(original)
+        if kept != original:
             changed = True
             if kept:
                 hooks[event] = kept
@@ -98,10 +114,15 @@ if isinstance(hooks, dict):
     if changed and not hooks and 'hooks' in data:
         del data['hooks']
 
+# A status line that was there before ours was kept under these keys.
+saved = [data.pop(key) for key in ORIGINAL_STATUS_LINE_KEYS if key in data]
 status_line = data.get('statusLine')
 if isinstance(status_line, dict) and any(m in status_line.get('command', '') for m in STATUS_LINE_MARKERS):
     del data['statusLine']
+    if saved:
+        data['statusLine'] = saved[0]
     changed = True
+changed = changed or bool(saved)
 
 plugins = data.get('plugin')
 if isinstance(plugins, list):
@@ -138,10 +159,12 @@ while index < len(lines):
         kept.append(lines[index])
         index += 1
         continue
-    # The marker, its `[[hooks]]` header, and the keys up to the blank line
-    # the installer writes after each block.
+    # The marker, its `[[hooks]]` header, and the keys up to whatever comes
+    # first: the blank line the installer writes, a comment or another table.
     index += 1
-    while index < len(lines) and lines[index].strip() and lines[index].strip() != MARKER:
+    if index < len(lines) and lines[index].strip() == '[[hooks]]':
+        index += 1
+    while index < len(lines) and lines[index].strip() and not lines[index].strip().startswith(('#', '[')):
         index += 1
     if index < len(lines) and not lines[index].strip():
         index += 1
@@ -153,7 +176,7 @@ clean_install_records() {
     local dir="$1"
     clean_path "$dir/open-island-claude-hooks-install.json"
     clean_path "$dir/vibe-island-claude-hooks-install.json"
-    clean_glob "$dir/settings.json.backup.*"
+    clean_glob "$dir/settings.json.backup.$BACKUP_STAMP"
 }
 
 for d in ~/.claude ~/.qoder ~/.qwen ~/.factory ~/.codebuddy ~/.gemini; do
@@ -169,12 +192,12 @@ clean_path ~/.gemini/config/open-island-antigravity-hooks-install.json
 strip_json_config ~/.codex/hooks.json
 clean_path ~/.codex/open-island-codex-hooks-install.json
 clean_path ~/.codex/open-island-install.json
-clean_glob ~/.codex/'config.toml.backup.*'
-clean_glob ~/.codex/'hooks.json.backup.*'
+clean_glob ~/.codex/"config.toml.backup.$BACKUP_STAMP"
+clean_glob ~/.codex/"hooks.json.backup.$BACKUP_STAMP"
 
 strip_json_config ~/.cursor/hooks.json
 clean_path ~/.cursor/open-island-cursor-hooks-install.json
-clean_glob ~/.cursor/'hooks.json.backup.*'
+clean_glob ~/.cursor/"hooks.json.backup.$BACKUP_STAMP"
 
 strip_kimi_config ~/.kimi/config.toml
 clean_path ~/.kimi/open-island-kimi-hooks-install.json

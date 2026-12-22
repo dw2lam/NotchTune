@@ -182,9 +182,15 @@ private struct AirPodsCard: View {
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .gadgetsCard()
-        .task(id: TrackingKey(isLive: isLive, follow: feature.followHead && spatialAudioIsOn, hasModel: sceneHolder.scene(for: airPods.productID) != nil)) {
+        .task(id: TrackingKey(deviceID: airPods.id, isLive: isLive, follow: feature.followHead && spatialAudioIsOn, hasModel: sceneHolder.scene(for: airPods.productID) != nil)) {
+            guard let tracker else { return }
             // Only a 3D model follows the head; glyphs never ask for Motion access.
-            guard let tracker, sceneHolder.scene(for: airPods.productID) != nil else { return }
+            guard sceneHolder.scene(for: airPods.productID) != nil else {
+                // The pair before this one may have had a model.
+                tracker.stop()
+                tracker.onAttitude = nil
+                return
+            }
             tracker.onAttitude = { [weak scene = sceneHolder.scene(for: airPods.productID)] attitude in
                 scene?.follow(attitude: attitude)
             }
@@ -198,6 +204,7 @@ private struct AirPodsCard: View {
     }
 
     private struct TrackingKey: Equatable {
+        var deviceID: String
         var isLive: Bool
         var follow: Bool
         /// The model loads after the card appears.

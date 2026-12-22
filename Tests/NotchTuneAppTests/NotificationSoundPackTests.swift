@@ -44,6 +44,30 @@ struct NotificationSoundPackTests {
         )
     }
 
+    /// Picking a file that's already in the sounds folder deleted it.
+    @Test
+    func addingASoundThatIsAlreadyThereKeepsIt() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sounds-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sound = folder.appendingPathComponent("mine.wav")
+        try Data("one".utf8).write(to: sound)
+
+        #expect((try? NotificationSoundService.addCustomSound(from: sound, to: folder)) == "mine.wav")
+        #expect(try Data(contentsOf: sound) == Data("one".utf8))
+
+        // A file that can't be read leaves the one it would replace alone.
+        let missing = folder.appendingPathComponent("elsewhere/mine.wav")
+        #expect(throws: (any Error).self) { try NotificationSoundService.addCustomSound(from: missing, to: folder) }
+        #expect(try Data(contentsOf: sound) == Data("one".utf8))
+
+        let other = folder.appendingPathComponent("new", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("two".utf8).write(to: other.appendingPathComponent("mine.wav"))
+        #expect(try NotificationSoundService.addCustomSound(from: other.appendingPathComponent("mine.wav"), to: folder) == "mine.wav")
+        #expect(try Data(contentsOf: sound) == Data("two".utf8))
+    }
+
     @Test
     func thePackShipsAllThirtyTwoUniquelyNamedSounds() {
         let pack = NotificationSoundService.bundledSounds

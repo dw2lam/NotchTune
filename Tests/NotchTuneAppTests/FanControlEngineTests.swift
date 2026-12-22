@@ -77,6 +77,25 @@ struct FanProbeTests {
         #expect(FanControlEngine.probe(smc).strategy == .modeKey)
     }
 
+    /// At the helper's start, when a crash may have left a fan forced.
+    @Test(arguments: ["FNum", "F0Md", "F0Tg", "Ftst"])
+    func aKeyThatDidntAnswerIsAskedAgainBeforeTheSchemeIsSettled(key: String) {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        smc.set("F0Md", type: "ui8 ", size: 1, value: 1)
+        smc.failRead = { $0 == key ? .io(-1) : nil }
+        smc.failKeyInfo = smc.failRead
+        let clock = FakeClock()
+        clock.onSleep = {
+            smc.failRead = nil
+            smc.failKeyInfo = nil
+        }
+        let engine = FanControlEngine.testing(smc, clock: clock)
+        #expect(engine.resetAll().isEmpty)
+        #expect(engine.profile == FanHardwareProfile(fanCount: 2, strategy: .modeKey, modeKeyFormat: "F%dMd", needsUnlock: true))
+        #expect(smc.value("F0Md") == 0)
+        #expect(clock.sleeps == 1)
+    }
+
     @Test
     func fanlessAndLockedMacsCantBeControlled() {
         let fanless = FakeSMC()
@@ -141,6 +160,20 @@ struct FanWriteSequenceTests {
         #expect(smc.value("Ftst") == 0)
         #expect(smc.value("F0Md") == 0)
         #expect(smc.value("F1Md") == 0)
+    }
+
+    /// Sleep can take the unlock along with the fans.
+    @Test
+    func anUnlockTheMacDroppedIsAskedForAgain() throws {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        let engine = FanControlEngine.testing(smc)
+        try engine.setTarget(fan: 0, rpm: 3000)
+        smc.set("Ftst", type: "ui8 ", size: 1, value: 0)
+        smc.set("F0Md", type: "ui8 ", size: 1, value: 3)
+        try engine.setTarget(fan: 0, rpm: 3000)
+        #expect(smc.value("F0Md") == 1)
+        #expect(engine.resetAll().isEmpty)
+        #expect(smc.value("Ftst") == 0)
     }
 
     @Test
@@ -242,6 +275,17 @@ struct FanWriteSequenceTests {
         #expect(engine.resetAll().isEmpty)
         #expect(smc.writes.map(\.key) == ["F1md"])
         #expect(smc.value("F1md") == 0)
+    }
+
+    /// A crash would restart the helper over and over.
+    @Test
+    func numbersThatMakeNoSenseDontCrashTheHelper() {
+        #expect(FanControlError.noSuchFan(.max).description.hasPrefix("No fan"))
+        #expect(FanControlError.targetNotApplied(fan: 0, wrote: 3000, readBack: 1e30).description.contains("3000 rpm"))
+        #expect(FanControlError.targetNotApplied(fan: 0, wrote: 3000, readBack: nil).description == "Fan 1 didn't take 3000 rpm (reads nothing)")
+        let smc = FakeSMC.appleSilicon()
+        smc.set("FNum", type: "flt ", size: 4, value: 1e30)
+        #expect(FanControlEngine.probe(smc).fanCount == 8)
     }
 
     @Test

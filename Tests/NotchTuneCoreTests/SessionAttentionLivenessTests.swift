@@ -75,6 +75,34 @@ struct SessionAttentionLivenessTests {
         #expect(state.session(id: "s1")?.isSessionEnded == true)
     }
 
+    /// The VS Code extension runs its agent without a terminal, and process
+    /// discovery only lists agents that have one.
+    @Test
+    func anAgentWithoutATerminalOutlastsALongToolCall() {
+        for phase in [SessionPhase.running, .completed] {
+            var state = SessionState(sessions: [hookManagedSession(phase: phase)])
+            for tick in 1...60 {
+                state.markProcessLiveness(aliveSessionIDs: [], now: now.addingTimeInterval(Double(tick) * 10))
+            }
+            #expect(state.session(id: "s1")?.isSessionEnded == false)
+
+            // Quitting the editor sends no SessionEnd, so silence ends it.
+            state.markProcessLiveness(aliveSessionIDs: [], now: now.addingTimeInterval(3_600))
+            state.markProcessLiveness(aliveSessionIDs: [], now: now.addingTimeInterval(3_610))
+            #expect(state.session(id: "s1")?.isSessionEnded == true)
+        }
+    }
+
+    @Test
+    func anAgentWhoseTerminalClosedStillEndsAtOnce() {
+        var session = hookManagedSession(phase: .running)
+        session.jumpTarget = JumpTarget(terminalApp: "Ghostty", workspaceName: "repo", paneTitle: "claude", terminalTTY: "/dev/ttys001")
+        var state = SessionState(sessions: [session])
+        state.markProcessLiveness(aliveSessionIDs: [], now: now)
+        state.markProcessLiveness(aliveSessionIDs: [], now: now)
+        #expect(state.session(id: "s1")?.isSessionEnded == true)
+    }
+
     @Test
     func restoredRecordsDropAttentionPhasesTheyCannotBackUp() {
         let session = AgentSession(

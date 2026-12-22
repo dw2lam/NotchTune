@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -23,6 +24,46 @@ struct HookInstallationCoordinatorTests {
         #expect(notices.count == 1)
         #expect(coordinator.setupFailures[.claudeCode] == notices.first)
         #expect(coordinator.intentStore.intent(for: .claudeCode) == .untouched)
+    }
+
+    /// The switch only counted at the next launch: turned on, no usage came;
+    /// turned off, the logs were still read every two minutes.
+    @Test
+    func showingCodexUsageStartsAndStopsReadingIt() async throws {
+        let key = "app.showCodexUsage"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+
+        let model = AppModel()
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        model.hooks.codexUsageLoader = {
+            reads.withLock { $0 += 1 }
+            return nil
+        }
+        func settle(_ count: Int) async throws {
+            for _ in 0..<500 where reads.withLock({ $0 }) < count {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        // A harness or a test shows samples: nothing real is read.
+        model.showCodexUsage = false
+        model.showCodexUsage = true
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(reads.withLock { $0 } == 0)
+
+        model.showCodexUsage = false
+        model.watchesUsage = true
+        model.showCodexUsage = true
+        try await settle(1)
+        #expect(reads.withLock { $0 } == 1)
+
+        // Only a reading that was stopped starts again.
+        model.showCodexUsage = false
+        model.showCodexUsage = true
+        try await settle(2)
+        #expect(reads.withLock { $0 } == 2)
+        model.showCodexUsage = false
     }
 
     @Test

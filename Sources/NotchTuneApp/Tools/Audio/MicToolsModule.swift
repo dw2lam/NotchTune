@@ -64,10 +64,20 @@ enum MicMuteLogic {
         return outcome(hardware.micControls(of: device))
     }
 
-    static func restore(_ claim: MicClaim, to device: AudioDevice, on hardware: any AudioHardware) {
+    /// Puts a claim back and says what still isn't: controls that kept their
+    /// silence, or can't be read right now.
+    static func restore(_ claim: MicClaim, to device: AudioDevice, on hardware: any AudioHardware) -> [MicControl] {
         for control in restoring(claim.controls, now: hardware.micControls(of: device)) {
             _ = hardware.write(control, to: device)
         }
+        let now = hardware.micControls(of: device)
+        let silent = restoring(claim.controls, now: now)
+        return claim.controls.filter { silent.contains($0) || !contains($0, in: now) }
+    }
+
+    /// Whether the same switch or gain is there, whatever its value.
+    static func contains(_ control: MicControl, in controls: [MicControl]) -> Bool {
+        controls.contains { $0.kind == control.kind && $0.element == control.element }
     }
 }
 
@@ -99,6 +109,8 @@ final class MicToolsModule: ToolModule {
     /// Mutes undone by something else lately: after a few it's left alone.
     @ObservationIgnored private var fights: [String: [ContinuousClock.Instant]] = [:]
     @ObservationIgnored var fightWindow: Duration = .seconds(10)
+    /// A driver busy reconnecting refuses a change for a moment.
+    @ObservationIgnored var restoreDelay: Duration = .milliseconds(300)
     /// The Mac's own choice, before the preferred mic replaced it.
     /// Kept on disk too, so a crash doesn't lose it.
     @ObservationIgnored private var originalUID: String?
@@ -140,7 +152,7 @@ final class MicToolsModule: ToolModule {
         let original = originalUID == preferred ? nil : originalUID
         var isDone = true
         if isMuted || !claims.isEmpty || original != nil {
-            let restored = hub.performNow { hardware in
+            let left = hub.performNow { hardware in
                 // Asked for here, in turn: a switch to the preferred mic may
                 // have run since `hub.state` was read.
                 if let original {
@@ -151,8 +163,8 @@ final class MicToolsModule: ToolModule {
                 }
                 return Self.restore(claims, on: inputs, hardware)
             }
-            if let restored { saveClaims(claims.filter { !restored.contains($0.key) }) }
-            isDone = restored != nil
+            if let left { keepClaims(left) }
+            isDone = left != nil
         }
         // Not known to be back: the next start tries again.
         if isDone { setOriginal(nil) } else { originalUID = nil }
@@ -201,7 +213,12 @@ final class MicToolsModule: ToolModule {
         }
         guard isRunning, isMuted else { return }
         var claims = claims
-        for mic in read { if claims[mic.uid] == nil, let claim = mic.claim { claims[mic.uid] = MicClaim(name: mic.name, controls: claim) } }
+        for mic in read {
+            guard let claim = mic.claim else { continue }
+            // Something may be left from before that couldn't be put back.
+            let kept = claims[mic.uid]?.controls ?? []
+            claims[mic.uid] = MicClaim(name: mic.name, controls: kept + claim.filter { !MicMuteLogic.contains($0, in: kept) })
+        }
         saveClaims(claims)
 
         let now = ContinuousClock.now
@@ -223,24 +240,48 @@ final class MicToolsModule: ToolModule {
 
     private func restoreAll() async {
         guard !claims.isEmpty else { return }
-        let claims = claims, inputs = hub.state.inputs
-        let restored = await hub.perform { Self.restore(claims, on: inputs, $0) }
-        guard isRunning else { return }
-        // A mic that's away gets its settings back when it returns.
-        saveClaims(self.claims.filter { !restored.contains($0.key) })
+        for attempt in 0..<3 where !claims.isEmpty {
+            if attempt > 0 {
+                try? await Task.sleep(for: restoreDelay)
+                guard isRunning, !isMuted else { return }
+            }
+            let claims = claims, inputs = hub.state.inputs
+            let left = await hub.perform { Self.restore(claims, on: inputs, $0) }
+            guard isRunning else { return }
+            keepClaims(left)
+            if left.values.allSatisfy(\.isEmpty) { break }
+        }
         hub.refresh()
     }
 
+    /// What's left to put back, for each mic that is connected.
     private nonisolated static func restore(
         _ claims: [String: MicClaim], on inputs: [AudioDevice], _ hardware: any AudioHardware
-    ) -> Set<String> {
-        var restored = Set<String>()
+    ) -> [String: [MicControl]] {
+        var left: [String: [MicControl]] = [:]
         for device in inputs {
             guard let claim = claims[device.uid] else { continue }
-            MicMuteLogic.restore(claim, to: device, on: hardware)
-            restored.insert(device.uid)
+            left[device.uid] = MicMuteLogic.restore(claim, to: device, on: hardware)
         }
-        return restored
+        return left
+    }
+
+    /// Drops what is back. A mic that's away, or refused, gets its settings
+    /// back later.
+    private func keepClaims(_ left: [String: [MicControl]]) {
+        var claims = claims
+        for (uid, controls) in left {
+            if controls.isEmpty { claims[uid] = nil } else { claims[uid]?.controls = controls }
+        }
+        saveClaims(claims)
+    }
+
+    /// The user set the mic in use by hand: nothing is to be put back on it.
+    func takeOver() {
+        guard !isMuted, let uid = hub.state.inputUID, claims[uid] != nil else { return }
+        var claims = claims
+        claims[uid] = nil
+        saveClaims(claims)
     }
 
     private func saveClaims(_ claims: [String: MicClaim]) {
@@ -375,7 +416,8 @@ final class MicToolsModule: ToolModule {
     private func announce() {
         guard isRunning else { return }
         if !isMuted {
-            context.notice("Microphones on")
+            let stuck = hub.state.inputs.first { claims[$0.uid] != nil }
+            context.notice(stuck.map { "Microphones on, except \($0.name)" } ?? "Microphones on")
         } else if let missed = unconfirmed.first {
             context.notice("Muted, except \(missed.device.name)")
         } else {
@@ -423,11 +465,17 @@ struct MicToolsCard: View {
                 HStack(spacing: 8) {
                     AudioIconButton(
                         symbol: isSilent ? "mic.slash.fill" : "mic.fill", label: isSilent ? "Unmute this mic" : "Mute this mic"
-                    ) { hub.setMuted(!isSilent, .input) }
-                        .disabled(module.isMuted || state.inputLevel.isMuted == nil)
-                    AudioLevelSlider(label: "Input level", value: volume, isDimmed: isSilent) { hub.setVolume($0, .input) }
-                        // A mic without a mute switch is muted by its level.
-                        .disabled(module.isMuted)
+                    ) {
+                        module.takeOver()
+                        hub.setMuted(!isSilent, .input)
+                    }
+                    .disabled(module.isMuted || state.inputLevel.isMuted == nil)
+                    AudioLevelSlider(label: "Input level", value: volume, isDimmed: isSilent) {
+                        module.takeOver()
+                        hub.setVolume($0, .input)
+                    }
+                    // A mic without a mute switch is muted by its level.
+                    .disabled(module.isMuted)
                     AudioPercent(value: volume, isMuted: isSilent)
                 }
             } else if let input = state.input {

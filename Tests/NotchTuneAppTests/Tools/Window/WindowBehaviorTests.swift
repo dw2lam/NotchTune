@@ -90,6 +90,34 @@ struct WindowTapHubTests {
     }
 }
 
+/// Elements made here are never asked anything: only their process number
+/// is read, which stays inside this process.
+@MainActor
+struct WindowObservationTests {
+    @Test
+    func aSlowAppIsAskedOffTheMainThreadAndItsNewsStaysInOrder() async {
+        let askedOnMain = Locked(false)
+        var heard: [String] = []
+        let relay = LiveWindowObservation.Relay(number: { window in
+            if Thread.isMainThread { askedOnMain.value = true }
+            var pid: pid_t = 0
+            AXUIElementGetPid(window.ref, &pid)
+            if pid == 1 { Thread.sleep(forTimeInterval: 0.1) }
+            return CGWindowID(pid)
+        }) { heard.append("\($0) \($1 ?? 0)") }
+        relay.received("slow", .app(1))
+        relay.received("quick", .app(2))
+        await eventually { heard.count == 2 }
+        #expect(!askedOnMain.value)
+        #expect(heard == ["slow 1", "quick 2"])
+
+        relay.received("late", .app(1))
+        relay.stop()
+        try? await Task.sleep(for: .milliseconds(250))
+        #expect(heard.count == 2, "nothing arrives once it's stopped")
+    }
+}
+
 @MainActor
 struct SpacesOrderTests {
     private final class FakeDock: @unchecked Sendable {
@@ -313,6 +341,43 @@ struct FocusFollowsMouseTests {
             module.start()
             desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
             await eventually { focused.value == [2, 1] }
+            module.stop()
+        }
+    }
+
+    /// The pointer went on while a slow app was still being asked about.
+    @Test
+    func aWindowThePointerLeftIsNotFocused() async {
+        await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Notes")
+            desktop.addApp(30, "Mail")
+            desktop.addWindow(1, of: 20, "Note", CGRect(x: 0, y: 100, width: 700, height: 600))
+            desktop.addWindow(2, of: 30, "Inbox", CGRect(x: 800, y: 100, width: 700, height: 600))
+            desktop.front = 10
+            var system = desktop.system()
+            let focused = Locked<[CGWindowID]>([]), lookups = Locked(0), windows = system.windows
+            system.focusOnly = { window, _, _ in
+                focused.withLock { $0.append(window) }
+                return true
+            }
+            system.windows = { onScreenOnly in
+                let isFirst = lookups.withLock { count in
+                    count += 1
+                    return count == 1
+                }
+                if isFirst {
+                    DispatchQueue.main.sync { MainActor.assumeIsolated { _ = desktop.send(.mouseMoved, at: CGPoint(x: 300, y: 300)) } }
+                }
+                return windows(onScreenOnly)
+            }
+            let module = FocusFollowsMouseModule(context: context, hub: WindowHub(system: system))
+            module.options.load()
+            module.options.value.delay = 100
+            module.options.value.raises = false
+            module.start()
+            desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
+            await eventually { !focused.value.isEmpty }
+            #expect(focused.value == [1])
             module.stop()
         }
     }

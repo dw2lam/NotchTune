@@ -96,6 +96,7 @@ final class ClipboardHistoryModule: ToolModule {
         saved = ShelfOptions(context.defaults, .clipboardHistory)
         store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Clipboard", isDirectory: true), isBackedUp: false)
         thumbnails.countLimit = 80
+        thumbnails.totalCostLimit = 48 << 20
     }
 
     // MARK: Life
@@ -292,7 +293,10 @@ final class ClipboardHistoryModule: ToolModule {
         if entry.hasFormats, !isPlain, let data = await data(entry.formatsFile) {
             formats = (try? PropertyListDecoder().decode([String: Data].self, from: data)) ?? [:]
         }
-        let urls = entry.paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        // A file on a network disk that went away can take a minute to answer.
+        let urls = await Task.detached(priority: .userInitiated) { [paths = entry.paths] in
+            paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }.value
         switch entry.kind {
         case .image where picture == nil:
             context.notice("That image is no longer saved.")
@@ -331,13 +335,15 @@ final class ClipboardHistoryModule: ToolModule {
     /// Copies, then presses ⌘V in the app the user was in.
     func paste(_ entry: ClipboardEntry, isPlain: Bool = false) async {
         guard context.ensurePermissions(for: id) else { return }
+        let start = await services.target()
         guard await copy(entry, isPlain: isPlain) else { return }
         guard await services.canPaste() else {
             context.notice(ShelfServices.pasteItYourself)
             return
         }
-        guard await services.returnKeyboardToFrontApp(context) else { return }
+        guard let target = await services.returnKeyboardToFrontApp(context, from: start) else { return }
         await TransientPaster.waitForModifiers(services.keyboard)
+        guard services.isStillIn(target) else { return }
         services.keyboard.press(ShelfKeyboard.keyCode(typing: "v", fallback: 9), .maskCommand)
     }
 
@@ -369,7 +375,7 @@ final class ClipboardHistoryModule: ToolModule {
         }.value
         guard let small else { return nil }
         let image = NSImage(cgImage: small, size: .zero)
-        thumbnails.setObject(image, forKey: name as NSString)
+        thumbnails.setObject(image, forKey: name as NSString, cost: small.bytesPerRow * small.height)
         return image
     }
 

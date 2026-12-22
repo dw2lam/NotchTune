@@ -36,6 +36,8 @@ struct AppToolServices: Sendable {
     var quitApp: @MainActor (pid_t) -> Void
     /// Where macOS knows an app with this identifier, if anywhere.
     var appPath: @Sendable (String) -> String?
+    /// Every place macOS knows one, gone or not.
+    var appPaths: @Sendable (String) -> [String] = { _ in [] }
     var open: @MainActor (URL) -> Void
     var reveal: @MainActor ([String]) -> Void
     var copy: @MainActor (String) -> Void
@@ -68,6 +70,7 @@ struct AppToolServices: Sendable {
         },
         quitApp: { NSRunningApplication(processIdentifier: $0)?.terminate() },
         appPath: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path },
+        appPaths: { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0).map(\.path) },
         open: { NSWorkspace.shared.open($0) },
         reveal: { NSWorkspace.shared.activateFileViewerSelecting($0.map { URL(fileURLWithPath: $0) }) },
         copy: {
@@ -340,6 +343,13 @@ enum SafePath {
     }
 
     static func exists(_ path: String) -> Bool { status(path) != nil }
+
+    /// A disk image or a backup, rather than a disk someone keeps apps on.
+    static func isOnReadOnlyDisk(_ path: String) -> Bool {
+        var info = statfs()
+        guard statfs(path, &info) == 0 else { return false }
+        return info.f_flags & UInt32(MNT_RDONLY) != 0 && info.f_flags & UInt32(MNT_LOCAL) != 0
+    }
 
     /// The parts of `path` below `root`, or nil when it isn't strictly
     /// inside it as written ("..", "." and empty parts are refused, never

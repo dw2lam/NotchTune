@@ -572,15 +572,11 @@ struct TerminalJumpService {
         guard fd >= 0 else { return false }
         defer { close(fd) }
 
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathBytes = socketPath.utf8CString
-        precondition(pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path))
-        withUnsafeMutableBytes(of: &addr.sun_path) { sunPath in
-            for (i, byte) in pathBytes.enumerated() {
-                sunPath[i] = UInt8(bitPattern: byte)
-            }
-        }
+        guard var addr = Self.unixSocketAddress(for: socketPath) else { return false }
+
+        // cmux may hang up first; the signal for that would end NotchTune.
+        var noSignal: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
 
         let connectResult = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
@@ -600,6 +596,20 @@ struct TerminalJumpService {
         try? openAction(["-b", "com.cmuxterm.app"])
 
         return true
+    }
+
+    /// `nil` for a path longer than a Unix socket address can hold.
+    static func unixSocketAddress(for path: String) -> sockaddr_un? {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = path.utf8CString
+        guard pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { sunPath in
+            for (i, byte) in pathBytes.enumerated() {
+                sunPath[i] = UInt8(bitPattern: byte)
+            }
+        }
+        return addr
     }
 
     private static func resolveCmuxSocketPath() -> String? {
@@ -668,8 +678,8 @@ struct TerminalJumpService {
 
         // Find the client TTY so we can explicitly target it with switch-client.
         let clientTTY = runTmuxCommand(tmuxPath: tmuxPath, socketArgs: socketArgs(),
-                                       args: ["list-clients", "-F", "#{client_tty}"])?
-            .components(separatedBy: "\n").first { !$0.isEmpty }
+                                       args: ["-u", "list-clients", "-F", "#{client_tty}\t#{client_session}"])
+            .flatMap { Self.tmuxClient(in: $0, showing: sessionName) }
 
         // Step 1: switch-client — point the client at the target session.
         if let clientTTY = clientTTY {
@@ -686,6 +696,13 @@ struct TerminalJumpService {
                                       args: ["select-pane", "-t", tmuxTarget])
 
         return spResult != nil
+    }
+
+    /// The tmux window to switch: the one already showing `session`, so the
+    /// others keep what they show, or any when none is.
+    static func tmuxClient(in listing: String, showing session: String) -> String? {
+        let clients = listing.split(separator: "\n").map { $0.split(separator: "\t", maxSplits: 1).map(String.init) }
+        return (clients.first { $0.count == 2 && $0[1] == session } ?? clients.first)?.first
     }
 
     /// Run a tmux command and return its stdout (nil on failure).

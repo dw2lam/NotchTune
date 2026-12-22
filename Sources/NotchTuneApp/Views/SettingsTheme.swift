@@ -31,8 +31,6 @@ enum SettingsTheme {
     static let surfaceStroke = paper.opacity(0.09)
     /// Hairline between rows.
     static let hairline = paper.opacity(0.085)
-    /// Hovered surfaces.
-    static let hoverFill = paper.opacity(0.06)
 
     /// Status colours, shared with the island's session dots.
     static let positive = IslandDesignPalette.Status.completed
