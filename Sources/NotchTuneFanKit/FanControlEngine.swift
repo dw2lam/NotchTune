@@ -152,7 +152,7 @@ public final class FanControlEngine {
     private let sleep: (TimeInterval) -> Void
     private let now: () -> Date
 
-    /// Fans this engine switched to manual (and hasn't returned).
+    /// Fans this engine switched to manual, or tried to, and hasn't seen back.
     public private(set) var manualFans: Set<Int> = []
     /// Something still has to go back to macOS.
     public var holdsFans: Bool { !manualFans.isEmpty || isUnlocked }
@@ -290,7 +290,7 @@ public final class FanControlEngine {
             try setModeKeyManual(fan: fan, profile: profile)
         case .forceBitmask:
             guard let mask = forcedFans() else { throw .modeNotAccepted(fan: fan, readBack: nil) }
-            try write("FS! ", Double(mask | (1 << UInt16(fan))))
+            try take(fan, "FS! ", Double(mask | (1 << UInt16(fan))))
             let readBack = forcedFans()
             guard let readBack, readBack & (1 << UInt16(fan)) != 0 else {
                 throw .modeNotAccepted(fan: fan, readBack: readBack.map(Double.init))
@@ -307,37 +307,55 @@ public final class FanControlEngine {
         manualFans.insert(fan)
     }
 
+    /// The write that takes a fan. It's held from here on, whatever the SMC
+    /// answers: a write that didn't seem to take can still land later.
+    private func take(_ fan: Int, _ key: String, _ value: Double) throws(FanControlError) {
+        let wasHeld = manualFans.contains(fan)
+        manualFans.insert(fan)
+        do {
+            try write(key, value)
+        } catch {
+            if error.isNotPrivileged, !wasHeld { manualFans.remove(fan) }
+            throw error
+        }
+    }
+
     private func setModeKeyManual(fan: Int, profile: FanHardwareProfile) throws(FanControlError) {
         let key = modeKey(fan)
-        if profile.needsUnlock, !isUnlocked {
-            try write("Ftst", 1)
+        // Asked of the hardware, as the mode is: the unlock can be gone too.
+        if profile.needsUnlock, smc.value("Ftst") != 1 {
             isUnlocked = true
+            do {
+                try write("Ftst", 1)
+            } catch {
+                relockIfIdle()
+                throw error
+            }
         }
         // Without Ftst a refusal is final; a few quick tries only cover a
         // write reported as 0x87 that lands a beat later.
         let deadline = now().addingTimeInterval(profile.needsUnlock ? unlockTimeout : retryInterval * 3)
-        var lastError: SMCError?
+        var lastError: FanControlError?
         while true {
             do {
-                try smc.write(key, value: 1)
+                try take(fan, key, 1)
             } catch {
                 if error.isNotPrivileged {
                     relockIfIdle()
-                    throw .smc(error, key: key)
+                    throw error
                 }
                 lastError = error
             }
             let readBack = smc.value(key)
             if readBack == 1 { return }
-            if isStopping {
-                relockIfIdle()
-                throw .stopping
-            }
+            if isStopping { throw .stopping }
             if now() >= deadline {
-                relockIfIdle()
-                if profile.needsUnlock { throw .unlockTimedOut(fan: fan) }
-                if let lastError, lastError != .smc(SMCError.mayStillApply) { throw .smc(lastError, key: key) }
-                throw .modeNotAccepted(fan: fan, readBack: readBack)
+                if profile.needsUnlock {
+                    // Drops the unlock too, or macOS would stay locked out.
+                    try? setAutomatic(fan: fan)
+                    throw .unlockTimedOut(fan: fan)
+                }
+                throw lastError ?? .modeNotAccepted(fan: fan, readBack: readBack)
             }
             sleep(retryInterval)
         }

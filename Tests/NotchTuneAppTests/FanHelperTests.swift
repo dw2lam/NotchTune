@@ -344,6 +344,26 @@ struct FanCommandHandlerTests {
         #expect(!handler.watchdogCheck())
     }
 
+    /// The fan didn't seem to switch, and did a moment after the helper had
+    /// given up on it.
+    @Test
+    func aFanThatSwitchesLateIsStillHandedBack() {
+        for (smc, key) in [(FakeSMC.appleSilicon(), "F0md"), (FakeSMC.intel(), "FS! ")] {
+            let handler = handler(smc, clock: FakeClock())
+            let app = UUID()
+            smc.lagging = [key]
+            let response = handler.setTarget(from: app, fan: 0, rpm: 3000)
+            #expect(response.error != nil)
+            #expect(response.snapshot?.fans[0].isManual == false)
+            smc.settle()
+            smc.lagging = []
+            #expect(smc.value(key) == 1)
+            handler.clientDisconnected(app)
+            #expect(smc.value(key) == 0)
+            #expect(!handler.isManual)
+        }
+    }
+
     /// The app relaunched: its new self takes the fans while the old
     /// connection is still handing them back.
     @Test

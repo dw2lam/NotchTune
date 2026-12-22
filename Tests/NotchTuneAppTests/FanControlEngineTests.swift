@@ -143,6 +143,20 @@ struct FanWriteSequenceTests {
         #expect(smc.value("F1Md") == 0)
     }
 
+    /// Sleep can take the unlock along with the fans.
+    @Test
+    func anUnlockTheMacDroppedIsAskedForAgain() throws {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        let engine = FanControlEngine.testing(smc)
+        try engine.setTarget(fan: 0, rpm: 3000)
+        smc.set("Ftst", type: "ui8 ", size: 1, value: 0)
+        smc.set("F0Md", type: "ui8 ", size: 1, value: 3)
+        try engine.setTarget(fan: 0, rpm: 3000)
+        #expect(smc.value("F0Md") == 1)
+        #expect(engine.resetAll().isEmpty)
+        #expect(smc.value("Ftst") == 0)
+    }
+
     @Test
     func anUnlockThatNeverTakesTimesOutAfter10sAndRelocks() {
         let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
