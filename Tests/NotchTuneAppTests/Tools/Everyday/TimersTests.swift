@@ -133,6 +133,18 @@ struct TimersTests {
     @Test
     func aTimerEndsRingsAndOpensTheNotch() {
         withScratchDefaults { defaults in
+    @Test
+    func playStartsWhatIsTyped() {
+        #expect(TimerSetter.length(typed: "7:30", last: 300) == 450)
+        #expect(TimerSetter.length(typed: "5:00", last: 300) == 300)
+        #expect(TimerSetter.length(typed: "soon", last: 300) == 300)
+        #expect(TimerSetter.length(typed: "", last: 300) == 300)
+        // Untouched, the field reads back as what it shows.
+        for seconds in [5, 45, 300, 4500, 86_400] {
+            #expect(TimerSetter.length(typed: TimerText.countdown(Double(seconds)), last: seconds) == seconds)
+        }
+    }
+
             let rig = Rig(defaults)
             rig.store.startCountdown(300, label: "  Tea ")
             #expect(rig.asks == 1)
