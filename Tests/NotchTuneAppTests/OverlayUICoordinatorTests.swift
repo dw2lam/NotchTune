@@ -63,6 +63,54 @@ struct OverlayUICoordinatorTests {
     // MARK: - Hidden for full screen
 
     @Test
+    func aCardTheNotchHidForAFullScreenAppComesBackAfterIt() async throws {
+        let model = makeModel()
+        model.applyTrackedEvent(
+            .sessionStarted(SessionStarted(
+                sessionID: "a", title: "a", tool: .codex, origin: .live, summary: "Started", timestamp: Date(),
+                jumpTarget: JumpTarget(terminalApp: "Ghostty", workspaceName: "a", paneTitle: "a", workingDirectory: "/tmp/a")
+            )),
+            updateLastActionMessage: false, ingress: .bridge
+        )
+        model.applyTrackedEvent(
+            .permissionRequested(PermissionRequested(
+                sessionID: "a",
+                request: PermissionRequest(title: "Bash", summary: "ls", affectedPath: "/tmp", toolName: "Bash"),
+                timestamp: Date()
+            )),
+            updateLastActionMessage: false, ingress: .bridge
+        )
+        try await settle { model.islandSurface.sessionID == "a" }
+        #expect(model.notchStatus == .opened)
+
+        model.overlay.fullscreenForTests = true
+        model.overlay.refreshFullscreenState()
+        #expect(model.notchStatus == .closed)
+
+        model.overlay.fullscreenForTests = false
+        model.overlay.refreshFullscreenState()
+        try await settle { model.notchStatus == .opened }
+        #expect(model.notchStatus == .opened)
+        #expect(model.islandSurface.sessionID == "a")
+        model.notchClose()
+    }
+
+    @Test
+    func theShortcutLeavesAHiddenNotchClosed() {
+        let model = makeModel()
+        model.overlay.fullscreenForTests = true
+        model.overlay.refreshFullscreenState()
+        model.toggleOverlay()
+        #expect(model.notchStatus == .closed)
+
+        model.overlay.fullscreenForTests = false
+        model.overlay.refreshFullscreenState()
+        model.toggleOverlay()
+        #expect(model.notchStatus == .opened)
+        model.notchClose()
+    }
+
+    @Test
     func twoQuestionsWithTheSameTextCanBeAnswered() {
         let twice = [
             QuestionPromptItem(question: "Which one?", header: "A", options: [QuestionOption(label: "x")]),

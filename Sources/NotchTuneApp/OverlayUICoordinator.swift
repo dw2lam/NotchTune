@@ -364,6 +364,8 @@ final class OverlayUICoordinator {
     // MARK: - Overlay transitions
 
     func toggleOverlay() {
+        // Hidden: it would open (or drop a waiting card) where nobody sees it.
+        guard appModel?.isOverlayDisplayFullscreen != true else { return }
         if notchStatus == .closed {
             notchOpen(reason: .click)
         } else {
@@ -685,6 +687,9 @@ final class OverlayUICoordinator {
         reconcileOverlayVisibility()
     }
 
+    /// Test seam: what the full-screen check answers.
+    @ObservationIgnored var fullscreenForTests: Bool?
+
     func refreshFullscreenState() {
         guard let appModel else { return }
         // Harness scenarios and unit tests behave the same whatever the user
@@ -693,17 +698,21 @@ final class OverlayUICoordinator {
         // The notch sits above the lock screen's desktop layer
         // (`NotchWindowLayer`), so it hides while locked, like for a
         // fullscreen app: agent sessions must never show there.
-        let fullscreen = !appModel.disablesOverlayEventMonitoringDuringHarness
+        let fullscreen = fullscreenForTests ?? (!appModel.disablesOverlayEventMonitoringDuringHarness
             && !HarnessHeadless.isRunningTests
             && (isScreenLocked || FullscreenDisplayDetection.isOverlayScreenInFullscreen(
                 preferredScreenID: preferredOverlayScreenID
-            ))
+            )))
         // Only write when it actually changed — assigning an @Observable
         // property re-notifies SwiftUI every time, even with the same value.
         if appModel.isOverlayDisplayFullscreen != fullscreen {
             appModel.isOverlayDisplayFullscreen = fullscreen
             reconcileOverlayVisibility()
             deliverNotice()
+            // The card that was up when the notch had to hide.
+            if !fullscreen, notchStatus == .closed {
+                onNotchClosed?()
+            }
             deliverWhatsNew()
         }
         // Runs on every desktop switch and its deferred re-checks.
@@ -738,6 +747,9 @@ final class OverlayUICoordinator {
 
         guard notchStatus != .closed else { return }
 
+        if notchStatus == .opened, islandSurface == .whatsNew {
+            appModel?.whatsNew.requeue()
+        }
         notchStatus = .closed
         notchOpenReason = nil
         islandSurface = .sessionList()
