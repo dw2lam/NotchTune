@@ -377,6 +377,49 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchStatus == .opened)
     }
 
+    /// A completion kept quiet because its terminal is in front came up by
+    /// itself after another agent's toast.
+    @Test
+    func aCompletionKeptQuietIsNotTheNextToast() async throws {
+        let model = makeModel(frontmost: { $0.id == "quiet" })
+        model.suppressFrontmostNotifications = true
+        model.completedStaleThreshold = .fiveMinutes
+        start(model, id: "quiet", cwd: "/tmp/one")
+        start(model, id: "other", cwd: "/tmp/two")
+        func finish(_ id: String) {
+            model.applyTrackedEvent(
+                .sessionCompleted(SessionCompleted(sessionID: id, summary: "Done", timestamp: Date())),
+                updateLastActionMessage: false,
+                ingress: .bridge
+            )
+        }
+        finish("quiet")
+        #expect(model.nextUnseenCompletedSessionID == "quiet")
+        for _ in 0..<500 where model.nextUnseenCompletedSessionID != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.nextUnseenCompletedSessionID == nil)
+        // Still there for the user to go to.
+        #expect(model.completionToastRing.map(\.id) == ["quiet"])
+
+        // One held back only for coming too soon after another still comes up.
+        model.notificationCoalescingPolicy = NotificationCoalescingPolicy(
+            completionSettleSeconds: Self.settleSeconds, groupCooldownSeconds: 3_600, globalMinimumIntervalSeconds: 3_600
+        )
+        start(model, id: "third", cwd: "/tmp/three")
+        finish("other")
+        try await waitForSettle(model, opened: true)
+        finish("third")
+        try await waitForSettle(model, opened: false)
+        #expect(model.nextUnseenCompletedSessionID == "third")
+
+        // Not when its terminal is in front.
+        finish("quiet")
+        try await waitForSettle(model, opened: false)
+        #expect(model.nextUnseenCompletedSessionID == "third")
+        model.notchClose()
+    }
+
     @Test
     func frontmostCompletionOpensNormallyWhenSuppressionIsOff() async throws {
         let model = makeModel(frontmost: { $0.id == "s1" })

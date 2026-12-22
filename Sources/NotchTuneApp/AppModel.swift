@@ -3024,6 +3024,7 @@ final class AppModel {
             // The pill flash already ran when the completion arrived. Re-arm
             // it so the settled completion still gets its silent cue.
             showSubtleCompletion(sessionID: settled.payload.sessionID, bounce: false)
+            keepOutOfToastIfQuiet(session)
         case .suppress:
             break
         }
@@ -3036,6 +3037,23 @@ final class AppModel {
         flashCompletion(sessionID: sessionID)
         if bounce {
             notchPop()
+        }
+    }
+
+    /// A completion that came too soon after another, or behind an open card,
+    /// comes up by itself once a toast is done. Not one that would have been
+    /// kept quiet anyway: its terminal is in front, or a meeting is on.
+    private func keepOutOfToastIfQuiet(_ session: AgentSession) {
+        guard session.phase == .completed, let completedAt = toastableCompletionAt[session.id] else { return }
+        if calendar.isQuietingNow {
+            toastableCompletionAt[session.id] = nil
+            return
+        }
+        guard suppressFrontmostNotifications else { return }
+        Task { @MainActor [weak self] in
+            guard let self, await self.isOwningTerminalFocused(session),
+                  self.toastableCompletionAt[session.id] == completedAt else { return }
+            self.toastableCompletionAt[session.id] = nil
         }
     }
 
@@ -3069,15 +3087,19 @@ final class AppModel {
         _ surface: IslandSurface,
         ingress: TrackedEventIngress
     ) {
-        guard notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress),
-              let sessionID = surface.sessionID,
+        guard let sessionID = surface.sessionID,
               let session = state.session(id: sessionID) else {
+            return
+        }
+        guard notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else {
+            keepOutOfToastIfQuiet(session)
             return
         }
 
         // In a meeting: a finished task waits in the list with a quiet pill
         // flash; approvals and questions still open.
         if calendar.isQuietingNow, session.phase == .completed {
+            toastableCompletionAt[sessionID] = nil
             showSubtleCompletion(sessionID: sessionID, bounce: false)
             return
         }
@@ -3100,6 +3122,9 @@ final class AppModel {
             let isFrontmost = await self.isOwningTerminalFocused(session)
             guard !Task.isCancelled else { return }
             self.notificationPresentationTasks[sessionID] = nil
+            if isFrontmost, self.state.session(id: sessionID)?.phase == .completed {
+                self.toastableCompletionAt[sessionID] = nil
+            }
             guard self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else { return }
 
             guard isFrontmost else {
