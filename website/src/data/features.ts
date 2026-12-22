@@ -53,7 +53,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Windows and Dock',
     features: [
-      { id: 'windowLayout', name: 'Window Layout', line: 'Snap windows with a shortcut or at a screen edge. Copies your setup from Rectangle.' },
+      { id: 'windowLayout', name: 'Window Layout', line: 'Snap windows into halves, thirds or fourths with a drag or a shortcut. Copies your setup from Rectangle.' },
       { id: 'appSwitcher', name: 'App Switcher', line: 'Switch between windows, not only apps, with previews and search.' },
       { id: 'dockPreview', name: 'Dock Preview', line: 'Hover a Dock icon to see its windows and pick one.' },
       { id: 'dockClicks', name: 'Dock Clicks', line: 'Click the front app’s icon to minimize it, hide it, or go through its windows.' },

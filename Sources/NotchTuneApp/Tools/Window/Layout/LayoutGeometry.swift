@@ -10,6 +10,7 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
     case leftThird, centerThird, rightThird, leftTwoThirds, centerTwoThirds, rightTwoThirds
     case maximize, almostMaximize, maximizeHeight, center, larger, smaller
     case firstFourth, secondFourth, thirdFourth, lastFourth
+    case centerHalf, firstThreeFourths, lastThreeFourths
     case topLeftSixth, topCenterSixth, topRightSixth, bottomLeftSixth, bottomCenterSixth, bottomRightSixth
     case nextDisplay, previousDisplay, restore
 
@@ -41,6 +42,9 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
         case .secondFourth: "Second fourth"
         case .thirdFourth: "Third fourth"
         case .lastFourth: "Last fourth"
+        case .centerHalf: "Center half"
+        case .firstThreeFourths: "First three fourths"
+        case .lastThreeFourths: "Last three fourths"
         case .topLeftSixth: "Top left sixth"
         case .topCenterSixth: "Top center sixth"
         case .topRightSixth: "Top right sixth"
@@ -78,6 +82,9 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
         case .secondFourth: CGRect(x: 0.25, y: 0, width: 0.25, height: 1)
         case .thirdFourth: CGRect(x: 0.5, y: 0, width: 0.25, height: 1)
         case .lastFourth: CGRect(x: 0.75, y: 0, width: 0.25, height: 1)
+        case .centerHalf: CGRect(x: 0.25, y: 0, width: 0.5, height: 1)
+        case .firstThreeFourths: CGRect(x: 0, y: 0, width: 0.75, height: 1)
+        case .lastThreeFourths: CGRect(x: 0.25, y: 0, width: 0.75, height: 1)
         case .topLeftSixth: CGRect(x: 0, y: 0, width: third, height: 0.5)
         case .topCenterSixth: CGRect(x: third, y: 0, width: third, height: 0.5)
         case .topRightSixth: CGRect(x: 2 * third, y: 0, width: third, height: 0.5)
@@ -317,17 +324,30 @@ enum LayoutGeometry {
 
 // MARK: - Snapping at the screen's edges
 
-enum SnapTopEdge: String, CaseIterable, Sendable { case maximize, topHalf, off }
-/// `thirds` is the third under the pointer; dragged on from the first or the
-/// last to the middle, it becomes two thirds.
-enum SnapBottomEdge: String, CaseIterable, Sendable { case off, bottomHalf, thirds }
+/// Sections along the top or bottom edge: the one under the pointer. Dragged
+/// on to a middle one, it takes in the one it came from.
+///
+/// With `sixths`, dragging on from a corner gives the upper or lower half of
+/// a third: a grid of six.
+enum SnapTopEdge: String, CaseIterable, Sendable {
+    case maximize, topHalf, thirds, fourths, sixths, off
+
+    var columns: Int? { self == .thirds ? 3 : (self == .fourths ? 4 : nil) }
+}
+
+enum SnapBottomEdge: String, CaseIterable, Sendable {
+    case off, bottomHalf, thirds, fourths, sixths
+
+    var columns: Int? { self == .thirds || self == .sixths ? 3 : (self == .fourths ? 4 : nil) }
+}
+
 /// `halves` is the left or right half, and near a corner the top or bottom
 /// one: the corners themselves are smaller then, as Rectangle has them.
 enum SnapSideEdge: String, CaseIterable, Sendable { case half, halves, off }
 
 struct SnapEdges: Equatable, Sendable {
     var top = SnapTopEdge.maximize
-    var bottom = SnapBottomEdge.off
+    var bottom = SnapBottomEdge.thirds
     var sides = SnapSideEdge.half
     var corners = true
 }
@@ -342,9 +362,12 @@ enum SnapGeometry {
     static let tightCorner: CGFloat = 20
     static let shortSide: CGFloat = 145
 
-    /// `previous` is the zone the same drag was just in.
+    /// `previous` is the zone the same drag was just in. `swapsColumns` makes
+    /// thirds of fourths and the other way around; asked only where that
+    /// matters.
     static func zone(
-        at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges, after previous: LayoutAction? = nil
+        at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges, after previous: LayoutAction? = nil,
+        swapsColumns: @autoclosure () -> Bool = false
     ) -> LayoutAction? {
         // The pointer stops exactly on the far edges, which `contains` leaves out.
         guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) && $0.frame.contains(CGPoint(
@@ -380,27 +403,62 @@ enum SnapGeometry {
             }
             return left ? .leftHalf : .rightHalf
         }
+        let across = (point.x - frame.minX) / frame.width
         if top {
-            return switch edges.top {
-            case .maximize: .maximize
-            case .topHalf: .topHalf
-            case .off: nil
+            switch edges.top {
+            case .maximize: return .maximize
+            case .topHalf: return .topHalf
+            case .off: return nil
+            case .sixths: return sixth(at: across, of: topSixths, corners: (.topLeft, .topRight), after: previous) ?? .maximize
+            case .thirds, .fourths: return column(at: across, of: edges.top.columns ?? 3, after: previous, swaps: swapsColumns())
             }
         }
         guard bottom else { return nil }
         switch edges.bottom {
         case .off: return nil
         case .bottomHalf: return .bottomHalf
-        case .thirds:
-            let across = (point.x - frame.minX) / frame.width
-            if across < 1.0 / 3 { return .leftThird }
-            if across >= 2.0 / 3 { return .rightThird }
+        case .sixths:
+            if let sixth = sixth(at: across, of: bottomSixths, corners: (.bottomLeft, .bottomRight), after: previous) { return sixth }
+            fallthrough
+        case .thirds, .fourths: return column(at: across, of: edges.bottom.columns ?? 3, after: previous, swaps: swapsColumns())
+        }
+    }
+
+    private static func column(at across: CGFloat, of count: Int, after previous: LayoutAction?, swaps: Bool) -> LayoutAction {
+        let count = swaps ? 7 - count : count
+        switch min(max(Int(across * CGFloat(count)), 0), count - 1) {
+        case 0: return count == 3 ? .leftThird : .firstFourth
+        case count - 1: return count == 3 ? .rightThird : .lastFourth
+        case 1 where count == 3:
             return switch previous {
             case .leftThird, .leftTwoThirds: .leftTwoThirds
             case .rightThird, .rightTwoThirds: .rightTwoThirds
             default: .centerThird
             }
+        case 1:
+            return switch previous {
+            case .firstFourth, .firstThreeFourths: .firstThreeFourths
+            case .thirdFourth, .lastThreeFourths, .centerHalf: .centerHalf
+            default: .secondFourth
+            }
+        default:
+            return switch previous {
+            case .lastFourth, .lastThreeFourths: .lastThreeFourths
+            case .secondFourth, .firstThreeFourths, .centerHalf: .centerHalf
+            default: .thirdFourth
+            }
         }
+    }
+
+    private static let topSixths: [LayoutAction] = [.topLeftSixth, .topCenterSixth, .topRightSixth]
+    private static let bottomSixths: [LayoutAction] = [.bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth]
+
+    /// Only for a drag that came along the edge from one of its corners.
+    private static func sixth(
+        at across: CGFloat, of row: [LayoutAction], corners: (LayoutAction, LayoutAction), after previous: LayoutAction?
+    ) -> LayoutAction? {
+        guard let previous, previous == corners.0 || previous == corners.1 || row.contains(previous) else { return nil }
+        return row[min(max(Int(across * 3), 0), 2)]
     }
 
     enum Drag: Equatable { case waiting, moving, unrelated }

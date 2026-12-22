@@ -194,7 +194,10 @@ final class EdgeSnapper {
     func move(to point: CGPoint, allowed: Bool) {
         isActive = true
         let speed = speed.add(point, at: ProcessInfo.processInfo.systemUptime)
-        let next = allowed ? SnapGeometry.zone(at: point, screens: system.screens(), speed: speed, edges: edges, after: action) : nil
+        let next = allowed ? SnapGeometry.zone(
+            at: point, screens: system.screens(), speed: speed, edges: edges, after: action,
+            swapsColumns: system.flags().contains(.maskShift)
+        ) : nil
         guard next != action else { return }
         action = next
         if next != nil { onPlace?() }
