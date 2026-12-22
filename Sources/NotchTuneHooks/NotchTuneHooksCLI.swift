@@ -6,6 +6,9 @@ struct NotchTuneHooksCLI {
     private static let interactiveClaudeHookTimeout: TimeInterval = 24 * 60 * 60
     private static let interactiveCodexHookTimeout =
         TimeInterval(CodexHookInstaller.managedInteractiveTimeout)
+    /// The bridge acknowledges these at once. Waiting longer only means the
+    /// app is stuck, and the agent is standing still behind us.
+    private static let eventTimeout: TimeInterval = 5
 
     private enum HookSource: String {
         case codex
@@ -64,9 +67,11 @@ struct NotchTuneHooksCLI {
                     .decode(CodexHookPayload.self, from: input)
                     .withRuntimeContext(environment: ProcessInfo.processInfo.environment)
 
-                let timeout = payload.hookEventName == .permissionRequest
-                    ? interactiveCodexHookTimeout
-                    : 45
+                let timeout: TimeInterval = switch payload.hookEventName {
+                case .permissionRequest: interactiveCodexHookTimeout
+                case .preToolUse: TimeInterval(CodexHookInstaller.managedTimeout)
+                default: eventTimeout
+                }
 
                 guard let response = try? client.send(.processCodexHook(payload), timeout: timeout) else {
                     logStderr("bridge unavailable for codex hook (\(payload.hookEventName.rawValue))")
@@ -84,7 +89,7 @@ struct NotchTuneHooksCLI {
 
                 let timeout = payload.hookEventName == .permissionRequest
                     ? interactiveClaudeHookTimeout
-                    : 45
+                    : eventTimeout
 
                 guard let response = try? client.send(.processClaudeHook(payload), timeout: timeout) else {
                     logStderr("bridge unavailable for claude hook (\(payload.hookEventName.rawValue))")
@@ -99,7 +104,7 @@ struct NotchTuneHooksCLI {
 
                 let timeout: TimeInterval = payload.isBlockingHook
                     ? Self.interactiveClaudeHookTimeout
-                    : 45
+                    : eventTimeout
 
                 guard let response = try? client.send(.processCursorHook(payload), timeout: timeout) else {
                     return
@@ -122,7 +127,7 @@ struct NotchTuneHooksCLI {
                     writeGeminiUsageCache(usage)
                 }
 
-                _ = try? client.send(.processGeminiHook(payload), timeout: 45)
+                _ = try? client.send(.processGeminiHook(payload), timeout: eventTimeout)
             case .antigravity:
                 // Antigravity ships its own (non-Claude) payload format and its
                 // events (SessionStart/End, Before/AfterAgent, Notification) are
@@ -132,7 +137,7 @@ struct NotchTuneHooksCLI {
                     .decode(AntigravityHookPayload.self, from: input)
                     .withRuntimeContext(environment: ProcessInfo.processInfo.environment)
 
-                _ = try? client.send(.processAntigravityHook(payload), timeout: 45)
+                _ = try? client.send(.processAntigravityHook(payload), timeout: eventTimeout)
             }
         } catch {
             // Hooks should fail open so the CLI continues working even if the bridge is unavailable.
