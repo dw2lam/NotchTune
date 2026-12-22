@@ -390,7 +390,13 @@ final class SessionDiscoveryCoordinator {
 
     // MARK: - Rollout tracking
 
-    func refreshCodexRolloutTracking() {
+    /// The logs being watched.
+    @ObservationIgnored
+    var codexRolloutTargets: [CodexRolloutWatchTarget] = []
+
+    /// `onlyIfChanged` leaves the logs to their own pace when the same ones
+    /// are watched; an agent's event has them read at once.
+    func refreshCodexRolloutTracking(onlyIfChanged: Bool = false) {
         let targets = state.sessions.compactMap { session -> CodexRolloutWatchTarget? in
             guard session.tool == .codex,
                   let transcriptPath = session.codexMetadata?.transcriptPath,
@@ -409,7 +415,10 @@ final class SessionDiscoveryCoordinator {
                 transcriptPath: transcriptPath
             )
         }
+        .sorted { $0.sessionID < $1.sessionID }
 
+        guard !onlyIfChanged || targets != codexRolloutTargets else { return }
+        codexRolloutTargets = targets
         codexRolloutWatcher.sync(targets: targets)
     }
 

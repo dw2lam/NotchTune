@@ -1412,6 +1412,7 @@ final class AppModel {
         monitoring.stateAccessor = { [weak self] in self?.state ?? SessionState() }
         monitoring.stateUpdater = { [weak self] in self?.state = $0 }
         monitoring.onSessionsReconciled = { [weak self] in
+            self?.discovery.refreshCodexRolloutTracking(onlyIfChanged: true)
             self?.forgetRemovedSessions()
             self?.synchronizeSelection()
             self?.refreshOverlayPlacementIfVisible()

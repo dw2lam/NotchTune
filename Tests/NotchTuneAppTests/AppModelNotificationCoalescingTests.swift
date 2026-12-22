@@ -420,6 +420,35 @@ struct AppModelNotificationCoalescingTests {
         model.notchClose()
     }
 
+    /// Only an agent's event looked at which logs to watch, so a removed
+    /// session's was read on and on while nothing else happened.
+    @Test
+    func aRemovedCodexSessionsLogIsNoLongerWatched() {
+        let model = makeModel()
+        model.monitoring.onPersistenceNeeded = nil
+        var gone = AgentSession(
+            id: "s1", title: "s1", tool: .codex, origin: .live, attachmentState: .attached,
+            phase: .completed, summary: "Done", updatedAt: Date()
+        )
+        gone.jumpTarget = JumpTarget(
+            terminalApp: "Terminal", workspaceName: "a", paneTitle: "a", workingDirectory: "/tmp/a", terminalTTY: "/dev/ttys099"
+        )
+        model.state = SessionState(sessions: [gone])
+        // Set by hand: a real one would have the test read ~/.codex.
+        model.discovery.codexRolloutTargets = [CodexRolloutWatchTarget(sessionID: "s1", transcriptPath: "/tmp/gone.jsonl")]
+
+        for _ in 0..<4 where model.state.session(id: "s1") != nil {
+            model.monitoring.reconcileSessionAttachments(
+                activeProcesses: [],
+                ghosttyAvailability: .available([], appIsRunning: false),
+                terminalAvailability: .available([], appIsRunning: false),
+                preResolvedJumpTargets: [:]
+            )
+        }
+        #expect(model.state.session(id: "s1") == nil)
+        #expect(model.discovery.codexRolloutTargets.isEmpty)
+    }
+
     @Test
     func aSessionsToastTimesGoWithIt() {
         let model = makeModel()
