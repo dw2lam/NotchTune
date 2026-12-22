@@ -120,6 +120,23 @@ struct OverlayUICoordinatorTests {
         #expect(StructuredQuestionPromptView.answerMap(for: twice) { _ in [] }.isEmpty)
     }
 
+    // MARK: - Closed-pill motion
+
+    @Test
+    func thePillsBarsMoveOnlyWhileMusicPlays() {
+        let bars = MusicWaveformBarsView(frame: NSRect(x: 0, y: 0, width: 20, height: 14))
+        bars.configure(isPlaying: false, color: .white)
+        #expect(bars.wavingBarCount == 0)
+        bars.configure(isPlaying: true, color: .white)
+        #expect(bars.wavingBarCount == 4)
+        bars.configure(isPlaying: true, color: .red)
+        #expect(bars.wavingBarCount == 4)
+        bars.configure(isPlaying: false, color: .red)
+        #expect(bars.wavingBarCount == 0)
+
+        #expect(PulsingTileView(frame: .zero).isPulsing)
+    }
+
     // MARK: - Displays
 
     @Test
