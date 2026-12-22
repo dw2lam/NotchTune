@@ -136,6 +136,22 @@ struct FileShelfTests {
         }
     }
 
+    /// Its disk was ejected, so it never went along with the rest.
+    @Test
+    func draggingOutKeepsWhatWasntThereToTake() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            let here = try rig.file("here.txt"), away = try rig.file("away.txt")
+            module.add(urls: [here, away])
+            try FileManager.default.removeItem(at: away)
+            await module.refresh()
+            #expect(module.stacks.count == 1 && module.missing.count == 1)
+            module.dragFinished(module.stacks[0], .copy)
+            #expect(module.items.map(\.title) == ["away.txt"])
+            module.stop()
+        }
+    }
+
     @Test
     func removingForgetsFilesButDiscardsTheShelfsOwn() async throws {
         try await withShelfRig { rig in
