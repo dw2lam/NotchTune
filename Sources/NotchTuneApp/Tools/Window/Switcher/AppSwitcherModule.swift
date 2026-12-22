@@ -67,7 +67,8 @@ final class AppSwitcherModule: ToolModule {
         let trigger: ToolShortcut
         let front: pid_t?
         let display: WindowScreen?
-        let pointer: CGPoint
+        /// Where the pointer rested when the list last changed.
+        var pointer: CGPoint
         /// Nil while the windows are being listed.
         var model: SwitcherModel?
         /// Presses that came before the list did.
@@ -379,8 +380,12 @@ final class AppSwitcherModule: ToolModule {
         change { $0.move(steps, wraps: wraps) }
     }
 
-    private func change(_ body: (inout SwitcherSession) -> Void) {
+    private func change(byPointer: Bool = false, _ body: (inout SwitcherSession) -> Void) {
         guard let model = hold?.model else { return }
+        if !byPointer {
+            hold?.hasPointed = false
+            hold?.pointer = hub.system.pointer()
+        }
         let old = model.session.selected
         body(&model.session)
         if model.session.selected != old, hold?.isShown == true, let name = model.session.selection?.spokenLabel {
@@ -416,14 +421,14 @@ final class AppSwitcherModule: ToolModule {
     }
 
     /// Only once the pointer really moves: the list often opens right
-    /// under it.
+    /// under it, and can scroll under it.
     private func point(at window: AppWindow) {
         guard let hold, options.value.followsPointer else { return }
         if !hold.hasPointed {
             guard hold.pointer.distance(to: hub.system.pointer()) > 3 else { return }
             self.hold?.hasPointed = true
         }
-        change { $0.select(window.id) }
+        change(byPointer: true) { $0.select(window.id) }
     }
 
     // MARK: Acting on a window

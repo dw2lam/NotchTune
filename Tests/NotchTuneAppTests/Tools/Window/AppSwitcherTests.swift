@@ -407,6 +407,15 @@ struct AppSwitcherModuleTests {
             desktop.pointer = CGPoint(x: 300, y: 300)
             panel.actions.point(last)
             #expect(panel.model?.session.selected == "w4")
+            // The keys may scroll the list under a pointer that rests.
+            desktop.press(hub, "appSwitcher.open")
+            let chosen = panel.model?.session.selected
+            #expect(chosen != "w4")
+            panel.actions.point(last)
+            #expect(panel.model?.session.selected == chosen)
+            desktop.pointer = CGPoint(x: 310, y: 300)
+            panel.actions.point(last)
+            #expect(panel.model?.session.selected == "w4")
             panel.actions.choose(last)
             await eventually { desktop.log.contains("forward 4") }
         }
