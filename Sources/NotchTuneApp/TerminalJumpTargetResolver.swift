@@ -270,35 +270,32 @@ struct TerminalJumpTargetResolver {
         to sessions: [AgentSession]
     ) -> [String: TmuxPaneSnapshot] {
         var assignments: [String: TmuxPaneSnapshot] = [:]
+        var unclaimed = snapshots
 
-        for snapshot in snapshots {
-            // TTY match
-            if let session = sessions.first(where: {
-                assignments[$0.id] == nil
-                    && nonEmptyValue($0.jumpTarget?.terminalTTY) == snapshot.tty
-            }) {
+        /// Each pass goes over every pane before the next, weaker one.
+        func claim(where matches: (AgentSession, TmuxPaneSnapshot) -> Bool) {
+            unclaimed.removeAll { snapshot in
+                guard let session = sessions.first(where: {
+                    assignments[$0.id] == nil && matches($0, snapshot)
+                }) else { return false }
                 assignments[session.id] = snapshot
-                continue
+                return true
             }
+        }
 
-            // Pane ID match (tmuxTarget)
-            if let session = sessions.first(where: {
-                assignments[$0.id] == nil
-                    && nonEmptyValue($0.jumpTarget?.tmuxTarget) == snapshot.paneID
-            }) {
-                assignments[session.id] = snapshot
-                continue
-            }
+        // TTY match.
+        claim { nonEmptyValue($0.jumpTarget?.terminalTTY) == $1.tty }
 
-            // Title match, only without a TTY to go by: a pane keeps its title
-            // after its agent exits, and replies are typed into this pane.
-            if let session = sessions.first(where: {
-                assignments[$0.id] == nil
-                    && nonEmptyValue($0.jumpTarget?.terminalTTY) == nil
-                    && nonEmptyValue($0.jumpTarget?.paneTitle).map { snapshot.title.contains($0) } == true
-            }) {
-                assignments[session.id] = snapshot
-            }
+        // Pane address (tmuxTarget), then title, only without a TTY to go by:
+        // panes trade addresses when they are moved, and one keeps its title
+        // after its agent exits. Replies are typed into this pane.
+        claim {
+            nonEmptyValue($0.jumpTarget?.terminalTTY) == nil
+                && nonEmptyValue($0.jumpTarget?.tmuxTarget) == $1.paneID
+        }
+        claim { session, snapshot in
+            nonEmptyValue(session.jumpTarget?.terminalTTY) == nil
+                && nonEmptyValue(session.jumpTarget?.paneTitle).map { snapshot.title.contains($0) } == true
         }
 
         return assignments

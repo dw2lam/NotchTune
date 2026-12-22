@@ -22,6 +22,10 @@ final class ProcessMonitoringCoordinator {
     @ObservationIgnored
     var onSessionsReconciled: (() -> Void)?
 
+    /// After every tick of the monitor, whether or not anything changed.
+    @ObservationIgnored
+    var onTick: (() -> Void)?
+
     @ObservationIgnored
     var onPersistenceNeeded: (() -> Void)?
 
@@ -339,6 +343,7 @@ final class ProcessMonitoringCoordinator {
         }
         updateAgentExitWatchers(for: outcome.discovery.agentProcessIDs)
         MonitorInstrumentation.recordTick(full: outcome.isFreshRound)
+        defer { onTick?() }
 
         // Sessions can change (bridge events) while the off-main work runs;
         // then this tick worked from stale session data, so make sure the next

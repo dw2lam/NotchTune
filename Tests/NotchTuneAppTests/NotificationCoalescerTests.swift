@@ -65,6 +65,19 @@ struct NotificationCoalescerTests {
 
     // MARK: Completions: cooldown + rate limit
 
+    /// Each Claude session is a group of its own, and none was ever forgotten.
+    @Test
+    func groupsAreForgottenOnceTheirCooldownIsOver() {
+        var c = makeCoalescer()
+        for i in 0..<50 {
+            let group = NotificationGroupKey(tool: .codex, workspace: "/tmp/\(i)")
+            let at = t0.addingTimeInterval(Double(i) * 10)
+            c.holdCompletion(completion("s\(i)"), group: group, now: at)
+            #expect(c.settleCompletion(in: group, isAlreadyPresented: false, now: at)?.decision == .present)
+        }
+        #expect(c.rememberedGroupCountForTests <= 3)
+    }
+
     @Test
     func completionInsideGroupCooldownIsSubtle() {
         var c = makeCoalescer()

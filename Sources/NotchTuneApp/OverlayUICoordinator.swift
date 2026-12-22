@@ -679,7 +679,7 @@ final class OverlayUICoordinator {
         }
     }
 
-    private func scheduleMusicTrackNotificationDismiss(for track: PlayerTrack) {
+    func scheduleMusicTrackNotificationDismiss(for track: PlayerTrack) {
         musicTrackNotificationTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(for: .seconds(Self.musicTrackNotificationDuration))
@@ -687,9 +687,8 @@ final class OverlayUICoordinator {
                 return
             }
 
-            guard let self,
-                  self.notchStatus != .opened,
-                  self.appModel?.musicNotificationTrack == track else {
+            // Also while the notch is open: nothing asks again after it closes.
+            guard let self, self.appModel?.musicNotificationTrack == track else {
                 return
             }
 
@@ -773,6 +772,9 @@ final class OverlayUICoordinator {
     private func suppressNotchForFullscreen() {
         overlayPanelController.setPanelHiddenForFullscreen(true)
         musicTrackNotificationTask?.cancel()
+        if appModel?.musicNotificationTrack != nil {
+            appModel?.musicNotificationTrack = nil
+        }
         notificationAutoCollapseTask?.cancel()
         notificationAutoCollapseTask = nil
 
@@ -918,10 +920,6 @@ final class OverlayUICoordinator {
             return false
         }
 
-        if appModel?.shouldAutoHideIsland == true {
-            return true
-        }
-
         if notchOpenReason == .hover && !islandSurface.isNotificationCard {
             return true
         }
@@ -929,6 +927,10 @@ final class OverlayUICoordinator {
         // Closing it would throw away the reply being typed in it.
         if overlayPanelController.isEditingText {
             return false
+        }
+
+        if appModel?.shouldAutoHideIsland == true {
+            return true
         }
 
         return notchOpenReason == .notification

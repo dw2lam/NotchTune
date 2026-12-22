@@ -8,13 +8,13 @@ import NotchTuneCore
 struct TerminalJumpTargetResolverTests {
     private typealias Resolver = TerminalJumpTargetResolver
 
-    private func session(_ id: String, app: String, title: String = "✳ Claude Code", tty: String? = nil, terminalID: String? = nil) -> AgentSession {
+    private func session(_ id: String, app: String, title: String = "✳ Claude Code", tty: String? = nil, terminalID: String? = nil, pane: String? = nil) -> AgentSession {
         AgentSession(
             id: id, title: "Claude · repo", tool: .claudeCode, origin: .live, attachmentState: .attached,
             phase: .running, summary: "", updatedAt: .now,
             jumpTarget: JumpTarget(
                 terminalApp: app, workspaceName: "repo", paneTitle: title, workingDirectory: "/tmp/repo",
-                terminalSessionID: terminalID, terminalTTY: tty
+                terminalSessionID: terminalID, terminalTTY: tty, tmuxTarget: pane
             )
         )
     }
@@ -52,6 +52,27 @@ struct TerminalJumpTargetResolverTests {
             ]
         )
         #expect(found["s-1"]?.tmuxTarget == "main:2.1")
+    }
+
+    /// Two panes traded places. The shell now at the agent's old address was
+    /// listed first, so the session took over the shell's terminal.
+    @Test
+    func aSessionStaysWithItsTerminalWhenItsPaneMoves() {
+        let agent = session("s-1", app: "Terminal", tty: "/dev/ttys004", pane: "main:1.0")
+        let moved = resolve([agent], tmux: [
+            .init(paneID: "main:1.0", tty: "/dev/ttys009", title: "zsh"),
+            .init(paneID: "main:1.1", tty: "/dev/ttys004", title: "✳ Claude Code"),
+        ])
+        #expect(moved["s-1"]?.terminalTTY == "/dev/ttys004")
+        #expect(moved["s-1"]?.tmuxTarget == "main:1.1")
+
+        // Its pane is gone, and another now has the address.
+        #expect(resolve([agent], tmux: [.init(paneID: "main:1.0", tty: "/dev/ttys009", title: "zsh")]).isEmpty)
+        // Without a known terminal, the address is all there is.
+        let unknown = session("s-1", app: "Terminal", pane: "main:1.0")
+        #expect(resolve([unknown], tmux: [
+            .init(paneID: "main:1.0", tty: "/dev/ttys009", title: "zsh"),
+        ])["s-1"]?.terminalTTY == "/dev/ttys009")
     }
 
     @Test

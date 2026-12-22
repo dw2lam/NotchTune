@@ -450,6 +450,16 @@ final class AppModel {
         didSet {
             guard hasFinishedInit, showCodexUsage != oldValue else { return }
             UserDefaults.standard.set(showCodexUsage, forKey: Self.showCodexUsageDefaultsKey)
+            if watchesUsage { watchCodexUsage() }
+        }
+    }
+    /// The app has started for real: a harness or a test reads no usage.
+    @ObservationIgnored var watchesUsage = false
+    private func watchCodexUsage() {
+        if showCodexUsage {
+            hooks.startCodexUsageMonitoringIfNeeded()
+        } else {
+            hooks.stopCodexUsageMonitoring()
         }
     }
     var completionReplyEnabled: Bool = false {
@@ -970,6 +980,9 @@ final class AppModel {
     private var focusHeldSurfaces: [String: IslandSurface] = [:]
     private var focusHeldActivationObserver: NSObjectProtocol?
     private var focusHeldRecheckTask: Task<Void, Never>?
+    @ObservationIgnored private var focusHeldTabCheckAt: ContinuousClock.Instant?
+    /// Each look at a terminal's tab in front costs a script. Tests shorten it.
+    @ObservationIgnored var focusHeldTabCheckInterval: Duration = .seconds(4)
 
     private static func appearanceDefaultsKey(_ profile: IslandAppearanceDisplayProfile, _ name: String) -> String {
         "appearance.island.v8.\(profile.rawValue).\(name)"
@@ -1391,14 +1404,22 @@ final class AppModel {
         codexAppServer.isSessionTracked = { [weak self] id in
             self?.state.session(id: id) != nil
         }
+        codexAppServer.pendingRequestID = { [weak self] id in
+            self?.state.session(id: id)?.pendingRequestID
+        }
 
         monitoring.syntheticClaudeSessionPrefix = Self.syntheticClaudeSessionPrefix
         monitoring.stateAccessor = { [weak self] in self?.state ?? SessionState() }
         monitoring.stateUpdater = { [weak self] in self?.state = $0 }
         monitoring.onSessionsReconciled = { [weak self] in
+            self?.discovery.refreshCodexRolloutTracking(onlyIfChanged: true)
+            self?.forgetRemovedSessions()
             self?.synchronizeSelection()
             self?.refreshOverlayPlacementIfVisible()
             self?.reconcileCompactMusicView()
+        }
+        monitoring.onTick = { [weak self] in
+            self?.checkHeldRequestsForTabSwitch()
         }
         monitoring.onPersistenceNeeded = { [weak self] in
             self?.discovery.scheduleCodexSessionPersistence()
@@ -2073,10 +2094,8 @@ final class AppModel {
             // Re-applies a saved fan setting; does nothing in Automatic.
             fans.start()
             tools.activate(model: self)
-            if showCodexUsage {
-                hooks.refreshCodexUsageState()
-                hooks.startCodexUsageMonitoringIfNeeded()
-            }
+            watchesUsage = true
+            watchCodexUsage()
         } else {
             isResolvingInitialLiveSessions = false
         }
@@ -2350,6 +2369,13 @@ final class AppModel {
         completionToastShownAt[sessionID] = toastableCompletionAt[sessionID] ?? Date()
     }
 
+    /// Every session leaves its times here; they go when it does.
+    private func forgetRemovedSessions() {
+        toastableCompletionAt = toastableCompletionAt.filter { state.session(id: $0.key) != nil }
+        let shown = completionToastShownAt.filter { state.session(id: $0.key) != nil }
+        if shown.count != completionToastShownAt.count { completionToastShownAt = shown }
+    }
+
     /// Recently finished sessions, newest first, that the toast can rotate
     /// through. Stale completions (past the appearance threshold) drop out.
     var completionToastRing: [AgentSession] {
@@ -2402,7 +2428,13 @@ final class AppModel {
     }
     func notePointerInsideIslandSurface() { overlay.notePointerInsideIslandSurface() }
     func handlePointerExitedIslandSurface() { overlay.handlePointerExitedIslandSurface() }
-    private func presentNotificationSurface(_ surface: IslandSurface) { overlay.presentNotificationSurface(surface) }
+    private func presentNotificationSurface(_ surface: IslandSurface) {
+        if let sessionID = surface.sessionID, focusHeldSurfaces[sessionID] != nil {
+            focusHeldSurfaces[sessionID] = nil
+            stopWatchingFocusIfIdle()
+        }
+        overlay.presentNotificationSurface(surface)
+    }
     private func reconcileIslandSurfaceAfterStateChange() { overlay.reconcileIslandSurfaceAfterStateChange() }
     private func dismissNotificationSurfaceIfPresent(for sessionID: String) { overlay.dismissNotificationSurfaceIfPresent(for: sessionID) }
     private func dismissOverlayForJump() { overlay.dismissOverlayForJump() }
@@ -2833,6 +2865,7 @@ final class AppModel {
             restartCardRevealIfContentReplaced(sessionID: sessionID, by: event)
         }
         reconcileIslandSurfaceAfterStateChange()
+        dropAnsweredHeldRequests()
 
         switch event {
         case let .permissionRequested(p): anchorAttentionStart(for: p.sessionID)
@@ -3003,6 +3036,7 @@ final class AppModel {
             // The pill flash already ran when the completion arrived. Re-arm
             // it so the settled completion still gets its silent cue.
             showSubtleCompletion(sessionID: settled.payload.sessionID, bounce: false)
+            keepOutOfToastIfQuiet(session)
         case .suppress:
             break
         }
@@ -3015,6 +3049,23 @@ final class AppModel {
         flashCompletion(sessionID: sessionID)
         if bounce {
             notchPop()
+        }
+    }
+
+    /// A completion that came too soon after another, or behind an open card,
+    /// comes up by itself once a toast is done. Not one that would have been
+    /// kept quiet anyway: its terminal is in front, or a meeting is on.
+    private func keepOutOfToastIfQuiet(_ session: AgentSession) {
+        guard session.phase == .completed, let completedAt = toastableCompletionAt[session.id] else { return }
+        if calendar.isQuietingNow {
+            toastableCompletionAt[session.id] = nil
+            return
+        }
+        guard suppressFrontmostNotifications else { return }
+        Task { @MainActor [weak self] in
+            guard let self, await self.isOwningTerminalFocused(session),
+                  self.toastableCompletionAt[session.id] == completedAt else { return }
+            self.toastableCompletionAt[session.id] = nil
         }
     }
 
@@ -3048,15 +3099,19 @@ final class AppModel {
         _ surface: IslandSurface,
         ingress: TrackedEventIngress
     ) {
-        guard notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress),
-              let sessionID = surface.sessionID,
+        guard let sessionID = surface.sessionID,
               let session = state.session(id: sessionID) else {
+            return
+        }
+        guard notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else {
+            keepOutOfToastIfQuiet(session)
             return
         }
 
         // In a meeting: a finished task waits in the list with a quiet pill
         // flash; approvals and questions still open.
         if calendar.isQuietingNow, session.phase == .completed {
+            toastableCompletionAt[sessionID] = nil
             showSubtleCompletion(sessionID: sessionID, bounce: false)
             return
         }
@@ -3079,6 +3134,9 @@ final class AppModel {
             let isFrontmost = await self.isOwningTerminalFocused(session)
             guard !Task.isCancelled else { return }
             self.notificationPresentationTasks[sessionID] = nil
+            if isFrontmost, self.state.session(id: sessionID)?.phase == .completed {
+                self.toastableCompletionAt[sessionID] = nil
+            }
             guard self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else { return }
 
             guard isFrontmost else {
@@ -3111,30 +3169,59 @@ final class AppModel {
         }
     }
 
+    /// The request was answered, in the agent's own window or here. The
+    /// session may go on to finish, or ask something else: that's news of
+    /// its own.
+    private func dropAnsweredHeldRequests() {
+        guard !focusHeldSurfaces.isEmpty else { return }
+        focusHeldSurfaces = focusHeldSurfaces.filter { state.session(id: $0.key)?.hasPendingRequest == true }
+        stopWatchingFocusIfIdle()
+    }
+
+    /// Going to another tab of the same terminal is no switch of apps, and
+    /// nothing reports it. Runs with the process monitor, which ticks while an
+    /// agent waits anyway.
+    func checkHeldRequestsForTabSwitch() {
+        dropAnsweredHeldRequests()
+        guard !focusHeldSurfaces.isEmpty, focusHeldRecheckTask == nil,
+              focusHeldTabCheckAt.map({ ContinuousClock.now - $0 >= focusHeldTabCheckInterval }) ?? true,
+              let frontmost = frontmostBundleIdentifierProvider(),
+              ForegroundTerminalSessionProbe.paneIntrospectableBundleIDs.contains(frontmost) else { return }
+        focusHeldTabCheckAt = .now
+        recheckHeldRequests(sureOfIt: true)
+    }
+
     /// The user switched apps: an approval or question held back while its
     /// agent's window was in front opens the notch now, if it's still
     /// waiting and that window is no longer in front.
     func focusedAppDidChange() {
         guard !focusHeldSurfaces.isEmpty else { return }
+        recheckHeldRequests(sureOfIt: false)
+    }
+
+    /// `sureOfIt` looks twice before letting a request out: a terminal too
+    /// busy to answer looks like one with another tab in front.
+    private func recheckHeldRequests(sureOfIt: Bool) {
         focusHeldRecheckTask?.cancel()
         focusHeldRecheckTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            self.dropAnsweredHeldRequests()
             for (sessionID, surface) in self.focusHeldSurfaces.sorted(by: { $0.key < $1.key }) {
-                guard let session = self.state.session(id: sessionID),
-                      surface.matchesCurrentState(of: session) else {
-                    // Answered (in the agent's own window, or here) or replaced.
-                    self.focusHeldSurfaces[sessionID] = nil
-                    continue
+                guard let session = self.state.session(id: sessionID) else { continue }
+                var stillInFront = await self.isOwningTerminalFocused(session)
+                if !stillInFront, sureOfIt {
+                    stillInFront = await self.isOwningTerminalFocused(session)
                 }
-                let stillInFront = await self.isOwningTerminalFocused(session)
                 guard !Task.isCancelled else { return }
-                guard !stillInFront else { continue }
+                // Answered while the terminal was being asked: nothing to show.
+                guard !stillInFront, self.focusHeldSurfaces[sessionID] != nil else { continue }
                 self.focusHeldSurfaces[sessionID] = nil
                 if self.notificationSurfaceIsEligibleForPresentation(surface, ingress: .bridge) {
                     self.presentNotificationSurface(surface)
                     break
                 }
             }
+            self.focusHeldRecheckTask = nil
             self.stopWatchingFocusIfIdle()
         }
     }
@@ -3155,7 +3242,8 @@ final class AppModel {
         }
 
         return (ingress == .bridge || !isResolvingInitialLiveSessions)
-            && (notchStatus == .closed || notchOpenReason == .notification)
+            // Not only `.closed`: the pill's bounce would lose the card.
+            && (notchStatus != .opened || notchOpenReason == .notification)
             && !isNotificationSurfaceCurrentlyPresented(surface)
             && !overlay.shouldPreserveCurrentNotificationSurface(against: surface)
             && surface.matchesCurrentState(of: session)

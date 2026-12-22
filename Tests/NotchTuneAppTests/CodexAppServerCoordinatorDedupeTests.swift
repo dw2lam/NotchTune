@@ -70,6 +70,45 @@ struct CodexAppServerCoordinatorDedupeTests {
         #expect(events().filter(isQuestionAsked).count == 1)
     }
 
+    /// Approved in Codex itself: the card stayed up while Codex worked on.
+    @Test
+    func approvingInCodexEndsTheRequestHere() throws {
+        let waiting = try status(#"{"type":"active","activeFlags":["waitingOnApproval"]}"#)
+        let asking = try status(#"{"type":"active","activeFlags":["waitingOnUserInput"]}"#)
+        let working = try status(#"{"type":"active","activeFlags":[]}"#)
+        let turn = try JSONDecoder().decode(CodexTurn.self, from: Data(#"{"id":"1","status":"inProgress"}"#.utf8))
+
+        for (request, phase) in [(waiting, SessionPhase.waitingForApproval), (asking, .waitingForAnswer)] {
+            for next in [CodexAppServerNotification.threadStatusChanged(threadId: "t1", status: working),
+                         .turnStarted(threadId: "t1", turn: turn)] {
+                let coordinator = CodexAppServerCoordinator()
+                final class Box: @unchecked Sendable { var state = SessionState() }
+                let box = Box()
+                box.state.apply(.sessionStarted(SessionStarted(
+                    sessionID: "t1", title: "t1", tool: .codex, summary: "", timestamp: .now
+                )))
+                coordinator.onEvent = { box.state.apply($0) }
+                coordinator.pendingRequestID = { box.state.session(id: $0)?.pendingRequestID }
+
+                coordinator.handleNotification(.threadStatusChanged(threadId: "t1", status: request))
+                #expect(box.state.session(id: "t1")?.phase == phase)
+                coordinator.handleNotification(next)
+                #expect(box.state.session(id: "t1")?.phase == .running)
+                #expect(box.state.session(id: "t1")?.hasPendingRequest == false)
+
+                // One a hook still holds isn't Codex's status to end.
+                coordinator.handleNotification(.threadStatusChanged(threadId: "t1", status: request))
+                box.state.apply(.permissionRequested(PermissionRequested(
+                    sessionID: "t1",
+                    request: PermissionRequest(title: "Bash", summary: "ls", affectedPath: "/tmp"),
+                    timestamp: .now
+                )))
+                coordinator.handleNotification(next)
+                #expect(box.state.session(id: "t1")?.phase == .waitingForApproval)
+            }
+        }
+    }
+
     @Test
     func dedupeIsPerThread() throws {
         let (coordinator, events) = makeCoordinator()

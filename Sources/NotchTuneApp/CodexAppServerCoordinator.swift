@@ -31,6 +31,10 @@ final class CodexAppServerCoordinator {
     @ObservationIgnored
     var isSessionTracked: ((String) -> Bool)?
 
+    /// The request a session is waiting on, if any.
+    @ObservationIgnored
+    var pendingRequestID: ((String) -> UUID?)?
+
     private(set) var isConnected = false
 
     private static let maxRetries = 6
@@ -56,6 +60,8 @@ final class CodexAppServerCoordinator {
     /// `waitingOnUserInput` flag on every status tick, and each re-emit would
     /// otherwise bump the notch again for a request the user already saw.
     private var lastEmittedWaitingPhaseByThread: [String: SessionPhase] = [:]
+    /// The request that went with it.
+    private var emittedRequestIDByThread: [String: UUID] = [:]
 
     // MARK: - Public API
 
@@ -146,6 +152,7 @@ final class CodexAppServerCoordinator {
         client = nil
         isConnected = false
         lastEmittedWaitingPhaseByThread.removeAll()
+        emittedRequestIDByThread.removeAll()
     }
 
     // MARK: - Thread sync
@@ -189,40 +196,25 @@ final class CodexAppServerCoordinator {
                     // Dedupe: still waiting on the same approval → no re-emit.
                     guard lastEmittedWaitingPhaseByThread[threadId] != .waitingForApproval else { return }
                     lastEmittedWaitingPhaseByThread[threadId] = .waitingForApproval
+                    let request = PermissionRequest(
+                        title: "Approval Required",
+                        summary: "Codex is waiting for approval.",
+                        affectedPath: ""
+                    )
+                    emittedRequestIDByThread[threadId] = request.id
                     onEvent?(.permissionRequested(
-                        PermissionRequested(
-                            sessionID: threadId,
-                            request: PermissionRequest(
-                                title: "Approval Required",
-                                summary: "Codex is waiting for approval.",
-                                affectedPath: ""
-                            ),
-                            timestamp: .now
-                        )
+                        PermissionRequested(sessionID: threadId, request: request, timestamp: .now)
                     ))
                 } else if status.isWaitingOnUserInput {
                     guard lastEmittedWaitingPhaseByThread[threadId] != .waitingForAnswer else { return }
                     lastEmittedWaitingPhaseByThread[threadId] = .waitingForAnswer
+                    let prompt = QuestionPrompt(title: "Codex is waiting for input.", options: [])
+                    emittedRequestIDByThread[threadId] = prompt.id
                     onEvent?(.questionAsked(
-                        QuestionAsked(
-                            sessionID: threadId,
-                            prompt: QuestionPrompt(
-                                title: "Codex is waiting for input.",
-                                options: []
-                            ),
-                            timestamp: .now
-                        )
+                        QuestionAsked(sessionID: threadId, prompt: prompt, timestamp: .now)
                     ))
                 } else {
-                    lastEmittedWaitingPhaseByThread[threadId] = nil
-                    onEvent?(.activityUpdated(
-                        SessionActivityUpdated(
-                            sessionID: threadId,
-                            summary: "Codex is working…",
-                            phase: .running,
-                            timestamp: .now
-                        )
-                    ))
+                    emitWorking(threadId)
                 }
             case .idle:
                 // Idle means "between turns" in the same thread — the thread
@@ -242,6 +234,7 @@ final class CodexAppServerCoordinator {
 
         case .threadClosed(let threadId):
             lastEmittedWaitingPhaseByThread[threadId] = nil
+            emittedRequestIDByThread[threadId] = nil
             onEvent?(.sessionCompleted(
                 SessionCompleted(
                     sessionID: threadId,
@@ -259,15 +252,7 @@ final class CodexAppServerCoordinator {
             break
 
         case .turnStarted(let threadId, _):
-            lastEmittedWaitingPhaseByThread[threadId] = nil
-            onEvent?(.activityUpdated(
-                SessionActivityUpdated(
-                    sessionID: threadId,
-                    summary: "Codex is working…",
-                    phase: .running,
-                    timestamp: .now
-                )
-            ))
+            emitWorking(threadId)
 
         case .turnCompleted(let threadId, let turn):
             lastEmittedWaitingPhaseByThread[threadId] = nil
@@ -297,6 +282,22 @@ final class CodexAppServerCoordinator {
     }
 
     // MARK: - Helpers
+
+    /// Work going on doesn't end a request by itself (a hook may still hold
+    /// one), so the one we made has to be ended first.
+    private func emitWorking(_ threadId: String) {
+        let summary = "Codex is working…"
+        lastEmittedWaitingPhaseByThread[threadId] = nil
+        if let requestID = emittedRequestIDByThread.removeValue(forKey: threadId),
+           pendingRequestID?(threadId) == requestID {
+            onEvent?(.actionableStateResolved(
+                ActionableStateResolved(sessionID: threadId, summary: summary, timestamp: .now)
+            ))
+        }
+        onEvent?(.activityUpdated(
+            SessionActivityUpdated(sessionID: threadId, summary: summary, phase: .running, timestamp: .now)
+        ))
+    }
 
     private func emitSessionStarted(from thread: CodexThread) {
         let workspaceName = URL(fileURLWithPath: thread.cwd).lastPathComponent
