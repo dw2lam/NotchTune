@@ -76,6 +76,12 @@ let package = Package(
             name: "NotchTuneSetup",
             dependencies: ["NotchTuneCore"]
         ),
+        // IOKit's per-device keyboard and mouse properties, for Super Key and
+        // Pointer Acceleration (headers only).
+        .systemLibrary(
+            name: "HIDEventSystem",
+            path: "Sources/HIDEventSystem"
+        ),
         .executableTarget(
             name: "NotchTuneApp",
             dependencies: [
@@ -83,6 +89,7 @@ let package = Package(
                 "NotchTuneFanKit",
                 "NotchTuneHighStereo",
                 "NotchTuneAudioTap",
+                "HIDEventSystem",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
