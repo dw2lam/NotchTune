@@ -64,6 +64,62 @@ struct MirrorCameraTests {
         #expect(camera.activeDeviceName == "FaceTime HD Camera")
     }
 
+    /// Answers for the capture session: no camera is ever opened.
+    private final class FakeCapture: MirrorCaptureSession, @unchecked Sendable {
+        var isOn = false
+        var answers: [@MainActor @Sendable (Bool) -> Void] = []
+
+        override func run(deviceID: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+            isOn = true
+            answers.append(completion)
+        }
+
+        override func stop() { isOn = false }
+    }
+
+    /// A camera for a Mac with one webcam and access granted, all made up.
+    private func fakeCamera(_ capture: FakeCapture) -> MirrorCamera {
+        MirrorCamera(
+            defaults: freshDefaults(), isSimulated: false, stillImage: nil, capture: capture,
+            system: .init(authorization: { .authorized }, cameras: { [.init(id: "webcam", name: "Webcam")] })
+        )
+    }
+
+    @Test
+    func aCameraThatWontOpenIsSaidSoAndCanBeTriedAgain() {
+        let capture = FakeCapture()
+        let camera = fakeCamera(capture)
+        let owner = UUID()
+        camera.start(owner: owner)
+        #expect(!camera.isRunning, "no picture yet")
+        capture.answers[0](false)
+        #expect(!camera.isRunning)
+        #expect(camera.didFailToStart)
+
+        camera.tryAgain()
+        #expect(!camera.didFailToStart)
+        capture.answers[1](true)
+        #expect(camera.isRunning)
+        #expect(!camera.didFailToStart)
+        camera.stop(owner: owner)
+        #expect(!camera.isRunning)
+    }
+
+    /// Mirror closed while the camera was still waking up: it goes off, and
+    /// its late answer changes nothing.
+    @Test
+    func aCameraStillWakingUpGoesOffWithTheTab() {
+        let capture = FakeCapture()
+        let camera = fakeCamera(capture)
+        let owner = UUID()
+        camera.start(owner: owner)
+        #expect(capture.isOn)
+        camera.stop(owner: owner)
+        #expect(!capture.isOn)
+        capture.answers[0](true)
+        #expect(!camera.isRunning)
+    }
+
     @Test
     func theMirrorSpansTheWidthAndExpandOnlyMakesItTaller() {
         let normal = MirrorPanelView.pictureHeight(width: 600, isExpanded: false, cap: 2000)

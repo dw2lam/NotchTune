@@ -109,6 +109,13 @@ struct MirrorPanelView: View {
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 20)
+            case .granted where camera.didFailToStart:
+                accessPrompt(
+                    title: "This camera didn't start",
+                    detail: "Try again, or choose another camera below.",
+                    button: "Try Again",
+                    action: camera.tryAgain
+                )
             case .granted:
                 picture
                     .transition(.opacity)
