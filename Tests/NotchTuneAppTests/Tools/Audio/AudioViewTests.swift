@@ -119,7 +119,7 @@ struct AudioViewTests {
     func blockerOptions() throws {
         try withScratchDefaults { defaults in
             let system = MusicBlockerModule.System(
-                watchKeys: { _ in nil }, watchLaunches: { _ in {} }, musicIsOpen: { false }, now: { 0 }, sinceUserGesture: { 0 },
+                watchKeys: { _, _ in nil }, watchLaunches: { _ in {} }, musicIsOpen: { false }, now: { 0 }, sinceUserGesture: { 0 },
                 quit: { _ in false }, open: { _ in }, musicTabUsesMusic: { true })
             let module = MusicBlockerModule(context: audioContext(defaults), system: system)
             expectDrawn(try renderToolView(VStack(spacing: 0) { MusicBlockerSettings(module: module) }, name: "audio-blocker-settings"), atLeast: 100)

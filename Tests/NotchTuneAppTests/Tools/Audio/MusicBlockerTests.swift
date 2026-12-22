@@ -66,14 +66,16 @@ struct MusicBlockerModuleTests {
         var quit: [pid_t] = []
         var opened: [URL] = []
         var onKey: ((TimeInterval) -> Void)?
+        var onLost: (() -> Void)?
         var onLaunch: ((String?, pid_t) -> Void)?
 
         var system: MusicBlockerModule.System {
             .init(
-                watchKeys: { [self] onKey in
+                watchKeys: { [self] onKey, onLost in
                     attempts += 1
                     guard allowsTap else { return nil }
                     self.onKey = onKey
+                    self.onLost = onLost
                     return { MainActor.assumeIsolated { self.onKey = nil } }
                 },
                 watchLaunches: { [self] onLaunch in
@@ -89,6 +91,24 @@ struct MusicBlockerModuleTests {
             onKey?(now)
             now += 0.5
             onLaunch?(bundleID, pid)
+        }
+    }
+
+    /// Permission withdrawn, or another user at the Mac: it used to go on
+    /// thinking it was watching, and never tried again.
+    @Test
+    func itTriesAgainAfterMacOSTakesTheKeysAway() {
+        withScratchDefaults { defaults in
+            let world = World()
+            let module = MusicBlockerModule(context: audioContext(defaults), system: world.system)
+            module.start()
+            defer { module.stop() }
+            world.onLost?()
+            #expect(!module.isWatching && world.onKey == nil && world.onLaunch == nil)
+            module.watch()
+            #expect(module.isWatching && world.attempts == 2)
+            world.press(pid: 7)
+            #expect(world.quit == [7])
         }
     }
 
