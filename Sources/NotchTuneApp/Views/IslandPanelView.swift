@@ -989,8 +989,10 @@ struct IslandPanelView: View {
                     // lane ends exactly at the physical notch's left edge
                     // (openedHeaderMetrics), so overflow fades out there and
                     // the chips scroll — swipe to move between them.
-                    usageLaneView(providers, alignment: .leading)
-                        .frame(width: metrics.leftUsageWidth, alignment: .leading)
+                    headerLane(maxWidth: metrics.leftUsageWidth) {
+                        usageLaneView(providers, alignment: .leading)
+                    }
+                    .frame(width: metrics.leftUsageWidth, alignment: .leading)
 
                     Color.clear
                         .frame(width: metrics.centerGapWidth)
@@ -1003,7 +1005,7 @@ struct IslandPanelView: View {
             }
         } else {
             HStack(spacing: 12) {
-                openedUsageSummary
+                headerLane(maxWidth: NotchGaugeLayout.contentWidth) { openedUsageSummary }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 openedHeaderButtons
@@ -1012,6 +1014,23 @@ struct IslandPanelView: View {
             .padding(.trailing, openedHeaderHorizontalPadding)
             .padding(.top, Self.headerTopPadding)
         }
+    }
+
+    /// The usage, or for a moment the level a brightness or volume key is
+    /// changing: open, the notch has no room to grow.
+    private func headerLane(maxWidth: CGFloat, @ViewBuilder usage: () -> some View) -> some View {
+        let gauge = model.tools.context.gauge
+        let reading = gauge.isShown ? gauge.reading : nil
+        return ZStack(alignment: .leading) {
+            usage()
+                .opacity(reading == nil ? 1 : 0)
+            if let reading {
+                NotchGaugeBar(reading: reading, push: gauge.push, isCompact: true)
+                    .frame(maxWidth: min(maxWidth, NotchGaugeLayout.contentWidth))
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: reading == nil)
     }
 
     private var openedHeaderButtons: some View {

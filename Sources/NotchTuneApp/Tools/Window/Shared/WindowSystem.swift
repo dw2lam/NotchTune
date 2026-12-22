@@ -75,6 +75,10 @@ struct WindowSystem: Sendable {
     var workspace: NotificationCenter
     var ownPID: pid_t
     var ownWindow = OwnWindow()
+    /// Another app's saved option, to copy its setup. Only ever read.
+    var otherAppsOption: @MainActor (_ key: String, _ bundleID: String) -> Any? = {
+        CFPreferencesCopyAppValue($0 as CFString, $1 as CFString)
+    }
 
     static func serverWindows(_ option: CGWindowListOption) -> [ServerWindow] {
         let list = CGWindowListCopyWindowInfo([option, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]

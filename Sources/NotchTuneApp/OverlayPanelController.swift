@@ -622,9 +622,14 @@ final class OverlayPanelController {
         return screenID(for: target) != placedScreenID
     }
 
-    private var placedScreen: NSScreen? {
+    /// The display the notch is on.
+    var placedScreen: NSScreen? {
         resolveTargetScreen(preferredScreenID: placedScreenID)
     }
+
+    /// False while a full-screen app has its display.
+    var isShowing: Bool { panel?.isVisible == true }
+    var windowNumber: Int? { panel.map(\.windowNumber) }
 
     /// The window during a close: its height stays, since the morph starts
     /// from it, but it widens at once. A notification card's window is

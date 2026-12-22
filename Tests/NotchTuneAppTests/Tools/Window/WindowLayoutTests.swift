@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import NotchTuneApp
 
@@ -73,6 +74,47 @@ struct LayoutGeometryTests {
         #expect(place(.rightHalf, from: placed, repeats: .nextDisplay, record: record) == CGRect(x: 1600, y: 0, width: 600, height: 800))
         // Nothing over there: stays.
         #expect(place(.rightHalf, from: placed, repeats: .nextDisplay, record: record, screens: [main]) == placed)
+        // From the last display it comes around to the first.
+        let far = CGRect(x: 2200, y: 0, width: 600, height: 800)
+        let last = LayoutRecord(original: window, action: .rightHalf, placed: far)
+        #expect(place(.rightHalf, from: far, repeats: .nextDisplay, record: last) == CGRect(x: 0, y: 30, width: 800, height: 900))
+    }
+
+    @Test
+    func largerAndSmallerKeepTheEdgesTheWindowSitsOn() throws {
+        #expect(place(.larger) == CGRect(x: 185, y: 185, width: 730, height: 530))
+        #expect(place(.smaller) == CGRect(x: 215, y: 215, width: 670, height: 470))
+        let left = CGRect(x: 0, y: 30, width: 800, height: 900)
+        #expect(place(.larger, from: left) == CGRect(x: 0, y: 30, width: 830, height: 900))
+        #expect(place(.smaller, from: left) == CGRect(x: 0, y: 45, width: 770, height: 870))
+        let corner = CGRect(x: 800, y: 480, width: 800, height: 450)
+        #expect(place(.larger, from: corner) == CGRect(x: 770, y: 450, width: 830, height: 480))
+        // Full already, and never under a quarter of the screen.
+        #expect(place(.larger, from: main.visibleFrame) == nil)
+        var frame = window
+        for _ in 0..<60 { frame = place(.smaller, from: frame) ?? frame }
+        #expect(frame.width == 400 && frame.height == 225)
+        #expect(place(.smaller, from: frame) == nil)
+        // A window smaller than that isn't blown up by Smaller.
+        #expect(place(.smaller, from: CGRect(x: 500, y: 400, width: 200, height: 150)) == nil)
+    }
+
+    @Test
+    func fullHeightKeepsTheWidth() {
+        #expect(place(.maximizeHeight) == CGRect(x: 200, y: 30, width: 700, height: 900))
+        #expect(place(.maximizeHeight, gaps: LayoutGaps(inner: 10, outer: 10)) == CGRect(x: 200, y: 40, width: 700, height: 880))
+    }
+
+    @Test
+    func fourthsAndSixthsFillTheScreen() {
+        let fourths = [LayoutAction.firstFourth, .secondFourth, .thirdFourth, .lastFourth].compactMap { place($0) }
+        #expect(fourths.map(\.minX) == [0, 400, 800, 1200] && fourths.last?.maxX == 1600)
+        let sixths = [LayoutAction.topLeftSixth, .topCenterSixth, .topRightSixth, .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth]
+            .compactMap { place($0) }
+        #expect(sixths.count == 6 && sixths[0].maxX == sixths[1].minX && sixths[1].maxX == sixths[2].minX && sixths[2].maxX == 1600)
+        #expect(sixths[0].maxY == sixths[3].minY && sixths[5].maxY == 930)
+        let middle = place(.centerTwoThirds)
+        #expect(middle.map { abs($0.midX - 800) <= 1 && abs($0.width - 1067) <= 1 } == true)
     }
 
     @Test
@@ -105,8 +147,36 @@ struct LayoutGeometryTests {
 
     // MARK: Snapping
 
-    private func zone(_ x: CGFloat, _ y: CGFloat, speed: CGFloat = 1000, edges: SnapEdges = SnapEdges()) -> LayoutAction? {
-        SnapGeometry.zone(at: CGPoint(x: x, y: y), screens: [main, side], speed: speed, edges: edges)
+    private func zone(
+        _ x: CGFloat, _ y: CGFloat, speed: CGFloat = 1000, edges: SnapEdges = SnapEdges(), after previous: LayoutAction? = nil
+    ) -> LayoutAction? {
+        SnapGeometry.zone(at: CGPoint(x: x, y: y), screens: [main, side], speed: speed, edges: edges, after: previous)
+    }
+
+    /// Rectangle's own areas: small corners, then a top or bottom half, then
+    /// the side.
+    @Test
+    func sidesCanMeanTheTopOrBottomHalfNearTheirCorners() {
+        let edges = SnapEdges(sides: .halves)
+        #expect(zone(0, 10, edges: edges) == .topLeft)
+        #expect(zone(0, 60, edges: edges) == .topHalf && zone(0, 144, edges: edges) == .topHalf)
+        #expect(zone(0, 160, edges: edges) == .leftHalf && zone(0, 500, edges: edges) == .leftHalf)
+        #expect(zone(0, 900, edges: edges) == .bottomHalf && zone(0, 995, edges: edges) == .bottomLeft)
+        #expect(zone(2799.9, 60, edges: edges) == .topHalf && zone(2799.9, 400, edges: edges) == .rightHalf)
+        #expect(zone(60, 0, edges: edges) == .maximize, "the corner is small now")
+        #expect(zone(0, 500, edges: SnapEdges(sides: .off)) == nil)
+        #expect(zone(0, 20, edges: SnapEdges(sides: .off)) == .topLeft)
+    }
+
+    @Test
+    func aThirdBecomesTwoWhenDraggedOnToTheMiddle() {
+        let edges = SnapEdges(bottom: .thirds)
+        #expect(zone(800, 999, edges: edges) == .centerThird)
+        #expect(zone(800, 999, edges: edges, after: .leftThird) == .leftTwoThirds)
+        #expect(zone(820, 999, edges: edges, after: .leftTwoThirds) == .leftTwoThirds, "it stays")
+        #expect(zone(800, 999, edges: edges, after: .rightThird) == .rightTwoThirds)
+        #expect(zone(1300, 999, edges: edges, after: .leftTwoThirds) == .rightThird)
+        #expect(zone(800, 999, edges: edges, after: .maximize) == .centerThird)
     }
 
     @Test
@@ -336,13 +406,6 @@ struct WindowLayoutModuleTests {
     }
 
     @Test
-    func anotherWindowArrangerIsNamed() {
-        let rectangle = RunningApp(pid: 3, bundleID: "com.knollsoft.Rectangle", name: "Rectangle", isRegular: false)
-        #expect(OtherArranger.running([RunningApp(pid: 2, bundleID: "test.notes", name: "Notes"), rectangle]) == "Rectangle")
-        #expect(OtherArranger.running([]) == nil)
-    }
-
-    @Test
     func shortcutsAreSavedAndRun() async {
         await run { desktop, module, hub, _, picker in
             #expect(module.shortcuts.isEmpty)
@@ -377,7 +440,8 @@ struct WindowLayoutModuleTests {
     private func drag(_ desktop: FakeDesktop, from start: CGPoint, to end: CGPoint, moving: Bool = true, flags: CGEventFlags = []) async {
         let origin = desktop.windows[0].info.frame
         desktop.send(.leftMouseDown, at: start)
-        for part in [1.0 / 6, 1] {
+        // As close behind the pointer as a real drag is first looked at.
+        for part in [min(1.0 / 6, 50 / start.distance(to: end)), 1] {
             let by = CGPoint(x: (end.x - start.x) * part, y: (end.y - start.y) * part)
             if moving { desktop.windows[0].info.frame = origin.offsetBy(dx: by.x, dy: by.y) }
             let reads = desktop.frameReads
@@ -399,10 +463,41 @@ struct WindowLayoutModuleTests {
             await eventually { desktop.frame(1) == leftHalf }
             #expect(preview.frame == nil)
 
-            // Dragged away again, it takes its old size back.
+            // Dragged away again, it takes its old size back at once.
             await drag(desktop, from: CGPoint(x: 400, y: 40), to: CGPoint(x: 700, y: 300))
+            await eventually { desktop.frame(1)?.size == original.size }
+            // The app holds on to the size it had: asked again on release.
+            desktop.windows[0].info.frame.size = leftHalf.size
             desktop.send(.leftMouseUp, at: CGPoint(x: 700, y: 300))
             await eventually { desktop.frame(1)?.size == original.size }
+            #expect(module.engine.record(for: desktop.windows[0].info.handle) == nil)
+        }
+    }
+
+    /// On its way from one place to another, it's the size before the first
+    /// one that it goes back to.
+    @Test
+    func aWindowDraggedFromPlaceToPlaceRemembersItsOwnSize() async {
+        await run { desktop, module, _, preview, _ in
+            await module.engine.perform(.leftHalf)
+            await drag(desktop, from: CGPoint(x: 400, y: 40), to: CGPoint(x: 1599.9, y: 500))
+            await eventually { preview.frame?.minX == 800 }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 1599.9, y: 500))
+            await eventually { desktop.frame(1) == CGRect(x: 800, y: 30, width: 800, height: 890) }
+            await module.engine.perform(.restore)
+            #expect(desktop.frame(1)?.size == original.size)
+        }
+    }
+
+    @Test
+    func theOldSizeStaysAwayWhenThatIsOff() async {
+        await run { desktop, module, _, _, _ in
+            module.options.value.restoresSize = false
+            await module.engine.perform(.leftHalf)
+            await drag(desktop, from: CGPoint(x: 400, y: 40), to: CGPoint(x: 700, y: 300))
+            desktop.send(.leftMouseUp, at: CGPoint(x: 700, y: 300))
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(desktop.frame(1)?.size == leftHalf.size)
         }
     }
 
@@ -555,7 +650,8 @@ struct WindowLayoutModuleTests {
             let store = OptionStore(.windowLayout, in: context.defaults)
             var options = WindowLayoutOptions()
             options.snap = .withOption
-            options.edges = SnapEdges(top: .off, bottom: .thirds, corners: false)
+            options.edges = SnapEdges(top: .off, bottom: .thirds, sides: .halves, corners: false)
+            options.taps = false
             options.gesture = true
             options.modifiers = .controlOption
             options.repeats = .nextDisplay
@@ -567,6 +663,151 @@ struct WindowLayoutModuleTests {
             store.set("snap", "sometimes")
             #expect(WindowLayoutOptions(from: store).gaps.inner == 0)
             #expect(WindowLayoutOptions(from: store).snap == .always)
+        }
+    }
+}
+
+/// What Rectangle saves, read into Window Layout's own options.
+struct RectangleSetupTests {
+    private func setup(_ saved: [String: Any]) -> RectangleSetup { RectangleSetup { saved[$0] } }
+
+    @Test
+    func anUntouchedOneIsItsDefaults() {
+        let plain = setup([:])
+        #expect(plain.snap == .always && plain.restoresSize && !plain.taps && plain.repeats == .resize && plain.gap == 0)
+        #expect(plain.edges == SnapEdges(top: .maximize, bottom: .thirds, sides: .halves, corners: true))
+        // The set for those who didn't pick the common one: ⌥⌘ and arrows.
+        #expect(plain.shortcuts[.leftHalf] == ToolShortcut(keyCode: 123, modifiers: [.command, .option]))
+        #expect(plain.shortcuts[.leftThird] == nil)
+        let common = setup(["alternateDefaultShortcuts": 1])
+        #expect(common.shortcuts[.leftHalf] == ToolShortcut(keyCode: 123, modifiers: [.control, .option]))
+        #expect(common.shortcuts[.centerTwoThirds] == ToolShortcut(keyCode: 15, modifiers: [.control, .option]))
+        #expect(common.shortcuts[.rightTwoThirds] == ToolShortcut(keyCode: 17, modifiers: [.control, .option]))
+        #expect(common.shortcuts[.firstFourth] == nil, "no keys of their own")
+        let tall = ToolShortcut(keyCode: 126, modifiers: [.control, .option, .shift])
+        #expect(common.shortcuts[.maximizeHeight] == tall && plain.shortcuts[.maximizeHeight] == tall)
+        #expect(LayoutAction.maximizeHeight.suggestedShortcut == nil)
+        #expect(Set(common.shortcuts.values).count == common.shortcuts.count)
+        #expect(Set(plain.shortcuts.values).count == plain.shortcuts.count)
+    }
+
+    @Test
+    func readsWhatWasChanged() {
+        let mine = setup([
+            "alternateDefaultShortcuts": true, "hapticFeedbackOnSnap": 1, "subsequentExecutionMode": 1, "gapSize": 12.0,
+            "unsnapRestore": 2, "snapModifiers": Int(NSEvent.ModifierFlags.option.rawValue),
+            "disabledApps": #"["com.apple.Terminal"]"#, "fullIgnoreBundleIds": #"["org.videolan.vlc"]"#,
+            "maximize": ["keyCode": 3, "modifierFlags": Int(NSEvent.ModifierFlags([.control, .command]).rawValue)],
+            // Cleared, and one with no modifier.
+            "center": [String: Any](), "topLeft": ["keyCode": 0, "modifierFlags": 0],
+            "moveLeft": ["keyCode": 4, "modifierFlags": Int(NSEvent.ModifierFlags([.control, .command]).rawValue)],
+            "firstFourth": ["keyCode": 18, "modifierFlags": Int(NSEvent.ModifierFlags([.control, .option]).rawValue)],
+        ])
+        #expect(mine.taps && mine.repeats == .nextDisplay && mine.gap == 12 && !mine.restoresSize && mine.snap == .withOption)
+        #expect(mine.excluded == ["com.apple.Terminal", "org.videolan.vlc"])
+        #expect(mine.shortcuts[.maximize] == ToolShortcut(keyCode: 3, modifiers: [.control, .command]))
+        #expect(mine.shortcuts[.center] == nil && mine.shortcuts[.topLeft] == nil)
+        #expect(mine.shortcuts[.firstFourth] == ToolShortcut(keyCode: 18, modifiers: [.control, .option]))
+        #expect(mine.missing == 1 && mine.summary.contains("1 more"))
+        let options = mine.applied(to: WindowLayoutOptions())
+        #expect(options.gaps == LayoutGaps(inner: 12, outer: 12) && options.taps && !options.gesture)
+        #expect(setup(["windowSnapping": 2]).snap == .off && setup(["windowSnapping": 1]).snap == .always)
+        #expect(setup(["subsequentExecutionMode": 2]).repeats == .nothing)
+    }
+
+    @Test
+    func readsItsSnapAreas() {
+        // A dictionary keyed by whole numbers is written as a list of pairs.
+        func areas(_ json: String) -> SnapEdges { setup(["landscapeSnapAreas": json]).edges }
+        #expect(areas(#"[1,{"action":15},2,{"action":2},4,{"compound":-2},5,{"compound":-3},7,{"compound":-4}]"#)
+            == SnapEdges(top: .maximize, bottom: .thirds, sides: .halves, corners: true))
+        #expect(areas(#"[2,{"action":11},4,{"action":0},5,{"action":1},7,{"action":10}]"#)
+            == SnapEdges(top: .topHalf, bottom: .bottomHalf, sides: .half, corners: false))
+        #expect(areas("[]") == SnapEdges(top: .off, bottom: .off, sides: .off, corners: false))
+        #expect(areas("nonsense") == SnapEdges(top: .maximize, bottom: .thirds, sides: .halves, corners: true))
+    }
+}
+
+@MainActor
+struct WindowLayoutTakeoverTests {
+    private let rectangle = SimilarApp.all.first { $0.id == RectangleSetup.bundleID }!
+
+    @Test
+    func worksLikeTheAppItTookOverFromAndBack() async {
+        await withFakeDesktop { desktop, context in
+            let hub = desktop.hub()
+            let module = WindowLayoutModule(context: context, hub: hub, preview: FakeSnapPreview(), picker: FakePicker())
+            module.start()
+            let picker = ToolShortcut(keyCode: 35, modifiers: [.control, .option])
+            module.setShortcut(picker, for: WindowLayoutModule.pickerAction)
+            module.setShortcut(ToolShortcut(keyCode: 46, modifiers: [.control, .option]), for: LayoutAction.maximize.rawValue)
+            module.options.value.gesture = true
+            let before = (module.options.value, module.shortcuts)
+
+            desktop.otherOptions = ["alternateDefaultShortcuts": 1, "subsequentExecutionMode": 1, "gapSize": 8]
+            let adoption = module.adopt(rectangle)
+            #expect(adoption?.note.contains("Rectangle shortcuts") == true)
+            #expect(module.options.value.repeats == .nextDisplay && module.options.value.gaps.inner == 8)
+            #expect(module.options.value.gesture, "what Rectangle doesn't have stays")
+            #expect(module.shortcuts["maximize"] == LayoutAction.maximize.suggestedShortcut)
+            #expect(hub.shortcuts.shortcut("windowLayout.leftHalf") == LayoutAction.leftHalf.suggestedShortcut)
+            #expect(module.shortcuts[WindowLayoutModule.pickerAction] == picker)
+            #expect(WindowLayoutOptions(from: OptionStore(.windowLayout, in: context.defaults)) == module.options.value)
+
+            adoption?.undo()
+            #expect(module.options.value == before.0 && module.shortcuts == before.1)
+            #expect(hub.shortcuts.shortcut("windowLayout.leftHalf") == nil)
+            // The others come with the usual set; what was chosen here stays.
+            let magnet = SimilarApp.all.first { $0.name == "Magnet" }!
+            _ = module.adopt(magnet)
+            #expect(module.shortcuts["maximize"]?.keyCode == 46 && module.shortcuts["leftHalf"] != nil)
+            module.stop()
+        }
+    }
+
+    @Test
+    func theMapDoesWhatAScreenDoes() {
+        let edges = SnapEdges(bottom: .thirds, sides: .halves), size = SnapMap.size
+        #expect(SnapMap.zone(CGPoint(x: size.width / 2, y: 3), edges, nil) == .maximize)
+        #expect(SnapMap.zone(CGPoint(x: 4, y: size.height / 2), edges, nil) == .leftHalf)
+        #expect(SnapMap.zone(CGPoint(x: size.width - 2, y: 3), edges, nil) == .topRight)
+        #expect(SnapMap.zone(CGPoint(x: size.width / 2, y: size.height - 2), edges, .leftThird) == .leftTwoThirds)
+        #expect(SnapMap.zone(CGPoint(x: size.width / 2, y: size.height / 2), edges, nil) == nil)
+        #expect(SnapMap.zone(CGPoint(x: 4, y: 26), edges, nil) == .topHalf)
+        #expect(SnapMap.place(at: CGPoint(x: 1, y: 1)) == .corners && SnapMap.place(at: CGPoint(x: 1, y: 80)) == .sides)
+        #expect(SnapMap.place(at: CGPoint(x: 120, y: 1)) == .top && SnapMap.place(at: CGPoint(x: 120, y: 80)) == nil)
+    }
+
+    @Test
+    func everyLayoutHasACell() {
+        #expect(LayoutShortcutGrid.common.count == 15)
+        #expect(Set(LayoutShortcutGrid.common + LayoutShortcutGrid.others) == Set(LayoutAction.allCases))
+        for action in LayoutAction.allCases { #expect(!action.title.isEmpty) }
+    }
+
+    @Test
+    func rendersSettings() async throws {
+        try await withFakeDesktop { desktop, context in
+            let module = WindowLayoutModule(context: context, hub: desktop.hub(), preview: FakeSnapPreview(), picker: FakePicker())
+            module.start()
+            @MainActor func render(_ name: String, showsMore: Bool = false) throws {
+                try renderToolView(VStack(alignment: .leading, spacing: 0) {
+                    WindowLayoutSettings(module: module, options: module.options, systemAlsoSnaps: showsMore, showsMore: showsMore)
+                }, name: name, width: 600)
+            }
+            try render("layout-settings")
+            module.useSuggestedShortcuts()
+            module.options.value.edges = SnapEdges(bottom: .thirds, sides: .halves)
+            module.options.value.gesture = true
+            try render("layout-settings-more", showsMore: true)
+            for place in SnapMap.Place.allCases {
+                try renderToolView(
+                    SnapMap(edges: .constant(SnapEdges(bottom: .thirds, sides: .halves)), gaps: LayoutGaps(inner: 16, outer: 16), place: place),
+                    name: "layout-map-\(place)", width: 540
+                )
+            }
+            try renderToolView(LayoutShortcutGrid(module: module, showsAll: true), name: "layout-grid-all", width: 560)
+            module.stop()
         }
     }
 }

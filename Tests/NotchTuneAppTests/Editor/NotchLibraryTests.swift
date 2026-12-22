@@ -100,6 +100,9 @@ struct NotchLibraryTests {
         #expect(first("ram") == .widget(.memory))
         #expect(first("pomodoro") == .feature(.timers))
         #expect(first("caffeine") == .feature(.keepAwake))
+        for app in SimilarApp.all where model.tools.isAvailable(app.feature) {
+            #expect(first(app.name) == .feature(app.feature), "\(app.name)")
+        }
         #expect(first("BATT") == .widget(.battery))
         #expect(first("speed test") == .widget(.network))
         #expect(first("zzzz") == nil)

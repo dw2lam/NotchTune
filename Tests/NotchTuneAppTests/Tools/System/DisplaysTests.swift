@@ -28,7 +28,14 @@ final class FakeDisplays: DisplayHardware, @unchecked Sendable {
         }
     }
     func level(of id: UInt32) -> Double? { note("read \(id)"); return readings.first { $0.id == id }?.level }
-    func setLevel(_ level: Double, of id: UInt32) -> Bool { note("set \(id) \(Int((level * 100).rounded()))"); return true }
+    /// The changes that were asked to glide.
+    var glided: [UInt32] { lock.withLock { _glided } }
+    private var _glided: [UInt32] = []
+    func setLevel(_ level: Double, of id: UInt32, glides: Bool) -> Bool {
+        if glides { lock.withLock { _glided.append(id) } }
+        note("set \(id) \(Int((level * 100).rounded()))")
+        return true
+    }
     func setVolume(_ volume: Double, of id: UInt32) -> Bool { note("volume \(id) \(Int((volume * 100).rounded()))"); return true }
     func forgetConnections() { note("forget") }
     func reapplyDimming() { note("reapply") }
@@ -123,7 +130,12 @@ struct DisplaysModuleTests {
     @MainActor
     final class World {
         let hardware: FakeDisplays
-        let changed = FakeSignal(), woke = FakeSignal()
+        let changed = FakeSignal(), woke = FakeSignal(), returned = FakeSignal()
+        /// What the keys are given to while they're watched.
+        var gate: LevelKeyGate?
+        var takesOrdinaryKeys = false
+        var onKeysLost: (@MainActor () -> Void)?
+        var ticks = 0
         var pointer: UInt32? = 1
         var uptime: TimeInterval = 100
         var names: [UInt32: String] = [1: "a", 2: "b", 3: "c"]
@@ -132,12 +144,29 @@ struct DisplaysModuleTests {
             register: { _, number in OpaquePointer(bitPattern: Int(number) + 0x1000) }, unregister: { _ in }
         ))
         init(_ readings: [DisplayReading]) { hardware = FakeDisplays(readings) }
+
+        /// A press and its release, as the keyboard sends them. True when
+        /// NotchTune kept it.
+        @discardableResult
+        func press(_ key: LevelKey, _ flags: CGEventFlags = []) -> Bool {
+            guard let gate else { return false }
+            let kept = gate.swallows(LevelKeyEvent(key: key, isDown: true), flags)
+            #expect(gate.swallows(LevelKeyEvent(key: key, isDown: false), flags) == kept)
+            return kept
+        }
     }
 
-    func make(_ context: ToolContext, _ world: World) -> DisplaysModule {
-        DisplaysModule(context, system: .init(
+    func make(_ context: ToolContext, _ world: World, audio: AudioHub? = nil) -> DisplaysModule {
+        DisplaysModule(context, audio: audio, system: .init(
             hardware: world.hardware, names: { world.names }, pointerDisplay: { world.pointer }, mainDisplay: { 1 },
-            displaysChanged: world.changed.signal, didWake: world.woke.signal, shortcuts: { world.shortcuts }, uptime: { world.uptime }
+            displaysChanged: world.changed.signal, didWake: world.woke.signal, shortcuts: { world.shortcuts }, uptime: { world.uptime },
+            watchKeys: { gate, ordinaryKeys, onLost in
+                world.gate = gate
+                world.takesOrdinaryKeys = ordinaryKeys
+                world.onKeysLost = onLost
+                return { world.gate = nil }
+            },
+            didReturn: world.returned.signal, tick: { world.ticks += 1 }
         ))
     }
 
@@ -194,7 +223,9 @@ struct DisplaysModuleTests {
             module.start()
             for _ in 0..<3 { module.step(1) }
             await waitUntilTrue { module.displays.first?.level == 0.8 }
-            #expect(module.closedActivity?.text == "80%")
+            await waitUntilTrue { context.gauge.reading?.level == 0.8 }
+            #expect(context.gauge.reading?.name == Self.panel.name && context.gauge.reading?.display == 1)
+            #expect(module.closedActivity == nil, "the gauge says it, not the pill")
             #expect(!world.hardware.log.contains("read 1"))
             // Later, the display may have been moved by its own buttons.
             await waitUntilTrue { world.hardware.log.last == "set 1 80" }
@@ -204,17 +235,18 @@ struct DisplaysModuleTests {
             await waitUntilTrue { module.displays.first?.level.map { abs($0 - 0.2) < 0.001 } ?? false }
             #expect(world.hardware.log.contains("read 1"))
             await waitUntilTrue { world.hardware.log.last == "set 1 20" }
-            // A pointer on no display we can move does nothing.
+            // On a display that takes no commands, the built-in one moves.
             world.pointer = 9
-            let before = world.hardware.log.filter { $0.hasPrefix("set") }.count
             module.step(1)
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(world.hardware.log.filter { $0.hasPrefix("set") }.count == before)
+            await waitUntilTrue { module.displays.first?.level.map { abs($0 - 0.3) < 0.001 } ?? false }
+            #expect(module.displays[1].level == 0.8)
             module.target = .all
             module.step(-1)
             await waitUntilTrue { module.displays[1].level.map { abs($0 - 0.7) < 0.001 } ?? false }
+            await waitUntilTrue { context.gauge.reading?.name == "All displays" }
+            #expect(context.gauge.reading?.display == nil)
             module.stop()
-            #expect(module.closedActivity == nil)
+            #expect(context.gauge.reading == nil)
         }
     }
 
@@ -351,6 +383,11 @@ struct DisplaysModuleTests {
             let card = try renderToolView(DisplaysCard(module: module, isLive: false), name: "displays")
             #expect(card.height > 120)
             try renderToolView(VStack(alignment: .leading, spacing: 0) { module.settingsView! }, name: "displays-settings", width: 600)
+            module.target = .all
+            try renderToolView(
+                VStack(alignment: .leading, spacing: 0) { DisplaysSettings(module: module, showsMore: true) },
+                name: "displays-settings-more", width: 600
+            )
             module.stop()
         }
     }

@@ -21,6 +21,24 @@ enum SystemSignals {
     static let displaysChanged = notification(NSApplication.didChangeScreenParametersNotification) { .default }
     static let willSleep = notification(NSWorkspace.willSleepNotification) { NSWorkspace.shared.notificationCenter }
     static let didWake = notification(NSWorkspace.didWakeNotification) { NSWorkspace.shared.notificationCenter }
+    /// NotchTune came to the front, this user got the screen back, or a
+    /// permission to control apps changed: all are when something macOS
+    /// refused may work now.
+    static let didReturn: SystemSignal = { fire in
+        let tokens = [
+            notification(NSApplication.didBecomeActiveNotification) { .default }(fire),
+            notification(NSWorkspace.sessionDidBecomeActiveNotification) { NSWorkspace.shared.notificationCenter }(fire),
+            notification(.accessPermissionChanged) { DistributedNotificationCenter.default() } {
+                fire()
+                // On record a moment after it's announced.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    fire()
+                }
+            },
+        ]
+        return SystemSignalToken { tokens.forEach { $0.cancel() } }
+    }
     static let screensDidSleep = notification(NSWorkspace.screensDidSleepNotification) { NSWorkspace.shared.notificationCenter }
     static let screensDidWake = notification(NSWorkspace.screensDidWakeNotification) { NSWorkspace.shared.notificationCenter }
     static let didLock = notification(Notification.Name("com.apple.screenIsLocked")) { DistributedNotificationCenter.default() }

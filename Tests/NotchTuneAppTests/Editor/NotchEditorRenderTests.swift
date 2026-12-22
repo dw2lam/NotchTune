@@ -57,6 +57,30 @@ struct NotchEditorRenderTests {
         }
     }
 
+    /// Someone who has Rectangle and Amphetamine, before and after a switch.
+    @Test
+    func theLibraryOffersToTakeOver() async throws {
+        for (name, query, switches) in [("offer", "window layout", false), ("switched", "window layout", true), ("beyond", "keep awake", false)] {
+            try await withModel(on: .tools) { model in
+                let takeover = model.tools.takeover
+                takeover.system = Takeover.System(
+                    isInstalled: { ["com.knollsoft.Rectangle", "com.if.Amphetamine"].contains($0) },
+                    isRunning: { $0 == "com.if.Amphetamine" },
+                    quit: { _ in }, open: { _ in }, openURL: { _ in }, didReturn: { _ in SystemSignalToken {} }, patience: .zero
+                )
+                model.tools.permissions.requester = PermissionCenter.Requester(
+                    control: { _, _ in }, screenRecording: {}, inputMonitoring: {}, open: { _ in }
+                )
+                takeover.refresh()
+                if switches { await takeover.takeOver(.windowLayout) }
+                _ = try await PanelFitTests().open(model, on: .tools, name: "library-\(name)", steps: [{
+                    model.openNotchLibrary()
+                    model.overlay.library?.query = query
+                }])
+            }
+        }
+    }
+
     /// The wheel by itself: the offscreen window above draws no 3D.
     @Test
     func theWheel() async throws {

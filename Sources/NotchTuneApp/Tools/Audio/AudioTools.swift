@@ -3,9 +3,8 @@ import Foundation
 /// App volume, sound outputs, microphones and the Music app blocker.
 enum AudioTools {
     @MainActor
-    static func modules(_ context: ToolContext) -> [any ToolModule] {
-        let hub = AudioHub(hardware: LiveAudioHardware())
-        return [
+    static func modules(_ context: ToolContext, hub: AudioHub) -> [any ToolModule] {
+        [
             VolumeMixerModule(context: context, hub: hub),
             OutputSwitcherModule(context: context, hub: hub),
             MicToolsModule(context: context, hub: hub),

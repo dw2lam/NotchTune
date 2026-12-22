@@ -130,39 +130,119 @@ struct SystemLevelSlider: View {
 
 struct DisplaysSettings: View {
     @Bindable var module: DisplaysModule
+    @State var showsMore = false
+
+    /// The pictures: which displays a key moves.
+    enum Reach: CaseIterable {
+        case pointer, main, all
+
+        var title: String {
+            switch self {
+            case .pointer: "Where the pointer is"
+            case .main: "The main one"
+            case .all: "All of them"
+            }
+        }
+    }
+
+    private var reach: Reach {
+        if module.movesTogether { return .all }
+        return switch module.target {
+        case .pointer: .pointer
+        case .main: .main
+        case .all: .all
+        }
+    }
+
+    private func choose(_ reach: Reach) {
+        switch reach {
+        case .pointer: module.target = .pointer
+        case .main: module.target = .main
+        case .all: module.target = .all
+        }
+        if reach != .all { module.movesTogether = false }
+    }
 
     var body: some View {
         SettingsToggleRow(
-            "Move all displays together", subtitle: "Changing one sets every display to the same level.",
-            isOn: $module.movesTogether
+            "Brightness keys", subtitle: "Your keyboard's brightness keys work on every monitor, and the notch shows how bright.",
+            isOn: $module.takesBrightnessKeys
         )
         SettingsRowDivider()
         SettingsToggleRow(
-            "Monitor volume", subtitle: "Show a volume slider for monitors with speakers of their own.",
-            isOn: $module.showsVolume
+            "Volume keys", subtitle: "The notch shows the volume, and a monitor's own speakers follow the keys too.",
+            isOn: $module.takesVolumeKeys
         )
         SettingsRowDivider()
-        SettingsToggleRow(
-            "Dim other displays in software",
-            subtitle: "For a monitor or TV that takes no commands: darkens its picture instead of its backlight.",
-            isOn: $module.dimsUnsupported
-        )
-        SettingsRowDivider()
-        ForEach(DisplaysModule.Action.allCases, id: \.self) { action in
-            ToolShortcutRow(
-                title: action.title, name: "displays.\(action.rawValue)", shortcut: module.shortcuts[action]
-            ) { module.setShortcut($0, for: action) }
-            SettingsRowDivider()
+        SettingsTileRow(title: "Brightness changes on") {
+            ForEach(Reach.allCases, id: \.self) { reach in
+                SettingsTile(title: reach.title, isSelected: self.reach == reach, background: .neutral) {
+                    choose(reach)
+                } thumbnail: {
+                    DisplayReachGlyph(reach: reach)
+                }
+            }
         }
-        SettingsPickerRow(
-            "Shortcuts change", selection: $module.target,
-            segments: [.init(.pointer, "Display with the pointer"), .init(.main, "Main display"), .init(.all, "All displays")]
-        )
-        .disabled(module.movesTogether)
+        if reach == .all {
+            SettingsToggleRow(
+                "Same level on every display", subtitle: "Off, each one moves from where it is.", isOn: $module.movesTogether
+            )
+        }
         SettingsRowDivider()
         SettingsPickerRow(
-            "Step", selection: $module.step, style: .segmented,
-            segments: DisplaysModule.steps.map { .init($0, "\($0)%") }
+            "Each press", subtitle: "Hold ⌥⇧ for a quarter of it.", selection: $module.step, style: .segmented,
+            segments: DisplaysModule.steps.map { .init($0, $0 == DisplaysModule.systemStep ? "Like macOS" : "\($0)%") }
         )
+        SettingsRowDivider()
+        SettingsMoreRow("Shortcuts and older monitors", isOpen: $showsMore) {
+            ForEach(DisplaysModule.Action.allCases, id: \.self) { action in
+                ToolShortcutRow(
+                    title: action.title, name: "displays.\(action.rawValue)", shortcut: module.shortcuts[action]
+                ) { module.setShortcut($0, for: action) }
+            }
+            SettingsRowDivider()
+            SettingsToggleRow(
+                "Monitor speakers", subtitle: "Control the volume of monitors with speakers of their own.",
+                isOn: $module.showsVolume
+            )
+            SettingsToggleRow(
+                "Darken monitors that take no commands",
+                subtitle: "Dims the picture instead of the backlight, for older monitors, TVs and some adapters.",
+                isOn: $module.dimsUnsupported
+            )
+        }
+    }
+}
+
+/// Two displays, lit where a key reaches.
+private struct DisplayReachGlyph: View {
+    let reach: DisplaysSettings.Reach
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 7) {
+            screen(width: 44, height: 28, isLit: reach != .pointer, hasMenuBar: true)
+            screen(width: 52, height: 34, isLit: reach != .main, hasMenuBar: false)
+                .overlay {
+                    if reach == .pointer {
+                        Image(systemName: "cursorarrow")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.black)
+                            .shadow(color: .white.opacity(0.8), radius: 1)
+                    }
+                }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func screen(width: CGFloat, height: CGFloat, isLit: Bool, hasMenuBar: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        return shape
+            .fill(isLit ? AnyShapeStyle(SettingsTheme.accent.gradient) : AnyShapeStyle(SettingsTheme.paper.opacity(0.08)))
+            .overlay(alignment: .top) {
+                if hasMenuBar { Rectangle().fill(.white.opacity(isLit ? 0.55 : 0.25)).frame(height: 3.5) }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(SettingsTheme.paper.opacity(isLit ? 0.5 : 0.25), lineWidth: 1))
+            .frame(width: width, height: height)
     }
 }

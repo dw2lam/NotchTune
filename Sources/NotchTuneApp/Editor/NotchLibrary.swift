@@ -113,6 +113,7 @@ final class NotchLibrary {
         )
         // What a feature still needs is shown once it's on.
         model.tools.permissions.refresh()
+        model.tools.lookForSimilarApps()
     }
 
     // MARK: Contents
@@ -244,6 +245,32 @@ final class NotchLibrary {
         guard let model, case let .feature(id) = item, isOn(item) else { return nil }
         return ToolFeatureRow.permissionNotes(for: id, status: model.tools.permissions.status)
             .first(where: \.isBlocking)?.text
+    }
+
+    /// An app the feature could take over from.
+    func similarApp(_ item: NotchLibraryItem) -> SimilarApp? {
+        guard case let .feature(id) = item else { return nil }
+        return model?.tools.takeover.offer(id)
+    }
+
+    /// How a switch from another app went.
+    func takeover(_ item: NotchLibraryItem) -> Takeover.Switch? {
+        guard case let .feature(id) = item else { return nil }
+        return model?.tools.takeover.switches[id]
+    }
+
+    func switchOver(_ item: NotchLibraryItem) async {
+        guard let model, case let .feature(id) = item, similarApp(item) != nil else { return }
+        added = (item, (added?.count ?? 0) + 1)
+        if let tab = item.tab, !model.isTabVisible(tab) { model.arrangeIslandTabs { $0.show(tab) } }
+        NotchHaptics.play(.confirm)
+        await model.tools.takeover.takeOver(id)
+    }
+
+    func goBack(_ item: NotchLibraryItem) {
+        guard let model, case let .feature(id) = item else { return }
+        model.tools.takeover.goBack(id)
+        NotchHaptics.play(.decline)
     }
 
     /// Adds it, and turns its tab on if that was off: it would show nowhere.

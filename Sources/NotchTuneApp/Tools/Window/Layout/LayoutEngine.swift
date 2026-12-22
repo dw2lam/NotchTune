@@ -118,14 +118,22 @@ final class LayoutEngine {
     }
 
     /// Gives a window dragged out of its place the size it had before.
-    func pullOut(_ window: WindowHandle, from start: CGRect, pointer: CGPoint) async {
-        guard let record = records[window], start.isClose(to: record.placed) else { return }
+    /// Returns that size; nil when it had no other.
+    @discardableResult
+    func pullOut(_ window: WindowHandle, from start: CGRect, pointer: CGPoint) async -> CGSize? {
+        guard let record = records[window], start.isClose(to: record.placed) else { return nil }
         forget(window)
-        guard abs(record.original.width - start.width) > 8 || abs(record.original.height - start.height) > 8 else { return }
+        guard abs(record.original.width - start.width) > 8 || abs(record.original.height - start.height) > 8 else { return nil }
+        await resize(window, to: record.original.size, pointer: pointer)
+        return record.original.size
+    }
+
+    /// The size about the pointer; nothing when the window has it already.
+    func resize(_ window: WindowHandle, to size: CGSize, pointer: CGPoint) async {
         await WindowWork.inOrder { [system] in
-            guard let now = system.frame(window.id) else { return }
-            let target = SnapGeometry.pulledOut(now, size: record.original.size, pointer: pointer)
-            _ = system.access.setFrame(target, anchor: .topLeft, of: window)
+            guard let now = system.frame(window.id), abs(now.width - size.width) > 1 || abs(now.height - size.height) > 1
+            else { return }
+            _ = system.access.setFrame(SnapGeometry.pulledOut(now, size: size, pointer: pointer), anchor: .topLeft, of: window)
         }
     }
 
@@ -166,10 +174,14 @@ final class EdgeSnapper {
     private let preview: any SnapPreviewPresenting
     var edges = SnapEdges()
     var restoresSize = true
+    /// A tap on the trackpad as the window finds another place.
+    var onPlace: (() -> Void)?
 
     private var speed = PointerSpeed()
     private var action: LayoutAction?
     private var isActive = false
+    /// The size the dragged window was given back on its way.
+    private var pulled: (window: WindowHandle, size: CGSize)?
 
     init(system: WindowSystem, engine: LayoutEngine, preview: any SnapPreviewPresenting) {
         self.system = system
@@ -180,16 +192,28 @@ final class EdgeSnapper {
     func move(to point: CGPoint, allowed: Bool) {
         isActive = true
         let speed = speed.add(point, at: ProcessInfo.processInfo.systemUptime)
-        let next = allowed ? SnapGeometry.zone(at: point, screens: system.screens(), speed: speed, edges: edges) : nil
+        let next = allowed ? SnapGeometry.zone(at: point, screens: system.screens(), speed: speed, edges: edges, after: action) : nil
         guard next != action else { return }
         action = next
+        if next != nil { onPlace?() }
         if let next, let frame = engine.preview(next, at: point) { preview.show(frame) } else { preview.hide() }
+    }
+
+    /// The window has begun to move: out of a place it was put in, it takes
+    /// its old size back at once.
+    func begin(_ window: WindowHandle, start: CGRect, at point: CGPoint) async {
+        isActive = true
+        guard restoresSize, let size = await engine.pullOut(window, from: start, pointer: point) else { return }
+        pulled = (window, size)
     }
 
     /// The window was let go. `start` is where the drag found it.
     func finish(_ window: WindowHandle, start: CGRect, at point: CGPoint) async {
         let action = action
+        let pulled = pulled?.window == window ? pulled?.size : nil
         cancel()
+        // Where it would go back to: with the size it was given on the way.
+        let start = pulled.map { CGRect(origin: start.origin, size: $0) } ?? start
         if let action {
             let screens = system.screens()
             guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }) else { return }
@@ -197,6 +221,9 @@ final class EdgeSnapper {
             guard let info else { return }
             // The display under the pointer, whichever one the window is on.
             await engine.perform(action, on: info, screens: [screen], from: start)
+        } else if let pulled {
+            // The app may have held on to the size while it was dragged.
+            await engine.resize(window, to: pulled, pointer: point)
         } else if restoresSize {
             await engine.pullOut(window, from: start, pointer: point)
         }
@@ -206,6 +233,7 @@ final class EdgeSnapper {
         guard isActive else { return }
         isActive = false
         action = nil
+        pulled = nil
         speed = PointerSpeed()
         preview.hide()
     }
@@ -323,6 +351,8 @@ final class WindowDragWatcher {
                 return hits.count == 2 && hits[0].id == hits[1].id ? [hits[0]] : hits
             }
             var moving: ServerWindow?
+            var handle: WindowHandle?
+            var start = CGRect.zero
             var samples = 0
             while !Task.isCancelled, !candidates.isEmpty {
                 let state = shared.value
@@ -338,7 +368,13 @@ final class WindowDragWatcher {
                         let window = candidates[index]
                         guard let self, window.pid != system.ownPID, let app = system.app(window.pid), self.allows(app) else { return }
                         moving = window
+                        start = self.startFrame(window) ?? window.frame
                         shared.withLock { if $0.drag == drag { $0.isMoving = true } }
+                        // Only a window with a place to leave is asked for now.
+                        if self.snapper.record(for: WindowHandle(pid: window.pid, id: window.id)) != nil {
+                            handle = await WindowWork.run { system.access.window(window.id, of: window.pid)?.handle }
+                            if let handle { await self.snapper.begin(handle, start: start, at: state.point) }
+                        }
                     }
                 }
                 if moving != nil {
@@ -347,9 +383,9 @@ final class WindowDragWatcher {
                 try? await Task.sleep(for: .milliseconds(16))
             }
             guard !Task.isCancelled, let self, let moving else { return }
-            let handle = await WindowWork.run { system.access.window(moving.id, of: moving.pid)?.handle }
+            if handle == nil { handle = await WindowWork.run { system.access.window(moving.id, of: moving.pid)?.handle } }
             guard let handle else { return self.snapper.cancel() }
-            await self.snapper.finish(handle, start: self.startFrame(moving) ?? moving.frame, at: shared.value.point)
+            await self.snapper.finish(handle, start: start, at: shared.value.point)
         }
     }
 

@@ -29,7 +29,7 @@ struct WindowRenderTests {
             layout.options.value.gesture = true
             layout.options.value.gaps.inner = 8
             try settings(
-                WindowLayoutSettings(module: layout, options: layout.options, systemAlsoSnaps: true, showsShortcuts: true),
+                WindowLayoutSettings(module: layout, options: layout.options, systemAlsoSnaps: true, showsMore: true),
                 "settings-layout-open"
             )
 

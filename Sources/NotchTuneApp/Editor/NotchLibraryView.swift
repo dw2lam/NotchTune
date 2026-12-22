@@ -122,7 +122,7 @@ struct NotchLibraryView: View {
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(.white.opacity(0.45))
                     }
-                    Text(library.unavailableReason(item) ?? library.missingPermission(item) ?? item.summary(lang))
+                    Text(note(item))
                         .font(.system(size: 11))
                         .foregroundStyle(library.missingPermission(item) == nil
                             ? .white.opacity(0.6) : IslandDesignPalette.Status.waitingAggregate)
@@ -144,6 +144,18 @@ struct NotchLibraryView: View {
         }
     }
 
+    private func note(_ item: NotchLibraryItem) -> String {
+        if let reason = library.unavailableReason(item) ?? library.missingPermission(item) { return reason }
+        if let made = library.takeover(item) {
+            return [TakeoverNote.title(made) + ".", made.note].compactMap(\.self).joined(separator: " ")
+        }
+        if let app = library.similarApp(item) {
+            if library.isOn(item), app.clashes { return "\(app.name) is open too, and the two get in each other's way." }
+            return "Does what you have \(app.name) for" + (app.beyond.map { ", all but \($0)." } ?? ".")
+        }
+        return item.summary(lang)
+    }
+
     private func place(_ item: NotchLibraryItem) -> String {
         guard let tab = item.tab else { return "Works in the background" }
         return library.isOn(item) ? "In \(tab.title)" : "Goes in \(tab.title)"
@@ -162,6 +174,13 @@ struct NotchLibraryView: View {
                     }
                 }
             }
+            if let app = library.similarApp(item), library.missingPermission(item) == nil {
+                LibraryPill("Switch from \(app.name)", isProminent: true) { Task { await library.switchOver(item) } }
+            } else if library.takeover(item) != nil {
+                LibraryPill("Go Back", isProminent: false) {
+                    withAnimation(.smooth(duration: 0.25)) { library.goBack(item) }
+                }
+            }
             if isOn {
                 if library.canRemove(item) {
                     LibraryPill(item.tab == nil ? "Turn Off" : "Remove", isProminent: false) {
@@ -169,7 +188,7 @@ struct NotchLibraryView: View {
                     }
                 }
             } else if library.unavailableReason(item) == nil {
-                LibraryPill(item.tab == nil ? "Turn On" : "Add", isProminent: true) {
+                LibraryPill(item.tab == nil ? "Turn On" : "Add", isProminent: library.similarApp(item) == nil) {
                     withAnimation(.smooth(duration: 0.25)) { library.add(item) }
                 }
             }

@@ -124,6 +124,11 @@ struct ToolFeatureRows: View {
             ToolFeatureRow(host: host, id: id)
                 .id(id.rawValue)
         }
+        .onAppear { host.lookForSimilarApps() }
+        // Allowed in System Settings, or the other app closed, meanwhile.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            host.lookForSimilarApps()
+        }
     }
 }
 
@@ -144,6 +149,7 @@ struct ToolFeatureRow: View {
                 set: { host.store.setEnabled(id, $0) }
             ))
             .disabled(unavailable != nil)
+            if unavailable == nil { TakeoverNote(host: host, id: id) }
             if let unavailable {
                 Label(unavailable, systemImage: "info.circle")
                     .font(SettingsMetrics.rowSubtitleFont)
@@ -228,8 +234,15 @@ extension ToolFeatureRow {
         // What it could also do, once what it needs is there.
         guard !needed.contains(where: \.isBlocking) else { return needed }
         return needed + PermissionKind.allCases.compactMap { kind in
-            guard let adds = id.optionalPermissions[kind], [.denied, .notAsked].contains(status(kind)) else { return nil }
-            return PermissionNote(kind: kind, text: "\(kind.title) adds \(adds)", isBlocking: false)
+            guard let adds = id.optionalPermissions[kind] else { return nil }
+            switch status(kind) {
+            case .denied, .notAsked:
+                return PermissionNote(kind: kind, text: "\(kind.title) adds \(adds)", isBlocking: false)
+            case .limited where id.extrasNeedAllApps:
+                return PermissionNote(kind: kind, text: "\(kind.title) for all apps adds \(adds)", isBlocking: false, isForAllApps: true)
+            case .limited, .allowed, .whenUsed:
+                return nil
+            }
         }
     }
 }

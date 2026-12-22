@@ -622,6 +622,39 @@ struct SettingsStackedRow<Content: View>: View {
     }
 }
 
+/// What few people need, behind one line at the end of a feature's options.
+struct SettingsMoreRow<Content: View>: View {
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: String, isOpen: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        _isOpen = isOpen
+        self.content = content
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.22)) { isOpen.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Text(title).font(SettingsMetrics.rowTitleFont)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        if isOpen { content() }
+    }
+}
+
 /// A small status capsule in the island's bezel: a status-coloured glyph and
 /// a short word.
 struct SettingsStatusBadge: View {
