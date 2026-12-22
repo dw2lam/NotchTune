@@ -108,7 +108,7 @@ public enum CodexUsageLoader {
             return lhs.modifiedAt > rhs.modifiedAt
         }
 
-        for candidate in sortedCandidates {
+        for candidate in sortedCandidates.prefix(maxFiles) {
             if let snapshot = loadLatestSnapshot(
                 from: candidate.fileURL,
                 modifiedAt: candidate.modifiedAt
@@ -120,25 +120,32 @@ public enum CodexUsageLoader {
         return nil
     }
 
+    /// How many of the newest sessions are searched for a reading. With an
+    /// API key none has one, and this runs every two minutes.
+    static let maxFiles = 10
+    /// How much of a log's end is searched: a little, then more if a long
+    /// reply or tool result came after the last reading.
+    static let tailSizes: [UInt64] = [512 * 1_024, 8 * 1_024 * 1_024]
+
+    /// The last reading in a log. Codex writes one after every reply, so it's
+    /// near the end. Loading the file whole took gigabytes of memory on a
+    /// long session's log, every two minutes.
     private static func loadLatestSnapshot(from fileURL: URL, modifiedAt: Date) -> CodexUsageSnapshot? {
-        guard let contents = try? String(contentsOf: fileURL, encoding: .utf8) else {
+        guard let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
             return nil
         }
+        defer { try? fileHandle.close() }
 
-        var latestSnapshot: CodexUsageSnapshot?
-        contents.enumerateLines { line, _ in
-            guard let snapshot = snapshot(
-                from: line,
-                filePath: fileURL.path,
-                fallbackTimestamp: modifiedAt
-            ) else {
-                return
+        for size in tailSizes {
+            var latest: CodexUsageSnapshot?
+            let isWholeFile = TranscriptLineReader.forEachLine(inLast: size, of: fileHandle) { line in
+                // Cheaper than parsing every line to find out.
+                guard line.contains("token_count") else { return }
+                latest = snapshot(from: line, filePath: fileURL.path, fallbackTimestamp: modifiedAt) ?? latest
             }
-
-            latestSnapshot = snapshot
+            if latest != nil || isWholeFile { return latest }
         }
-
-        return latestSnapshot
+        return nil
     }
 
     private static func snapshot(

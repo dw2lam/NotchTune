@@ -348,13 +348,8 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
         fileURL: URL,
         modifiedAt: Date
     ) -> CodexTrackedSessionRecord? {
-        // Stream the rollout line by line instead of slurping the whole
-        // file. Long-lived Codex sessions accumulate JSONL files of tens
-        // of MB; combined with the 10s rediscover throttle that meant a
-        // full-file `String(contentsOf:)` + `split` + `map(String.init)`
-        // every 10 seconds — high autorelease churn that pushed the app
-        // toward swap. Peak working set is now one chunk plus the
-        // accumulated `CodexRolloutSnapshot`.
+        // Never the whole file: a long session's log reaches gigabytes, and
+        // while Codex.app runs this repeats every few seconds.
         guard let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
             return nil
         }
@@ -362,27 +357,13 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
 
         var snapshot = CodexRolloutSnapshot()
         var sessionMeta: SessionMeta?
-        var buffer = Data()
-
-        while let chunk = try? fileHandle.read(upToCount: Self.streamingChunkSize),
-              !chunk.isEmpty {
-            buffer.append(chunk)
-            for line in extractCompleteLines(from: &buffer) {
-                CodexRolloutReducer.apply(line: line, to: &snapshot)
-                if sessionMeta == nil {
-                    sessionMeta = parseSessionMeta(fromLine: line)
-                }
-            }
-        }
-
-        // A trailing line without a final newline should still count.
-        if !buffer.isEmpty {
-            let trailing = String(decoding: buffer, as: UTF8.self)
-            if !trailing.isEmpty {
-                CodexRolloutReducer.apply(line: trailing, to: &snapshot)
-                if sessionMeta == nil {
-                    sessionMeta = parseSessionMeta(fromLine: trailing)
-                }
+        TranscriptLineReader.forEachLine(
+            inHeadAndTailOf: fileHandle,
+            wholeFileLimit: Self.wholeFileReadLimit, head: Self.headBytes, tail: Self.tailBytes
+        ) { line in
+            CodexRolloutReducer.apply(line: line, to: &snapshot)
+            if sessionMeta == nil {
+                sessionMeta = parseSessionMeta(fromLine: line)
             }
         }
 
@@ -411,7 +392,11 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
         )
     }
 
-    private static let streamingChunkSize = 64 * 1_024
+    /// Files up to this size are read whole; bigger ones as head + tail.
+    static let wholeFileReadLimit: UInt64 = 4 * 1_024 * 1_024
+    /// Room for the session's details, the instructions and the first prompt.
+    static let headBytes: UInt64 = 1 * 1_024 * 1_024
+    static let tailBytes: UInt64 = 2 * 1_024 * 1_024
 
     private func parseSessionMeta(fromLine line: String) -> SessionMeta? {
         guard let object = codexRolloutJSONObject(for: line),
@@ -434,18 +419,6 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
                 (payload["timestamp"] as? String) ?? (object["timestamp"] as? String)
             )
         )
-    }
-
-    private func extractCompleteLines(from buffer: inout Data) -> [String] {
-        let newline = UInt8(ascii: "\n")
-        var lines: [String] = []
-        while let newlineIndex = buffer.firstIndex(of: newline) {
-            let lineData = buffer.prefix(upTo: newlineIndex)
-            buffer.removeSubrange(...newlineIndex)
-            guard !lineData.isEmpty else { continue }
-            lines.append(String(decoding: lineData, as: UTF8.self))
-        }
-        return lines
     }
 }
 
@@ -1446,15 +1419,16 @@ public final class CodexRolloutWatcher: @unchecked Sendable {
         let newline = UInt8(ascii: "\n")
         var lines: [String] = []
 
-        while let newlineIndex = buffer.firstIndex(of: newline) {
-            let lineData = buffer.prefix(upTo: newlineIndex)
-            buffer.removeSubrange(...newlineIndex)
-
-            guard !lineData.isEmpty else {
-                continue
+        // Trim once at the end: doing it per line copied the rest each time.
+        var start = buffer.startIndex
+        while let newlineIndex = buffer[start...].firstIndex(of: newline) {
+            if newlineIndex > start {
+                lines.append(String(decoding: buffer[start..<newlineIndex], as: UTF8.self))
             }
-
-            lines.append(String(decoding: lineData, as: UTF8.self))
+            start = buffer.index(after: newlineIndex)
+        }
+        if start > buffer.startIndex {
+            buffer.removeSubrange(buffer.startIndex..<start)
         }
 
         return lines

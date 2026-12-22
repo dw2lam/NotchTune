@@ -389,6 +389,8 @@ final class SessionDiscoveryCoordinator {
 
     @ObservationIgnored
     private var lastCodexAppRescanDate: Date = .distantPast
+    @ObservationIgnored
+    private var isRescanningCodexApp = false
 
     /// Re-scan `~/.codex/sessions/` for rollout files not yet tracked.
     /// Called periodically when Codex.app is running as a fallback when
@@ -396,14 +398,17 @@ final class SessionDiscoveryCoordinator {
     /// once per 10 seconds.
     func rediscoverCodexAppSessionsIfNeeded() {
         let now = Date.now
-        guard now.timeIntervalSince(lastCodexAppRescanDate) >= 10 else { return }
+        // One at a time: scans slower than the throttle used to pile up.
+        guard !isRescanningCodexApp, now.timeIntervalSince(lastCodexAppRescanDate) >= 10 else { return }
         lastCodexAppRescanDate = now
+        isRescanningCodexApp = true
 
         let discovery = codexRolloutDiscovery
         Task.detached(priority: .utility) { [weak self] in
             let discovered = discovery.discoverRecentSessions()
-            guard !discovered.isEmpty else { return }
             await MainActor.run { [weak self] in
+                self?.isRescanningCodexApp = false
+                guard !discovered.isEmpty else { return }
                 self?.applyCodexAppRediscovery(discovered)
             }
         }
