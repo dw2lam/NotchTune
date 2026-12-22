@@ -38,8 +38,9 @@ enum AppCatalog {
                 let path = folder + "/" + name
                 if name.lowercased().hasSuffix(".app") {
                     add(path)
-                } else if remaining > 0, (name as NSString).pathExtension.isEmpty {
-                    // A plain file isn't listed: contentsOfDirectory fails.
+                } else if remaining > 0, !CommandBarFileSearch.isPackage(path) {
+                    // "Chrome Apps.localized" and "Python 3.13" are folders. A
+                    // plain file isn't listed: contentsOfDirectory fails.
                     walk(path, remaining - 1)
                 }
             }
