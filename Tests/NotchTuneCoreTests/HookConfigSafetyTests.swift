@@ -309,6 +309,37 @@ struct HookConfigSafetyTests {
         #expect(try commands("PostToolUse") == mine)
     }
 
+    /// Reading the file means laying it out our way, which changes one that
+    /// was written by hand.
+    @Test
+    func codexHooksAreOnlyInstalledWhenOursAreThere() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let directory = root.appendingPathComponent("codex")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let hooks = directory.appendingPathComponent("hooks.json")
+        let manager = CodexHookInstallationManager(
+            codexDirectory: directory,
+            managedHooksBinaryURL: root.appendingPathComponent("managed/NotchTuneHooks"),
+            featureKeyProvider: { .current }
+        )
+
+        for contents in [
+            #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}"#,
+            #"{"hooks":{"Stop":[{"hooks":[]}]}}"#,
+        ] {
+            try Data(contents.utf8).write(to: hooks)
+            #expect(try !manager.status().managedHooksPresent, "\(contents)")
+        }
+
+        #expect(try manager.install(hooksBinaryURL: source).managedHooksPresent)
+        let installed = try JSONSerialization.jsonObject(with: Data(contentsOf: hooks))
+        try JSONSerialization.data(withJSONObject: installed).write(to: hooks)
+        #expect(try manager.status().managedHooksPresent)
+    }
+
     /// Synced dotfiles bring our hooks along without the note we keep about them.
     @Test
     func uninstallWorksWithoutItsManifest() throws {

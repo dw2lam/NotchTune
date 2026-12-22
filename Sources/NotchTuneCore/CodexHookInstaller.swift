@@ -35,11 +35,15 @@ public struct CodexHookFileMutation: Equatable, Sendable {
     public var contents: Data?
     public var changed: Bool
     public var hasRemainingHooks: Bool
+    /// Whether the file had hooks of ours. `changed` alone can mean no more
+    /// than a different layout.
+    public var managedHooksPresent: Bool
 
-    public init(contents: Data?, changed: Bool, hasRemainingHooks: Bool) {
+    public init(contents: Data?, changed: Bool, hasRemainingHooks: Bool, managedHooksPresent: Bool = false) {
         self.contents = contents
         self.changed = changed
         self.hasRemainingHooks = hasRemainingHooks
+        self.managedHooksPresent = managedHooksPresent
     }
 }
 
@@ -127,7 +131,7 @@ public enum CodexHookInstaller {
         rootObject["hooks"] = hooksObject
         let data = try serialize(rootObject)
         let changed = data != existingData
-        return CodexHookFileMutation(contents: data, changed: changed, hasRemainingHooks: true)
+        return CodexHookFileMutation(contents: data, changed: changed, hasRemainingHooks: true, managedHooksPresent: true)
     }
 
     public static func uninstallHooksJSON(
@@ -141,12 +145,16 @@ public enum CodexHookInstaller {
         var rootObject = try loadRootObject(from: existingData)
         var hooksObject = rootObject["hooks"] as? [String: Any] ?? [:]
         var mutated = false
+        var managedHooksPresent = false
 
         for spec in eventSpecs {
             let existingGroups = hooksObject[spec.name] as? [Any] ?? []
             let cleanedGroups = sanitize(groups: existingGroups, managedCommand: managedCommand)
 
-            if cleanedGroups.count != existingGroups.count || containsManagedHook(in: existingGroups, managedCommand: managedCommand) {
+            if containsManagedHook(in: existingGroups, managedCommand: managedCommand) {
+                managedHooksPresent = true
+                mutated = true
+            } else if cleanedGroups.count != existingGroups.count {
                 mutated = true
             }
 
@@ -160,16 +168,31 @@ public enum CodexHookInstaller {
         if hooksObject.isEmpty {
             rootObject.removeValue(forKey: "hooks")
             guard !rootObject.isEmpty else {
-                return CodexHookFileMutation(contents: nil, changed: mutated, hasRemainingHooks: false)
+                return CodexHookFileMutation(
+                    contents: nil,
+                    changed: mutated,
+                    hasRemainingHooks: false,
+                    managedHooksPresent: managedHooksPresent
+                )
             }
             // Keys beside `hooks` aren't ours to take with it.
             let data = try serialize(rootObject)
-            return CodexHookFileMutation(contents: data, changed: mutated || data != existingData, hasRemainingHooks: false)
+            return CodexHookFileMutation(
+                contents: data,
+                changed: mutated || data != existingData,
+                hasRemainingHooks: false,
+                managedHooksPresent: managedHooksPresent
+            )
         }
 
         rootObject["hooks"] = hooksObject
         let data = try serialize(rootObject)
-        return CodexHookFileMutation(contents: data, changed: mutated || data != existingData, hasRemainingHooks: true)
+        return CodexHookFileMutation(
+            contents: data,
+            changed: mutated || data != existingData,
+            hasRemainingHooks: true,
+            managedHooksPresent: managedHooksPresent
+        )
     }
 
     /// Enables the current Codex hooks feature flag and migrates the legacy flag when present.
