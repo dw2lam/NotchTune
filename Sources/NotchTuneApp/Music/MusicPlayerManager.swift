@@ -351,8 +351,7 @@ final class MusicPlayerManager {
 
     func previousTrack() {
         if track.isPodcast {
-            seekerPosition = seekerPosition - MusicConstants.podcastRewindDurationSec
-            seekTrack()
+            skip(by: -MusicConstants.podcastRewindDurationSec)
         } else {
             musicApp.previousTrack()
         }
@@ -360,11 +359,22 @@ final class MusicPlayerManager {
 
     func nextTrack() {
         if track.isPodcast {
-            seekerPosition = seekerPosition + MusicConstants.podcastRewindDurationSec
-            seekTrack()
+            skip(by: MusicConstants.podcastRewindDurationSec)
         } else {
             musicApp.nextTrack()
         }
+    }
+
+    private func skip(by seconds: Double) {
+        // With no controls on screen nothing follows the position, and the
+        // last one known can be minutes old.
+        if timerCancellable == nil {
+            getCurrentSeekerPosition()
+            guard musicApp.isResponding else { return }
+        }
+        let end = track.duration > 0 ? track.duration : .infinity
+        seekerPosition = min(max(seekerPosition + seconds, 0), end)
+        seekTrack()
     }
 
     func toggleLoveTrack() { isLoved = musicApp.toggleLoveTrack() }

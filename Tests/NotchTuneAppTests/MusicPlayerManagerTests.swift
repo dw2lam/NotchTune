@@ -13,13 +13,16 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     var hangsOnNextTrackQuestion = false
     var playing = true
     var title = "Still Water"
+    var duration: CGFloat = 236
+    var position = 81.0
+    private(set) var seeks: [CGFloat] = []
 
     var appName: String { "Apple Music" }
     var appPath: URL { URL(fileURLWithPath: "/dev/null") }
     var appNotification: String { "app.notchtune.tests.scripted-player" }
     var bundleId: String { "app.notchtune.tests.scripted-player" }
     var defaultAlbumArt: NSImage { NSImage() }
-    var playerPosition: Double? { responding ? 81 : nil }
+    var playerPosition: Double? { responding ? position : nil }
     var isResponding: Bool { responding }
     var isPlaying: Bool { responding && playing }
     var volume: CGFloat { 50 }
@@ -36,7 +39,7 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
         track.title = title
         track.artist = "Juniper Coast"
         track.album = "Night Swims"
-        track.duration = 236
+        track.duration = duration
         return track
     }
 
@@ -47,8 +50,11 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     func toggleLoveTrack() -> Bool { false }
     func setShuffle(shuffleIsOn: Bool) -> Bool { shuffleIsOn }
     func setRepeat(repeatIsOn: Bool) -> Bool { repeatIsOn }
-    func getCurrentSeekerPosition() -> Double { responding ? 81 : 0 }
-    func seekTrack(seekerPosition: CGFloat) {}
+    func getCurrentSeekerPosition() -> Double { responding ? position : 0 }
+    func seekTrack(seekerPosition: CGFloat) {
+        seeks.append(seekerPosition)
+        position = seekerPosition
+    }
     func setVolume(volume: Int) {}
     func isRunning() -> Bool { running }
 }
@@ -118,6 +124,32 @@ struct MusicPlayerManagerTests {
         player.title = "Low Tide"
         manager.playStateOrTrackDidChange(nil)
         #expect(manager.track.title == "Low Tide")
+    }
+
+    /// A swipe on the closed notch: nothing has followed the position since
+    /// the controls were last on screen.
+    @Test
+    func aSwipeSkipsFromWhereTheEpisodeIsNow() throws {
+        player.duration = 3600
+        player.position = 60
+        let manager = try makeManager()
+        manager.beginPositionUpdates()
+        manager.endPositionUpdates()
+
+        player.position = 600
+        manager.nextTrack()
+        #expect(player.seeks == [615])
+        player.position = 5
+        manager.previousTrack()
+        #expect(player.seeks.last == 0)
+        player.position = 3595
+        manager.nextTrack()
+        #expect(player.seeks.last == 3600)
+
+        // A hung player can't say where it is.
+        player.responding = false
+        manager.nextTrack()
+        #expect(player.seeks.count == 3)
     }
 
     @Test
