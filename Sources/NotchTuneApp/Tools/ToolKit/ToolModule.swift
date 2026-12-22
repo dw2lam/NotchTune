@@ -123,9 +123,15 @@ final class ToolContext {
         permissions.refresh()
         guard let missing = feature.permissions.first(where: { !permissions.isUsable($0) && permissions.status($0) != .whenUsed })
         else { return true }
-        permissions.request(missing)
-        // Granted in System Settings: show the steps for this macOS.
-        if permissions.guideShown == missing { openPermissions() }
+        ask(for: missing)
         return false
+    }
+
+    /// Asks for one permission, such as an optional one the user just chose
+    /// to allow. Same rule: only from a click.
+    func ask(for permission: PermissionKind) {
+        permissions.request(permission)
+        // Granted in System Settings: show the steps for this macOS.
+        if permissions.guideShown == permission { openPermissions() }
     }
 }

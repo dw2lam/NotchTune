@@ -273,8 +273,8 @@ final class HighStereoTransitionTests: XCTestCase {
         instantMic: Bool = true
     ) -> HighStereoController {
         let suite = "HighStereoTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        addTeardownBlock { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
         let controller = HighStereoController(
             hardware: hardware,
             inputKeeper: keeper,
@@ -519,8 +519,8 @@ final class HighStereoTransitionTests: XCTestCase {
 
     func testUnsupportedPlatformCannotBeTurnedOn() {
         let suite = "HighStereoTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        addTeardownBlock { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
         defaults.set(true, forKey: "gadgets.highStereo.enabled")
         let controller = HighStereoController(
             hardware: hardware,

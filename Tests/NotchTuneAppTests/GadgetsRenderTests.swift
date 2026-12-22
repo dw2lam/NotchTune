@@ -178,8 +178,8 @@ struct GadgetsRenderTests {
         mic: HighStereoController?
     ) -> GadgetsFeature {
         let suite = "GadgetsRenderTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        defer { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
         let monitor = GadgetsMonitor(reader: FakeGadgetsReader())
         monitor.load(airPods: airPods, devices: devices)
         return GadgetsFeature(

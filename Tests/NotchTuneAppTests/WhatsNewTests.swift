@@ -79,7 +79,7 @@ struct WhatsNewTests {
 
     @Test
     func theStoreNeverGoesBackAVersion() {
-        let defaults = UserDefaults(suiteName: "whats-new-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: scratchSuite("whats-new-\(UUID().uuidString)"))!
         let store = WhatsNewStore(defaults: defaults)
         #expect(store.lastSeenVersion == nil)
         store.markSeen("2.4.0")
@@ -189,7 +189,7 @@ struct WhatsNewTests {
         model.isSoundMuted = true
         model.notchStatus = .closed
         model.notchOpenReason = nil
-        model.whatsNewStore = WhatsNewStore(defaults: UserDefaults(suiteName: "whats-new-\(UUID().uuidString)")!)
+        model.whatsNewStore = WhatsNewStore(defaults: UserDefaults(suiteName: scratchSuite("whats-new-\(UUID().uuidString)"))!)
         return model
     }
 

@@ -124,7 +124,7 @@ struct FanControlRenderTests {
     // MARK: Rig
 
     private func controller(_ state: FanController.HelperState) -> FanController {
-        let defaults = UserDefaults(suiteName: "fan-render-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: scratchSuite("fan-render-\(UUID().uuidString)"))!
         let installer = FakeInstaller()
         installer.isInstalled = state != .notInstalled
         return FanController(

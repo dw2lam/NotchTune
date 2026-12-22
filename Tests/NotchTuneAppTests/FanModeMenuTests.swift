@@ -10,7 +10,7 @@ struct FanModeMenuTests {
     @Test
     func theChoiceAppearsOnceAndPresetsSitUnderTheirOwnHeader() throws {
         let fans = FanController(
-            store: FanSettingsStore(defaults: UserDefaults(suiteName: "fan-menu-\(UUID().uuidString)")!),
+            store: FanSettingsStore(defaults: UserDefaults(suiteName: scratchSuite("fan-menu-\(UUID().uuidString)"))!),
             helper: HandlerBackedHelper(smc: FakeSMC.appleSilicon()),
             installer: FakeInstaller(),
             thermal: FakeThermal(),

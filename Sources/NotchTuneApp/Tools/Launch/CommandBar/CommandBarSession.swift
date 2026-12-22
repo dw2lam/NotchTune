@@ -496,7 +496,7 @@ final class CommandBarSession {
 
     /// The rows that change only when an app is installed or an option does.
     nonisolated static func installedEntries(
-        apps: [InstalledApp], pages: [SystemSettingsPages.Page], saved: [CommandBarSaved],
+        apps: [LaunchableApp], pages: [SystemSettingsPages.Page], saved: [CommandBarSaved],
         aliases: [String: String], disabled: Set<CommandBarSource>
     ) -> [CommandBarEntry] {
         var items: [CommandBarItem] = []

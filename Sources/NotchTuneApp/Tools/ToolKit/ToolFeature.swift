@@ -117,6 +117,10 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
     var home: ToolHome { info.home }
     var permissions: [PermissionKind] { info.permissions }
     var optionalPermissions: [PermissionKind: String] { info.optionalPermissions }
+    /// Uses something its module may look up as it starts.
+    var looksUpPermissions: Bool {
+        !Set(permissions).union(optionalPermissions.keys).isSubset(of: [.notifications, .automation])
+    }
 
     var info: Info {
         switch self {
@@ -137,13 +141,15 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "bubbles.and.sparkles", group: .everyday, home: .background, permissions: [.accessibility])
         case .commandBar:
             Info(title: "Command Bar", summary: "Find apps, windows and files, calculate, convert and run scripts from one field.",
-                 symbol: "command", group: .everyday, home: .background, permissions: [.accessibility])
+                 symbol: "command", group: .everyday, home: .background,
+                 optionalPermissions: [.accessibility: "open windows and typing emoji"])
         case .radialMenu:
             Info(title: "Radial Menu", summary: "A wheel of apps, files and tools around the pointer.",
-                 symbol: "circle.hexagongrid", group: .everyday, home: .background, permissions: [.accessibility])
+                 symbol: "circle.hexagongrid", group: .everyday, home: .background,
+                 optionalPermissions: [.accessibility: "mouse buttons and media keys"])
         case .quickPanel:
             Info(title: "Quick Panel", summary: "A floating palette of your favorite tools.",
-                 symbol: "square.grid.3x2", group: .everyday, home: .background)
+                 symbol: "square.grid.3x2", group: .everyday, home: .tools)
 
         case .clipboardHistory:
             Info(title: "Clipboard History", summary: "Search, pin and paste what you've copied. Stays on this Mac.",
@@ -266,13 +272,13 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
         case .screenRecording:
             Info(title: "Screen Recording", summary: "Record with system audio and mic, then trim and export video or GIF.",
                  symbol: "record.circle", group: .capture, home: .background,
-                 permissions: [.screenRecording, .microphone])
+                 permissions: [.screenRecording], optionalPermissions: [.microphone: "your voice"])
         case .textRecognition:
             Info(title: "Copy Text from Screen", summary: "Read text or a QR code from any part of the screen, offline.",
                  symbol: "text.viewfinder", group: .capture, home: .background, permissions: [.screenRecording])
         case .colorPicker:
             Info(title: "Color Picker", summary: "Copy any color on screen as HEX, RGB, HSL or SwiftUI.",
-                 symbol: "eyedropper", group: .capture, home: .background)
+                 symbol: "eyedropper", group: .capture, home: .tools)
         case .mediaTools:
             Info(title: "Media Tools", summary: "Compress video, convert images, add watermarks and make GIFs.",
                  symbol: "photo.stack", group: .capture, home: .background)
@@ -282,10 +288,12 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "arrow.triangle.2.circlepath", group: .apps, home: .background)
         case .cleaner:
             Info(title: "Cleaner", summary: "Review caches, logs and leftovers, then move them to the Trash.",
-                 symbol: "sparkles", group: .apps, home: .background, permissions: [.fullDiskAccess])
+                 symbol: "sparkles", group: .apps, home: .background,
+                 optionalPermissions: [.fullDiskAccess: "the size of the Trash"])
         case .uninstaller:
             Info(title: "Uninstaller", summary: "Remove an app along with the files it left behind.",
-                 symbol: "trash", group: .apps, home: .background, permissions: [.fullDiskAccess])
+                 symbol: "trash", group: .apps, home: .background,
+                 optionalPermissions: [.fullDiskAccess: "files of sandboxed apps"])
         case .homebrew:
             Info(title: "Homebrew", summary: "Search, install and remove packages without a terminal.",
                  symbol: "mug", group: .apps, home: .background)
@@ -297,7 +305,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "opticaldiscdrive", group: .apps, home: .background)
         case .messagingDownloads:
             Info(title: "Messaging Downloads", summary: "Review and clear out files saved by chat apps.",
-                 symbol: "tray.2", group: .apps, home: .background, permissions: [.fullDiskAccess])
+                 symbol: "tray.2", group: .apps, home: .background)
 
         case .displays:
             Info(title: "Displays", summary: "Brightness and volume for every monitor.",

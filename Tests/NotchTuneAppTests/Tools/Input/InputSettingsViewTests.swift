@@ -34,8 +34,8 @@ struct InputSettingsViewTests {
     @Test
     func filledInAndWithProblems() async throws {
         let name = "input-views-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         let taken = KeyMapping(source: SuperKey.Source.capsLock.usage, destination: 0x7_0000_0029)
         let rig = InputRig(defaults, keyboards: [1: [taken]])
         rig.isThreeFingerDragOn = true

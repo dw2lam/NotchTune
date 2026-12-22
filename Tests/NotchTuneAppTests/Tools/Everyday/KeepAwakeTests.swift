@@ -305,8 +305,8 @@ struct KeepAwakeTests {
     @Test
     func theSessionListIsFollowed() async throws {
         let name = "notchtune.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = UserDefaults(suiteName: scratchSuite(name))!
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         let context = everydayContext(defaults)
         let model = AppModel()
         context.model = model

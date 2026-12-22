@@ -46,8 +46,8 @@ final class FakeShortcuts {
 @MainActor
 func withLaunchDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async rethrows {
     let name = "notchtune.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = UserDefaults(suiteName: scratchSuite(name))!
+    defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
     try await body(defaults)
 }
 

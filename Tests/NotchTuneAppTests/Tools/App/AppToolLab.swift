@@ -25,14 +25,14 @@ final class AppToolLab: @unchecked Sendable {
     init() throws {
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("notchtune-app-tools-\(UUID().uuidString)")
         root = folder.path
-        defaults = UserDefaults(suiteName: suite)!
+        defaults = UserDefaults(suiteName: scratchSuite(suite))!
         for name in ["home/Library", "Applications", "home/Applications", "home/.Trash", "home/Downloads"] {
             try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
         }
     }
 
     deinit {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: scratchSuite(suite))
         try? FileManager.default.removeItem(atPath: root)
     }
 

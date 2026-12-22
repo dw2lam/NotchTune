@@ -54,8 +54,8 @@ final class FakeMetricsReader: SystemMetricsReading, @unchecked Sendable {
 @MainActor
 func withSystemContext(_ body: @MainActor (ToolContext) async throws -> Void) async rethrows {
     let name = "notchtune.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = UserDefaults(suiteName: scratchSuite(name))!
+    defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
     let probe = PermissionProbe(status: { _ in .denied }, notifications: { .denied })
     try await body(ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: PermissionCenter(probe: probe)))
 }

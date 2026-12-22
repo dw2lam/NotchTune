@@ -285,7 +285,7 @@ struct VitalsWidgetGridInteractionTests {
     }
 
     private static func fans() -> FanController {
-        let defaults = UserDefaults(suiteName: "vitals-interaction-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: scratchSuite("vitals-interaction-\(UUID().uuidString)"))!
         let fans = FanController(
             store: FanSettingsStore(defaults: defaults),
             helper: HandlerBackedHelper(smc: FakeSMC.appleSilicon()),

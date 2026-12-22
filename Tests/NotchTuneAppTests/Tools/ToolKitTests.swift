@@ -20,8 +20,8 @@ final class FakeToolModule: ToolModule {
 @MainActor
 func withScratchDefaults(_ body: @MainActor (UserDefaults) throws -> Void) rethrows {
     let name = "notchtune.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = UserDefaults(suiteName: scratchSuite(name))!
+    defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
     try body(defaults)
 }
 

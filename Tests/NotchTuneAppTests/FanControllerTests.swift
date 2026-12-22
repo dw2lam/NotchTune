@@ -108,8 +108,8 @@ struct FanModelTests {
     @Test
     func untouchedBuiltInCurvesFollowTheRetunedDefaults() throws {
         let suite = "fan-settings-legacy-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(suite)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
         var settings = FanSettings.default
         settings.presets[0].kind = .curve(FanCurve.legacyQuiet)
         settings.presets[1].kind = .curve(FanCurve([FanCurvePoint(40, 0), FanCurvePoint(85, 1)]))
@@ -123,8 +123,8 @@ struct FanModelTests {
     @Test
     func settingsPersistAndAreVersioned() throws {
         let suite = "fan-settings-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(suite)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(suite)) }
 
         let store = FanSettingsStore(defaults: defaults)
         #expect(store.load() == .default)
@@ -272,7 +272,7 @@ struct FanControllerTests {
         installer.isInstalled = installed
         let thermal = FakeThermal(celsius: celsius)
         let clock = Clock()
-        let defaults = UserDefaults(suiteName: "fan-controller-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: scratchSuite("fan-controller-\(UUID().uuidString)"))!
         let controller = FanController(
             store: FanSettingsStore(defaults: defaults),
             helper: helper,

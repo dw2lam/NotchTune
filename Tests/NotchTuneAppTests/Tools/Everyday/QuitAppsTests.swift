@@ -63,8 +63,8 @@ struct QuitAppsTests {
 
     private func withRig(_ body: @MainActor (Rig, UserDefaults) async throws -> Void) async throws {
         let name = "notchtune.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = UserDefaults(suiteName: scratchSuite(name))!
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         try await body(Rig(defaults), defaults)
     }
 

@@ -243,7 +243,7 @@ final class RadialMenuModule: ToolModule {
         LaunchTargetRunner(
             system: environment.system,
             canControl: { [context] in context.canControlApps },
-            askControl: { [context, id] in _ = context.ensurePermissions(for: id) },
+            askControl: { [context] in context.ask(for: .accessibility) },
             closeNotch: { [context] in context.closeNotch() },
             notice: { [context] in context.notice($0) }
         ).run(slice.target, title: slice.title, tile: resolver.tiles[slice.target.value])
@@ -254,7 +254,7 @@ final class RadialMenuModule: ToolModule {
         (context.model?.tools.tiles ?? []).filter { $0.feature != .radialMenu }
     }
 
-    func askForPermission() { _ = context.ensurePermissions(for: id) }
+    func askForPermission() { context.ask(for: .accessibility) }
 
     var settingsView: AnyView? { AnyView(RadialSettingsView(module: self, options: options)) }
 }

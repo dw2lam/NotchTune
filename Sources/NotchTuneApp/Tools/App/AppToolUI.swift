@@ -137,7 +137,7 @@ class AppWindowModule: ToolModule {
         return context.permissions.isUsable(.fullDiskAccess)
     }
 
-    func askForFullDiskAccess() { _ = context.ensurePermissions(for: id) }
+    func askForFullDiskAccess() { context.ask(for: .fullDiskAccess) }
 }
 
 // MARK: - Options

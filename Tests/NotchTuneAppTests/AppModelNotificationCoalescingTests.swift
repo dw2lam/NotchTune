@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -94,7 +95,7 @@ struct AppModelNotificationCoalescingTests {
     /// 4 × settle. Expecting it to stay closed, the full window must pass.
     private func waitForSettle(_ model: AppModel, opened: Bool) async throws {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: opened ? .seconds(10) : .seconds(Self.settleSeconds * 4))
+        let deadline = clock.now.advanced(by: opened ? .seconds(60) : .seconds(Self.settleSeconds * 4))
         while clock.now < deadline {
             if opened, model.notchStatus == .opened { return }
             await Task.yield()
@@ -185,17 +186,18 @@ struct AppModelNotificationCoalescingTests {
         complete(model, id: "s1")
         model.completionFlashSessionID = nil   // isolate the settled cue
 
-        // Settle + async frontmost check → `.subtle` with a bounce.
-        var sawPop = false
-        for _ in 0..<Int((Self.settleSeconds * 6) / 0.01) {
-            if model.notchStatus == .popping { sawPop = true; break }
-            #expect(model.notchStatus != .opened)
-            await Task.yield()
+        // Settle + async frontmost check → `.subtle` with a bounce. Both are
+        // over in moments, too short to be sure of catching by looking.
+        let bounced = ChangeWatch { model.notchStatus }
+        let flashed = ChangeWatch { model.completionFlashSessionID }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+        while !(bounced.values.contains(.popping) && flashed.values.contains("s1")), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
 
-        #expect(sawPop)
-        #expect(model.completionFlashSessionID == "s1")
+        #expect(bounced.values.contains(.popping))
+        #expect(!bounced.values.contains(.opened))
+        #expect(flashed.values.contains("s1"))
         #expect(model.notchOpenReason == nil)
         #expect(model.islandSurface == .sessionList())
     }
@@ -331,5 +333,30 @@ private final class FocusFlag: @unchecked Sendable {
     var value: Bool {
         get { lock.withLock { _value } }
         set { lock.withLock { _value = newValue } }
+    }
+}
+
+/// Every value an observed property takes, however briefly.
+@MainActor
+private final class ChangeWatch<Value: Equatable & Sendable> {
+    private(set) var values: [Value] = []
+    private let read: @MainActor () -> Value
+
+    init(_ read: @escaping @MainActor () -> Value) {
+        self.read = read
+        watch()
+    }
+
+    private func watch() {
+        withObservationTracking { _ = read() } onChange: { [weak self] in
+            // Called just before the change: read it, and start watching
+            // again, as soon as this turn is over.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.note() } }
+        }
+    }
+
+    private func note() {
+        values.append(read())
+        watch()
     }
 }

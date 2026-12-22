@@ -45,7 +45,7 @@ struct CommandBarSessionTests {
 
         func index(_ names: [String]) {
             session.setInstalled(CommandBarSession.installedEntries(
-                apps: names.map { InstalledApp(path: "/System/Applications/\($0).app", name: $0) },
+                apps: names.map { LaunchableApp(path: "/System/Applications/\($0).app", name: $0) },
                 pages: [.init(bundleID: "com.apple.Displays", name: "Displays", keywords: "resolution")],
                 saved: options.saved, aliases: options.aliases, disabled: options.disabled
             ))
@@ -300,7 +300,7 @@ struct CommandBarSessionTests {
             var changed: (@Sendable () -> Void)?
             let module = CommandBarModule(launchContext(defaults), environment: .init(
                 shortcuts: shortcuts.center, system: LaunchRecorder().system,
-                scanApps: { [InstalledApp(path: "/Applications/One.app", name: "One")] }, scanPages: { [] },
+                scanApps: { [LaunchableApp(path: "/Applications/One.app", name: "One")] }, scanPages: { [] },
                 watchApps: { onChange in
                     watching += 1
                     changed = onChange

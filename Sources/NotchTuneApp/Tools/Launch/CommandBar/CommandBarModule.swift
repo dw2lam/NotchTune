@@ -25,7 +25,7 @@ final class CommandBarModule: ToolModule {
     struct Environment {
         var shortcuts: ToolShortcutCenter
         var system: LaunchSystem
-        var scanApps: @Sendable () -> [InstalledApp]
+        var scanApps: @Sendable () -> [LaunchableApp]
         var scanPages: @Sendable () -> [SystemSettingsPages.Page]
         /// Calls back when an app is added or removed; returns what stops it.
         var watchApps: (@escaping @Sendable () -> Void) -> () -> Void
@@ -59,7 +59,7 @@ final class CommandBarModule: ToolModule {
     private var stopWatching: (() -> Void)?
     private var indexTask: Task<Void, Never>?
     private var isObservingHeight = false
-    private(set) var apps: [InstalledApp] = []
+    private(set) var apps: [LaunchableApp] = []
     private var pages: [SystemSettingsPages.Page] = []
 
     init(_ context: ToolContext, environment: Environment = .live) {
@@ -150,15 +150,15 @@ final class CommandBarModule: ToolModule {
     }
 
     private struct Built: Sendable {
-        let apps: [InstalledApp]
+        let apps: [LaunchableApp]
         let pages: [SystemSettingsPages.Page]
         let entries: [CommandBarEntry]
     }
 
     @concurrent
     private nonisolated static func build(
-        apps: [InstalledApp]?, pages: [SystemSettingsPages.Page], saved: [CommandBarSaved], aliases: [String: String],
-        disabled: Set<CommandBarSource>, scanApps: @Sendable () -> [InstalledApp],
+        apps: [LaunchableApp]?, pages: [SystemSettingsPages.Page], saved: [CommandBarSaved], aliases: [String: String],
+        disabled: Set<CommandBarSource>, scanApps: @Sendable () -> [LaunchableApp],
         scanPages: @Sendable () -> [SystemSettingsPages.Page]
     ) async -> Built {
         let apps = apps ?? scanApps()

@@ -17,8 +17,8 @@ struct AgentUsageModelTests {
 
     private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
         let name = "usage-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         try await body(defaults)
     }
 

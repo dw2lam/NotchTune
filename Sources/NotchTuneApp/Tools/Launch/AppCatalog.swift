@@ -2,7 +2,7 @@ import CoreServices
 import Foundation
 
 /// An installed app, as the command bar and the pickers list it.
-struct InstalledApp: Equatable, Sendable, Identifiable {
+struct LaunchableApp: Equatable, Sendable, Identifiable {
     let path: String
     let name: String
     /// The name on disk, when it differs from the one shown.
@@ -22,15 +22,15 @@ enum AppCatalog {
     static func scan(
         folders: [String] = folders, extras: [String] = extras, depth: Int = 2,
         displayName: (String) -> String = { FileManager.default.displayName(atPath: $0) }
-    ) -> [InstalledApp] {
-        var apps: [InstalledApp] = []
+    ) -> [LaunchableApp] {
+        var apps: [LaunchableApp] = []
         var seen = Set<String>()
         func add(_ path: String) {
             guard seen.insert(path).inserted else { return }
             let file = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             var name = displayName(path)
             if name.lowercased().hasSuffix(".app") { name = String(name.dropLast(4)) }
-            apps.append(InstalledApp(path: path, name: name.isEmpty ? file : name, otherName: name == file ? "" : file))
+            apps.append(LaunchableApp(path: path, name: name.isEmpty ? file : name, otherName: name == file ? "" : file))
         }
         func walk(_ folder: String, _ remaining: Int) {
             guard !Task.isCancelled, let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }

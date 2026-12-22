@@ -273,10 +273,7 @@ final class RecordingModule: ToolModule {
 
     /// Screen Recording always; the microphone only once it's switched on.
     private func isAllowed() -> Bool {
-        // Asked for as a screenshot, which needs exactly Screen Recording:
-        // this feature also lists the microphone, which most recordings
-        // don't use.
-        guard context.ensurePermissions(for: .screenshot) else { return false }
+        guard context.ensurePermissions(for: .screenRecording) else { return false }
         guard options.microphone, !context.permissions.isUsable(.microphone) else { return true }
         context.permissions.request(.microphone)
         return false

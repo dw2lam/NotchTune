@@ -10,8 +10,8 @@ struct InputHubTests {
     /// `withScratchDefaults` for tests that wait.
     private func scratch(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
         let name = "input-hub-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         try await body(defaults)
     }
 

@@ -75,7 +75,7 @@ final class ShelfRig {
 
     init() {
         suite = "notchtune.tests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)!
+        defaults = UserDefaults(suiteName: scratchSuite(suite))!
         nonisolated(unsafe) let pasteboard = NSPasteboard(name: .init("notchtune.tests.\(UUID().uuidString)"))
         self.pasteboard = pasteboard
         board = ShelfPasteboard { pasteboard }
@@ -116,7 +116,7 @@ final class ShelfRig {
     }
 
     func close() {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: scratchSuite(suite))
         pasteboard.releaseGlobally()
         try? FileManager.default.removeItem(at: folder)
     }

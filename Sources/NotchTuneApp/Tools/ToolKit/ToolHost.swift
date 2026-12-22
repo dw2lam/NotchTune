@@ -48,6 +48,9 @@ final class ToolHost {
         context.model = model
         isActive = true
         ControlAccess.log.info("control access: \(String(describing: ControlAccess.current()), privacy: .public), era: \(String(describing: ControlPermissionEra.current), privacy: .public)")
+        // Modules ask what's allowed as they start; until someone looks,
+        // everything counts as not asked.
+        if available.contains(where: { store.isEnabled($0) && $0.looksUpPermissions }) { permissions.refresh() }
         for id in available where store.isEnabled(id) { apply(id, true) }
     }
 

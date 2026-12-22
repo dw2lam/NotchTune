@@ -51,8 +51,8 @@ struct AgentUsageRenderTests {
         defer { home.remove() }
         if filled { try fill(home) }
         let name = "usage-render-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         let usage = usage(home, defaults, readings: readings)
         usage.start()
         usage.refresh()
@@ -102,8 +102,8 @@ struct AgentUsageRenderTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
         let name = "usage-render-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         let usage = usage(home, defaults, readings: readings)
         usage.start()
         defer { usage.stop() }

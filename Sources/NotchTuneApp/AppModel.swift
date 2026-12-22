@@ -114,7 +114,7 @@ final class AppModel {
     let myspaceStore = MyspaceStore.forLaunch()
     let mirror = MirrorCamera()
     /// The System tab's live metrics; samples only while that tab is open.
-    let systemMetrics = SystemMetricsSampler()
+    var systemMetrics = SystemMetricsSampler()
     /// Which Vitals widgets show, in what order (`AppModel+VitalsArrangement`).
     let vitalsLayout = VitalsLayoutStore(defaults: .standard)
     /// Fan control through the privileged helper. Idle in Automatic.
@@ -1660,6 +1660,19 @@ final class AppModel {
     }
 
     var completionFlashSessionID: String?
+    @ObservationIgnored private var completionFlashEnd: Task<Void, Never>?
+
+    /// Lights a just-finished session for two seconds from now, however
+    /// recently it was lit before.
+    private func flashCompletion(sessionID: String) {
+        completionFlashSessionID = sessionID
+        completionFlashEnd?.cancel()
+        completionFlashEnd = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.completionFlashSessionID = nil
+        }
+    }
 
     /// When the current notification card appeared (open or rotate). Keyboard
     /// control uses it to keep a bare Return from approving a card the user
@@ -2865,15 +2878,7 @@ final class AppModel {
             noteToastableCompletion(payload)
         }
         if case let .sessionCompleted(payload) = event, !wasAlreadyCompleted, payload.isInterrupt != true, payload.isSessionEnd != true {
-            completionFlashSessionID = payload.sessionID
-
-            // Clear the flash after a delay
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                if completionFlashSessionID == payload.sessionID {
-                    completionFlashSessionID = nil
-                }
-            }
+            flashCompletion(sessionID: payload.sessionID)
         }
 
         if ingress == .bridge {
@@ -3016,14 +3021,9 @@ final class AppModel {
     /// bounce when the completion was downgraded because its terminal is
     /// frontmost (see `NotificationCoalescer.decisionForFrontmostSession`).
     private func showSubtleCompletion(sessionID: String, bounce: Bool) {
-        completionFlashSessionID = sessionID
+        flashCompletion(sessionID: sessionID)
         if bounce {
             notchPop()
-        }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard let self, self.completionFlashSessionID == sessionID else { return }
-            self.completionFlashSessionID = nil
         }
     }
 
