@@ -176,18 +176,68 @@ private struct AgentsGridWaitingTile: View {
     let color: Color
     let size: CGFloat
     let radius: CGFloat
-    @State private var pulse = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(color)
+        PulsingTile(color: NSColor(color), radius: radius)
             .frame(width: size, height: size)
-            .opacity(pulse ? 1.0 : 0.35)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
+    }
+}
+
+private struct PulsingTile: NSViewRepresentable {
+    let color: NSColor
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> PulsingTileView { PulsingTileView() }
+
+    func updateNSView(_ view: PulsingTileView, context: Context) {
+        view.configure(color: color, radius: radius)
+    }
+}
+
+/// Pulses in Core Animation, like `MusicWaveformBarsView`: an agent can wait
+/// for hours.
+final class PulsingTileView: NSView {
+    private static let pulseKey = "pulse"
+    private let tile = CALayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        tile.cornerCurve = .continuous
+        layer?.addSublayer(tile)
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.35
+        pulse.toValue = 1
+        pulse.duration = 0.7
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.isRemovedOnCompletion = false
+        tile.add(pulse, forKey: Self.pulseKey)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// Test seam.
+    var isPulsing: Bool { tile.animation(forKey: Self.pulseKey) != nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tile.frame = bounds
+        CATransaction.commit()
+    }
+
+    func configure(color: NSColor, radius: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tile.backgroundColor = color.cgColor
+        tile.cornerRadius = radius
+        CATransaction.commit()
     }
 }
 
@@ -539,24 +589,30 @@ private struct MusicNotificationMarqueeText: View {
     let foregroundStyle: Color
     let lineHeight: CGFloat
     let maxWidth: CGFloat
+    /// Off while the music is paused: the title can sit there for hours.
+    let scrolls: Bool
     /// Measured once at init — the text/font are immutable, so there's no reason
     /// to re-run Core Text measurement inside the per-frame scroll timeline.
     private let intrinsicWidth: CGFloat
 
-    init(text: String, font: Font, nsFont: NSFont, foregroundStyle: Color, lineHeight: CGFloat, maxWidth: CGFloat) {
+    init(
+        text: String, font: Font, nsFont: NSFont, foregroundStyle: Color,
+        lineHeight: CGFloat, maxWidth: CGFloat, scrolls: Bool
+    ) {
         self.text = text
         self.font = font
         self.nsFont = nsFont
         self.foregroundStyle = foregroundStyle
         self.lineHeight = lineHeight
         self.maxWidth = maxWidth
+        self.scrolls = scrolls
         self.intrinsicWidth = text.isEmpty
             ? 0
             : ceil((text as NSString).size(withAttributes: [.font: nsFont]).width)
     }
 
     private var shouldScroll: Bool {
-        maxWidth > 0 && intrinsicWidth > maxWidth + 1
+        scrolls && maxWidth > 0 && intrinsicWidth > maxWidth + 1
     }
 
     var body: some View {
@@ -573,7 +629,7 @@ private struct MusicNotificationMarqueeText: View {
     }
 
     private var scrollingLabel: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let gap: CGFloat = 20
             let overflow = intrinsicWidth - maxWidth
             let travel = overflow + gap
@@ -931,7 +987,8 @@ struct V6ClosedMusicSurface: View {
                 nsFont: metrics.notificationTitleNSFont,
                 foregroundStyle: V6Palette.paper,
                 lineHeight: metrics.notificationTitleLineHeight,
-                maxWidth: maxWidth
+                maxWidth: maxWidth,
+                scrolls: isNotification || isPlaying
             )
             MusicNotificationMarqueeText(
                 text: track.artist,
@@ -939,7 +996,8 @@ struct V6ClosedMusicSurface: View {
                 nsFont: metrics.notificationArtistNSFont,
                 foregroundStyle: V6Palette.paper.opacity(0.55),
                 lineHeight: metrics.notificationArtistLineHeight,
-                maxWidth: maxWidth
+                maxWidth: maxWidth,
+                scrolls: isNotification || isPlaying
             )
         }
         .frame(width: maxWidth, alignment: .leading)
@@ -967,54 +1025,94 @@ struct MusicWaveformView: View {
             if !reduceMotion, let live = equalizer?.closedBars(isPlaying: isPlaying, color: NSColor(color)) {
                 live
             } else {
-                HStack(spacing: 2) {
-                    ForEach(0..<4, id: \.self) { index in
-                        MusicWaveformBar(index: index, isPlaying: isPlaying, color: color)
-                    }
-                }
+                MusicWaveformBars(isPlaying: isPlaying, color: NSColor(color))
             }
         }
         .frame(width: metrics.waveformWidth, height: metrics.waveformHeight)
     }
 }
 
-private struct MusicWaveformBar: View {
-    let index: Int
+private struct MusicWaveformBars: NSViewRepresentable {
     let isPlaying: Bool
-    let color: Color
+    let color: NSColor
 
-    @State private var scale: CGFloat = 0.3
+    func makeNSView(context: Context) -> MusicWaveformBarsView { MusicWaveformBarsView() }
 
-    var body: some View {
-        RoundedRectangle(cornerRadius: 1)
-            .fill(color)
-            .frame(width: 2.2)
-            .scaleEffect(y: scale, anchor: .center)
-            .onAppear {
-                startAnimation()
-            }
-            .onChange(of: isPlaying) { _, _ in
-                startAnimation()
-            }
+    func updateNSView(_ view: MusicWaveformBarsView, context: Context) {
+        view.configure(isPlaying: isPlaying, color: color)
+    }
+}
+
+/// The bars run in Core Animation: as a SwiftUI `repeatForever` they drew the
+/// notch again on every frame for as long as music played.
+final class MusicWaveformBarsView: NSView {
+    private static let waveKey = "wave"
+    private static let scaleKeyPath = "transform.scale.y"
+    private static let restingScale: CGFloat = 0.3
+    private static let barWidth: CGFloat = 2.2
+    private static let spacing: CGFloat = 2
+    private static let durations: [Double] = [1.05, 0.82, 0.82, 1.05]
+    private static let delays: [Double] = [0.16, 0, 0, 0.16]
+
+    private let bars = (0..<4).map { _ in CALayer() }
+    private var isPlaying = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        for bar in bars {
+            bar.cornerRadius = 1
+            bar.setValue(Self.restingScale, forKeyPath: Self.scaleKeyPath)
+            layer?.addSublayer(bar)
+        }
     }
 
-    private func startAnimation() {
-        if isPlaying {
-            let durations: [Double] = [1.05, 0.82, 0.82, 1.05]
-            let delays: [Double] = [0.16, 0, 0, 0.16]
-            let duration = durations[index % durations.count]
-            let delay = delays[index % delays.count]
-            withAnimation(
-                .linear(duration: duration)
-                    .delay(delay)
-                    .repeatForever(autoreverses: true)
-            ) {
-                scale = 1.0
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// Test seam.
+    var wavingBarCount: Int { bars.count(where: { $0.animation(forKey: Self.waveKey)?.repeatCount == .infinity }) }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let step = Self.barWidth + Self.spacing
+        let left = (bounds.width - step * CGFloat(bars.count) + Self.spacing) / 2
+        for (index, bar) in bars.enumerated() {
+            bar.bounds = CGRect(x: 0, y: 0, width: Self.barWidth, height: bounds.height)
+            bar.position = CGPoint(x: left + CGFloat(index) * step + Self.barWidth / 2, y: bounds.midY)
+        }
+        CATransaction.commit()
+    }
+
+    func configure(isPlaying: Bool, color: NSColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for bar in bars where bar.backgroundColor != color.cgColor { bar.backgroundColor = color.cgColor }
+        guard isPlaying != self.isPlaying else { return }
+        self.isPlaying = isPlaying
+
+        for (index, bar) in bars.enumerated() {
+            let animation = CABasicAnimation(keyPath: Self.scaleKeyPath)
+            if isPlaying {
+                animation.fromValue = Self.restingScale
+                animation.toValue = 1
+                animation.duration = Self.durations[index]
+                animation.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) + Self.delays[index]
+                animation.autoreverses = true
+                animation.repeatCount = .infinity
+                animation.isRemovedOnCompletion = false
+            } else {
+                animation.fromValue = bar.presentation()?.value(forKeyPath: Self.scaleKeyPath) ?? Self.restingScale
+                animation.toValue = Self.restingScale
+                animation.duration = 0.2
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
             }
-        } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-                scale = 0.3
-            }
+            bar.add(animation, forKey: Self.waveKey)
         }
     }
 }

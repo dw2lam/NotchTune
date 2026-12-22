@@ -85,6 +85,9 @@ final class OverlayPanelController {
     private var suppressHoverOpenAfterCollapse = false
     weak var model: AppModel?
     private(set) var notchRect: NSRect = .zero
+    /// The display the panel was last placed on, which needn't be the one
+    /// with the keyboard (`NSScreen.main`).
+    private var placedScreenID: String?
 
     var isVisible: Bool {
         panel?.isVisible == true
@@ -209,7 +212,7 @@ final class OverlayPanelController {
     /// the panel lives above every desktop instead (off by default: it takes
     /// the desktop-swipe gesture, #10). Runs on every desktop switch; a
     /// no-op when nothing changed or the panel is ordered out.
-    func keepPanelOffDesktops() {
+    func keepPanelOffDesktops(displays: @autoclosure () -> CGSSpaceQuery.DisplaySpaces?) {
         guard let panel, panel.isVisible, !HarnessHeadless.isActive else { return }
         if NotchWindowLayer.isEnabled {
             // Back on a desktop (macOS re-adds it on some transitions).
@@ -221,7 +224,7 @@ final class OverlayPanelController {
         guard let screen = panel.screen ?? NSScreen.main else { return }
         let missing = CGSSpaceQuery.missingSpaces(
             windowSpaces: CGSSpaceQuery.spaceIDs(forWindow: panel.windowNumber),
-            displaySpaces: CGSSpaceQuery.spaceIDs(on: FullscreenDisplayDetection.displayUUID(for: screen))
+            displaySpaces: CGSSpaceQuery.spaceIDs(on: FullscreenDisplayDetection.displayUUID(for: screen), in: displays())
         )
         guard !missing.isEmpty else { return }
         CGSSpaceQuery.addWindow(panel.windowNumber, toSpaces: missing)
@@ -262,6 +265,9 @@ final class OverlayPanelController {
 
     /// A click inside made the panel key (see `NotchHostingView.mouseDown`):
     /// that focus stays until the notch closes.
+    /// The user is typing in the notch (a reply, a note).
+    var isEditingText: Bool { Self.isEditingText(panel?.firstResponder) }
+
     fileprivate func panelBecameKeyByClick() {
         pointerMadePanelKey = false
     }
@@ -536,9 +542,11 @@ final class OverlayPanelController {
         preferredScreenID: String?,
         animated: Bool
     ) -> OverlayPlacementDiagnostics? {
-        guard let screen = resolveTargetScreen(preferredScreenID: preferredScreenID) else {
+        let targetID = targetScreenID(preferredScreenID: preferredScreenID)
+        guard let screen = resolveTargetScreen(preferredScreenID: targetID) else {
             return nil
         }
+        placedScreenID = screenID(for: screen)
         // Harness runs and tests size the notch the same on any display.
         let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
             && AppModel.isSmallDisplay(screen.frame.size)
@@ -582,9 +590,38 @@ final class OverlayPanelController {
         computeNotchRect(screen: screen)
 
         return OverlayDisplayResolver.diagnostics(
-            preferredScreenID: preferredScreenID,
+            preferredScreenID: targetID,
             panelSize: panel.frame.size
         )
+    }
+
+    /// The display to place the panel on; nil for the one with the keyboard.
+    /// Automatic follows the keyboard, but a notch the user opened by hand
+    /// stays under their pointer.
+    private func targetScreenID(preferredScreenID: String?) -> String? {
+        if let preferredScreenID { return preferredScreenID }
+        guard let model, model.notchStatus == .opened,
+              Self.staysOnItsDisplay(openedBy: model.notchOpenReason) else { return nil }
+        return placedScreenID
+    }
+
+    nonisolated static func staysOnItsDisplay(openedBy reason: NotchOpenReason?) -> Bool {
+        switch reason {
+        case .hover, .click, .drag: true
+        case .notification, .boot, nil: false
+        }
+    }
+
+    /// The panel is on a display it no longer belongs on.
+    func isMisplaced(preferredScreenID: String?) -> Bool {
+        guard panel != nil, let placedScreenID,
+              let target = resolveTargetScreen(preferredScreenID: targetScreenID(preferredScreenID: preferredScreenID))
+        else { return false }
+        return screenID(for: target) != placedScreenID
+    }
+
+    private var placedScreen: NSScreen? {
+        resolveTargetScreen(preferredScreenID: placedScreenID)
     }
 
     /// The window during a close: its height stays, since the morph starts
@@ -714,8 +751,8 @@ final class OverlayPanelController {
 
         eventMonitors.start { [weak self] location in
             self?.handleMouseMoved(location)
-        } mouseDownHandler: { [weak self] location in
-            self?.handleMouseDown(location)
+        } mouseDownHandler: { [weak self] location, windowNumber in
+            self?.handleMouseDown(location, inOwnWindow: windowNumber)
         } fileDragHandler: { [weak self] location, mouseDownChangeCount, currentChangeCount, hasFileURLs in
             self?.handleFileDragMoved(
                 location,
@@ -760,6 +797,7 @@ final class OverlayPanelController {
         localScrollMonitor = nil
         fileDragWatchTask?.cancel()
         fileDragWatchTask = nil
+        cancelHoverOpenImmediately()
     }
 
     private func handleMouseMoved(_ screenLocation: NSPoint) {
@@ -832,6 +870,7 @@ final class OverlayPanelController {
                 // is "content readable AND changeCount moved past the
                 // mouseDown baseline". Finder writes concrete file URLs; Dock
                 // stacks / browsers write file promises.
+                guard pasteboard.changeCount != baseline else { continue }
                 let canReadURLs = pasteboard.canReadObject(
                     forClasses: [NSURL.self],
                     options: [.urlReadingFileURLsOnly: true]
@@ -839,14 +878,15 @@ final class OverlayPanelController {
                 let canReadPromises = pasteboard.canReadObject(
                     forClasses: [NSFilePromiseReceiver.self]
                 )
-                let hasFileURLs = (canReadURLs || canReadPromises) && pasteboard.changeCount != baseline
-                guard hasFileURLs else { continue }
+                guard canReadURLs || canReadPromises else { continue }
                 _ = self.updateFileDrag(screenLocation: NSEvent.mouseLocation, hasFileURLs: true)
             }
         }
     }
 
-    private func handleMouseDown(_ screenLocation: NSPoint) {
+    /// `windowNumber` is the window of ours that got the click; nil when
+    /// another app did.
+    func handleMouseDown(_ screenLocation: NSPoint, inOwnWindow windowNumber: Int?) {
         guard let model else { return }
         guard !model.isOverlayDisplayFullscreen else { return }
 
@@ -869,11 +909,16 @@ final class OverlayPanelController {
                 // clicks in the wizard window must not collapse it.
                 guard !model.overlay.keepsIslandOpenForPreview else { return }
                 model.notchClose()
-                repostMouseDown(at: screenLocation)
-            } else if model.notchOpenReason != .click {
+                if Self.swallowedClick(inOwnWindow: windowNumber, panelNumber: panel?.windowNumber) {
+                    repostMouseDown(at: screenLocation)
+                }
+            } else if model.notchOpenReason != .click, !isNotificationMode(model) {
                 // Passive hover/drag opens do not make the non-activating panel
                 // key. Promote an intentional inside click before SwiftUI
                 // handles it so text fields and editors can receive focus.
+                // Not a card: it would turn into the session list under the
+                // pressed button, which then never fired. The click itself
+                // gives the panel the keyboard (`NotchHostingView.mouseDown`).
                 model.notchOpen(reason: .click, surface: model.islandSurface)
             }
         }
@@ -979,7 +1024,7 @@ final class OverlayPanelController {
         let activationRect = Self.fileDragActivationRect(closedSurfaceRect: closedRect)
         let retentionRect = Self.fileDragRetentionRect(
             notchRect: notchRect,
-            openedWidth: openedPanelWidth(for: resolveTargetScreen())
+            openedWidth: openedPanelWidth(for: placedScreen)
         )
         let isInsideTarget = Self.shouldPresentFileDragTarget(
             hasFileURLs: hasFileURLs,
@@ -1344,7 +1389,7 @@ final class OverlayPanelController {
     }
 
     private func closedSurfaceRect(for model: AppModel) -> NSRect? {
-        guard let screen = resolveTargetScreen() else {
+        guard let screen = placedScreen else {
             return nil
         }
 
@@ -1470,7 +1515,7 @@ final class OverlayPanelController {
     /// may reach before the window would run off the screen; past it the
     /// list has to scroll. `nil` before there is a target screen.
     func agentsContentHeightCap() -> CGFloat? {
-        guard let model, let screen = resolveTargetScreen() else { return nil }
+        guard let model, let screen = placedScreen else { return nil }
         return Self.maxOpenedContentHeight(
             availableHeight: Self.availableHeightBelowTop(of: screen),
             closedHeight: screen.closedIslandHeight(density: model.islandDensity),
@@ -1725,6 +1770,13 @@ final class OverlayPanelController {
 
     // MARK: - Event reposting
 
+    /// Only a click on the panel's clear margin has to be passed on. One seen
+    /// in another app, or in Settings, has already landed: posting it again
+    /// clicked twice.
+    nonisolated static func swallowedClick(inOwnWindow windowNumber: Int?, panelNumber: Int?) -> Bool {
+        windowNumber != nil && windowNumber == panelNumber
+    }
+
     private func repostMouseDown(at screenPoint: NSPoint) {
         let flippedY = NSScreen.screens.first.map { $0.frame.height - screenPoint.y } ?? screenPoint.y
 
@@ -1903,48 +1955,44 @@ final class NotchEventMonitors {
     private var localDragMonitor: Any?
     private var globalDragEndMonitor: Any?
     private var localDragEndMonitor: Any?
-    private var lastMoveTime: TimeInterval = 0
+    private var moveThrottle: PointerMoveThrottle?
 
     var isActive: Bool { globalMoveMonitor != nil }
 
     func start(
         mouseMoveHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
-        mouseDownHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
+        mouseDownHandler: @MainActor @escaping @Sendable (NSPoint, Int?) -> Void,
         fileDragHandler: @MainActor @escaping @Sendable (NSPoint, Int, Int, Bool) -> Void,
         fileDragEndedHandler: @MainActor @escaping @Sendable () -> Void
     ) {
-        let throttleInterval: TimeInterval = 0.05
-
-        nonisolated(unsafe) var sharedLastMove: TimeInterval = 0
-        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-
-        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { event in
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - sharedLastMove >= throttleInterval else { return }
-            sharedLastMove = now
+        let throttle = PointerMoveThrottle {
             let location = NSEvent.mouseLocation
             Task { @MainActor in mouseMoveHandler(location) }
         }
+        moveThrottle = throttle
+        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
 
-        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - sharedLastMove >= throttleInterval else { return event }
-            sharedLastMove = now
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseMoveHandler(location) }
+        // Monitors run on the main thread.
+        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak throttle] _ in
+            MainActor.assumeIsolated { throttle?.pointerMoved() }
+        }
+
+        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak throttle] event in
+            MainActor.assumeIsolated { throttle?.pointerMoved() }
             return event
         }
 
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
             dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
             let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseDownHandler(location) }
+            Task { @MainActor in mouseDownHandler(location, nil) }
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
             let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseDownHandler(location) }
+            let windowNumber = event.windowNumber
+            Task { @MainActor in mouseDownHandler(location, windowNumber) }
             return event
         }
 
@@ -2002,12 +2050,58 @@ final class NotchEventMonitors {
         if let m = localDragEndMonitor { NSEvent.removeMonitor(m) }
         globalMoveMonitor = nil
         localMoveMonitor = nil
+        moveThrottle = nil
         globalClickMonitor = nil
         localClickMonitor = nil
         globalDragMonitor = nil
         localDragMonitor = nil
         globalDragEndMonitor = nil
         localDragEndMonitor = nil
+    }
+}
+
+/// Passes on at most one pointer move every 50 ms, and always the last one:
+/// a pointer that shot across the pill and stopped just past it was last seen
+/// on it, so the notch opened (or stayed open) with nobody there.
+@MainActor
+final class PointerMoveThrottle {
+    static let interval: TimeInterval = 0.05
+
+    private let now: () -> TimeInterval
+    private let after: (TimeInterval, @escaping @MainActor () -> Void) -> Void
+    private let deliver: @MainActor () -> Void
+    private var lastDelivery = -TimeInterval.infinity
+    private var isLastMoveWaiting = false
+
+    init(
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(action) }
+        },
+        deliver: @escaping @MainActor () -> Void
+    ) {
+        self.now = now
+        self.after = after
+        self.deliver = deliver
+    }
+
+    func pointerMoved() {
+        guard !isLastMoveWaiting else { return }
+        let wait = lastDelivery + Self.interval - now()
+        guard wait > 0 else {
+            pass()
+            return
+        }
+        isLastMoveWaiting = true
+        after(wait) { [weak self] in
+            self?.isLastMoveWaiting = false
+            self?.pass()
+        }
+    }
+
+    private func pass() {
+        lastDelivery = now()
+        deliver()
     }
 }
 

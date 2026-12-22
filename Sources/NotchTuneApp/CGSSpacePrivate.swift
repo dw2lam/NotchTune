@@ -48,11 +48,16 @@ enum ManagedSpaceType: Int {
 }
 
 enum CGSSpaceQuery {
-    static func currentSpaceType(on displayUUID: String?) -> ManagedSpaceType? {
-        let connection = CGSMainConnectionID()
-        guard let displays = CGSCopyManagedDisplaySpaces(connection) as? [[String: Any]] else {
-            return nil
-        }
+    /// Every display's Spaces, as the window server lists them. A round trip:
+    /// ask once and hand the answer to the queries below.
+    typealias DisplaySpaces = [[String: Any]]
+
+    static func displaySpaces() -> DisplaySpaces? {
+        CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? DisplaySpaces
+    }
+
+    static func currentSpaceType(on displayUUID: String?, in displays: DisplaySpaces?) -> ManagedSpaceType? {
+        guard let displays else { return nil }
 
         if let displayUUID,
            let display = displays.first(where: { ($0["Display Identifier"] as? String) == displayUUID }),
@@ -82,10 +87,8 @@ extension CGSSpaceQuery {
 
     /// Every Space on one display, fullscreen ones included: what a fresh
     /// `.canJoinAllSpaces` window is on.
-    static func spaceIDs(on displayUUID: String?) -> [Int] {
-        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else {
-            return []
-        }
+    static func spaceIDs(on displayUUID: String?, in displays: DisplaySpaces?) -> [Int] {
+        guard let displays else { return [] }
         let display = displays.first { ($0["Display Identifier"] as? String) == displayUUID }
             ?? (displays.count == 1 ? displays[0] : nil)
         let spaces = display?["Spaces"] as? [[String: Any]] ?? []

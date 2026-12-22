@@ -23,6 +23,23 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func oneListOfSpacesAnswersBothFullscreenAndDesktops() {
+        let displays: CGSSpaceQuery.DisplaySpaces = [
+            ["Display Identifier": "A", "Current Space": ["type": 4], "Spaces": [["ManagedSpaceID": 1], ["ManagedSpaceID": 7]]],
+            ["Display Identifier": "B", "Current Space": ["type": 0], "Spaces": [["ManagedSpaceID": 3]]],
+        ]
+        #expect(CGSSpaceQuery.currentSpaceType(on: "A", in: displays)?.isFullscreen == true)
+        #expect(CGSSpaceQuery.currentSpaceType(on: "B", in: displays)?.isFullscreen == false)
+        #expect(CGSSpaceQuery.spaceIDs(on: "A", in: displays) == [1, 7])
+        #expect(CGSSpaceQuery.spaceIDs(on: "B", in: displays) == [3])
+        // An unknown display among several, or no answer at all.
+        #expect(CGSSpaceQuery.currentSpaceType(on: "C", in: displays) == nil)
+        #expect(CGSSpaceQuery.spaceIDs(on: "C", in: displays).isEmpty)
+        #expect(CGSSpaceQuery.currentSpaceType(on: "A", in: nil) == nil)
+        #expect(CGSSpaceQuery.spaceIDs(on: "A", in: nil).isEmpty)
+    }
+
+    @Test
     func aDisplayThatIsGoneHasNoUUIDInsteadOfCrashing() {
         // Crashed 2.3.3 on a display change (keepPanelOffDesktops).
         #expect(FullscreenDisplayDetection.displayUUID(displayID: 0xDEAD_BEEF) == nil)
@@ -52,6 +69,57 @@ struct OverlayPanelControllerTests {
         #expect(NotchWindowLayer.isEnabled == false)
         UserDefaults.standard.set(true, forKey: key)
         #expect(NotchWindowLayer.isEnabled)
+    }
+
+    // MARK: - Pointer and clicks
+
+    @Test
+    func onlyAClickThePanelSwallowedIsPassedOn() {
+        #expect(OverlayPanelController.swallowedClick(inOwnWindow: 7, panelNumber: 7))
+        // Another app got it, or Settings did: again would be a double click.
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: nil, panelNumber: 7))
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: 8, panelNumber: 7))
+        #expect(!OverlayPanelController.swallowedClick(inOwnWindow: nil, panelNumber: nil))
+    }
+
+    @Test
+    func theLastPointerMoveIsAlwaysPassedOn() {
+        var now: TimeInterval = 100
+        var waiting: [(delay: TimeInterval, action: @MainActor () -> Void)] = []
+        var delivered: [TimeInterval] = []
+        let throttle = PointerMoveThrottle(
+            now: { now },
+            after: { waiting.append(($0, $1)) },
+            deliver: { delivered.append(now) }
+        )
+
+        throttle.pointerMoved()
+        #expect(delivered == [100])
+        // On the pill at 100.00, already past it at 100.01 and still there.
+        now = 100.01
+        throttle.pointerMoved()
+        now = 100.02
+        throttle.pointerMoved()
+        #expect(delivered == [100])
+        #expect(waiting.count == 1)
+        now = 100 + waiting[0].delay + 0.01
+        waiting.removeFirst().action()
+        #expect(delivered.count == 2)
+        #expect(waiting.isEmpty)
+
+        now += PointerMoveThrottle.interval
+        throttle.pointerMoved()
+        #expect(delivered.count == 3)
+    }
+
+    @Test
+    func aNotchOpenedByHandStaysOnItsDisplay() {
+        for reason in [NotchOpenReason.hover, .click, .drag] {
+            #expect(OverlayPanelController.staysOnItsDisplay(openedBy: reason))
+        }
+        for reason in [NotchOpenReason.notification, .boot, nil] {
+            #expect(!OverlayPanelController.staysOnItsDisplay(openedBy: reason))
+        }
     }
 
     @Test

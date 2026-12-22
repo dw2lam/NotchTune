@@ -3643,7 +3643,7 @@ private struct IslandSessionRow: View {
     }
 }
 
-private struct StructuredQuestionPromptView: View {
+struct StructuredQuestionPromptView: View {
     let prompt: QuestionPrompt?
     var lang: LanguageManager = .shared
     /// Set when this prompt is the notification card: it then takes ⌘1…⌘9
@@ -3672,7 +3672,7 @@ private struct StructuredQuestionPromptView: View {
                 freeformAnswerBody
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(structuredQuestions, id: \.question) { question in
+                    ForEach(Array(structuredQuestions.enumerated()), id: \.offset) { _, question in
                         questionRow(question)
                     }
                 }
@@ -3958,13 +3958,22 @@ private struct StructuredQuestionPromptView: View {
     }
 
     private var answerMap: [String: String] {
-        Dictionary(uniqueKeysWithValues: structuredQuestions.compactMap { question in
-            let values = resolvedAnswers(for: question)
+        Self.answerMap(for: structuredQuestions, answers: resolvedAnswers)
+    }
+
+    /// Answers go back keyed by question text, and nothing stops an agent
+    /// asking the same thing twice in one prompt.
+    static func answerMap(
+        for questions: [QuestionPromptItem],
+        answers: (QuestionPromptItem) -> [String]
+    ) -> [String: String] {
+        Dictionary(questions.compactMap { question in
+            let values = answers(question)
             guard !values.isEmpty else {
                 return nil
             }
             return (question.question, values.joined(separator: ", "))
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private var trimmedReply: String {
