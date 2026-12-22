@@ -249,14 +249,6 @@ struct KeepAwakeTests {
         }
     }
 
-    @Test
-    func unpluggingWaitsThenEnds() {
-        withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.controller.options.endsWhenUnplugged = true
-            rig.controller.options.unplugGrace = 30
-            rig.controller.start(minutes: 0)
-            rig.power?.isPluggedIn = false
     /// Below the limit with no session, the rules wait for the charger.
     @Test
     func rulesStartOncePluggedInAgain() {
@@ -282,6 +274,14 @@ struct KeepAwakeTests {
         }
     }
 
+    @Test
+    func unpluggingWaitsThenEnds() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.controller.options.endsWhenUnplugged = true
+            rig.controller.options.unplugGrace = 30
+            rig.controller.start(minutes: 0)
+            rig.power?.isPluggedIn = false
             rig.changed(.power)
             rig.clock.advance(20)
             #expect(rig.controller.isAwake)
@@ -354,6 +354,38 @@ struct KeepAwakeTests {
         for _ in 0..<40 where changes.value == 0 { try await Task.sleep(for: .milliseconds(200)) }
         #expect(changes.value == 1)
         cancel()
+    }
+
+    /// A closed SSH connection never says its session ended.
+    @Test
+    func aSilentRemoteSessionStopsCounting() {
+        withScratchDefaults { defaults in
+            let context = everydayContext(defaults), clock = EverydayTestClock(), model = AppModel()
+            context.model = model
+            func session(_ id: String, isRemote: Bool, at date: Date) -> AgentSession {
+                var session = AgentSession(
+                    id: id, title: id, tool: .codex, origin: .live,
+                    attachmentState: .attached, phase: .running, summary: "", updatedAt: date
+                )
+                session.isProcessAlive = true
+                session.isRemote = isRemote
+                return session
+            }
+            let system = KeepAwakeSystem.live(context, now: { clock.now }, schedule: { clock.schedule($0, $1) })
+            model.state = SessionState(sessions: [session("far", isRemote: true, at: clock.now)])
+            #expect(system.agents().isWorking)
+            let changes = EverydayBox(0)
+            let cancel = system.observe(.agents) { changes.value += 1 }
+            #expect(clock.pending == 1, "one look when it runs out, no ticking")
+            clock.advance(29 * 60)
+            #expect(system.agents().isWorking && changes.value == 0)
+            clock.advance(2 * 60)
+            #expect(!system.agents().isWorking && changes.value == 1 && clock.pending == 0)
+            cancel()
+            // One on this Mac is seen by its process, however quiet it is.
+            model.state = SessionState(sessions: [session("near", isRemote: false, at: clock.now - 7200)])
+            #expect(system.agents().isWorking)
+        }
     }
 
     @Test
