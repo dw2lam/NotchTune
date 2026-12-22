@@ -225,12 +225,12 @@ struct ScreenshotTests {
             field.stringValue = text
         }
         try type("Hello")
-        editor.actions.copy()
+        #expect(editor.actions.copy())
         #expect(copied.count == 1 && editor.model.annotations.map(\.text) == ["Hello"] && !editor.model.hasChanges)
         try type("there")
         #expect(await editor.actions.save())
         #expect(editor.model.annotations.map(\.text) == ["Hello", "there"])
-        editor.actions.copy()
+        #expect(editor.actions.copy())
         #expect(editor.model.annotations.count == 2, "Once each")
     }
 
@@ -359,7 +359,7 @@ struct ScreenshotTests {
     }
 
     @Test
-    func theResultHidesWhatWasCovered() {
+    func theResultHidesWhatWasCovered() throws {
         // Fine stripes stand in for text.
         let stripes = Drawn.image(400, 300) { context in
             context.setFillColor(CGColor(gray: 1, alpha: 1))
@@ -367,16 +367,37 @@ struct ScreenshotTests {
             context.setFillColor(CGColor(gray: 0, alpha: 1))
             for x in stride(from: 0, to: 400, by: 4) { context.fill(CGRect(x: x, y: 0, width: 2, height: 300)) }
         }
-        let result = ScreenshotRenderer.flatten(CaptureImage(image: stripes, scale: 1), [
+        let result = try #require(ScreenshotRenderer.flatten(CaptureImage(image: stripes, scale: 1), [
             ScreenshotAnnotation(kind: .blur, points: [CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 100)]),
             ScreenshotAnnotation(kind: .cover, points: [CGPoint(x: 0, y: 200), CGPoint(x: 100, y: 300)], ink: .black),
-        ])
+        ]))
         let blurred = (50..<58).map { Int(Drawn.pixel(result.image, $0, 50)[0]) }
         #expect(blurred.max()! - blurred.min()! < 40 && blurred[0] > 80 && blurred[0] < 180)
         #expect(Drawn.pixel(result.image, 50, 250)[0] < 20)
         let kept = (300..<304).map { Int(Drawn.pixel(result.image, $0, 150)[0]) }
         #expect(kept.max()! > 240 && kept.min()! < 20, "The rest is untouched")
         #expect(result.image.width == 400 && result.scale == 1)
+    }
+
+    /// With no memory for the finished picture, the bare one went out instead,
+    /// showing what was covered.
+    @Test
+    func aPictureThatCantBeFinishedGoesNowhere() async {
+        var out = 0, failures = 0
+        let editor = ScreenshotEditorWindow(
+            picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1), copy: { _ in out += 1 },
+            save: { _ in out += 1; return true }, pin: { _ in out += 1 }, failed: { failures += 1 }
+        )
+        let model = editor.model
+        model.tool = .draw(.cover)
+        model.begin(at: .zero)
+        model.drag(to: CGPoint(x: 100, y: 100))
+        model.end()
+        model.render = { _, _ in nil }
+        #expect(!editor.actions.copy())
+        #expect(await !editor.actions.save())
+        editor.actions.pin()
+        #expect(out == 0 && failures == 3 && model.hasChanges)
     }
 
     @Test

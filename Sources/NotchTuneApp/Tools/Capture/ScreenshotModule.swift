@@ -376,7 +376,8 @@ final class ScreenshotModule: ToolModule {
                 guard let self else { return false }
                 return await saveOrTell(picture, options: options) != nil
             },
-            pin: { [weak self] in self?.pin($0) }
+            pin: { [weak self] in self?.pin($0) },
+            failed: { [weak self] in self?.context.notice("The annotated screenshot couldn't be made, so it wasn't copied or saved.") }
         )
         editor.onClose = { [weak self, weak editor] in self?.editors.removeAll { $0 === editor } }
         editors.append(editor)

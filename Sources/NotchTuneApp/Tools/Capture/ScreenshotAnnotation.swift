@@ -231,16 +231,17 @@ enum ScreenshotRenderer {
         return path
     }
 
-    /// The finished picture, at the capture's full size.
-    static func flatten(_ picture: CaptureImage, _ annotations: [ScreenshotAnnotation]) -> CaptureImage {
+    /// The finished picture, at the capture's full size. Nil when there's no
+    /// memory for it: the bare picture would show what was covered.
+    static func flatten(_ picture: CaptureImage, _ annotations: [ScreenshotAnnotation]) -> CaptureImage? {
         guard !annotations.isEmpty else { return picture }
         let size = CGSize(width: picture.image.width, height: picture.image.height)
-        guard let context = CaptureFiles.context(width: picture.image.width, height: picture.image.height) else { return picture }
+        guard let context = CaptureFiles.context(width: picture.image.width, height: picture.image.height) else { return nil }
         context.draw(picture.image, in: CGRect(origin: .zero, size: size))
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
         draw(annotations, mosaic: annotations.contains { $0.kind == .blur } ? mosaic(picture.image, scale: picture.scale) : nil, imageSize: size, in: context)
-        return CaptureImage(image: context.makeImage() ?? picture.image, scale: picture.scale)
+        return context.makeImage().map { CaptureImage(image: $0, scale: picture.scale) }
     }
 }
 
@@ -368,7 +369,10 @@ final class ScreenshotEditorModel {
 
     func markSaved() { hasChanges = false }
 
-    var result: CaptureImage { ScreenshotRenderer.flatten(picture, annotations) }
+    /// Replaced in tests.
+    @ObservationIgnored var render: (CaptureImage, [ScreenshotAnnotation]) -> CaptureImage? = ScreenshotRenderer.flatten
+    /// Nil when it couldn't be made.
+    var result: CaptureImage? { render(picture, annotations) }
 
     private func remember(_ previous: [ScreenshotAnnotation]) {
         undoStack.append(previous)

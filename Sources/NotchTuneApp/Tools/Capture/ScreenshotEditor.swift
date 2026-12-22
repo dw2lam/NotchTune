@@ -15,25 +15,31 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
 
     init(
         picture: CaptureImage, copy: @escaping (CaptureImage) -> Void, save: @escaping (CaptureImage) async -> Bool,
-        pin: @escaping (CaptureImage) -> Void
+        pin: @escaping (CaptureImage) -> Void, failed: @escaping () -> Void = {}
     ) {
         let model = ScreenshotEditorModel(picture: picture)
         self.model = model
+        func finished() -> CaptureImage? {
+            model.commitText()
+            let picture = model.result
+            if picture == nil { failed() }
+            return picture
+        }
         actions = ScreenshotEditorActions(
             copy: {
-                model.commitText()
-                copy(model.result)
+                guard let picture = finished() else { return false }
+                copy(picture)
                 model.markSaved()
+                return true
             },
             save: {
-                model.commitText()
-                guard await save(model.result) else { return false }
+                guard let picture = finished(), await save(picture) else { return false }
                 model.markSaved()
                 return true
             },
             pin: {
-                model.commitText()
-                pin(model.result)
+                guard let picture = finished() else { return }
+                pin(picture)
                 model.markSaved()
             }
         )
@@ -97,7 +103,8 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
 
 @MainActor
 struct ScreenshotEditorActions {
-    var copy: () -> Void = {}
+    /// Copying and saving say whether they worked.
+    var copy: () -> Bool = { true }
     var save: () async -> Bool = { true }
     var pin: () -> Void = {}
     var close: () -> Void = {}
@@ -115,7 +122,7 @@ private final class ScreenshotEditorNSWindow: NSWindow {
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "z": event.modifierFlags.contains(.shift) ? model.redo() : model.undo()
-        case "c": actions.copy()
+        case "c": _ = actions.copy()
         case "s": Task { if await actions.save() { close() } }
         case "w": performClose(nil)
         default: return super.performKeyEquivalent(with: event)
@@ -172,8 +179,7 @@ struct ScreenshotEditorView: View {
             icon("pin", "Pin to screen", isOn: false, action: actions.pin)
             let isCopied = copied == model.annotations
             CapturePillButton(isCopied ? "Copied" : "Copy", symbol: isCopied ? "checkmark" : "doc.on.doc") {
-                actions.copy()
-                copied = model.annotations
+                if actions.copy() { copied = model.annotations }
             }
             CapturePillButton("Save", symbol: "square.and.arrow.down", isDisabled: isSaving) {
                 isSaving = true
