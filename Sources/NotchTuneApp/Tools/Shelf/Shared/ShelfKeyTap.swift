@@ -6,75 +6,85 @@ protocol ShelfTap: AnyObject {
     func start() -> Bool
     func stop()
     var isRunning: Bool { get }
+    var isWorking: Bool { get }
 }
 
 extension ToolEventTap: ShelfTap {}
 
-/// Listens to keys once macOS allows it. Never asks: tries again, once each
-/// time, when the permission changes or NotchTune comes forward. Lets go of
-/// the keys while another user has the screen.
+/// Listens to keys once macOS allows it. Never asks: `AccessWatch` tries
+/// again when that may have changed. Lets go of the keys while another user
+/// has the screen.
 @MainActor
 final class ShelfKeyTap {
     typealias Factory = @MainActor (_ events: [CGEventType], _ handler: @escaping ToolEventTap.Handler) -> any ShelfTap
 
     static let system: Factory = { ToolEventTap(events: $0, handler: $1) }
 
+    /// Who listens, to say when only a restart helps.
+    struct Owner {
+        var feature: ToolFeatureID
+        var permissions: PermissionCenter
+    }
+
     private let make: () -> any ShelfTap
     private var tap: (any ShelfTap)?
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var observer: NSObjectProtocol?
     private let workspace: NotificationCenter
-    private var isWanted = false
+    private let owner: Owner?
+    private let signals: AccessWatch.Signals
+    private lazy var access = AccessWatch(
+        signals,
+        isAllowed: { [owner] in
+            owner?.permissions.refreshControl()
+            return owner?.permissions.status(.accessibility) == .allowed
+        },
+        attempt: { [weak self] in self?.revive() ?? true },
+        onStuck: { [owner] isStuck in owner.map { $0.permissions.setStuck($0.feature, isStuck) } }
+    )
 
     init(
-        _ factory: @escaping Factory, events: [CGEventType], workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        _ factory: @escaping Factory, events: [CGEventType], owner: Owner? = nil,
+        workspace: NotificationCenter = NSWorkspace.shared.notificationCenter, signals: AccessWatch.Signals? = nil,
         handler: @escaping ToolEventTap.Handler
     ) {
         make = { factory(events, handler) }
+        self.owner = owner
         self.workspace = workspace
+        self.signals = signals ?? AccessWatch.Signals(workspace: workspace)
     }
 
     var isRunning: Bool { tap?.isRunning == true }
 
     func start() {
-        guard !isWanted else { return retry() }
-        isWanted = true
-        observe(.default, NSApplication.didBecomeActiveNotification)
-        // Posted when the user allows or refuses an app this.
-        observe(DistributedNotificationCenter.default(), .init("com.apple.accessibility.api"))
-        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification)
-        observers.append((workspace, workspace.addObserver(
-            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.letGo() } }))
-        retry()
+        if observer == nil {
+            observer = workspace.addObserver(
+                forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.letGo() } }
+        }
+        access.start()
     }
 
     func stop() {
-        isWanted = false
+        access.stop()
         letGo()
-        for (center, token) in observers { center.removeObserver(token) }
-        observers = []
+        observer.map(workspace.removeObserver)
+        observer = nil
     }
+
+    func retry() { access.look() }
 
     private func letGo() {
         tap?.stop()
         tap = nil
     }
 
-    func retry() {
+    private func revive() -> Bool {
+        let wasSilent = isRunning && tap?.isWorking == false
+        guard wasSilent || !isRunning else { return true }
         // One that macOS turned off for good is there, but doesn't run.
-        guard isWanted, !isRunning else { return }
         letGo()
         let tap = make()
         if tap.start() { self.tap = tap }
-    }
-
-    private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
-        observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                // The new answer takes a moment to reach this process.
-                try? await Task.sleep(for: .milliseconds(400))
-                self?.retry()
-            }
-        }))
+        return isRunning && !wasSilent
     }
 }

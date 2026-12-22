@@ -61,7 +61,7 @@ final class AppSwitcherModule: ToolModule {
     @ObservationIgnored private var isCommandTabRefused = false
     @ObservationIgnored private let keyName: @MainActor (UInt16) -> String
     @ObservationIgnored let tracker: WindowUseTracker
-    @ObservationIgnored private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+    @ObservationIgnored private var tokens: [SystemSignalToken] = []
 
     /// One press-and-hold, from the shortcut to the choice.
     private struct Hold {
@@ -129,19 +129,13 @@ final class AppSwitcherModule: ToolModule {
         tracker.start()
         // ⌘Tab is only taken while the switcher can really answer it, so a
         // permission granted or withdrawn later has to be noticed.
-        let centers: [(NotificationCenter, Notification.Name, Bool)] = [
-            (hub.system.workspace, NSWorkspace.didActivateApplicationNotification, false),
-            (DistributedNotificationCenter.default(), .accessPermissionChanged, true),
+        let workspace = hub.system.workspace
+        tokens = [
+            SystemSignals.notification(NSWorkspace.didActivateApplicationNotification) { workspace } { [weak self] in
+                self?.updateCommandTab()
+            },
+            SystemSignals.accessChanged { [weak self] in self?.updateCommandTab(recheck: true) },
         ]
-        tokens = centers.map { center, name, recheck in
-            (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                guard recheck else { return MainActor.assumeIsolated { self?.updateCommandTab() } }
-                // The answer changes a moment after the notification.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    MainActor.assumeIsolated { self?.updateCommandTab(recheck: true) }
-                }
-            })
-        }
         for name in Self.suggested.keys { register(name) }
         hub.shortcuts.onLoss = { [weak self] in self?.updateCommandTab() }
         updateCommandTab()
@@ -149,7 +143,7 @@ final class AppSwitcherModule: ToolModule {
 
     func stop() {
         guard !tokens.isEmpty else { return }
-        for (center, token) in tokens { center.removeObserver(token) }
+        tokens.forEach { $0.cancel() }
         tokens = []
         cancel()
         hub.shortcuts.onLoss = nil
@@ -205,7 +199,7 @@ final class AppSwitcherModule: ToolModule {
     /// miss the keys that steer it, and ⌘Tab has to work everywhere.
     private func updateCommandTab(recheck: Bool = false) {
         let wants = !tokens.isEmpty && options.value.takesCommandTab && hub.system.accessStatus(recheck) == .allowed
-        if !wants || recheck { isCommandTabRefused = false }
+        if !wants { isCommandTabRefused = false }
         if wants, !takeover.isActive, !isCommandTabRefused, takeover.take() { register("commandTab", Self.commandTab) }
         guard takeover.isActive, !wants || !answersCommandTab else { return }
         // macOS gets it back: with nobody to answer, ⌘Tab would be dead.

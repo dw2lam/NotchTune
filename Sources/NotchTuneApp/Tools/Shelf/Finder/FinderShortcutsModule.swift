@@ -70,7 +70,7 @@ final class FinderShortcutsModule: ToolModule {
         )
         keys.setOptions(keyOptions)
         self.keys = keys
-        let tap = ShelfKeyTap(services.makeTap, events: [.keyDown]) { [weak keys] type, event in
+        let tap = services.keyTap(for: id, events: [.keyDown]) { [weak keys] type, event in
             guard let keys else { return event }
             return keys.handle(type, event)
         }

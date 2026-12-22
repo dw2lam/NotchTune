@@ -42,6 +42,25 @@ struct LayoutGlyph: View {
     }
 }
 
+/// A small screen cut into columns.
+struct ColumnsGlyph: View {
+    let count: Int
+    var width: CGFloat = 34
+
+    var body: some View {
+        let height = (width * 0.64).rounded()
+        HStack(spacing: 1.5) {
+            ForEach(0..<count, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: width * 0.04, style: .continuous).fill(.primary.opacity(0.9))
+            }
+        }
+        .padding(3)
+        .frame(width: width, height: height)
+        .overlay(RoundedRectangle(cornerRadius: width * 0.13, style: .continuous).strokeBorder(.primary.opacity(0.45), lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Picker
 
 @MainActor
@@ -102,6 +121,7 @@ struct LayoutPickerView: View {
             [.leftHalf, .rightHalf, .topHalf, .bottomHalf],
             [.topLeft, .topRight, .bottomLeft, .bottomRight],
             [.leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds],
+            [.firstFourth, .secondFourth, .thirdFourth, .lastFourth, .centerHalf],
             [.maximize, .almostMaximize, .center] + (hasDisplays ? [.previousDisplay, .nextDisplay] : [])
                 + (canRestore ? [.restore] : []),
         ]

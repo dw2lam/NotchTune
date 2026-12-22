@@ -368,7 +368,11 @@ struct MenuBarReadoutsTests {
             #expect(world.power.count == 0)
             await waitUntilTrue { world.items[.memory]?.text == "61%" }
             #expect(world.items[.cpu]?.text == "–")
-            await module.read()
+            // The first round may not be quite over.
+            for _ in 0..<400 where world.items[.cpu]?.text == "–" {
+                await module.read()
+                try? await Task.sleep(for: .milliseconds(5))
+            }
             #expect(world.items[.cpu]?.text == "25%")
             #expect(world.items[.network]?.text == "↓1.2 MB ↑0 B")
             #expect(world.reader.asked.allSatisfy { $0 == [.cpu, .memory, .traffic] })

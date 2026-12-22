@@ -38,13 +38,21 @@ struct RectangleSetup: Equatable {
         excluded = (json("disabledApps", Set<String>.self) ?? []).union(json("fullIgnoreBundleIds", [String].self) ?? []).sorted()
 
         if let areas = json("landscapeSnapAreas", [Side: Area].self) {
-            edges.top = switch areas[.top]?.action {
-            case Action.maximize: .maximize
-            case Action.topHalf: .topHalf
+            edges.top = switch (areas[.top]?.action, areas[.top]?.compound) {
+            case (Action.maximize, _), (_, Area.topEighths): .maximize
+            case (Action.topHalf, _): .topHalf
+            case (_, Area.thirds): .thirds
+            case (_, Area.fourths): .fourths
+            case (_, Area.topSixths): .sixths
             default: .off
             }
-            edges.bottom = areas[.bottom]?.compound == Area.thirds ? .thirds
-                : (areas[.bottom]?.action == Action.bottomHalf ? .bottomHalf : .off)
+            edges.bottom = switch (areas[.bottom]?.action, areas[.bottom]?.compound) {
+            case (Action.bottomHalf, _): .bottomHalf
+            case (_, Area.thirds), (_, Area.bottomEighths): .thirds
+            case (_, Area.fourths): .fourths
+            case (_, Area.bottomSixths): .sixths
+            default: .off
+            }
             let side = areas[.left]
             edges.sides = side?.compound == Area.leftHalves ? .halves : (side?.isEmpty ?? true ? .off : .half)
             edges.corners = [.topLeft, .topRight, .bottomLeft, .bottomRight].contains { !(areas[$0]?.isEmpty ?? true) }
@@ -93,7 +101,8 @@ struct RectangleSetup: Equatable {
         var compound: Int?
         var action: Int?
         var isEmpty: Bool { compound == nil && action == nil }
-        static let leftHalves = -2, thirds = -4
+        static let leftHalves = -2, thirds = -4, topSixths = -7, bottomSixths = -8, fourths = -9
+        static let topEighths = -11, bottomEighths = -12
     }
 
     private enum Action { static let maximize = 2, bottomHalf = 10, topHalf = 11 }
@@ -116,7 +125,7 @@ struct RectangleSetup: Equatable {
 
     /// The ones people set most often that have no match here.
     private static let others = [
-        "moveLeft", "moveRight", "moveUp", "moveDown", "centerHalf", "firstThreeFourths", "centerThreeFourths", "lastThreeFourths",
+        "moveLeft", "moveRight", "moveUp", "moveDown", "centerThreeFourths",
         "topLeftNinth", "topCenterNinth", "topRightNinth", "middleLeftNinth", "middleCenterNinth", "middleRightNinth",
         "bottomLeftNinth", "bottomCenterNinth", "bottomRightNinth", "specified", "reverseAll", "tileAll", "cascadeAll",
         "cascadeActiveApp", "largerWidth", "smallerWidth", "largerHeight", "smallerHeight", "centerProminently",

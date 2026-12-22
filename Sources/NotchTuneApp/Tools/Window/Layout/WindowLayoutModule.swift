@@ -24,9 +24,12 @@ struct WindowLayoutOptions: WindowOptionSet {
     init(from store: OptionStore) {
         snap = store.choice("snap", .always)
         edges = SnapEdges(
-            top: store.choice("edge.top", .maximize), bottom: store.choice("edge.bottom", .off),
+            top: store.choice("edge.top", .maximize), bottom: store.choice("edge.bottom", .thirds),
             sides: store.choice("edge.sides", .half), corners: store.bool("edge.corners", true)
         )
+        // 2.6.0 came with the bottom edge off and saved that along with any
+        // other option. Turned off since, it stays off.
+        if edges.bottom == .off, !store.bool("edge.sections", false) { edges.bottom = .thirds }
         taps = store.bool("snap.taps", true)
         restoresSize = store.bool("restoresSize", true)
         gesture = store.bool("gesture", false)
@@ -43,6 +46,7 @@ struct WindowLayoutOptions: WindowOptionSet {
         store.set("snap", snap.rawValue)
         store.set("edge.top", edges.top.rawValue)
         store.set("edge.bottom", edges.bottom.rawValue)
+        store.set("edge.sections", true)
         store.set("edge.sides", edges.sides.rawValue)
         store.set("edge.corners", edges.corners)
         store.set("snap.taps", taps)

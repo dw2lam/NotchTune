@@ -9,6 +9,7 @@ struct LayoutShortcutGrid: View {
     static let common: [LayoutAction] = [
         .leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .topLeft, .topRight, .bottomLeft, .bottomRight, .center,
         .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds,
+        .firstFourth, .secondFourth, .thirdFourth, .lastFourth, .centerHalf,
     ]
     static var others: [LayoutAction] { LayoutAction.allCases.filter { !common.contains($0) } }
 

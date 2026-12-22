@@ -33,6 +33,7 @@ final class RadialMouseTrigger: @unchecked Sendable {
         }) { [weak self] type, event in
             self?.handle(type, event) ?? event
         }
+        if tap.isRunning, !tap.isWorking { tap.stop() }
         self.tap = tap
         return tap.start()
     }
@@ -67,6 +68,8 @@ final class RadialMenuModule: ToolModule {
         var makeMouseTrigger: (
             _ onLost: @escaping @MainActor @Sendable () -> Void, @escaping RadialMouseTrigger.Handler
         ) -> (Set<Int>) -> Bool
+        /// When macOS may have changed its mind about the buttons.
+        var access: AccessWatch.Signals = .live
 
         static var live: Environment {
             Environment(
@@ -86,8 +89,18 @@ final class RadialMenuModule: ToolModule {
     private var presenter: (any RadialPresenting)?
     private var watchButtons: ((Set<Int>) -> Bool)?
     private(set) var isWatchingButtons = false
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var observers: [NSObjectProtocol] = []
     private var sessionIsAway = false
+    /// Only while a ring has a mouse button.
+    private lazy var access = AccessWatch(
+        environment.access,
+        isAllowed: { [context] in
+            context.permissions.refreshControl()
+            return context.permissions.status(.accessibility) == .allowed
+        },
+        attempt: { [weak self] in self?.applyButtons() ?? true },
+        onStuck: { [context] in context.permissions.setStuck(.radialMenu, $0) }
+    )
 
     init(_ context: ToolContext, environment: Environment = .live) {
         self.context = context
@@ -123,6 +136,7 @@ final class RadialMenuModule: ToolModule {
         _ = watchButtons?([])
         watchButtons = nil
         isWatchingButtons = false
+        access.stop()
         removeObservers()
         presenter?.close()
         presenter = nil
@@ -149,22 +163,27 @@ final class RadialMenuModule: ToolModule {
                 self?.shortcutPressed(ring.id)
             }
         }
-        applyButtons()
+        watchButtonsIfNeeded()
     }
 
     private var buttons: Set<Int> { Set(options.rings.compactMap(\.mouseButton)) }
 
-    private func applyButtons() {
-        guard session != nil else { return }
-        let buttons = buttons
-        guard !buttons.isEmpty else {
-            if watchButtons != nil { _ = watchButtons?([]) }
-            watchButtons = nil
-            isWatchingButtons = false
-            removeObservers()
-            return
+    private func watchButtonsIfNeeded() {
+        guard buttons.isEmpty else {
+            observe()
+            return access.start()
         }
-        observe()
+        if watchButtons != nil { _ = watchButtons?([]) }
+        watchButtons = nil
+        isWatchingButtons = false
+        access.stop()
+        removeObservers()
+    }
+
+    /// True when there's nothing to put right.
+    private func applyButtons() -> Bool {
+        let buttons = buttons
+        guard session != nil, !buttons.isEmpty else { return true }
         let watch = watchButtons ?? environment.makeMouseTrigger(
             { [weak self] in self?.lostButtons() }, { [weak self] in self?.button($0, isDown: $1) }
         )
@@ -172,46 +191,34 @@ final class RadialMenuModule: ToolModule {
         // A tap left behind in a login session that's switched away stalls
         // extra buttons for whoever is using the Mac.
         isWatchingButtons = watch(sessionIsAway ? [] : buttons) && !sessionIsAway
+        return isWatchingButtons || sessionIsAway
     }
 
     private func lostButtons() {
         isWatchingButtons = false
+        access.stopped()
         // The button that holds it open would never be seen let go.
         session?.end()
     }
 
-    /// The answer changes a moment after macOS says so.
-    private func retrySoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            MainActor.assumeIsolated { if let self, !self.isWatchingButtons { self.applyButtons() } }
-        }
-    }
-
-    /// Only while a ring has a mouse button.
     private func observe() {
         guard observers.isEmpty else { return }
-        func add(_ center: NotificationCenter, _ name: Notification.Name, _ body: @escaping @MainActor (RadialMenuModule) -> Void) {
-            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if let self { body(self) } }
-            }))
-        }
-        // Back from System Settings, perhaps with the permission.
-        add(.default, NSApplication.didBecomeActiveNotification) { if !$0.isWatchingButtons { $0.applyButtons() } }
-        add(DistributedNotificationCenter.default(), .accessPermissionChanged) { $0.retrySoon() }
-        let workspace = NSWorkspace.shared.notificationCenter
-        add(workspace, NSWorkspace.sessionDidResignActiveNotification) {
-            $0.sessionIsAway = true
-            $0.session?.end()
-            $0.applyButtons()
-        }
-        add(workspace, NSWorkspace.sessionDidBecomeActiveNotification) {
-            $0.sessionIsAway = false
-            $0.retrySoon()
+        for (name, isAway) in [
+            (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false),
+        ] {
+            observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.sessionIsAway = isAway
+                    if isAway { self.session?.end() }
+                    self.access.look()
+                }
+            })
         }
     }
 
     private func removeObservers() {
-        for (center, observer) in observers { center.removeObserver(observer) }
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers = []
         sessionIsAway = false
     }
@@ -222,7 +229,7 @@ final class RadialMenuModule: ToolModule {
         if session.isOpen, session.levels.first?.ring.id == id { return session.end() }
         open(ring, .shortcut(shortcut))
         // The permission may have come since the last try.
-        if !isWatchingButtons, !buttons.isEmpty { applyButtons() }
+        if !isWatchingButtons, !buttons.isEmpty { access.look() }
     }
 
     func button(_ button: Int, isDown: Bool) {

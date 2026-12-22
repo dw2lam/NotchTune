@@ -76,7 +76,7 @@ struct MusicBlockerModuleTests {
                     guard allowsTap else { return nil }
                     self.onKey = onKey
                     self.onLost = onLost
-                    return { MainActor.assumeIsolated { self.onKey = nil } }
+                    return InputWatch(stop: { self.onKey = nil })
                 },
                 watchLaunches: { [self] onLaunch in
                     self.onLaunch = onLaunch

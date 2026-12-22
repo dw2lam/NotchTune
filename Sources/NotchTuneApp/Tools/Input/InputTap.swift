@@ -33,7 +33,13 @@ protocol InputTap: AnyObject, Sendable {
     func start() -> Bool
     /// The run loop its handler runs on, while it runs.
     var runLoop: CFRunLoop? { get }
+    /// Whether events still reach it. Asks macOS, so only now and then.
+    var isWorking: Bool { get }
     func stop()
+}
+
+extension InputTap {
+    var isWorking: Bool { true }
 }
 
 /// `ToolEventTap` for the input features. The difference that matters: it
@@ -50,12 +56,19 @@ final class InputEventTap: InputTap, @unchecked Sendable {
     private var loop: CFRunLoop?
     private var isStopped = false
     private var interruptions: [TimeInterval] = []
+    private var pulse: TapPulse?
 
     init(_ request: InputTapRequest) {
         self.request = request
     }
 
     var runLoop: CFRunLoop? { lock.withLock { loop } }
+
+    var isWorking: Bool {
+        let (port, pulse) = lock.withLock { (self.port, self.pulse) }
+        guard let port, CGEvent.tapIsEnabled(tap: port) else { return false }
+        return pulse?.isSilent(TapPulse.live) != true
+    }
 
     func start() -> Bool {
         guard lock.withLock({ port == nil && !isStopped }), Self.isAllowed() else { return false }
@@ -69,7 +82,16 @@ final class InputEventTap: InputTap, @unchecked Sendable {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return false }
-        lock.withLock { self.port = port }
+        if !CGEvent.tapIsEnabled(tap: port) { CGEvent.tapEnable(tap: port, enable: true) }
+        guard CGEvent.tapIsEnabled(tap: port) else {
+            CFMachPortInvalidate(port)
+            return false
+        }
+        let pulse = TapPulse(mask, TapPulse.live)
+        lock.withLock {
+            self.port = port
+            self.pulse = pulse
+        }
 
         let ready = DispatchSemaphore(value: 0)
         let box = Box(port)
@@ -118,6 +140,7 @@ final class InputEventTap: InputTap, @unchecked Sendable {
             rearm()
             return Unmanaged.passUnretained(event)
         }
+        lock.withLock { pulse?.hasHeard = true }
         guard event.getIntegerValueField(.eventSourceUserData) != ToolEventTap.ownEventMark else {
             return Unmanaged.passUnretained(event)
         }
@@ -145,9 +168,10 @@ final class InputEventTap: InputTap, @unchecked Sendable {
         // makes the whole Mac wait for it on every event.
         if Self.isAllowed(), !current.isPersistent {
             CGEvent.tapEnable(tap: current.port, enable: true)
-        } else {
-            request.onLost()
+            // macOS can refuse while it still says yes.
+            if CGEvent.tapIsEnabled(tap: current.port) { return }
         }
+        request.onLost()
     }
 }
 

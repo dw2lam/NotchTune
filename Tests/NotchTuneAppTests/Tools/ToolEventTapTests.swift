@@ -11,6 +11,9 @@ struct ToolEventTapTests {
         let enables = Locked<[Bool]>([])
         let ports = Locked<[Port]>([])
         let losses = Locked(0)
+        /// What macOS answers when asked whether the tap is on.
+        let isEnabled = Locked(true)
+        let clicks = Locked(UInt32(0))
 
         struct Port: @unchecked Sendable { let port: CFMachPort }
 
@@ -22,7 +25,8 @@ struct ToolEventTapTests {
                     ports.withLock { $0.append(Port(port: port)) }
                     return port
                 },
-                enable: { [enables] _, isOn in enables.withLock { $0.append(isOn) } }
+                enable: { [enables] _, isOn in enables.withLock { $0.append(isOn) } },
+                isEnabled: { [isEnabled] _ in isEnabled.value }, count: { [clicks] _ in clicks.value }
             )
         }
 
@@ -83,6 +87,44 @@ struct ToolEventTapTests {
         for _ in 0..<20 { interrupt(tap) }
         #expect(!tap.isRunning && rig.losses.value == 1)
         #expect(rig.enables.value.filter { $0 }.count == ToolEventTap.interruptionLimit)
+        await eventually { rig.openPorts == 0 }
+    }
+
+    /// Around a change of the permission macOS makes some that stay off.
+    @Test
+    func oneThatIsMadeSwitchedOffDoesNotCount() async {
+        let rig = Rig(), tap = rig.tap()
+        rig.isEnabled.value = false
+        #expect(!tap.start() && !tap.isRunning && !tap.isWorking)
+        #expect(rig.enables.value == [true], "it was asked to")
+        await eventually { rig.openPorts == 0 }
+        rig.isEnabled.value = true
+        #expect(tap.start() && tap.isWorking)
+        tap.stop()
+    }
+
+    /// macOS still says yes for a moment while the permission is being
+    /// switched off, and doesn't turn it back on.
+    @Test
+    func oneThatWillNotTurnBackOnIsLost() async {
+        let rig = Rig(), tap = rig.tap()
+        tap.start()
+        rig.isEnabled.value = false
+        #expect(tap.isRunning && !tap.isWorking)
+        interrupt(tap)
+        #expect(!tap.isRunning && rig.losses.value == 1)
+        await eventually { rig.openPorts == 0 }
+    }
+
+    @Test
+    func oneThatHearsNothingIsNotWorking() async {
+        let rig = Rig(), tap = rig.tap()
+        tap.start()
+        rig.clicks.value = 9
+        #expect(tap.isRunning && !tap.isWorking)
+        _ = tap.handle(.keyDown, CGEvent(source: nil)!)
+        #expect(tap.isWorking)
+        tap.stop()
         await eventually { rig.openPorts == 0 }
     }
 

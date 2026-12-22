@@ -117,6 +117,14 @@ struct PermissionGuide: Equatable, Sendable {
     var steps: [String]
     /// Said under the steps: what macOS will warn about, or a lighter choice.
     var note: String?
+    /// For someone who finds it switched on already, from an older version or
+    /// an older macOS: the list can say yes while macOS says no.
+    var ifListed: String?
+
+    /// How to make macOS act on a permission it only has on record.
+    static func allowAgain(era: ControlPermissionEra, appName: String = "NotchTune") -> String {
+        era.grantsPerApp ? "Remove \(appName) with −, then add it again." : "Switch \(appName) off and on again."
+    }
 
     static func guide(
         for kind: PermissionKind,
@@ -139,7 +147,8 @@ struct PermissionGuide: Equatable, Sendable {
                 ],
                 note: needsAllApps
                     ? "macOS warns that this lets an app control your Mac. \(appName) uses it only for the features listed here, and nothing leaves your Mac. For jumping to terminals alone, Choose Apps with your terminals is enough."
-                    : "Features that work in every app, such as window snapping, shortcuts and snippets, need Override System Protections instead."
+                    : "Features that work in every app, such as window snapping, shortcuts and snippets, need Override System Protections instead.",
+                ifListed: "Already in the list? " + allowAgain(era: era)
             )
         case .accessibility, .inputMonitoring, .screenRecording, .audioCapture:
             return PermissionGuide(
@@ -148,7 +157,8 @@ struct PermissionGuide: Equatable, Sendable {
                     "Turn on \(appName). If it isn't listed, click + and choose it from Applications.",
                     confirm,
                 ],
-                note: kind == .accessibility ? nil : "If macOS asks, quit and reopen \(appName) so the change takes effect."
+                note: kind == .accessibility ? nil : "If macOS asks, quit and reopen \(appName) so the change takes effect.",
+                ifListed: "Already on? " + allowAgain(era: .accessibility)
             )
         case .fullDiskAccess:
             return PermissionGuide(

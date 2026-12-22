@@ -32,6 +32,8 @@ final class ToolEventTap: @unchecked Sendable {
             CGEventTapLocation, CGEventTapOptions, CGEventMask, CGEventTapCallBack, UnsafeMutableRawPointer
         ) -> CFMachPort?
         var enable: @Sendable (CFMachPort, Bool) -> Void
+        var isEnabled: @Sendable (CFMachPort) -> Bool = { _ in true }
+        var count: TapPulse.Count = { _ in 0 }
 
         static let live = System(
             isAllowed: { AXIsProcessTrusted() && isSessionOnScreen() },
@@ -41,11 +43,13 @@ final class ToolEventTap: @unchecked Sendable {
                     callback: callback, userInfo: context
                 )
             },
-            enable: { CGEvent.tapEnable(tap: $0, enable: $1) }
+            enable: { CGEvent.tapEnable(tap: $0, enable: $1) },
+            isEnabled: { CGEvent.tapIsEnabled(tap: $0) },
+            count: TapPulse.live
         )
 
         /// False while another user has the screen. No answer counts as yes.
-        private static func isSessionOnScreen() -> Bool {
+        static func isSessionOnScreen() -> Bool {
             let session = CGSessionCopyCurrentDictionary() as? [String: Any]
             return (session?[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? true
         }
@@ -61,6 +65,7 @@ final class ToolEventTap: @unchecked Sendable {
     private var port: CFMachPort?
     private var runLoop: CFRunLoop?
     private var interruptions: [TimeInterval] = []
+    private var pulse: TapPulse?
 
     init(
         events: [CGEventType],
@@ -80,6 +85,15 @@ final class ToolEventTap: @unchecked Sendable {
 
     var isRunning: Bool { lock.withLock { port != nil } }
 
+    /// Whether events really reach it. Around a change of its permission
+    /// macOS can switch a tap off without a word, and one made too early can
+    /// stay silent. Asks macOS, so only now and then.
+    var isWorking: Bool {
+        let (port, pulse) = lock.withLock { (self.port, self.pulse) }
+        guard let port, system.isEnabled(port) else { return false }
+        return pulse?.isSilent(system.count) != true
+    }
+
     @discardableResult
     func start() -> Bool {
         guard !isRunning else { return true }
@@ -93,8 +107,15 @@ final class ToolEventTap: @unchecked Sendable {
             },
             Unmanaged.passUnretained(self).toOpaque()
         ) else { return false }
+        // Without the permission macOS hands some out switched off.
+        guard turnsOn(port) else {
+            CFMachPortInvalidate(port)
+            return false
+        }
+        let pulse = TapPulse(mask, system.count)
         lock.withLock {
             self.port = port
+            self.pulse = pulse
             interruptions = []
         }
 
@@ -116,6 +137,12 @@ final class ToolEventTap: @unchecked Sendable {
         thread.start()
         ready.wait()
         return true
+    }
+
+    private func turnsOn(_ port: CFMachPort) -> Bool {
+        if system.isEnabled(port) { return true }
+        system.enable(port, true)
+        return system.isEnabled(port)
     }
 
     /// Off at once; the port is closed on its own thread, after a callback
@@ -147,6 +174,7 @@ final class ToolEventTap: @unchecked Sendable {
             interrupted()
             return Unmanaged.passUnretained(event)
         }
+        lock.withLock { pulse?.hasHeard = true }
         guard event.getIntegerValueField(.eventSourceUserData) != Self.ownEventMark else {
             return Unmanaged.passUnretained(event)
         }
@@ -168,11 +196,11 @@ final class ToolEventTap: @unchecked Sendable {
         guard let current else { return }
         // A tap that turns itself back on after its permission was withdrawn,
         // or while another user has the screen, makes the whole Mac wait for
-        // it on every event.
+        // it on every event. And macOS can refuse while it still says yes.
         if !current.isPersistent, system.isAllowed() {
             system.enable(current.port, true)
-        } else if close(current.port) {
-            onLost()
+            if system.isEnabled(current.port) { return }
         }
+        if close(current.port) { onLost() }
     }
 }

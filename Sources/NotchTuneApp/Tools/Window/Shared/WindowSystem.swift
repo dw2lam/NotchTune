@@ -80,6 +80,11 @@ struct WindowSystem: Sendable {
         CFPreferencesCopyAppValue($0 as CFString, $1 as CFString)
     }
 
+    /// A feature that's allowed but can't start until NotchTune restarts.
+    var onStuck: @MainActor (ToolFeatureID, Bool) -> Void = { _, _ in }
+    /// Nil listens to `workspace` and macOS.
+    var accessSignals: AccessWatch.Signals?
+
     static func serverWindows(_ option: CGWindowListOption) -> [ServerWindow] {
         let list = CGWindowListCopyWindowInfo([option, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         return (list ?? []).compactMap(ServerWindow.init)
@@ -165,7 +170,8 @@ struct WindowSystem: Sendable {
         capture: WindowCapture.live,
         workspace: NSWorkspace.shared.notificationCenter,
         ownPID: getpid(),
-        ownWindow: .live
+        ownWindow: .live,
+        onStuck: { permissions.setStuck($0, $1) }
     ) }
 }
 
@@ -237,19 +243,32 @@ protocol WindowTap: AnyObject {
     @discardableResult func start() -> Bool
     func stop()
     var isRunning: Bool { get }
+    var isWorking: Bool { get }
 }
 
 extension ToolEventTap: WindowTap {}
 
 /// Hands each event to the features that asked for it, in order; the first
 /// that swallows it wins. A tap that isn't allowed, or that macOS took away,
-/// waits quietly, and is tried again when permissions or the front app
-/// change. While another user has the screen there are none.
+/// waits quietly until `AccessWatch` tries it again. While another user has
+/// the screen there are none.
 @MainActor
 final class WindowTapHub {
     /// Who sees an event first.
     enum Order: Int, Sendable {
         case switcher, quitProtection, dockPreview, dockClicks, maximize, gesture, edgeSnap, focus
+
+        var feature: ToolFeatureID {
+            switch self {
+            case .switcher: .appSwitcher
+            case .quitProtection: .quitProtection
+            case .dockPreview: .dockPreview
+            case .dockClicks: .dockClicks
+            case .maximize: .maximizeWindows
+            case .gesture, .edgeSnap: .windowLayout
+            case .focus: .focusFollowsMouse
+            }
+        }
     }
 
     private struct Client: Sendable {
@@ -286,12 +305,14 @@ final class WindowTapHub {
 
     private let system: WindowSystem
     private var channels: [WindowTapChannel: Channel] = [:]
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    private var sessionObservers: [NSObjectProtocol] = []
-    private var lastTry = ContinuousClock.now
-    /// A tap gave up though it was allowed: not worth trying on every app
-    /// switch.
-    private var isResting = false
+    private var sessionObserver: NSObjectProtocol?
+    private var stuck: Set<ToolFeatureID> = []
+    private lazy var access = AccessWatch(
+        system.accessSignals ?? AccessWatch.Signals(workspace: system.workspace),
+        isAllowed: { [system] in system.accessStatus(true) == .allowed },
+        attempt: { [weak self] in self?.revive() ?? true },
+        onStuck: { [weak self] _ in self?.reportStuck() }
+    )
 
     init(system: WindowSystem) {
         self.system = system
@@ -322,6 +343,19 @@ final class WindowTapHub {
     func isRunning(_ channel: WindowTapChannel) -> Bool { channels[channel]?.tap?.isRunning == true }
 
     private func update(_ name: WindowTapChannel) {
+        make(name)
+        guard !channels.isEmpty else {
+            access.stop()
+            return watchSession()
+        }
+        watchSession()
+        // A tap that's made at once is looked at again too: allowed long
+        // ago, it can still hear nothing.
+        access.start()
+        reportStuck()
+    }
+
+    private func make(_ name: WindowTapChannel) {
         guard var channel = channels[name] else { return }
         let events = channel.clients.values.reduce(into: Set<UInt32>()) { $0.formUnion($1.events) }
         channel.router.set(Array(channel.clients.values))
@@ -340,18 +374,37 @@ final class WindowTapHub {
             }
         }
         channels[name] = events.isEmpty ? nil : channel
-        watchForPermission()
-        watchSession()
+    }
+
+    /// Starts whatever isn't running, and again what hears nothing.
+    private func revive() -> Bool {
+        var works = true
+        for (name, channel) in channels {
+            // One that just died, too: whoever was in the middle of a drag
+            // has to hear of it before there's a new one.
+            if let tap = channel.tap, !tap.isWorking {
+                works = false
+                letGo([name])
+            }
+            make(name)
+            if channels[name]?.tap?.isRunning != true { works = false }
+        }
+        return works
+    }
+
+    private func reportStuck() {
+        let now = access.isStuck
+            ? Set(channels.values.filter { $0.tap?.isWorking != true }.flatMap { $0.clients.keys.map(\.feature) }) : []
+        for feature in stuck.symmetricDifference(now) { system.onStuck(feature, now.contains(feature)) }
+        stuck = now
     }
 
     /// Permission was withdrawn, or macOS kept turning the tap off.
     private func lost(_ name: WindowTapChannel) {
         // Another may have taken its place by now.
         guard let channel = channels[name], channel.tap?.isRunning == false else { return }
-        let status = system.accessStatus(true)
-        isResting = status == .allowed || status == .limited
-        lastTry = .now
         letGo([name])
+        access.stopped()
     }
 
     private func letGo(_ names: [WindowTapChannel]) {
@@ -360,67 +413,24 @@ final class WindowTapHub {
             channels[name]?.tap?.stop()
             channels[name]?.tap = nil
         }
-        watchForPermission()
         for client in clients { client.onLost() }
     }
 
     /// Tries again whatever isn't running.
-    func retry() {
-        lastTry = .now
-        isResting = false
-        for (name, channel) in channels where channel.tap?.isRunning != true { update(name) }
-    }
-
-    /// Permission can be given at any time in System Settings. macOS says so
-    /// with a distributed notification; NotchTune or any other app
-    /// coming forward is a second chance.
-    private func watchForPermission() {
-        let isWaiting = channels.values.contains { $0.tap?.isRunning != true }
-        guard isWaiting != !observers.isEmpty else { return }
-        for (center, observer) in observers { center.removeObserver(observer) }
-        observers = []
-        guard isWaiting else { return }
-        let centers: [(NotificationCenter, Notification.Name)] = [
-            (.default, NSApplication.didBecomeActiveNotification),
-            (system.workspace, NSWorkspace.didActivateApplicationNotification),
-            (DistributedNotificationCenter.default(), .accessPermissionChanged),
-        ]
-        observers = centers.map { center, name in
-            (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                // App switches are frequent and rarely the answer.
-                let isSwitch = name == NSWorkspace.didActivateApplicationNotification
-                guard !isSwitch || MainActor.assumeIsolated({
-                    self.map { !$0.isResting && $0.lastTry.duration(to: .now) > .seconds(15) } ?? false
-                }) else { return }
-                MainActor.assumeIsolated { self?.retrySoon() }
-            })
-        }
-    }
-
-    /// The answer changes a moment after the notification.
-    private func retrySoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in MainActor.assumeIsolated { self?.retry() } }
-    }
+    func retry() { access.look() }
 
     /// A tap left behind when another user takes the screen stalls their
     /// keys and clicks: nobody here answers for it.
     private func watchSession() {
-        guard channels.isEmpty != sessionObservers.isEmpty else { return }
+        guard channels.isEmpty != (sessionObserver == nil) else { return }
         guard !channels.isEmpty else {
-            sessionObservers.forEach(system.workspace.removeObserver)
-            sessionObservers = []
+            sessionObserver.map(system.workspace.removeObserver)
+            sessionObserver = nil
             return
         }
-        for (name, isLeaving) in [
-            (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false),
-        ] {
-            sessionObservers.append(system.workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if isLeaving { self.letGo(Array(self.channels.keys)) } else { self.retrySoon() }
-                }
-            })
-        }
+        sessionObserver = system.workspace.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { if let self { self.letGo(Array(self.channels.keys)) } } }
     }
 }
 

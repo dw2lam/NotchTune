@@ -5,7 +5,7 @@ import SwiftUI
 struct SnapMap: View {
     @Binding var edges: SnapEdges
     var gaps = LayoutGaps()
-    @State var place = Place.top
+    @State var place = Place.bottom
     @State private var pointer: CGPoint?
     @State private var shown: LayoutAction?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,11 +25,13 @@ struct SnapMap: View {
 
     struct Choice: Identifiable {
         let title: String
-        let glyph: LayoutAction?
+        let glyph: Glyph
         let isOn: Bool
         let choose: () -> Void
         var id: String { title }
     }
+
+    enum Glyph { case layout(LayoutAction), columns(Int), nothing }
 
     static let size = CGSize(width: 248, height: 155)
     /// The real screen it stands for, so what it shows is what happens.
@@ -54,6 +56,13 @@ struct SnapMap: View {
                 ForEach(choices) { choice in
                     SnapChoiceRow(choice: choice)
                 }
+                if let hint {
+                    Text(hint)
+                        .font(SettingsMetrics.rowSubtitleFont)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -64,23 +73,34 @@ struct SnapMap: View {
     // MARK: What each place can do
 
     private var choices: [Choice] {
-        func choice<T: Equatable>(_ title: String, _ glyph: LayoutAction?, _ value: WritableKeyPath<SnapEdges, T>, _ new: T) -> Choice {
+        func choice<T: Equatable>(_ title: String, _ glyph: Glyph, _ value: WritableKeyPath<SnapEdges, T>, _ new: T) -> Choice {
             Choice(title: title, glyph: glyph, isOn: edges[keyPath: value] == new) { edges[keyPath: value] = new }
         }
         return switch place {
         case .top:
-            [choice("Fill the screen", .maximize, \.top, .maximize), choice("Top half", .topHalf, \.top, .topHalf),
-             choice("Nothing", nil, \.top, .off)]
+            [choice("Fill the screen", .layout(.maximize), \.top, .maximize),
+             choice("Fill the screen, or sixths from the corners", .layout(.topLeftSixth), \.top, .sixths),
+             choice("Thirds", .columns(3), \.top, .thirds), choice("Fourths", .columns(4), \.top, .fourths),
+             choice("Top half", .layout(.topHalf), \.top, .topHalf), choice("Nothing", .nothing, \.top, .off)]
         case .sides:
-            [choice("Half", .leftHalf, \.sides, .half),
-             choice("Half, or top and bottom halves near the corners", .topHalf, \.sides, .halves),
-             choice("Nothing", nil, \.sides, .off)]
+            [choice("Half", .layout(.leftHalf), \.sides, .half),
+             choice("Half, or top and bottom halves near the corners", .layout(.topHalf), \.sides, .halves),
+             choice("Nothing", .nothing, \.sides, .off)]
         case .corners:
-            [choice("Quarter", .topLeft, \.corners, true), choice("Nothing", nil, \.corners, false)]
+            [choice("Quarter", .layout(.topLeft), \.corners, true), choice("Nothing", .nothing, \.corners, false)]
         case .bottom:
-            [choice("Thirds, or two thirds dragged across", .centerThird, \.bottom, .thirds),
-             choice("Bottom half", .bottomHalf, \.bottom, .bottomHalf), choice("Nothing", nil, \.bottom, .off)]
+            [choice("Thirds", .columns(3), \.bottom, .thirds), choice("Fourths", .columns(4), \.bottom, .fourths),
+             choice("Thirds, or sixths from the corners", .layout(.bottomLeftSixth), \.bottom, .sixths),
+             choice("Bottom half", .layout(.bottomHalf), \.bottom, .bottomHalf), choice("Nothing", .nothing, \.bottom, .off)]
         }
+    }
+
+    /// The columns along the chosen edge.
+    private var columns: Int? { place == .top ? edges.top.columns : (place == .bottom ? edges.bottom.columns : nil) }
+
+    private var hint: String? {
+        guard let columns else { return nil }
+        return "Hold ⇧ for \(columns == 3 ? "fourths" : "thirds"). Slide along the edge to take up more than one."
     }
 
     // MARK: The picture
@@ -89,7 +109,11 @@ struct SnapMap: View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         return ZStack(alignment: .topLeading) {
             PersonalizationWallpaper()
-            if let action = pointer == nil ? resting : shown, let part = action.part {
+            if let columns, pointer == nil {
+                ForEach(0..<columns, id: \.self) { column in
+                    landing(CGRect(x: Double(column) / Double(columns), y: 0, width: 1 / Double(columns), height: 1))
+                }
+            } else if let action = pointer == nil ? resting : shown, let part = action.part {
                 landing(part)
                     .transition(.opacity)
             }
@@ -140,7 +164,7 @@ struct SnapMap: View {
 
     private func move(to point: CGPoint) {
         pointer = point
-        let next = Self.zone(point, edges, shown)
+        let next = Self.zone(point, edges, shown, swapsColumns: NSEvent.modifierFlags.contains(.shift))
         guard next != shown else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.16)) { shown = next }
     }
@@ -165,8 +189,9 @@ struct SnapMap: View {
         let (width, height) = (Self.size.width, Self.size.height)
         let long = CGSize(width: width - (corner + inset) * 2 - 12, height: height - (corner + inset) * 2 - 12)
         return ZStack {
-            mark(.top, edges.top != .off).frame(width: long.width, height: thickness).position(x: width / 2, y: inset + thickness / 2)
-            mark(.bottom, edges.bottom != .off).frame(width: long.width, height: thickness)
+            marks(.top, edges.top != .off, edges.top.columns).frame(width: long.width, height: thickness)
+                .position(x: width / 2, y: inset + thickness / 2)
+            marks(.bottom, edges.bottom != .off, edges.bottom.columns).frame(width: long.width, height: thickness)
                 .position(x: width / 2, y: height - inset - thickness / 2)
             ForEach([inset + thickness / 2, width - inset - thickness / 2], id: \.self) { x in
                 VStack(spacing: 4) {
@@ -184,6 +209,12 @@ struct SnapMap: View {
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func marks(_ place: Place, _ isOn: Bool, _ count: Int?) -> some View {
+        HStack(spacing: 4) {
+            ForEach(0..<(count ?? 1), id: \.self) { _ in mark(place, isOn) }
+        }
     }
 
     private func mark(_ place: Place, _ isOn: Bool) -> some View {
@@ -207,7 +238,7 @@ struct SnapMap: View {
         return end ? (point.y <= reach ? .top : .bottom) : nil
     }
 
-    static func zone(_ point: CGPoint, _ edges: SnapEdges, _ previous: LayoutAction?) -> LayoutAction? {
+    static func zone(_ point: CGPoint, _ edges: SnapEdges, _ previous: LayoutAction?, swapsColumns: Bool = false) -> LayoutAction? {
         guard place(at: point) != nil else { return nil }
         func snapped(_ value: CGFloat, _ length: CGFloat) -> CGFloat {
             value <= reach ? 0 : (value >= length - reach ? length : value)
@@ -222,7 +253,9 @@ struct SnapMap: View {
             if point.y < reach + shortSide { spot.y = near }
             if point.y > size.height - reach - shortSide { spot.y = screen.frame.height - near }
         }
-        return SnapGeometry.zone(at: spot, screens: [screen], speed: 0, edges: edges, after: previous)
+        return SnapGeometry.zone(
+            at: spot, screens: [screen], speed: 0, edges: edges, after: previous, swapsColumns: swapsColumns
+        )
     }
 }
 
@@ -234,10 +267,10 @@ private struct SnapChoiceRow: View {
         Button(action: choice.choose) {
             HStack(spacing: 10) {
                 Group {
-                    if let glyph = choice.glyph {
-                        LayoutGlyph(action: glyph, width: 28)
-                    } else {
-                        Image(systemName: "nosign").font(.system(size: 12)).frame(width: 28, height: 18)
+                    switch choice.glyph {
+                    case let .layout(action): LayoutGlyph(action: action, width: 28)
+                    case let .columns(count): ColumnsGlyph(count: count, width: 28)
+                    case .nothing: Image(systemName: "nosign").font(.system(size: 12)).frame(width: 28, height: 18)
                     }
                 }
                 .foregroundStyle(choice.isOn ? SettingsTheme.accent : SettingsTheme.paper.opacity(0.6))

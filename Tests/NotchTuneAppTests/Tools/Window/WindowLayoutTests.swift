@@ -179,6 +179,50 @@ struct LayoutGeometryTests {
         #expect(zone(800, 999, edges: edges, after: .maximize) == .centerThird)
     }
 
+    /// Four apps side by side.
+    @Test
+    func theEdgeCanBeCutIntoFourColumns() {
+        for edges in [SnapEdges(bottom: .fourths), SnapEdges(top: .fourths)] {
+            let y: CGFloat = edges.top == .fourths ? 0 : 999
+            #expect([300, 500, 900, 1300].map { zone($0, y, edges: edges) }
+                == [.firstFourth, .secondFourth, .thirdFourth, .lastFourth])
+            // Dragged on, a middle one takes in the one before.
+            #expect(zone(500, y, edges: edges, after: .firstFourth) == .firstThreeFourths)
+            #expect(zone(520, y, edges: edges, after: .firstThreeFourths) == .firstThreeFourths, "it stays")
+            #expect(zone(900, y, edges: edges, after: .secondFourth) == .centerHalf)
+            #expect(zone(500, y, edges: edges, after: .thirdFourth) == .centerHalf)
+            #expect(zone(900, y, edges: edges, after: .lastFourth) == .lastThreeFourths)
+            #expect(zone(1300, y, edges: edges, after: .centerHalf) == .lastFourth)
+        }
+        #expect(LayoutAction.centerHalf.part == CGRect(x: 0.25, y: 0, width: 0.5, height: 1))
+        #expect(LayoutAction.firstThreeFourths.part?.maxX == 0.75 && LayoutAction.lastThreeFourths.part?.minX == 0.25)
+    }
+
+    @Test
+    func shiftSwapsThreeColumnsForFour() {
+        func swapped(_ x: CGFloat, _ bottom: SnapBottomEdge, after previous: LayoutAction? = nil) -> LayoutAction? {
+            SnapGeometry.zone(
+                at: CGPoint(x: x, y: 999), screens: [main], speed: 0, edges: SnapEdges(bottom: bottom), after: previous, swapsColumns: true
+            )
+        }
+        #expect(swapped(300, .thirds) == .firstFourth && swapped(900, .thirds) == .thirdFourth)
+        #expect(swapped(900, .thirds, after: .centerThird) == .thirdFourth)
+        #expect(swapped(300, .fourths) == .leftThird && swapped(900, .fourths) == .centerThird)
+        #expect(swapped(700, .bottomHalf) == .bottomHalf)
+    }
+
+    @Test
+    func sixthsComeFromTheCorners() {
+        let edges = SnapEdges(top: .sixths, bottom: .sixths)
+        #expect(zone(700, 0, edges: edges) == .maximize && zone(700, 999, edges: edges) == .centerThird)
+        #expect(zone(300, 999, edges: edges, after: .bottomLeft) == .bottomLeftSixth)
+        #expect(zone(700, 999, edges: edges, after: .bottomLeftSixth) == .bottomCenterSixth)
+        #expect(zone(1300, 999, edges: edges, after: .bottomCenterSixth) == .bottomRightSixth)
+        #expect(zone(300, 0, edges: edges, after: .topLeft) == .topLeftSixth)
+        #expect(zone(1300, 0, edges: edges, after: .topRight) == .topRightSixth)
+        #expect(zone(700, 0, edges: edges, after: .maximize) == .maximize)
+    }
+
     @Test
     func edgesAndCornersSnap() {
         #expect(zone(0, 500) == .leftHalf)
@@ -186,7 +230,7 @@ struct LayoutGeometryTests {
         #expect(zone(0, 20) == .topLeft && zone(60, 0) == .topLeft)
         #expect(zone(0, 980) == .bottomLeft)
         #expect(zone(700, 500) == nil)
-        #expect(zone(700, 999.5) == nil)
+        #expect(zone(700, 999.5) == .centerThird && zone(700, 999.5, edges: SnapEdges(bottom: .off)) == nil)
         #expect(zone(2799.9, 400) == .rightHalf)
         // The very last point a pointer reaches is the display's edge itself.
         #expect(zone(2800, 400) == .rightHalf)
@@ -659,6 +703,12 @@ struct WindowLayoutModuleTests {
             options.excluded = ["a"]
             options.save(to: store)
             #expect(WindowLayoutOptions(from: store) == options)
+            // 2.6.0 saved the bottom edge as off without being asked.
+            options.edges.bottom = .off
+            options.save(to: store)
+            #expect(WindowLayoutOptions(from: store).edges.bottom == .off, "turned off here, it stays off")
+            context.defaults.removeObject(forKey: "tools.windowLayout.edge.sections")
+            #expect(WindowLayoutOptions(from: store).edges.bottom == .thirds)
             store.set("gap.inner", -40)
             store.set("snap", "sometimes")
             #expect(WindowLayoutOptions(from: store).gaps.inner == 0)
@@ -723,6 +773,12 @@ struct RectangleSetupTests {
             == SnapEdges(top: .maximize, bottom: .thirds, sides: .halves, corners: true))
         #expect(areas(#"[2,{"action":11},4,{"action":0},5,{"action":1},7,{"action":10}]"#)
             == SnapEdges(top: .topHalf, bottom: .bottomHalf, sides: .half, corners: false))
+        #expect(areas(#"[2,{"compound":-9},7,{"compound":-9}]"#).bottom == .fourths)
+        #expect(areas(#"[2,{"compound":-4}]"#).top == .thirds && areas(#"[2,{"compound":-9}]"#).top == .fourths)
+        let sixths = areas(#"[2,{"compound":-7},7,{"compound":-8}]"#)
+        #expect(sixths.top == .sixths && sixths.bottom == .sixths)
+        let eighths = areas(#"[2,{"compound":-11},7,{"compound":-12}]"#)
+        #expect(eighths.top == .maximize && eighths.bottom == .thirds, "the nearest there is")
         #expect(areas("[]") == SnapEdges(top: .off, bottom: .off, sides: .off, corners: false))
         #expect(areas("nonsense") == SnapEdges(top: .maximize, bottom: .thirds, sides: .halves, corners: true))
     }
@@ -780,7 +836,7 @@ struct WindowLayoutTakeoverTests {
 
     @Test
     func everyLayoutHasACell() {
-        #expect(LayoutShortcutGrid.common.count == 15)
+        #expect(LayoutShortcutGrid.common.count == 20)
         #expect(Set(LayoutShortcutGrid.common + LayoutShortcutGrid.others) == Set(LayoutAction.allCases))
         for action in LayoutAction.allCases { #expect(!action.title.isEmpty) }
     }
@@ -806,6 +862,20 @@ struct WindowLayoutTakeoverTests {
                     name: "layout-map-\(place)", width: 540
                 )
             }
+            for (name, edges, place) in [
+                ("fourths", SnapEdges(bottom: .fourths), SnapMap.Place.bottom), ("sixths", SnapEdges(bottom: .sixths), .bottom),
+                ("top-fourths", SnapEdges(top: .fourths), .top),
+            ] {
+                try renderToolView(SnapMap(edges: .constant(edges), place: place), name: "layout-map-\(name)", width: 540)
+            }
+            try renderToolView(LayoutPickerView(appName: "Rex", hasDisplays: true, canRestore: true) { _ in }, name: "layout-picker-all", width: 340)
+            let allowedBefore = PermissionCenter(probe: PermissionProbe(status: { _ in .allowed }, notifications: { .denied }), era: .accessibility)
+            allowedBefore.noteAccessAtLaunch()
+            try renderToolView(VStack(alignment: .leading, spacing: 14) {
+                StuckNote(permissions: context.permissions)
+                StuckNote(permissions: allowedBefore)
+                PermissionGuideView(permissions: context.permissions, kind: .accessibility)
+            }, name: "restart-and-guide", width: 560)
             try renderToolView(LayoutShortcutGrid(module: module, showsAll: true), name: "layout-grid-all", width: 560)
             module.stop()
         }

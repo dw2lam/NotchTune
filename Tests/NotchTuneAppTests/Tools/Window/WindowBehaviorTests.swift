@@ -70,6 +70,70 @@ struct WindowTapHubTests {
         #expect(desktop.runningTaps.isEmpty)
     }
 
+    private func signals(_ desktop: FakeDesktop, _ changed: FakeSignal) -> WindowSystem {
+        var system = desktop.system()
+        system.accessSignals = .init(
+            changed: changed.signal, returned: FakeSignal().signal, switched: FakeSignal().signal, delays: [0.02, 0.02, 0.02]
+        )
+        return system
+    }
+
+    /// Snapping used to need a restart: a tap macOS had switched off counted
+    /// as running, so it was never made again.
+    @Test
+    func aTapThatHearsNothingIsMadeAgain() async {
+        let desktop = FakeDesktop(), changed = FakeSignal()
+        let hub = WindowTapHub(system: signals(desktop, changed))
+        var losses = 0
+        hub.add(.edgeSnap, to: .clicks, events: [.leftMouseDown], onLost: { losses += 1 }) { _, _ in nil }
+        #expect(desktop.taps.count == 1)
+        desktop.taps[0].hears = false
+        changed.fire()
+        #expect(desktop.taps.count == 2 && losses == 1 && !desktop.taps[0].isRunning)
+        #expect(desktop.runningTaps.count == 1 && desktop.send(.leftMouseDown))
+        hub.remove(.edgeSnap)
+        #expect(changed.count == 0 && desktop.runningTaps.isEmpty)
+    }
+
+    /// Tried again before the news of the loss gets round: a drag that was
+    /// under way must still be told.
+    @Test
+    func aLossIsToldEvenWhenANewTapComesFirst() async {
+        let desktop = FakeDesktop(), changed = FakeSignal()
+        let hub = WindowTapHub(system: signals(desktop, changed))
+        var losses = 0
+        hub.add(.edgeSnap, to: .clicks, events: [.leftMouseDown], onLost: { losses += 1 }) { _, _ in nil }
+        desktop.taps[0].lose()
+        changed.fire()
+        #expect(losses == 1 && hub.isRunning(.clicks))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(losses == 1 && hub.isRunning(.clicks), "once, and the new one stays")
+        hub.remove(.edgeSnap)
+    }
+
+    @Test
+    func onlyTheFeaturesThatCannotStartAskForARestart() async {
+        let desktop = FakeDesktop(), changed = FakeSignal()
+        var system = signals(desktop, changed)
+        var stuck: Set<ToolFeatureID> = []
+        system.onStuck = { if $1 { stuck.insert($0) } else { stuck.remove($0) } }
+        // macOS says yes, and gives nothing.
+        system.accessStatus = { _ in .allowed }
+        desktop.isTrusted = false
+        let hub = WindowTapHub(system: system)
+        hub.add(.edgeSnap, to: .clicks, events: [.leftMouseDown]) { _, event in event }
+        #expect(stuck.isEmpty, "not before it was tried for a while")
+        await eventually { stuck == [.windowLayout] }
+        hub.add(.dockClicks, to: .clicks, events: [.leftMouseDown]) { _, event in event }
+        #expect(stuck == [.windowLayout, .dockClicks])
+        hub.remove(.dockClicks)
+        #expect(stuck == [.windowLayout])
+        desktop.isTrusted = true
+        changed.fire()
+        #expect(stuck.isEmpty && hub.isRunning(.clicks))
+        hub.remove(.edgeSnap)
+    }
+
     /// Left on while another user has the screen, a tap holds up their input.
     @Test
     func anotherUsersSessionIsLeftAlone() async {

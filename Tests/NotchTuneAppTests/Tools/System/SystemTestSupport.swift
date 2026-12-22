@@ -52,11 +52,13 @@ final class FakeMetricsReader: SystemMetricsReading, @unchecked Sendable {
 
 /// Scratch defaults and a context that never asks macOS anything.
 @MainActor
-func withSystemContext(_ body: @MainActor (ToolContext) async throws -> Void) async rethrows {
+func withSystemContext(
+    control: PermissionStatus = .denied, _ body: @MainActor (ToolContext) async throws -> Void
+) async rethrows {
     let name = "notchtune.tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: scratchSuite(name))!
     defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
-    let probe = PermissionProbe(status: { _ in .denied }, notifications: { .denied })
+    let probe = PermissionProbe(status: { $0 == .accessibility ? control : .denied }, notifications: { .denied })
     try await body(ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: PermissionCenter(probe: probe)))
 }
 

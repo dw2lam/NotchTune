@@ -208,13 +208,16 @@ struct LevelKeyModuleTests {
             module.start()
             #expect(!module.hasKeys && world.gate == nil)
             #expect(world.hardware.log.isEmpty, "nothing is read for keys it can't have")
-            // For chosen apps only, a key would work in some and not in others.
+            // For chosen apps only: better there than nowhere.
             status.withLock { $0 = .limited }
             world.returned.fire()
-            #expect(!module.hasKeys)
+            #expect(module.hasKeys && world.starts == 1)
+            // For every app now, which takes a new start.
             status.withLock { $0 = .allowed }
             world.returned.fire()
-            #expect(module.hasKeys)
+            #expect(module.hasKeys && world.starts == 2)
+            world.returned.fire()
+            #expect(world.starts == 2)
             // Taken away again.
             world.onKeysLost?()
             #expect(!module.hasKeys && world.gate == nil)

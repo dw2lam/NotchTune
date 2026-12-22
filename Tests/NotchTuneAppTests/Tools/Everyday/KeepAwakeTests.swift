@@ -20,10 +20,20 @@ struct KeepAwakeTests {
         var notices: [String] = []
         // The lid.
         var hasLid = true, isSleepDisabled = false, isLidClosed = false
-        var scripts: [String] = []
+        /// What ran as root, and as the user.
+        var scripts: [String] = [], runs: [String] = []
         var adminAnswer: LidGuardError?
-        /// What the script would do once allowed.
-        var adminWorks = true
+        var hasPermission = false
+        /// What the script answers, and whether it does its part.
+        var runStatus: Int32 = 0, runWorks = true
+        var display: [String] = []
+        var mark: URL { folder.appendingPathComponent("mark") }
+        var hasMark: Bool { FileManager.default.fileExists(atPath: mark.path) }
+        /// As the script does once it's told to stop.
+        func scriptRestores() {
+            if hasMark { isSleepDisabled = false }
+            try? FileManager.default.removeItem(at: mark)
+        }
         /// The password prompt stays up until it's answered.
         var holdsPrompt = false
         private var prompt: CheckedContinuation<Void, Never>?
@@ -53,7 +63,7 @@ struct KeepAwakeTests {
         func changed(_ source: KeepAwakeSystem.Source) { observers[source]?() }
 
         var stopFiles: [String] {
-            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0 != "mark" }.map {
                 (try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8)) ?? "?"
             }
         }
@@ -87,13 +97,33 @@ struct KeepAwakeTests {
                     hasLid: { [unowned self] in hasLid },
                     isSleepDisabled: { [unowned self] in isSleepDisabled },
                     isLidClosed: { [unowned self] in isLidClosed },
+                    hasPermission: { [unowned self] in hasPermission },
                     runAsAdministrator: { [unowned self] script, _ in
                         scripts.append(script)
                         if holdsPrompt { await withCheckedContinuation { self.prompt = $0 } }
                         if let adminAnswer { throw adminAnswer }
-                        if adminWorks { isSleepDisabled = script.contains("disablesleep 1") }
+                        if script.contains("visudo") { hasPermission = true }
+                        if script.contains("rm -f '/etc/sudoers.d'") { hasPermission = false }
+                        if script.hasSuffix("disablesleep 0") { isSleepDisabled = false }
                     },
+                    run: { [weak self] script in
+                        // It can start as a test ends.
+                        guard let self else { return 0 }
+                        runs.append(script)
+                        await Task.yield()
+                        guard runStatus == 0, runWorks else { return runStatus }
+                        if script.contains("disablesleep 1") {
+                            if !isSleepDisabled { FileManager.default.createFile(atPath: mark.path, contents: nil) }
+                            isSleepDisabled = true
+                        } else {
+                            isSleepDisabled = false
+                        }
+                        return 0
+                    },
+                    sleepDisplay: { [unowned self] in display.append("sleep") },
+                    wakeDisplay: { [unowned self] in display.append("wake") },
                     stopFileFolder: { [folder] in folder },
+                    markFile: { [folder] in folder.appendingPathComponent("mark") },
                     now: { [clock] in clock.now },
                     schedule: { [clock] in clock.schedule($0, $1) }
                 )
@@ -449,36 +479,34 @@ struct KeepAwakeTests {
         }
     }
 
-    /// The password was for the 15 minutes, not for as long as a rule holds.
+    /// Agents still at work when the hour is over, lid down.
     @Test
-    func theLidSleepsAgainWhenTheRulesTakeOver() async {
+    func theLidStaysAllowedWhenTheRulesTakeOver() async {
         await withScratchDefaults { defaults in
             let rig = Rig(defaults)
+            rig.hasPermission = true
             rig.apps = ["com.example.app"]
+            rig.relaunch(defaults)
             rig.controller.options.apps = ["com.example.app"]
             rig.controller.options.pausesWhenLocked = true
+            rig.controller.options.worksLidClosed = true
             rig.controller.start(minutes: 15)
             rig.controller.options.rules = [.apps]
-            await rig.controller.lid.turnOn()
+            await rig.controller.lid.work?.value
             rig.clock.advance(2)
             #expect(rig.controller.lid.state == .on)
-            // Closing it locks the screen, which this session ignores.
+            // Closing it locks the screen, which must not pause it.
             rig.isLidClosed = true
             rig.isLocked = true
-            rig.changed(.lock)
+            rig.changed(.lid)
             #expect(rig.controller.isAwake)
             rig.clock.advance(898)
-            #expect(rig.controller.session?.rules == [.apps])
-            #expect(rig.controller.lid.state == .restoring && rig.stopFiles == [LidGuardScript.sleepWord])
-            #expect(rig.controller.session?.isPaused == true && rig.held.isEmpty)
-            rig.isSleepDisabled = false
-            rig.clock.advance(2)
-            #expect(rig.controller.lid.state == .off)
-            // Opened and unlocked, the rule carries on.
-            rig.isLidClosed = false
-            rig.isLocked = false
-            rig.changed(.lock)
-            #expect(rig.controller.isAwake && !rig.held.isEmpty)
+            #expect(rig.controller.session?.rules == [.apps] && rig.controller.isAwake)
+            #expect(rig.controller.lid.state == .on && rig.stopFiles.isEmpty && rig.runs.count == 1)
+            // The app quits: now a closed Mac should sleep.
+            rig.apps = []
+            rig.changed(.apps)
+            #expect(rig.controller.session == nil && rig.stopFiles == [LidGuardScript.sleepWord])
         }
     }
 
@@ -513,37 +541,103 @@ struct KeepAwakeTests {
 
     // MARK: Lid
 
+    /// A rig that's been set up, with a session running and the lid allowed.
+    private func ready(_ defaults: UserDefaults, minutes: Int = 60) async -> Rig {
+        let rig = Rig(defaults, starts: false)
+        rig.hasPermission = true
+        rig.relaunch(defaults)
+        rig.controller.options.worksLidClosed = true
+        rig.controller.start(minutes: minutes)
+        await rig.controller.lid.work?.value
+        rig.clock.advance(1)
+        return rig
+    }
+
+    /// One password, once. Every session after that, whoever starts it.
     @Test
-    func theLidGuardStartsAndStopsWithTheSession() async {
+    func thePasswordIsAskedForOnce() async {
         await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.controller.start(minutes: 60)
-            #expect(rig.scripts.isEmpty, "never without being asked")
-            await rig.controller.lid.turnOn()
-            #expect(rig.scripts.count == 1 && rig.controller.lid.state == .starting)
-            #expect(defaults.bool(forKey: "tools.keepAwake.lidGuardIsOn"))
+            #expect(rig.scripts.isEmpty && rig.runs.isEmpty, "never without being asked")
+            await rig.controller.allowLidClosed()
+            #expect(rig.scripts.count == 1 && rig.scripts[0].contains("visudo -cf") && rig.controller.options.worksLidClosed)
+            await rig.controller.lid.work?.value
+            #expect(rig.runs.count == 1 && rig.runs[0].contains("/usr/bin/sudo -n '/usr/bin/pmset' -a disablesleep 1"))
             rig.clock.advance(1)
             #expect(rig.controller.lid.state == .on)
             rig.controller.end()
             #expect(rig.controller.lid.state == .restoring && rig.stopFiles == [""])
-            rig.isSleepDisabled = false
+            rig.scriptRestores()
             rig.clock.advance(1)
-            #expect(rig.controller.lid.state == .off)
-            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
-            #expect(rig.isHoldingNothing)
+            #expect(rig.controller.lid.state == .off && rig.isHoldingNothing)
+
+            // A rule starts the next one, after a relaunch.
+            rig.relaunch(defaults)
+            rig.agents.isWorking = true
+            rig.controller.options.rules = [.agents]
+            #expect(rig.controller.session?.isAutomatic == true)
+            await rig.controller.lid.work?.value
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .on && rig.scripts.count == 1 && rig.runs.count == 2)
+            // Switched off meanwhile, the session goes on without it.
+            rig.controller.options.worksLidClosed = false
+            #expect(rig.controller.lid.state == .restoring && rig.controller.isAwake)
+        }
+    }
+
+    /// Asked once more while the last script is still putting sleep back, it
+    /// waits for that.
+    @Test
+    func aNewSessionWaitsForTheLastScript() async {
+        await withScratchDefaults { defaults in
+            let rig = await ready(defaults)
+            rig.controller.end()
+            rig.controller.start(minutes: 5)
+            #expect(rig.runs.count == 1 && rig.controller.lid.state == .restoring)
+            rig.scriptRestores()
+            rig.clock.advance(1)
+            await rig.controller.lid.work?.value
+            #expect(rig.runs.count == 2)
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .on)
         }
     }
 
     @Test
     func aClosedLidWithNoDisplaySleepsAtTheEnd() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.controller.start(minutes: 1)
-            await rig.controller.lid.turnOn()
-            rig.clock.advance(1)
+            let rig = await ready(defaults, minutes: 1)
             rig.isLidClosed = true
             rig.clock.advance(60)
             #expect(rig.stopFiles == [LidGuardScript.sleepWord])
+        }
+    }
+
+    /// The built-in display stays lit under a closed lid when sleep is off.
+    @Test
+    func theDisplayGoesDarkUnderTheLid() async {
+        await withScratchDefaults { defaults in
+            let rig = await ready(defaults)
+            #expect(rig.held.values.contains(.display) && rig.display.isEmpty)
+            rig.isLidClosed = true
+            rig.changed(.lid)
+            #expect(rig.display == ["sleep"] && Array(rig.held.values) == [.system])
+            rig.changed(.lid)
+            #expect(rig.display == ["sleep"], "once")
+            rig.isLidClosed = false
+            rig.changed(.lid)
+            #expect(rig.display == ["sleep", "wake"] && rig.held.values.contains(.display))
+            // At a desk the closed Mac's own display is off already, and
+            // darkening would take the other one too.
+            rig.hasDisplay = true
+            rig.isLidClosed = true
+            rig.changed(.lid)
+            #expect(rig.display == ["sleep", "wake"] && rig.held.values.contains(.display))
+            // Unplugged from it, lid still down.
+            rig.hasDisplay = false
+            rig.changed(.display)
+            #expect(rig.display == ["sleep", "wake", "sleep"])
         }
     }
 
@@ -553,67 +647,95 @@ struct KeepAwakeTests {
             let rig = Rig(defaults)
             rig.adminAnswer = .cancelled
             rig.controller.start(minutes: 60)
-            await rig.controller.lid.turnOn()
-            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem == nil && rig.controller.isAwake)
+            await rig.controller.allowLidClosed()
+            #expect(rig.controller.lid.problem == nil && rig.controller.isAwake && !rig.controller.options.worksLidClosed)
             rig.adminAnswer = .failed
-            await rig.controller.lid.turnOn()
-            #expect(rig.controller.lid.problem != nil)
-            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+            await rig.controller.allowLidClosed()
+            #expect(rig.controller.lid.problem != nil && !rig.controller.lid.isAllowed)
+            #expect(rig.runs.isEmpty && !rig.hasMark)
         }
     }
 
+    /// Amphetamine, say, with a session of its own: the script holds on when
+    /// that ends, and leaves it alone when this one ends first.
     @Test
     func anotherAppsSettingIsLeftAlone() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
+            let rig = Rig(defaults, starts: false)
+            rig.hasPermission = true
             rig.isSleepDisabled = true
+            rig.relaunch(defaults)
+            rig.controller.options.worksLidClosed = true
             rig.controller.start(minutes: 60)
-            await rig.controller.lid.turnOn()
-            #expect(rig.controller.lid.state == .alreadyOff && rig.scripts.isEmpty)
+            await rig.controller.lid.work?.value
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .on && rig.runs.count == 1 && !rig.hasMark)
             rig.controller.end()
-            #expect(rig.controller.lid.state == .off && rig.stopFiles.isEmpty && rig.isSleepDisabled)
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .off && rig.isSleepDisabled && rig.isHoldingNothing)
         }
     }
 
     @Test
-    func aScriptThatNeverWorksIsNoticed() async {
+    func aScriptThatNeverWorksIsNoticedAndNotTriedForever() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.adminWorks = false
+            let rig = Rig(defaults, starts: false)
+            rig.hasPermission = true
+            rig.runWorks = false
+            rig.relaunch(defaults)
+            rig.controller.options.worksLidClosed = true
             rig.controller.start(minutes: 60)
-            await rig.controller.lid.turnOn()
+            await rig.controller.lid.work?.value
             rig.clock.advance(30)
-            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem != nil)
+            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem != nil && rig.runs.count == 1)
+            // The rule was taken away behind its back.
+            rig.runStatus = LidGuardScript.notAllowed
+            rig.controller.start(minutes: 60)
+            await rig.controller.lid.work?.value
+            #expect(rig.runs.count == 2 && !rig.controller.lid.isAllowed && rig.controller.lid.problem?.contains("Set it up") == true)
+            #expect(rig.controller.isAwake && !rig.controller.worksLidClosed)
         }
     }
 
     @Test
     func aCrashIsPutRightAtTheNextLaunch() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.controller.start(minutes: 600)
-            await rig.controller.lid.turnOn()
-            rig.clock.advance(1)
-            // Gone without a word; the root script usually has it by now.
-            rig.isSleepDisabled = false
+            let rig = await ready(defaults, minutes: 600)
+            // Gone without a word; the script usually has it by now.
+            rig.scriptRestores()
             rig.relaunch(defaults)
-            #expect(rig.controller.lid.state == .off)
-            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+            await rig.controller.lid.work?.value
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .on, "the session carries on, and so does this")
 
             // This time a power cut took the script too.
-            defaults.set(true, forKey: "tools.keepAwake.lidGuardIsOn")
-            rig.isSleepDisabled = true
+            rig.controller.end()
             rig.relaunch(defaults)
             #expect(rig.controller.lid.state == .restoring)
-            rig.controller.end()
-            #expect(rig.controller.lid.state == .restoring, "still being watched")
-            rig.clock.advance(20)
-            #expect(rig.controller.lid.state == .needsRepair)
-            let asked = rig.scripts.count
-            await rig.controller.lid.repair()
-            #expect(rig.scripts.count == asked + 1 && rig.scripts.last?.hasSuffix("-a disablesleep 0") == true)
+            rig.clock.advance(12)
+            await rig.controller.lid.work?.value
+            #expect(rig.runs.last == "/usr/bin/sudo -n '/usr/bin/pmset' -a disablesleep 0", "put right without a word")
             rig.clock.advance(1)
-            #expect(rig.controller.lid.state == .off)
+            #expect(rig.controller.lid.state == .off && !rig.hasMark && rig.notices.isEmpty && rig.scripts.isEmpty)
+        }
+    }
+
+    /// From 2.6.0, which asked every time and kept its mark elsewhere.
+    @Test
+    func anOlderVersionsMarkCounts() async {
+        await withScratchDefaults { defaults in
+            defaults.set(true, forKey: "tools.keepAwake.lidGuardIsOn")
+            let rig = Rig(defaults, starts: false)
+            rig.isSleepDisabled = true
+            rig.controller.start()
+            #expect(rig.controller.lid.state == .restoring && defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+            rig.clock.advance(20)
+            // Not allowed to do it alone: it asks.
+            #expect(rig.controller.lid.state == .needsRepair && rig.notices.count == 1)
+            await rig.controller.lid.repair()
+            #expect(rig.scripts == ["'/usr/bin/pmset' -a disablesleep 0"])
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .off && !rig.hasMark)
         }
     }
 
@@ -621,79 +743,50 @@ struct KeepAwakeTests {
     func quittingAndTurningOffStopTheGuard() async {
         await withScratchDefaults { defaults in
             for quits in [true, false] {
-                let rig = Rig(defaults)
-                rig.controller.start(minutes: 60)
-                await rig.controller.lid.turnOn()
-                rig.clock.advance(1)
+                let rig = await ready(defaults)
                 if quits { rig.controller.prepareForQuit() } else { rig.controller.stop() }
                 #expect(rig.stopFiles.count == 1)
             }
         }
     }
 
-    /// The password prompt can stay up for minutes, and the session can end
-    /// meanwhile.
     @Test
-    func aSessionThatEndsBeforeTheAnswerTakesTheLidGuardWithIt() async {
+    func aSessionThatEndsWhileItStartsTakesTheLidGuardWithIt() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.holdsPrompt = true
+            let rig = Rig(defaults, starts: false)
+            rig.hasPermission = true
+            rig.relaunch(defaults)
+            rig.controller.options.worksLidClosed = true
             rig.controller.start(minutes: 60)
-            let asking = Task { await rig.controller.lid.turnOn() }
-            await settleTasks { rig.scripts.count == 1 }
             #expect(rig.controller.lid.state == .starting)
-            await rig.controller.lid.turnOn()
-            #expect(rig.scripts.count == 1, "one prompt at a time")
             rig.controller.end()
-            #expect(rig.stopFiles == [""])
-            rig.answerPrompt()
-            await asking.value
-            #expect(rig.controller.lid.state == .restoring)
-            #expect(defaults.bool(forKey: "tools.keepAwake.lidGuardIsOn"))
-            rig.isSleepDisabled = false
+            #expect(rig.stopFiles == [""] && rig.controller.lid.state == .restoring)
+            await rig.controller.lid.work?.value
+            rig.scriptRestores()
             rig.clock.advance(1)
-            #expect(rig.controller.lid.state == .off && rig.isHoldingNothing)
-            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+            #expect(rig.controller.lid.state == .off && rig.isHoldingNothing && rig.runs.count == 1)
         }
     }
 
     @Test
-    func sayingNoAfterTheSessionEndedLeavesNothing() async {
+    func thePermissionCanBeGivenBack() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.holdsPrompt = true
+            let rig = await ready(defaults)
             rig.adminAnswer = .cancelled
-            rig.controller.start(minutes: 60)
-            let asking = Task { await rig.controller.lid.turnOn() }
-            await settleTasks { rig.scripts.count == 1 }
-            rig.controller.end()
-            rig.answerPrompt()
-            await asking.value
-            #expect(rig.controller.lid.state == .off && rig.stopFiles.isEmpty)
-            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
-        }
-    }
-
-    @Test
-    func quittingWhileMacOSAsksStopsTheScriptToo() async {
-        await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.holdsPrompt = true
-            rig.controller.start(minutes: 60)
-            let asking = Task { await rig.controller.lid.turnOn() }
-            await settleTasks { rig.scripts.count == 1 }
-            rig.controller.prepareForQuit()
-            #expect(rig.stopFiles.count == 1)
-            rig.answerPrompt()
-            await asking.value
+            await rig.controller.removeLidPermission()
+            #expect(rig.controller.worksLidClosed && rig.controller.lid.state == .on, "a no keeps it")
+            rig.adminAnswer = nil
+            await rig.controller.removeLidPermission()
+            #expect(!rig.hasPermission && !rig.controller.lid.isAllowed && !rig.controller.options.worksLidClosed)
+            #expect(rig.scripts.last?.hasSuffix("-a disablesleep 0") == true && rig.controller.lid.state == .restoring)
         }
     }
 
     @Test
     func ignoringARepairWhileMacOSAsksHolds() async {
         await withScratchDefaults { defaults in
-            defaults.set(true, forKey: "tools.keepAwake.lidGuardIsOn")
             let rig = Rig(defaults, starts: false)
+            FileManager.default.createFile(atPath: rig.mark.path, contents: nil)
             rig.isSleepDisabled = true
             rig.controller.start()
             rig.clock.advance(20)
@@ -704,7 +797,7 @@ struct KeepAwakeTests {
             rig.controller.lid.dismissRepair()
             rig.answerPrompt()
             await asking.value
-            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem == nil)
+            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem == nil && !rig.hasMark)
         }
     }
 
@@ -712,12 +805,10 @@ struct KeepAwakeTests {
     @Test
     func sleepLeftOffIsSaid() async {
         await withScratchDefaults { defaults in
-            let rig = Rig(defaults)
-            rig.controller.start(minutes: 60)
-            await rig.controller.lid.turnOn()
-            rig.clock.advance(1)
+            let rig = await ready(defaults)
             rig.controller.stop()
-            rig.clock.advance(20)
+            rig.runWorks = false
+            rig.clock.advance(40)
             #expect(rig.controller.lid.state == .needsRepair)
             #expect(rig.notices.count == 1 && rig.notices[0].contains("Keep Awake"))
             rig.controller.start()
@@ -745,7 +836,8 @@ struct KeepAwakeTests {
             rig.controller.start(minutes: 60)
             let on = try render("on")
             #expect(on.height == off.height)
-            await rig.controller.lid.turnOn()
+            await rig.controller.allowLidClosed()
+            await rig.controller.lid.work?.value
             rig.clock.advance(1)
             if isReviewingRenders { _ = try render("lid-on") }
             if isReviewingRenders { _ = try render("lid-asks", lid: true) }
@@ -768,6 +860,14 @@ struct KeepAwakeTests {
                 KeepAwakeSettings(controller: rig.controller, defaults: defaults) {}, name: "awake-settings", width: 560
             )
             #expect(size.height > 400)
+            rig.hasPermission = true
+            rig.relaunch(defaults)
+            for isOn in [true, false] {
+                rig.controller.options.worksLidClosed = isOn
+                _ = try renderToolView(
+                    KeepAwakeSettings(controller: rig.controller, defaults: defaults) {}, name: "awake-settings-lid-\(isOn)", width: 560
+                )
+            }
         }
     }
 }
@@ -815,26 +915,43 @@ struct AdministratorPromptTests {
     }
 }
 
-/// The root script itself, run as an ordinary user against stand-ins for
-/// `pmset` and `ioreg` that only write down what they were asked.
+/// The script itself, run against stand-ins for `sudo`, `pmset` and `ioreg`
+/// that keep the setting in a file and write down what they were asked.
 struct LidGuardScriptTests {
     private struct Bench {
         let folder: URL
         let app: Process
         var log: URL { folder.appendingPathComponent("log") }
         var stop: URL { folder.appendingPathComponent("it's a stop file") }
+        var mark: URL { folder.appendingPathComponent("it's a mark") }
+        var off: URL { folder.appendingPathComponent("off") }
+        var isOff: Bool { FileManager.default.fileExists(atPath: off.path) }
+        var hasMark: Bool { FileManager.default.fileExists(atPath: mark.path) }
 
-        init(onBattery: Bool = false, lidClosed: Bool = false) throws {
+        init(onBattery: Bool = false, lidClosed: Bool = false, isOff: Bool = false, isAllowed: Bool = true) throws {
             folder = FileManager.default.temporaryDirectory.appendingPathComponent("lid guard \(UUID().uuidString)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let log = folder.appendingPathComponent("log").path
+            let log = folder.appendingPathComponent("log").path, off = folder.appendingPathComponent("off").path
+            if isOff { FileManager.default.createFile(atPath: off, contents: nil) }
+            // As the rule has it: these two, to the letter, and only as root.
+            try Self.tool(folder.appendingPathComponent("sudo"), """
+            [ "$1" = -n ] && \(isAllowed ? "true" : "false") || exit 1
+            shift
+            case "$2 $3 $4" in "-a disablesleep 1"|"-a disablesleep 0") ;; *) exit 1;; esac
+            AS_ROOT=1 "$@"
+            """)
             try Self.tool(folder.appendingPathComponent("pmset"), """
             echo "$*" >> '\(log)'
             [ "$1" = -g ] && echo "Now drawing from '\(onBattery ? "Battery Power" : "AC Power")'"
+            if [ "$2" = disablesleep ]; then
+              [ -n "$AS_ROOT" ] || exit 1
+              if [ "$3" = 1 ]; then : > '\(off)'; else /bin/rm -f '\(off)'; fi
+            fi
             exit 0
             """)
             try Self.tool(folder.appendingPathComponent("ioreg"), """
             echo '  "AppleClamshellState" = \(lidClosed ? "Yes" : "No")'
+            [ -e '\(off)' ] && echo '  "SleepDisabled" = Yes' || echo '  "SleepDisabled" = No'
             """)
             app = Process()
             app.executableURL = URL(fileURLWithPath: "/bin/sleep")
@@ -848,7 +965,8 @@ struct LidGuardScriptTests {
         }
 
         func start() throws -> Int32 {
-            let script = LidGuardScript.guarding(pid: app.processIdentifier, stopFile: stop.path, tools: .init(
+            let script = LidGuardScript.guarding(pid: app.processIdentifier, stopFile: stop.path, markFile: mark.path, tools: .init(
+                sudo: FanHelperInstallScript.shellQuote(folder.appendingPathComponent("sudo").path) + " -n",
                 pmset: folder.appendingPathComponent("pmset").path,
                 ioreg: folder.appendingPathComponent("ioreg").path, interval: "0.05"
             ))
@@ -860,7 +978,11 @@ struct LidGuardScriptTests {
         }
 
         func wait(for call: String) async {
-            for _ in 0..<200 where !calls.contains(call) { try? await Task.sleep(for: .milliseconds(25)) }
+            await wait { calls.contains(call) }
+        }
+
+        func wait(_ condition: () -> Bool) async {
+            for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
         }
 
         func clean() {
@@ -874,13 +996,12 @@ struct LidGuardScriptTests {
         let bench = try Bench(lidClosed: true)
         defer { bench.clean() }
         #expect(try bench.start() == 0)
-        await bench.wait(for: "-a disablesleep 1")
-        #expect(bench.calls == ["-a disablesleep 1"])
+        #expect(bench.calls == ["-a disablesleep 1"] && bench.isOff && bench.hasMark, "done by the time it returns")
         try Data().write(to: bench.stop)
         await bench.wait(for: "-a disablesleep 0")
         try await Task.sleep(for: .seconds(1.3))
         #expect(bench.calls == ["-a disablesleep 1", "-a disablesleep 0"], "not asked to sleep, so it doesn't")
-        #expect(!FileManager.default.fileExists(atPath: bench.stop.path))
+        #expect(!bench.isOff && !bench.hasMark && !FileManager.default.fileExists(atPath: bench.stop.path))
     }
 
     @Test
@@ -888,10 +1009,47 @@ struct LidGuardScriptTests {
         let bench = try Bench(lidClosed: true)
         defer { bench.clean() }
         #expect(try bench.start() == 0)
-        await bench.wait(for: "-a disablesleep 1")
         try Data(LidGuardScript.sleepWord.utf8).write(to: bench.stop)
         await bench.wait(for: "sleepnow")
         #expect(bench.calls == ["-a disablesleep 1", "-a disablesleep 0", "sleepnow"])
+    }
+
+    /// Another app's session ends and turns sleep back on for everyone.
+    @Test
+    func itSticksWhenSomethingElseTurnsSleepBackOn() async throws {
+        let bench = try Bench()
+        defer { bench.clean() }
+        #expect(try bench.start() == 0)
+        for _ in 0..<2 {
+            try FileManager.default.removeItem(at: bench.off)
+            await bench.wait { bench.isOff }
+            #expect(bench.isOff && bench.hasMark)
+        }
+        try Data().write(to: bench.stop)
+        await bench.wait { !bench.hasMark }
+        #expect(!bench.isOff && bench.calls.last == "-a disablesleep 0")
+    }
+
+    @Test
+    func whatAnotherAppTurnedOffStaysOff() async throws {
+        let bench = try Bench(lidClosed: true, isOff: true)
+        defer { bench.clean() }
+        #expect(try bench.start() == 0)
+        #expect(!bench.hasMark)
+        try Data(LidGuardScript.sleepWord.utf8).write(to: bench.stop)
+        await bench.wait { !FileManager.default.fileExists(atPath: bench.stop.path) }
+        try await Task.sleep(for: .seconds(1.3))
+        #expect(bench.isOff && bench.calls == ["-a disablesleep 1"], "nor is its Mac put to sleep")
+
+        // That app lets go while this one still needs it: then it's this one's.
+        let other = try Bench(isOff: true)
+        defer { other.clean() }
+        #expect(try other.start() == 0)
+        try FileManager.default.removeItem(at: other.off)
+        await other.wait { other.isOff && other.hasMark }
+        try Data().write(to: other.stop)
+        await other.wait { !other.hasMark }
+        #expect(!other.isOff)
     }
 
     @Test
@@ -899,10 +1057,9 @@ struct LidGuardScriptTests {
         let bench = try Bench(onBattery: true, lidClosed: true)
         defer { bench.clean() }
         #expect(try bench.start() == 0)
-        await bench.wait(for: "-a disablesleep 1")
         kill(bench.app.processIdentifier, SIGKILL)
         await bench.wait(for: "sleepnow")
-        #expect(bench.calls == ["-a disablesleep 1", "-g ps", "-a disablesleep 0", "sleepnow"])
+        #expect(bench.calls == ["-a disablesleep 1", "-g ps", "-a disablesleep 0", "sleepnow"] && !bench.hasMark)
     }
 
     @Test
@@ -910,17 +1067,51 @@ struct LidGuardScriptTests {
         let bench = try Bench(lidClosed: true)
         defer { bench.clean() }
         #expect(try bench.start() == 0)
-        await bench.wait(for: "-a disablesleep 1")
         kill(bench.app.processIdentifier, SIGKILL)
         await bench.wait(for: "-a disablesleep 0")
         try await Task.sleep(for: .seconds(1.3))
         #expect(bench.calls == ["-a disablesleep 1", "-g ps", "-a disablesleep 0"])
     }
 
+    @Test
+    func withoutTheRuleItSaysSoAndLeavesNothing() async throws {
+        let bench = try Bench(isAllowed: false)
+        defer { bench.clean() }
+        #expect(try bench.start() == LidGuardScript.notAllowed)
+        #expect(bench.calls.isEmpty && !bench.hasMark)
+    }
+
+    /// macOS's own checker reads it. Into a folder of its own: nothing here
+    /// goes near the real one.
+    @Test
+    func theRuleIsWhatSudoReadsAndCoversTwoCommands() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("it's rules \(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rule = folder.appendingPathComponent(LidPermission.fileName(user: 501))
+        for _ in 0..<2 {
+            let install = LidPermission.install(user: 501, folder: folder.path, owner: nil)
+            #expect(try TimedProcess.run("/bin/sh", arguments: ["-c", install], timeout: 10).status == 0)
+        }
+        let text = try String(contentsOf: rule, encoding: .utf8)
+        #expect(text.split(separator: "\n").last
+            == "#501 ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0")
+        #expect(try TimedProcess.run("/usr/sbin/visudo", arguments: ["-cf", rule.path], timeout: 10).status == 0)
+        #expect(try FileManager.default.attributesOfItem(atPath: rule.path)[.posixPermissions] as? Int == 0o440)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [rule.lastPathComponent], "no leftovers")
+        // `sudo` skips names with a dot, and those ending in ~.
+        #expect(!rule.lastPathComponent.contains(".") && LidPermission.install(user: 501).contains("chown root:wheel"))
+
+        let remove = LidPermission.remove(user: 501, isOff: false, folder: folder.path)
+        #expect(try TimedProcess.run("/bin/sh", arguments: ["-c", remove], timeout: 10).status == 0)
+        #expect(!FileManager.default.fileExists(atPath: rule.path))
+    }
+
     /// As macOS gets it, quotes and all: compiled, never run.
     @Test @MainActor
     func thePasswordPromptScriptCompiles() {
-        for script in [LidGuardScript.guarding(pid: 1, stopFile: "/tmp/it's \"here\""), LidGuardScript.repair()] {
+        for script in [
+            LidPermission.install(user: 501), LidPermission.remove(user: 501, isOff: true), LidGuardScript.repair(tools: .init(sudo: "")),
+        ] {
             var error: NSDictionary?
             let source = FanHelperInstallScript.appleScript(running: script, prompt: "NotchTune wants to \"test\".")
             #expect(NSAppleScript(source: source)?.compileAndReturnError(&error) == true, "\(String(describing: error))")
@@ -935,6 +1126,6 @@ struct LidGuardScriptTests {
         bench.app.waitUntilExit()
         #expect(try bench.start() != 0)
         try await Task.sleep(for: .milliseconds(200))
-        #expect(bench.calls.isEmpty)
+        #expect(bench.calls.isEmpty && !bench.hasMark)
     }
 }
