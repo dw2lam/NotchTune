@@ -423,7 +423,6 @@ final class KeepAwakeController {
         guard isStarted else { return }
         syncObservers()
         let now = system.now()
-        lastPower = system.power() ?? lastPower
 
         if session != nil, let reason = floorMessage(starting: false) {
             close(message: reason)
@@ -482,6 +481,7 @@ final class KeepAwakeController {
         cancelEnd?()
         cancelEnd = session?.end.map { system.schedule($0) { [weak self] in self?.evaluate() } }
     }
+        lastPower = system.power() ?? lastPower
 
     private func rulesHold() -> Bool {
         KeepAwakeMath.isSatisfied(
@@ -576,3 +576,7 @@ final class KeepAwakeController {
         )
     }
 }
+        // Too low to start: the charger is what they wait for.
+        if session == nil, !rules.isEmpty, KeepAwakeMath.isBelowFloor(lastPower, floor: options.batteryFloor) {
+            wanted.insert(.power)
+        }

@@ -257,6 +257,31 @@ struct KeepAwakeTests {
             rig.controller.options.unplugGrace = 30
             rig.controller.start(minutes: 0)
             rig.power?.isPluggedIn = false
+    /// Below the limit with no session, the rules wait for the charger.
+    @Test
+    func rulesStartOncePluggedInAgain() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.controller.options.rules = [.agents]
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: false)
+            rig.agents.isWorking = true
+            rig.changed(.agents)
+            #expect(rig.controller.session == nil)
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: true)
+            rig.changed(.power)
+            #expect(rig.controller.session?.rules == [.agents])
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: false)
+            rig.changed(.power)
+            #expect(rig.controller.session == nil && rig.notices.count == 1)
+            rig.power = KeepAwakePower(percent: 50, isPluggedIn: true)
+            rig.changed(.power)
+            #expect(rig.controller.isAwake)
+            rig.agents.isWorking = false
+            rig.changed(.agents)
+            #expect(Set(rig.observers.keys) == [.agents], "nothing to wait for, nothing watched")
+        }
+    }
+
             rig.changed(.power)
             rig.clock.advance(20)
             #expect(rig.controller.isAwake)
