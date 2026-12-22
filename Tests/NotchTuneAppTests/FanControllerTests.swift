@@ -250,6 +250,19 @@ final class FakeThermal: FanThermalSource, @unchecked Sendable {
     func read() -> ThermalReading { reading }
 }
 
+/// Reads the fans off the fake SMC, as the app does.
+final class SMCFanThermal: FanThermalSource {
+    let smc: FakeSMC
+    init(smc: FakeSMC) { self.smc = smc }
+
+    func read() -> ThermalReading {
+        let fans = (0..<Int(smc.value("FNum") ?? 0)).map {
+            FanReading(index: $0, rpm: smc.value("F\($0)Ac") ?? 0, minRPM: smc.value("F\($0)Mn") ?? 0, maxRPM: smc.value("F\($0)Mx") ?? 0)
+        }
+        return ThermalReading(cpuCelsius: 60, sensorNames: [], fans: fans, thermalState: .nominal)
+    }
+}
+
 @MainActor
 struct FanControllerTests {
     final class Clock: @unchecked Sendable {
@@ -543,6 +556,63 @@ struct FanControllerTests {
         await rig.controller.tick()
         #expect(!rig.controller.isSafetyEngaged)
         #expect(rig.smc.value("F0Tg") == 2317)
+    }
+
+    /// Held at a low speed when the SMC stops answering, for the app, the
+    /// helper or both.
+    @Test(arguments: [["F0Ac"], ["F0Mn", "F0Mx"], ["FNum"]])
+    func aFanThatCantBeReadStillGetsTheSafetyOverride(unreadable: [String]) async {
+        let rig = rig(celsius: 70)
+        let quiet = rig.controller.addPreset(name: "Quiet", kind: .fixed(level: 0))
+        rig.controller.select(.preset(quiet.id))
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0Tg") == 2317)
+
+        rig.smc.failRead = { unreadable.contains($0) ? .io(-1) : nil }
+        if unreadable == ["FNum"] {
+            rig.thermal.reading.fans = []
+        } else {
+            rig.thermal.reading.fans[0].maxRPM = 0
+        }
+        rig.thermal.reading.cpuCelsius = FanThermalSafety.engageCelsius + 1
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0Tg") == 7826)
+        #expect(rig.smc.value("F1Tg") == 7826)
+        #expect(rig.controller.lastError == nil)
+    }
+
+    /// The oldest Intel Macs are driven by raising the fan's minimum, which
+    /// the app then read back as where the preset's 0 % is.
+    @Test
+    func aPresetKeepsItsSpeedOnAMacDrivenByItsMinimum() async throws {
+        let smc = FakeSMC.intelFloorOnly()
+        let clock = Clock()
+        let controller = FanController(
+            store: FanSettingsStore(defaults: try #require(UserDefaults(suiteName: scratchSuite("fan-controller-\(UUID().uuidString)")))),
+            helper: HandlerBackedHelper(smc: smc),
+            installer: FakeInstaller(),
+            thermal: SMCFanThermal(smc: smc),
+            now: { clock.now },
+            startsLoop: false
+        )
+        let half = controller.addPreset(name: "Half", kind: .fixed(level: 0.5))
+        controller.select(.preset(half.id))
+        for _ in 0..<4 {
+            await controller.tick()
+            #expect(smc.value("F0Mn") == 3500)
+        }
+        #expect(controller.fans.first?.minRPM == 1500)
+
+        controller.startBoost(minutes: 5)
+        await controller.tick()
+        #expect(smc.value("F0Mn") == 5500)
+        clock.now = clock.now.addingTimeInterval(301)
+        await controller.tick()
+        #expect(smc.value("F0Mn") == 3500)
+
+        controller.select(.automatic)
+        await controller.tick()
+        #expect(smc.value("F0Mn") == 1500)
     }
 
     @Test
