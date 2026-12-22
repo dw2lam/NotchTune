@@ -8,19 +8,11 @@ public enum CursorTranscriptReader {
         defer { handle.closeFile() }
 
         let data = handle.readData(ofLength: 32_768)
-        guard !data.isEmpty,
-              let text = String(data: data, encoding: .utf8) else { return nil }
-
-        guard let newlineIndex = text.firstIndex(of: "\n") else {
-            return extractPrompt(from: text, limit: limit)
-        }
-
-        return extractPrompt(from: String(text[..<newlineIndex]), limit: limit)
+        return extractPrompt(from: data.prefix { $0 != UInt8(ascii: "\n") }, limit: limit)
     }
 
-    private static func extractPrompt(from jsonLine: String, limit: Int) -> String? {
-        guard let lineData = jsonLine.data(using: .utf8),
-              let entry = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+    private static func extractPrompt(from jsonLine: Data, limit: Int) -> String? {
+        guard let entry = try? JSONSerialization.jsonObject(with: jsonLine) as? [String: Any],
               entry["role"] as? String == "user",
               let message = entry["message"] as? [String: Any],
               let content = message["content"] as? [[String: Any]] else {
@@ -46,7 +38,7 @@ public enum CursorTranscriptReader {
     /// Cursor wraps user queries in `<user_query>` tags when system context is present.
     private static func extractUserQuery(from text: String) -> String? {
         guard let startRange = text.range(of: "<user_query>"),
-              let endRange = text.range(of: "</user_query>") else {
+              let endRange = text.range(of: "</user_query>", range: startRange.upperBound..<text.endIndex) else {
             return nil
         }
 

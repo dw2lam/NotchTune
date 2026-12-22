@@ -280,4 +280,30 @@ struct CursorHooksTests {
         #expect(prompt != nil)
         #expect((prompt?.count ?? 0) <= 201)
     }
+
+    @Test
+    func cursorTranscriptReaderHandlesTagsInAnyOrder() throws {
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cursor-transcript-test-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+
+        let entry = #"{"role":"user","message":{"content":[{"type":"text","text":"See </user_query> first <user_query>Fix it</user_query>"}]}}"#
+        try entry.write(to: tempFile, atomically: true, encoding: .utf8)
+        #expect(CursorTranscriptReader.initialUserPrompt(at: tempFile.path) == "Fix it")
+    }
+
+    /// Only the start of the file is read, and the cut can land inside a character.
+    @Test
+    func cursorTranscriptReaderSurvivesACutCharacter() throws {
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cursor-transcript-test-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+
+        let first = #"{"role":"user","message":{"content":[{"type":"text","text":"Fix it"}]}}"# + "\n"
+        for padding in 0..<3 {
+            let text = first + String(repeating: "a", count: padding) + String(repeating: "\u{4F60}", count: 12_000)
+            try text.write(to: tempFile, atomically: true, encoding: .utf8)
+            #expect(CursorTranscriptReader.initialUserPrompt(at: tempFile.path) == "Fix it")
+        }
+    }
 }
