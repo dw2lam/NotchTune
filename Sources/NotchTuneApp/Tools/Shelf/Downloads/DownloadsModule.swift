@@ -43,6 +43,9 @@ final class DownloadsModule: ToolModule {
     @ObservationIgnored private var subscription: Any?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var hasScanned = false
+    /// The file that already had a download's name when it began, by the
+    /// download's id.
+    @ObservationIgnored private var earlier: [String: DownloadItem] = [:]
 
     init(
         context: ToolContext, feed: ProgressFeed = .system, workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
@@ -146,10 +149,17 @@ final class DownloadsModule: ToolModule {
         stalled = []
         justFinished = nil
         hasScanned = false
+        earlier = [:]
     }
 
     func apply(_ new: DownloadScan, now: Date) {
-        let done = hasScanned ? DownloadFiles.completed(from: scan.active, in: new) : []
+        let done = hasScanned ? DownloadFiles.completed(from: scan.active, in: new, earlier: earlier) : []
+        let known = Set(scan.active.map(\.id)), before = hasScanned ? scan.finished : new.finished
+        var earlier: [String: DownloadItem] = [:]
+        for item in new.active {
+            earlier[item.id] = known.contains(item.id) ? self.earlier[item.id] : before.first { $0.name == item.name }
+        }
+        self.earlier = earlier
         hasScanned = true
         if scan != new { scan = new }
         var rates: [String: DownloadRate] = [:]
