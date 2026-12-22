@@ -109,6 +109,22 @@ struct AgentUsageModelTests {
         #expect(UsageFormat.remaining(until: now, from: now) == nil)
     }
 
+    /// Any of these ended the app when the card opened.
+    @Test func numbersThatFitNowhereAreNotShown() throws {
+        for reset in ["\"resets_in_seconds\":1e30", "\"resets_at\":1e300"] {
+            let limits = #"{"limit_id":"codex","primary":{"used_percent":50,"window_minutes":300,\#(reset)}}"#
+            let line = Lines.codexTotal(0, cached: 0, output: 0, limits: limits, at: now)
+            guard case .codexLimits(let reading)? = parseAll([line], .codex).events.first else { Issue.record("\(reset)"); continue }
+            var options = UsageOptions()
+            options.codexHomes = ["/x"]
+            let limit = try #require(UsageLimits.groups(UsageLimitReadings(), extraCodex: ["/x": reading], options: options, now: now).first?.limits.first)
+            #expect(limit.used == 50 && limit.resetsAt == nil, "\(reset)")
+        }
+        #expect(UsageFormat.remaining(until: Date(timeIntervalSince1970: 1e30), from: now) == nil)
+        #expect(UsageFormat.value(2000) == "$" + 2000.formatted(.number))
+        for cost in [1e300, .infinity, .nan] { #expect(UsageFormat.value(cost).hasPrefix("$")) }
+    }
+
     @Test func aLimitIsAnnouncedOnceAsItPasses() async throws {
         let home = try ScratchHome()
         defer { home.remove() }
