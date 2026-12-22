@@ -312,6 +312,31 @@ struct GeminiHooksTests {
         #expect(completion?.contains("Updated the API query parameter guide with typed examples:\n- Added the recommended annotated syntax .") == false)
         #expect(completion?.components(separatedBy: "- Updated the snippets for Python 3.10+.").count == 2)
     }
+
+    /// Cards read this text while drawing, so a long answer that repeats
+    /// nothing must not cost more than a short one can.
+    @Test
+    func aLongGeminiAnswerIsReadyAtOnce() {
+        let response = (0..<400).map { "Step \($0 &* 7919) of the plan." }.joined(separator: " ")
+        let session = AgentSession(
+            id: "gemini-session-long",
+            title: "Gemini CLI · repo",
+            tool: .geminiCLI,
+            phase: .completed,
+            summary: "summary",
+            updatedAt: Date(timeIntervalSince1970: 1_002),
+            geminiMetadata: GeminiSessionMetadata(
+                lastAssistantMessage: "preview",
+                lastAssistantMessageBody: String(response.prefix(3_000))
+            )
+        )
+
+        var completion: String?
+        let elapsed = ContinuousClock().measure { completion = session.completionAssistantMessageText }
+
+        #expect(completion == String(response.prefix(3_000)).trimmingCharacters(in: .whitespaces))
+        #expect(elapsed < .seconds(1))
+    }
 }
 
 private func nextMatchingGeminiEvent(
