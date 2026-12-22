@@ -200,7 +200,9 @@ final class WindowDragWatcher {
             $0.snapsAtTop = snapsAtTop
         }
         let shared = shared
-        taps.add(.edgeSnap, to: .clicks, events: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] type, event in
+        taps.add(.edgeSnap, to: .clicks, events: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], onLost: { [weak self] in
+            self?.abandon()
+        }) { [weak self] type, event in
             let point = event.location
             switch type {
             case .leftMouseDown:
@@ -238,9 +240,19 @@ final class WindowDragWatcher {
 
     func stop() {
         taps.remove(.edgeSnap)
+        abandon()
+        shared.withLock { $0 = Shared(drags: $0.drags) }
+    }
+
+    /// Ends a drag without placing the window.
+    private func abandon() {
         task?.cancel()
         task = nil
-        shared.withLock { $0 = Shared(drags: $0.drags) }
+        shared.withLock {
+            $0.pressed = nil
+            $0.drag = nil
+            $0.isMoving = false
+        }
         snapper.cancel()
     }
 
@@ -358,7 +370,7 @@ final class WindowDragger {
         let shared = shared, system = system
         taps.add(.gesture, to: .clicks, events: [
             .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp,
-        ]) { [weak self] type, event in
+        ], onLost: { [weak self] in self?.abandon() }) { [weak self] type, event in
             let isRight = [.rightMouseDown, .rightMouseDragged, .rightMouseUp].contains(type)
             switch type {
             case .leftMouseDown, .rightMouseDown:
@@ -414,7 +426,11 @@ final class WindowDragger {
 
     func stop() {
         taps.remove(.gesture)
-        shared.withLock { $0 = Shared(presses: $0.presses) }
+        abandon()
+    }
+
+    private func abandon() {
+        shared.withLock { $0 = Shared(modifiers: $0.modifiers, presses: $0.presses) }
         target = nil
         lookup?.cancel()
         lookup = nil

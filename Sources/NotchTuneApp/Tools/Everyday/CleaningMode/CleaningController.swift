@@ -35,8 +35,9 @@ struct CleaningSystem {
     var uptime: @Sendable () -> TimeInterval
     var heldModifiers: () -> UInt64
     /// Locks the keyboard behind the gate. Returns how to unlock it, or nil
-    /// if macOS refused, in which case nothing is locked.
-    var lock: (_ gate: CleaningGate, _ gestures: Bool) -> EverydayCancel?
+    /// if macOS refused, in which case nothing is locked. `onLost` runs on
+    /// any thread, once macOS has given the keys back by itself.
+    var lock: (_ gate: CleaningGate, _ gestures: Bool, _ onLost: @escaping @Sendable () -> Void) -> EverydayCancel?
     /// Runs away from the main thread, so it fires even if that has hung.
     var afterOffMain: (TimeInterval, @escaping @Sendable () -> Void) -> EverydayCancel
     var schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
@@ -53,10 +54,10 @@ struct CleaningSystem {
             now: { Date() },
             uptime: { ProcessInfo.processInfo.systemUptime },
             heldModifiers: { CGEventSource.flagsState(.hidSystemState).rawValue },
-            lock: { gate, gestures in
+            lock: { gate, gestures, onLost in
                 var events: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, CleaningInput.systemDefined]
                 if gestures { events += [.scrollWheel, CleaningInput.gesture] }
-                let tap = ToolEventTap(events: events, location: .cghidEventTap) { type, event in
+                let tap = ToolEventTap(events: events, location: .cghidEventTap, onLost: onLost) { type, event in
                     guard let input = CleaningInput(type, event) else { return event }
                     return gate.swallows(input) ? nil : event
                 }
@@ -152,7 +153,11 @@ final class CleaningController {
             deadline: system.uptime() + timeout, heldModifiers: system.heldModifiers(),
             clock: system.uptime, onProgress: progress, onEnd: ended
         )
-        guard let unlock = system.lock(gate, options.locksGestures) else { return false }
+        // Typing reaches the Mac again: the screen mustn't say otherwise.
+        let lost: @Sendable () -> Void = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.end() } }
+        }
+        guard let unlock = system.lock(gate, options.locksGestures, lost) else { return false }
         self.gate = gate
         unlockKeyboard = unlock
         escapes = 0

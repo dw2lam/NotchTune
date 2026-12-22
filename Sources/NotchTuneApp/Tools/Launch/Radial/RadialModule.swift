@@ -11,8 +11,13 @@ final class RadialMouseTrigger: @unchecked Sendable {
     private var buttons: Set<Int> = []
     private var tap: ToolEventTap?
     private let handler: Handler
+    private let onLost: @MainActor @Sendable () -> Void
 
-    init(handler: @escaping Handler) { self.handler = handler }
+    /// `onLost`: macOS turned the tap off for good. `watch` can try again.
+    init(onLost: @escaping @MainActor @Sendable () -> Void, handler: @escaping Handler) {
+        self.onLost = onLost
+        self.handler = handler
+    }
 
     /// Starts with `buttons`, or changes them; empty stops. False without
     /// permission.
@@ -23,7 +28,9 @@ final class RadialMouseTrigger: @unchecked Sendable {
             stop()
             return true
         }
-        let tap = tap ?? ToolEventTap(events: [.otherMouseDown, .otherMouseUp]) { [weak self] type, event in
+        let tap = tap ?? ToolEventTap(events: [.otherMouseDown, .otherMouseUp], onLost: { [onLost] in
+            DispatchQueue.main.async { MainActor.assumeIsolated(onLost) }
+        }) { [weak self] type, event in
             self?.handle(type, event) ?? event
         }
         self.tap = tap
@@ -57,13 +64,15 @@ final class RadialMenuModule: ToolModule {
         var session: RadialSession.Environment
         var makePresenter: (RadialSession) -> any RadialPresenting
         /// Watches these mouse buttons (none: stops); false without permission.
-        var makeMouseTrigger: (@escaping RadialMouseTrigger.Handler) -> (Set<Int>) -> Bool
+        var makeMouseTrigger: (
+            _ onLost: @escaping @MainActor @Sendable () -> Void, @escaping RadialMouseTrigger.Handler
+        ) -> (Set<Int>) -> Bool
 
         static var live: Environment {
             Environment(
                 shortcuts: .shared, system: .live, session: .live, makePresenter: { RadialPresenter($0) },
-                makeMouseTrigger: { handler in
-                    let trigger = RadialMouseTrigger(handler: handler)
+                makeMouseTrigger: { onLost, handler in
+                    let trigger = RadialMouseTrigger(onLost: onLost, handler: handler)
                     return { trigger.watch($0) }
                 }
             )
@@ -156,11 +165,26 @@ final class RadialMenuModule: ToolModule {
             return
         }
         observe()
-        let watch = watchButtons ?? environment.makeMouseTrigger { [weak self] in self?.button($0, isDown: $1) }
+        let watch = watchButtons ?? environment.makeMouseTrigger(
+            { [weak self] in self?.lostButtons() }, { [weak self] in self?.button($0, isDown: $1) }
+        )
         watchButtons = watch
         // A tap left behind in a login session that's switched away stalls
         // extra buttons for whoever is using the Mac.
         isWatchingButtons = watch(sessionIsAway ? [] : buttons) && !sessionIsAway
+    }
+
+    private func lostButtons() {
+        isWatchingButtons = false
+        // The button that holds it open would never be seen let go.
+        session?.end()
+    }
+
+    /// The answer changes a moment after macOS says so.
+    private func retrySoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            MainActor.assumeIsolated { if let self, !self.isWatchingButtons { self.applyButtons() } }
+        }
     }
 
     /// Only while a ring has a mouse button.
@@ -173,6 +197,7 @@ final class RadialMenuModule: ToolModule {
         }
         // Back from System Settings, perhaps with the permission.
         add(.default, NSApplication.didBecomeActiveNotification) { if !$0.isWatchingButtons { $0.applyButtons() } }
+        add(DistributedNotificationCenter.default(), .accessPermissionChanged) { $0.retrySoon() }
         let workspace = NSWorkspace.shared.notificationCenter
         add(workspace, NSWorkspace.sessionDidResignActiveNotification) {
             $0.sessionIsAway = true
@@ -181,7 +206,7 @@ final class RadialMenuModule: ToolModule {
         }
         add(workspace, NSWorkspace.sessionDidBecomeActiveNotification) {
             $0.sessionIsAway = false
-            $0.applyButtons()
+            $0.retrySoon()
         }
     }
 

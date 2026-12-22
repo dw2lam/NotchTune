@@ -194,8 +194,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         WindowSystem(
             access: self, dock: self,
             accessStatus: { _ in self.isTrusted ? .allowed : .denied }, canCapture: { self.canCapture },
-            makeTap: { channel, events, handler in
-                let tap = FakeTap(channel: channel, events: events, handler: handler, isAllowed: { self.isTrusted })
+            makeTap: { channel, events, onLost, handler in
+                let tap = FakeTap(
+                    channel: channel, events: events, handler: handler, onLost: onLost, isAllowed: { self.isTrusted }
+                )
                 self.taps.append(tap)
                 return tap
             },
@@ -303,11 +305,16 @@ final class FakeTap: WindowTap {
     let channel: WindowTapChannel
     let events: [CGEventType]
     let handler: ToolEventTap.Handler
+    let onLost: @Sendable () -> Void
     let isAllowed: @Sendable () -> Bool
     nonisolated(unsafe) private(set) var isRunning = false
 
-    init(channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler, isAllowed: @escaping @Sendable () -> Bool) {
+    init(
+        channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler,
+        onLost: @escaping @Sendable () -> Void, isAllowed: @escaping @Sendable () -> Bool
+    ) {
         self.isAllowed = isAllowed
+        self.onLost = onLost
         self.channel = channel
         self.events = events
         self.handler = handler
@@ -315,6 +322,12 @@ final class FakeTap: WindowTap {
 
     nonisolated func start() -> Bool { isRunning = isAllowed(); return isRunning }
     nonisolated func stop() { isRunning = false }
+
+    /// macOS turned it off for good.
+    nonisolated func lose() {
+        isRunning = false
+        onLost()
+    }
 }
 
 @MainActor

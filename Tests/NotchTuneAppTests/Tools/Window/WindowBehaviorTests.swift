@@ -44,6 +44,50 @@ struct WindowTapHubTests {
         hub.remove(.focus)
         #expect(desktop.runningTaps.isEmpty)
     }
+
+    /// Permission withdrawn while a feature was on, then given back.
+    @Test
+    func aTapThatMacOSTakesAwayIsMadeAgain() async {
+        let desktop = FakeDesktop()
+        let hub = WindowTapHub(system: desktop.system())
+        var losses = 0
+        hub.add(.gesture, to: .clicks, events: [.leftMouseDown], onLost: { losses += 1 }) { _, _ in nil }
+        hub.add(.focus, to: .moves, events: [.mouseMoved]) { _, event in event }
+        desktop.isTrusted = false
+        desktop.taps[0].lose()
+        await eventually { losses == 1 }
+        #expect(!hub.isRunning(.clicks) && hub.isRunning(.moves))
+        desktop.isTrusted = true
+        hub.retry()
+        #expect(hub.isRunning(.clicks) && desktop.send(.leftMouseDown))
+        #expect(losses == 1)
+        // The old one has no say over the new.
+        desktop.taps[0].lose()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(hub.isRunning(.clicks) && losses == 1)
+        hub.remove(.gesture)
+        hub.remove(.focus)
+        #expect(desktop.runningTaps.isEmpty)
+    }
+
+    /// Left on while another user has the screen, a tap holds up their input.
+    @Test
+    func anotherUsersSessionIsLeftAlone() async {
+        let desktop = FakeDesktop()
+        let hub = WindowTapHub(system: desktop.system())
+        var losses = 0
+        hub.add(.quitProtection, to: .keys, events: [.keyDown], onLost: { losses += 1 }) { _, _ in nil }
+        hub.add(.focus, to: .moves, events: [.mouseMoved]) { _, event in event }
+        desktop.workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        #expect(desktop.runningTaps.isEmpty && losses == 1)
+        desktop.workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        await eventually { desktop.runningTaps.count == 2 }
+        hub.remove(.quitProtection)
+        hub.remove(.focus)
+        desktop.workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(desktop.runningTaps.isEmpty)
+    }
 }
 
 @MainActor

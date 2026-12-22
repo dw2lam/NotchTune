@@ -322,6 +322,18 @@ struct WindowLayoutModuleTests {
     }
 
     @Test
+    func aDragThatIsLostPlacesNothing() async {
+        await run { desktop, _, _, preview, _ in
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500))
+            await eventually { preview.frame == leftHalf }
+            desktop.taps.last?.lose()
+            await eventually { preview.frame == nil }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(desktop.log.isEmpty)
+        }
+    }
+
+    @Test
     func onlyRealWindowMovesSnapAndOptionCanBeRequired() async {
         await run { desktop, module, _, preview, _ in
             // Selecting text near the edge.

@@ -126,6 +126,7 @@ struct CleaningModeTests {
         let abandoned = EverydayBox(0)
         var canLock = true
         var gate: CleaningGate?
+        var lose: (@Sendable () -> Void)?
         var locksGestures: Bool?
         var isLocked = false, isShown = false
         var watchers = 0
@@ -139,9 +140,10 @@ struct CleaningModeTests {
         var system: CleaningSystem {
             CleaningSystem(
                 now: { self.clock.now }, uptime: { [uptime] in uptime.value }, heldModifiers: { 0 },
-                lock: { gate, gestures in
+                lock: { gate, gestures, onLost in
                     guard self.canLock else { return nil }
                     self.gate = gate
+                    self.lose = onLost
                     self.locksGestures = gestures
                     self.isLocked = true
                     return { self.isLocked = false }
@@ -278,6 +280,18 @@ struct CleaningModeTests {
         try await withRig { rig, _ in
             rig.controller.start()
             rig.leave?()
+            #expect(rig.isFree)
+        }
+    }
+
+    /// Permission withdrawn, or a tap macOS wouldn't keep on.
+    @Test
+    func aLockThatMacOSTakesAwayEndsIt() async throws {
+        try await withRig { rig, _ in
+            rig.controller.start()
+            let lose = try #require(rig.lose)
+            await Task.detached { lose() }.value
+            await settleTasks { rig.controller.phase == .off }
             #expect(rig.isFree)
         }
     }

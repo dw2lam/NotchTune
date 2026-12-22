@@ -199,10 +199,12 @@ struct RadialTests {
             let shortcuts = FakeShortcuts(), rig = Rig(), recorder = LaunchRecorder()
             var watched: [Set<Int>] = []
             var handler: RadialMouseTrigger.Handler?
+            var lose: (() -> Void)?
             let module = RadialMenuModule(launchContext(defaults, control: .allowed), environment: .init(
                 shortcuts: shortcuts.center, system: recorder.system, session: rig.environment, makePresenter: { _ in rig.presenter },
-                makeMouseTrigger: { given in
+                makeMouseTrigger: { onLost, given in
                     handler = given
+                    lose = onLost
                     return { watched.append($0); return true }
                 }
             ))
@@ -224,6 +226,16 @@ struct RadialTests {
             rig.point(0, 110)
             handler?(3, false)
             #expect(recorder.log == ["media playPause"])
+
+            // macOS took the tap away: nobody will see the button let go.
+            handler?(3, true)
+            #expect(module.session?.isHeld == true)
+            lose?()
+            #expect(module.session?.isOpen == false && !module.isWatchingButtons)
+            rig.modifiers = starter.flags
+            shortcuts.press(starter)
+            #expect(module.isWatchingButtons && watched == [[3], [3]])
+            shortcuts.press(starter)
 
             ring.mouseButton = nil
             module.options.update(ring)

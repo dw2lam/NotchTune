@@ -448,6 +448,18 @@ struct AppSwitcherModuleTests {
     }
 
     @Test
+    func losingTheKeysClosesTheSwitcher() async {
+        await run { desktop, module, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            desktop.taps.first { $0.channel == .keys }?.lose()
+            await eventually { !module.isOpen }
+            #expect(panel.model == nil && !desktop.log.contains { $0.hasPrefix("forward") })
+        }
+    }
+
+    @Test
     func commandTabIsTakenAndAlwaysGivenBack() async {
         await run { desktop, module, hub, panel, system in
             #expect(system.on == [1, 2, 27])

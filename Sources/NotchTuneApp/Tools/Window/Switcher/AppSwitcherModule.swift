@@ -296,7 +296,11 @@ final class AppSwitcherModule: ToolModule {
     private func listen() {
         shared.withLock { $0 = Shared(isOpen: true) }
         let shared = shared
-        hub.taps.add(.switcher, to: .keys, events: [.keyDown, .keyUp, .flagsChanged]) { [weak self] type, event in
+        hub.taps.add(.switcher, to: .keys, events: [.keyDown, .keyUp, .flagsChanged], onLost: { [weak self] in
+            // Nothing steers it any more, and its keys reach the front app.
+            self?.cancel()
+            self?.updateCommandTab(recheck: true)
+        }) { [weak self] type, event in
             let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             switch type {
             case .keyDown:
