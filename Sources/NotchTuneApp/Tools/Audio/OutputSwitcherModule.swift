@@ -87,6 +87,8 @@ final class OutputSwitcherModule: ToolModule {
 
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let shortcuts: ToolShortcutCenter
+    /// The output being switched to, until `hub.state` says so too.
+    @ObservationIgnored private var requestedUID: String?
     @ObservationIgnored private var lowered: LoweredOutput?
     @ObservationIgnored private var headphones = HeadphoneWatch()
     @ObservationIgnored private(set) var isRunning = false
@@ -136,8 +138,10 @@ final class OutputSwitcherModule: ToolModule {
 
     @discardableResult
     func use(_ device: AudioDevice, announcing: Bool = false) -> Task<Void, Never> {
-        Task {
+        requestedUID = device.uid
+        return Task {
             let worked = await hub.use(device, as: .output)
+            if requestedUID == device.uid { requestedUID = nil }
             guard announcing, announces, isRunning else { return }
             context.notice(worked ? "Sound plays on \(device.name)" : "\(device.name) isn't available")
         }
@@ -145,8 +149,8 @@ final class OutputSwitcherModule: ToolModule {
 
     @discardableResult
     func useNext() -> Task<Void, Never>? {
-        guard let next = AudioOutputLogic.next(after: hub.state.outputUID, in: hub.state.outputs, hidden: Set(hidden.keys))
-        else { return nil }
+        let current = requestedUID ?? hub.state.outputUID
+        guard let next = AudioOutputLogic.next(after: current, in: hub.state.outputs, hidden: Set(hidden.keys)) else { return nil }
         return use(next, announcing: true)
     }
 

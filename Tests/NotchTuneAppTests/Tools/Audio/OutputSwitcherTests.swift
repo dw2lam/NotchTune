@@ -118,6 +118,28 @@ struct OutputSwitcherModuleTests {
         }
     }
 
+    /// The first switch is still under way at the second press.
+    @Test
+    func nextPressedTwiceGoesTwoSteps() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            hardware[\.outputs] = [.speakers, .headphones, .display]
+            let module = module(hardware, defaults)
+            module.start()
+            await module.hub.settle()
+            let first = module.useNext(), second = module.useNext()
+            await first?.value
+            await second?.value
+            #expect(hardware[\.outputUID] == "display")
+            // Changed outside NotchTune since: the next one counts from there.
+            hardware.change(.devices) { $0.outputUID = "speakers" }
+            #expect(await becomesTrue { module.hub.state.outputUID == "speakers" })
+            await module.useNext()?.value
+            #expect(hardware[\.outputUID] == "airpods")
+            module.stop()
+        }
+    }
+
     @Test
     func theSettingsRowsFollowTheirShortcuts() async {
         await withAudioDefaults { defaults in
