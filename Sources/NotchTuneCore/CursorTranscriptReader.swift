@@ -46,18 +46,4 @@ public enum CursorTranscriptReader {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty ? nil : query
     }
-
-    private static func clipped(_ value: String, limit: Int) -> String? {
-        let collapsed = value
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-            .split(separator: " ", omittingEmptySubsequences: true)
-            .joined(separator: " ")
-
-        guard !collapsed.isEmpty else { return nil }
-        guard collapsed.count > limit else { return collapsed }
-
-        let endIndex = collapsed.index(collapsed.startIndex, offsetBy: limit - 1)
-        return "\(collapsed[..<endIndex])\u{2026}"
-    }
 }
