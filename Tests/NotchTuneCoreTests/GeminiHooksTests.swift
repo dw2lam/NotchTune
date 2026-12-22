@@ -27,6 +27,34 @@ struct GeminiHooksTests {
         #expect(payload.renderedDetails == "{file_path: /tmp/worktree/package.json, tool_name: run_shell_command}")
     }
 
+    /// The bridge and the hook write one file, and the app reads it one way.
+    @Test
+    func usageWithAResetDateCanBeReadBack() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-gemini-usage-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cacheURL = root.appendingPathComponent("gemini-usage.json")
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        let server = BridgeServer(socketURL: socketURL, geminiUsageCacheURL: cacheURL)
+        try server.start()
+        defer { server.stop() }
+
+        let payload = try JSONDecoder().decode(GeminiHookPayload.self, from: Data("""
+        {
+          "cwd": "/tmp/worktree",
+          "hook_event_name": "AfterAgent",
+          "session_id": "gemini-session-usage",
+          "details": {"usage": {"daily": {"used_percentage": 25, "resets_at": "2026-12-23T00:00:00Z"}}}
+        }
+        """.utf8))
+        _ = try BridgeCommandClient(socketURL: socketURL).send(.processGeminiHook(payload), timeout: 3)
+
+        let usage = try #require(try GeminiUsageLoader.load(from: cacheURL))
+        #expect(usage.windows == [
+            GeminiUsageWindow(label: "daily", usedPercentage: 25, resetsAt: Date(timeIntervalSince1970: 1_797_984_000)),
+        ])
+    }
+
     @Test
     func geminiHookInstallerInstallsIntoEmptySettingsFile() throws {
         let mutation = try GeminiHookInstaller.installSettingsJSON(

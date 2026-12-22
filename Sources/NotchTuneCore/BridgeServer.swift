@@ -130,13 +130,16 @@ public final class BridgeServer: @unchecked Sendable {
 
     /// Nil outside the real app, so tests and the harness never touch it.
     private let activityStore: HookActivityStore?
+    private let geminiUsageCacheURL: URL
 
     public init(
         socketURL: URL = BridgeSocketLocation.defaultURL,
-        activityStore: HookActivityStore? = nil
+        activityStore: HookActivityStore? = nil,
+        geminiUsageCacheURL: URL = GeminiUsageLoader.defaultCacheURL
     ) {
         self.socketURL = socketURL
         self.activityStore = activityStore
+        self.geminiUsageCacheURL = geminiUsageCacheURL
         queue.setSpecific(key: queueKey, value: ())
     }
 
@@ -1630,19 +1633,12 @@ public final class BridgeServer: @unchecked Sendable {
         }
     }
 
+    /// Best effort: a usage shape we don't know leaves the last one in place.
     private func writeGeminiUsageCache(_ usage: CodexHookJSONValue) {
-        do {
-            let data = try JSONEncoder().encode(usage)
-            // Validate that it matches the GeminiUsageSnapshot format
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let snapshot = try decoder.decode(GeminiUsageSnapshot.self, from: data)
-            
-            let encodedData = try JSONEncoder().encode(snapshot)
-            try encodedData.write(to: GeminiUsageLoader.defaultCacheURL, options: .atomic)
-        } catch {
-            // Ignore usage write errors
+        guard let data = try? JSONEncoder().encode(usage) else {
+            return
         }
+        try? GeminiUsageLoader.cache(data, to: geminiUsageCacheURL)
     }
 
     private func handleAntigravityHook(_ payload: AntigravityHookPayload, from clientID: UUID) {
