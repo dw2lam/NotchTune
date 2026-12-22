@@ -8,6 +8,7 @@ final class FakeToolModule: ToolModule {
     let id: ToolFeatureID
     var starts = 0, stops = 0, quits = 0
     var closedActivity: ToolClosedActivity?
+    var unavailableReason: String?
     var tiles: [ToolTile] { [ToolTile(id: "\(id.rawValue).tile", feature: id, title: "T", symbol: "star") {}] }
     init(_ id: ToolFeatureID) { self.id = id }
     func start() { starts += 1 }

@@ -14,9 +14,12 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var title: String {
+    /// The permission's name on this macOS (it was renamed twice in 27).
+    var title: String { title(era: .current) }
+
+    func title(era: ControlPermissionEra) -> String {
         switch self {
-        case .accessibility: "Accessibility"
+        case .accessibility: era.permissionName
         case .inputMonitoring: "Input Monitoring"
         case .screenRecording: "Screen Recording"
         case .audioCapture: "System Audio"
@@ -77,9 +80,20 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The list's name in System Settings › Privacy & Security.
+    func systemName(era: ControlPermissionEra = .current, macOS: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> String {
+        switch self {
+        case .screenRecording, .audioCapture: macOS >= 15 ? "Screen & System Audio Recording" : "Screen Recording"
+        default: title(era: era)
+        }
+    }
+
     var settingsURL: URL? {
         let pane: String
         switch self {
+        // On 27.3 this anchor opens System & App Protection Override; the
+        // list now called Accessibility ("Privacy_AccessibilityApps") is
+        // only for assistive apps Apple has designated.
         case .accessibility: pane = "Privacy_Accessibility"
         case .inputMonitoring: pane = "Privacy_ListenEvent"
         case .screenRecording: pane = "Privacy_ScreenCapture"
@@ -99,6 +113,9 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
 
 enum PermissionStatus: Equatable, Sendable {
     case allowed
+    /// Control of chosen apps only (macOS 27.3 and later). Features work in
+    /// those apps and nowhere else.
+    case limited
     case denied
     case notAsked
     /// macOS has no way to tell without asking (Automation is per app,
@@ -108,6 +125,7 @@ enum PermissionStatus: Equatable, Sendable {
     var label: String {
         switch self {
         case .allowed: "Allowed"
+        case .limited: "Chosen apps only"
         case .denied: "Off"
         case .notAsked: "Not asked yet"
         case .whenUsed: "Asked when used"
@@ -124,7 +142,12 @@ struct PermissionProbe: Sendable {
         status: { kind in
             switch kind {
             // These two only say yes or no.
-            case .accessibility: return AXIsProcessTrusted() ? .allowed : .denied
+            case .accessibility:
+                switch ControlAccess.current() {
+                case .all: return .allowed
+                case .chosenApps: return .limited
+                case .none: return .denied
+                }
             case .screenRecording: return CGPreflightScreenCaptureAccess() ? .allowed : .denied
             case .inputMonitoring:
                 switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
@@ -181,10 +204,46 @@ struct PermissionProbe: Sendable {
 @Observable
 final class PermissionCenter {
     private(set) var statuses: [PermissionKind: PermissionStatus] = [:]
+    /// The permission whose steps the user just asked to see.
+    var guideShown: PermissionKind?
     @ObservationIgnored private let probe: PermissionProbe
+    @ObservationIgnored let era: ControlPermissionEra
+    /// Whether an enabled feature needs to control every app, not just the
+    /// terminals a jump goes to. Set by the host.
+    @ObservationIgnored var needsAllApps: @MainActor () -> Bool = { false }
+    /// The system calls behind `request`, replaceable so tests never prompt.
+    @ObservationIgnored var requester: Requester = .live
 
-    init(probe: PermissionProbe = .live) {
+    struct Requester {
+        var control: @MainActor (_ allApps: Bool, _ era: ControlPermissionEra) -> Void
+        var screenRecording: @MainActor () -> Void
+        var inputMonitoring: @MainActor () -> Void
+        var open: @MainActor (URL) -> Void
+
+        static let live = Requester(
+            control: { allApps, era in
+                ControlAccess.request(allApps: allApps, bundleIdentifiers: ControlAccess.installedJumpTargets, era: era)
+            },
+            screenRecording: { _ = CGRequestScreenCaptureAccess() },
+            inputMonitoring: { _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) },
+            open: { NSWorkspace.shared.open($0) }
+        )
+    }
+
+    init(probe: PermissionProbe = .live, era: ControlPermissionEra = .current) {
         self.probe = probe
+        self.era = era
+    }
+
+    /// Whether something that needs it can work at all: allowed, or allowed
+    /// for chosen apps.
+    func isUsable(_ kind: PermissionKind) -> Bool {
+        [.allowed, .limited].contains(status(kind))
+    }
+
+    /// The steps for it on this macOS, if it's granted in System Settings.
+    func guide(for kind: PermissionKind) -> PermissionGuide? {
+        PermissionGuide.guide(for: kind, era: era, needsAllApps: needsAllApps())
     }
 
     func status(_ kind: PermissionKind) -> PermissionStatus {
@@ -203,18 +262,28 @@ final class PermissionCenter {
         }
     }
 
-    /// Asks macOS, or opens the right pane of System Settings when macOS
-    /// won't ask again. Only from a click.
+    /// Asks macOS. Only from a click.
+    ///
+    /// The ones granted in System Settings (control of other apps, screen
+    /// recording, input monitoring, Full Disk Access) can't be relied on to
+    /// prompt: macOS 27.3 offers only temporary access from a prompt, or
+    /// none. So the request is made, which lists NotchTune in System
+    /// Settings, and the steps are shown (`guideShown`) with a button that
+    /// opens the right pane. That holds on every macOS since 14.
     func request(_ kind: PermissionKind) {
         let status = status(kind)
         switch kind {
         case .accessibility:
-            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-            if !AXIsProcessTrustedWithOptions(options) { openSettings(kind) }
+            requester.control(needsAllApps(), era)
+            guideShown = kind
         case .screenRecording:
-            if !CGRequestScreenCaptureAccess() { openSettings(kind) }
-        case .inputMonitoring where status == .notAsked:
-            _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+            requester.screenRecording()
+            guideShown = kind
+        case .inputMonitoring:
+            requester.inputMonitoring()
+            guideShown = kind
+        case .fullDiskAccess:
+            guideShown = kind
         case .microphone where status == .notAsked, .camera where status == .notAsked:
             Task {
                 _ = await AVCaptureDevice.requestAccess(for: kind == .camera ? .video : .audio)
@@ -231,6 +300,6 @@ final class PermissionCenter {
     }
 
     func openSettings(_ kind: PermissionKind) {
-        if let url = kind.settingsURL { NSWorkspace.shared.open(url) }
+        if let url = kind.settingsURL { requester.open(url) }
     }
 }

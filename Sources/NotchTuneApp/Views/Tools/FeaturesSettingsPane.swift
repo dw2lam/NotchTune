@@ -64,21 +64,34 @@ struct ToolFeatureRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            let unavailable = host.module(id)?.unavailableReason
             SettingsToggleRow(id.title, subtitle: id.info.summary, isOn: Binding(
-                get: { isOn },
+                get: { isOn && unavailable == nil },
                 set: { host.store.setEnabled(id, $0) }
             ))
-            if isOn {
-                let missing = id.permissions.filter {
-                    [.denied, .notAsked].contains(host.permissions.status($0))
-                }
-                ForEach(missing) { kind in
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
-                        Text("Needs \(kind.title)").font(SettingsMetrics.rowSubtitleFont)
-                        Spacer()
-                        Button("Allow…") { host.permissions.request(kind) }
+            .disabled(unavailable != nil)
+            if let unavailable {
+                Label(unavailable, systemImage: "info.circle")
+                    .font(SettingsMetrics.rowSubtitleFont)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            } else if isOn {
+                ForEach(Self.permissionNotes(for: id, status: host.permissions.status)) { note in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: note.isBlocking ? "exclamationmark.circle.fill" : "info.circle.fill")
+                                .foregroundStyle(
+                                    note.isBlocking ? IslandDesignPalette.Status.waitingAggregate : SettingsTheme.paper.opacity(0.5)
+                                )
+                                .accessibilityHidden(true)
+                            Text(note.text).font(SettingsMetrics.rowSubtitleFont)
+                            Spacer()
+                            Button(note.isBlocking ? "Allow…" : "Allow All…") { host.permissions.request(note.kind) }
+                                .accessibilityLabel("\(note.isBlocking ? "Allow" : "Allow all apps for") \(note.kind.title)")
+                        }
+                        if host.permissions.guideShown == note.kind {
+                            PermissionGuideView(permissions: host.permissions, kind: note.kind, isCompact: true)
+                        }
                     }
                     .padding(.bottom, 10)
                 }
@@ -102,7 +115,31 @@ struct ToolFeatureRow: View {
             }
         }
         .onAppear { if scrollAnchor == id.rawValue { showsOptions = true } }
+        .onDisappear { if id.permissions.contains(where: { host.permissions.guideShown == $0 }) { host.permissions.guideShown = nil } }
         .onChange(of: scrollAnchor) { _, anchor in if anchor == id.rawValue { showsOptions = true } }
+    }
+}
+
+extension ToolFeatureRow {
+    /// A line under a feature that's on but can't fully work yet.
+    struct PermissionNote: Identifiable, Equatable {
+        let kind: PermissionKind
+        let text: String
+        /// False when the feature works, but only in the apps the user chose.
+        let isBlocking: Bool
+        var id: String { kind.rawValue }
+    }
+
+    nonisolated static func permissionNotes(
+        for id: ToolFeatureID, status: (PermissionKind) -> PermissionStatus
+    ) -> [PermissionNote] {
+        id.permissions.compactMap { kind in
+            switch status(kind) {
+            case .denied, .notAsked: PermissionNote(kind: kind, text: "Needs \(kind.title)", isBlocking: true)
+            case .limited: PermissionNote(kind: kind, text: "Works only in the apps you chose in System Settings", isBlocking: false)
+            case .allowed, .whenUsed: nil
+            }
+        }
     }
 }
 

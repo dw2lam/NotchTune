@@ -10,7 +10,11 @@ final class ToolHost {
     let permissions: PermissionCenter
     @ObservationIgnored let context: ToolContext
     @ObservationIgnored private let modules: [ToolFeatureID: any ToolModule]
-    @ObservationIgnored private(set) var running: Set<ToolFeatureID> = []
+    /// The features started and not yet stopped. Observed: the closed notch
+    /// reads it on every redraw, so it must change when a feature stops.
+    private(set) var running: Set<ToolFeatureID> = []
+    /// The features that are built, in catalog order. Fixed at launch.
+    @ObservationIgnored let available: [ToolFeatureID]
     /// Nothing starts until the app has launched for real (never in tests
     /// or harness runs, which build an `AppModel` without starting it).
     private(set) var isActive = false
@@ -26,14 +30,16 @@ final class ToolHost {
         self.store = store
         self.permissions = permissions
         self.context = context
-        modules = Dictionary(makeModules(context).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let modules = Dictionary(makeModules(context).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.modules = modules
+        available = ToolFeatureID.allCases.filter { modules[$0] != nil }
         store.onChange = { [weak self] id, on in self?.apply(id, on) }
+        // Features work in every app; a jump only goes to terminals.
+        permissions.needsAllApps = { [weak store] in store?.neededPermissions.contains(.accessibility) ?? false }
     }
 
     /// Whether the feature is built. One that isn't never shows in Settings.
     func isAvailable(_ id: ToolFeatureID) -> Bool { modules[id] != nil }
-
-    var available: [ToolFeatureID] { ToolFeatureID.allCases.filter(isAvailable) }
 
     func module(_ id: ToolFeatureID) -> (any ToolModule)? { modules[id] }
 
@@ -41,6 +47,7 @@ final class ToolHost {
         guard !isActive else { return }
         context.model = model
         isActive = true
+        ControlAccess.log.info("control access: \(String(describing: ControlAccess.current()), privacy: .public), era: \(String(describing: ControlPermissionEra.current), privacy: .public)")
         for id in available where store.isEnabled(id) { apply(id, true) }
     }
 
@@ -52,7 +59,7 @@ final class ToolHost {
 
     private func apply(_ id: ToolFeatureID, _ on: Bool) {
         guard isActive, let module = modules[id] else { return }
-        if on, running.insert(id).inserted {
+        if on, module.unavailableReason == nil, running.insert(id).inserted {
             module.start()
         } else if !on, running.remove(id) != nil {
             module.stop()
@@ -72,7 +79,8 @@ final class ToolHost {
     /// The busiest feature, for the closed notch.
     var closedActivity: ToolClosedActivity? {
         guard isActive else { return nil }
-        return available.filter(store.isEnabled).compactMap { modules[$0]?.closedActivity }
+        // Only what's running is asked: the pill reads this on every redraw.
+        return running.compactMap { modules[$0]?.closedActivity }
             .max { $0.priority < $1.priority }
     }
 }

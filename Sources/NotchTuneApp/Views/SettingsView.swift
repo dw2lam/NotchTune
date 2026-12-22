@@ -799,15 +799,16 @@ struct SetupSettingsPane: View {
             claudeConfigDirectoryCard
 
             SettingsCard(title: lang.t("setup.section.permissions")) {
+                // Named differently across macOS versions; the Permissions
+                // page has the status and the steps for this one.
                 SettingsRow(
-                    lang.t("setup.permissionsTitle"),
-                    subtitle: lang.t("setup.permissionsDesc")
+                    PermissionKind.accessibility.title,
+                    subtitle: "NotchTune uses it to focus the right terminal window. See what's allowed, and how to allow it, in Permissions."
                 ) {
                     Button(lang.t("setup.permissions.open")) {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                            NSWorkspace.shared.open(url)
-                        }
+                        NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: "permissions")
                     }
+                    .accessibilityLabel("Open Permissions")
                 }
             }
 

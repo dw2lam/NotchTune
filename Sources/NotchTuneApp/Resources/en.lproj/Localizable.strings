@@ -216,8 +216,6 @@
 "setup.usageBridgeReady" = "Installed";
 "setup.usageBridgeDesc" = "Tracks Claude API usage locally";
 "setup.optional" = "Optional";
-"setup.permissionsTitle" = "Accessibility";
-"setup.permissionsDesc" = "NotchTune may need Accessibility permission to detect terminal windows. Grant it in System Settings → Privacy & Security → Accessibility.";
 "setup.installAll" = "Install All";
 "setup.installAll.help" = "Installs hooks for the agents found on this Mac.";
 "setup.banner.noHooks.title" = "Get started with NotchTune";

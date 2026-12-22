@@ -182,7 +182,9 @@ struct OnboardingAgentsStep: View {
 // MARK: - Permissions
 
 struct OnboardingPermissionsStep: View {
-    @Binding var axTrusted: Bool
+    /// Control of other apps is named and granted differently on macOS 26
+    /// and earlier, 27.0–27.2, and 27.3 on; `permissions` knows which.
+    var permissions: PermissionCenter
     @Binding var notificationAuthorization: String
     var requestNotifications: () -> Void
 
@@ -196,19 +198,31 @@ struct OnboardingPermissionsStep: View {
             )
 
             OnboardingGroup {
+                let control = permissions.status(.accessibility)
                 OnboardingRow(
-                    icon: "accessibility",
+                    icon: permissions.era == .accessibility ? "accessibility" : "macwindow.badge.plus",
                     tint: .sky,
-                    title: "Accessibility",
+                    title: PermissionKind.accessibility.title(era: permissions.era),
                     detail: "Focus the right terminal window and pane when you jump back to a session."
                 ) {
-                    if axTrusted {
+                    switch control {
+                    case .allowed:
                         OnboardingStatusLabel(text: "Allowed")
-                    } else {
-                        Button("Open Settings…") {
-                            openPrivacyPane("Privacy_Accessibility")
+                    case .limited:
+                        // Enough for jumping back to the terminals chosen.
+                        OnboardingStatusLabel(text: "Chosen apps")
+                    case .denied, .notAsked, .whenUsed:
+                        Button("Allow…") {
+                            withAnimation(.smooth(duration: 0.22)) { permissions.request(.accessibility) }
                         }
+                        .accessibilityLabel("Allow \(PermissionKind.accessibility.title(era: permissions.era))")
                     }
+                }
+                if permissions.guideShown == .accessibility, !permissions.isUsable(.accessibility) {
+                    PermissionGuideView(permissions: permissions, kind: .accessibility, isCompact: true)
+                        .padding(.leading, 40)
+                        .padding(.bottom, 10)
+                        .transition(.opacity)
                 }
 
                 OnboardingRowDivider()

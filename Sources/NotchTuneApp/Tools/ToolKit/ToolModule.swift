@@ -22,6 +22,9 @@ protocol ToolModule: AnyObject {
     var tiles: [ToolTile] { get }
     /// What the closed notch shows while the feature is busy.
     var closedActivity: ToolClosedActivity? { get }
+    /// Why the feature can't work on this Mac ("Needs macOS 14.4 or later"),
+    /// or nil. Its switch is disabled with this under it, and it never starts.
+    var unavailableReason: String? { get }
     /// The feature's options: `SettingsToggleRow`s and friends, separated by
     /// `SettingsRowDivider`s. Shown inside a card, under the feature's row.
     var settingsView: AnyView? { get }
@@ -33,6 +36,7 @@ extension ToolModule {
     var tiles: [ToolTile] { [] }
     var closedActivity: ToolClosedActivity? { nil }
     var settingsView: AnyView? { nil }
+    var unavailableReason: String? { nil }
 }
 
 /// A button in the Tools tab's launcher grid.
@@ -114,9 +118,11 @@ final class ToolContext {
     /// Call from something the user just did, never on launch.
     func ensurePermissions(for feature: ToolFeatureID) -> Bool {
         permissions.refresh()
-        guard let missing = feature.permissions.first(where: { permissions.status($0) == .denied || permissions.status($0) == .notAsked })
+        guard let missing = feature.permissions.first(where: { !permissions.isUsable($0) && permissions.status($0) != .whenUsed })
         else { return true }
         permissions.request(missing)
+        // Granted in System Settings: show the steps for this macOS.
+        if permissions.guideShown == missing { openPermissions() }
         return false
     }
 }

@@ -21,6 +21,7 @@ struct PermissionsSettingsPane: View {
                 card("Not Needed Now", unused)
             }
         }
+        .onDisappear { host.permissions.guideShown = nil }
         .task {
             // Follows a change made in System Settings while this is open.
             while !Task.isCancelled {
@@ -53,11 +54,18 @@ struct PermissionRow: View {
     var body: some View {
         let status = host.permissions.status(kind)
         let usage = Self.usage(builtIn: kind.builtInUses, features: host.store.users(of: kind).map(\.title))
+        let hasGuide = host.permissions.guide(for: kind) != nil
+        VStack(alignment: .leading, spacing: 0) {
         SettingsRow(kind.title, subtitle: [kind.purpose, usage].compactMap { $0 }.joined(separator: "\n")) {
             HStack(spacing: 10) {
                 switch status {
                 case .allowed:
                     SettingsStatusBadge(text: status.label)
+                case .limited:
+                    SettingsStatusBadge(
+                        text: status.label, systemImage: "circle.lefthalf.filled",
+                        color: IslandDesignPalette.Status.waitingAggregate
+                    )
                 case .denied:
                     SettingsStatusBadge(
                         text: status.label, systemImage: "xmark.circle.fill",
@@ -70,11 +78,22 @@ struct PermissionRow: View {
                 }
                 switch status {
                 case .denied, .notAsked:
-                    Button("Allow…") { host.permissions.request(kind) }
+                    Button("Allow…") { withAnimation(.smooth(duration: 0.22)) { host.permissions.request(kind) } }
+                        .accessibilityLabel("Allow \(kind.title)")
+                case .limited:
+                    Button("Allow All…") { withAnimation(.smooth(duration: 0.22)) { host.permissions.request(kind) } }
+                        .accessibilityLabel("Allow all apps for \(kind.title)")
                 case .allowed, .whenUsed:
                     Button("Open…") { host.permissions.openSettings(kind) }
+                        .accessibilityLabel("Open \(kind.title) in System Settings")
                 }
             }
+        }
+        if hasGuide, host.permissions.guideShown == kind, status != .allowed {
+            PermissionGuideView(permissions: host.permissions, kind: kind)
+                .padding(.bottom, 12)
+                .transition(.opacity)
+        }
         }
     }
 }
