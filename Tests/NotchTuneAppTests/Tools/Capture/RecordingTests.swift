@@ -300,6 +300,20 @@ struct RecordingTests {
         #expect(other.phase == .idle)
     }
 
+    /// Cancelled in the moment before the capture begins: stopping finds
+    /// nothing yet, and what starts right after would never end.
+    @Test
+    func aCancelJustBeforeTheCaptureBeginsStillEndsIt() async throws {
+        let rig = CaptureRig(), source = FakeRecordingSource()
+        let session = try await RecordingSession(
+            source: source, request: RecordingRequest(target: .display(1)), format: RecordingFormat(codec: .h264),
+            url: rig.folder.appendingPathComponent("early.mp4")
+        )
+        _ = await session.finish()
+        await #expect(throws: CaptureFailure.self) { try await session.start {} }
+        #expect(source.stops == 2)
+    }
+
     @Test
     func theMicrophoneIsAskedForOnlyWhenItsOn() async {
         let rig = CaptureRig(microphone: .denied)
