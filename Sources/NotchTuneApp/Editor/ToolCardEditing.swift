@@ -34,19 +34,12 @@ struct EditableToolCards: View {
     @Environment(\.toolCardEditing) private var editing
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [ToolFeatureID: CGRect] = [:]
-    @State private var press: Press?
+    @State private var press = HoldPress<ToolFeatureID>()
     @State private var drag: Drag?
     /// Set while a press is down; resets by itself if the gesture is
     /// cancelled without an end.
     @GestureState private var pressing: ToolFeatureID?
     @Namespace private var space
-
-    private struct Press {
-        let id: ToolFeatureID
-        var hold: DispatchWorkItem?
-        var holdFired = false
-        var moved = false
-    }
 
     private struct Drag: Equatable {
         let id: ToolFeatureID
@@ -76,22 +69,9 @@ struct EditableToolCards: View {
             ForEach(cards) { card($0.id, $0.section) }
         }
         .coordinateSpace(.named(space))
-        .onPreferenceChange(ToolCardFramesKey.self) { frames = $0 }
+        .onPreferenceChange(FramesKey<ToolFeatureID>.self) { frames = $0 }
         .onChange(of: isActive) { _, active in if !active { drag = nil } }
-        .onChange(of: pressing) { _, id in
-            // A press that was cancelled: drop it once any end still coming
-            // has had its turn.
-            guard id == nil else { return }
-            DispatchQueue.main.async {
-                press?.hold?.cancel()
-                press = nil
-                if drag != nil { withAnimation(.smooth(duration: 0.25)) { drag = nil } }
-            }
-        }
-        .onDisappear {
-            press?.hold?.cancel()
-            press = nil
-        }
+        .dropsCancelled(press, isDown: pressing != nil, drop: putDown)
     }
 
     @ViewBuilder
@@ -100,22 +80,9 @@ struct EditableToolCards: View {
         let seed = ToolFeatureID.allCases.firstIndex(of: id) ?? 0
         section
             .overlay {
-                // Something to pick up, not to use: this takes the clicks.
-                if isActive {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                        .background(Color.white.opacity(isLifted ? 0.04 : 0.001), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .transition(.opacity)
-                }
+                if isActive { CardEditSheet(cornerRadius: 14, isLifted: isLifted) }
             }
-            .background {
-                if isActive {
-                    GeometryReader { geometry in
-                        Color.clear.preference(key: ToolCardFramesKey.self, value: [id: geometry.frame(in: .named(space))])
-                    }
-                }
-            }
+            .reportsFrame(of: id, in: .named(space), isOn: isActive)
             .gesture(pressGesture(id), isEnabled: editing != nil)
             .overlay(alignment: .topLeading) {
                 if isActive {
@@ -149,37 +116,18 @@ struct EditableToolCards: View {
             .updating($pressing) { _, state, _ in state = id }
             .onChanged { pressChanged(id, $0) }
             .onEnded { _ in
-                press?.hold?.cancel()
-                press = nil
-                if drag != nil { withAnimation(.smooth(duration: 0.25)) { drag = nil } }
+                press.cancel()
+                putDown()
             }
     }
 
+    private func putDown() {
+        if drag != nil { withAnimation(.smooth(duration: 0.25)) { drag = nil } }
+    }
+
     private func pressChanged(_ id: ToolFeatureID, _ value: DragGesture.Value) {
-        if press?.id != id {
-            press?.hold?.cancel()
-            var newPress = Press(id: id)
-            if !isActive {
-                let hold = DispatchWorkItem {
-                    guard press?.id == id, press?.moved == false else { return }
-                    press?.holdFired = true
-                    press?.hold = nil
-                    NotchHaptics.play(.switches)
-                    withAnimation(.smooth(duration: 0.25)) { editing?.model.beginEditingNotch() }
-                }
-                newPress.hold = hold
-                DispatchQueue.main.asyncAfter(deadline: .now() + IslandTabBar.holdDuration, execute: hold)
-            }
-            press = newPress
-        }
-        if hypot(value.translation.width, value.translation.height) > IslandTabBar.dragSlop, press?.moved == false {
-            press?.moved = true
-            if press?.holdFired == false {
-                press?.hold?.cancel()
-                press?.hold = nil
-            }
-        }
-        guard isActive, press?.moved == true else { return }
+        press.change(id, by: value.translation, onHold: isActive ? nil : { editing?.model.beginEditingNotch() })
+        guard isActive, press.hasMoved else { return }
         if drag == nil, let frame = frames[id] {
             withAnimation(.smooth(duration: 0.18)) {
                 drag = Drag(id: id, grab: value.startLocation.y - frame.minY, pointer: value.location.y)
@@ -251,13 +199,6 @@ struct EditableToolCards: View {
     private func remove(_ id: ToolFeatureID) {
         NotchHaptics.play(.decline)
         withAnimation(.smooth(duration: 0.25)) { host.store.setEnabled(id, false) }
-    }
-}
-
-struct ToolCardFramesKey: PreferenceKey {
-    static let defaultValue: [ToolFeatureID: CGRect] = [:]
-    static func reduce(value: inout [ToolFeatureID: CGRect], nextValue: () -> [ToolFeatureID: CGRect]) {
-        value.merge(nextValue()) { $1 }
     }
 }
 

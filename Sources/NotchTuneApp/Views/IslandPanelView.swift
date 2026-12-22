@@ -91,7 +91,7 @@ struct IslandPanelView: View {
     private var targetOverlayScreen: NSScreen? {
         let screens = NSScreen.screens
         if let targetScreenID = model.overlay.overlayPlacementDiagnostics?.targetScreenID,
-           let screen = screens.first(where: { screenID(for: $0) == targetScreenID }) {
+           let screen = screens.first(where: { $0.placementID == targetScreenID }) {
             return screen
         }
 
@@ -101,7 +101,7 @@ struct IslandPanelView: View {
         // screen than the one the panel lands on.
         let selectionID = model.overlayDisplaySelectionID
         if selectionID != OverlayDisplayOption.automaticID,
-           let screen = screens.first(where: { screenID(for: $0) == selectionID }) {
+           let screen = screens.first(where: { $0.placementID == selectionID }) {
             return screen
         }
 
@@ -2259,15 +2259,6 @@ struct IslandPanelView: View {
             rightUsageWidth: rightUsageWidth,
             rightLaneWidth: rightLaneWidth
         )
-    }
-
-    private func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-
-        return screen.localizedName
     }
 
     private enum UsageChipLeading {

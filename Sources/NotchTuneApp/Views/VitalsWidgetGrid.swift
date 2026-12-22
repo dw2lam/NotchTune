@@ -6,7 +6,7 @@ import SwiftUI
 /// A click on a widget is the widget's own (`onClick`: CPU, Memory and
 /// Battery flip to their detail face), and the controls inside a widget
 /// (fan chips, copy buttons, volumes) keep their clicks. Pressing and
-/// holding a widget (`holdDuration`) arranges them, like the tab bar and the
+/// holding a widget (`HoldPress`) arranges them, like the tab bar and the
 /// iOS home screen: they jiggle (an outline only, with Reduce Motion), drag
 /// one to reorder, a minus badge hides a widget, a click opens its options
 /// (`VitalsTunePanel`) with the widget alone above them. Hidden widgets wait
@@ -18,12 +18,10 @@ import SwiftUI
 ///
 /// One press gesture per widget tells the three apart:
 /// - released before the hold fires → a click (if released over the widget);
-/// - moved more than `dragSlop` before the hold fires → neither;
+/// - moved before the hold fires → neither;
 /// - the hold fires → arrange mode, never a click; keep dragging and the
 ///   same press moves the widget.
 struct VitalsWidgetGrid<Widget: View>: View {
-    nonisolated static var holdDuration: TimeInterval { IslandTabBar.holdDuration }
-    nonisolated static var dragSlop: CGFloat { IslandTabBar.dragSlop }
     nonisolated static var spacing: CGFloat { 8 }
     static var space: String { "vitalsGrid" }
 
@@ -36,18 +34,11 @@ struct VitalsWidgetGrid<Widget: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [VitalsWidget: CGRect] = [:]
     @State private var gridSize: CGSize = .zero
-    @State private var press: Press?
+    @State private var press = HoldPress<VitalsWidget>()
     @State private var drag: Drag?
     /// Set while a press is down; resets on its own if SwiftUI cancels the
     /// gesture without an end.
     @GestureState private var pressing: VitalsWidget?
-
-    private struct Press {
-        let widget: VitalsWidget
-        var hold: DispatchWorkItem?
-        var holdFired = false
-        var moved = false
-    }
 
     private struct Drag {
         let widget: VitalsWidget
@@ -99,27 +90,12 @@ struct VitalsWidgetGrid<Widget: View>: View {
                     .onChange(of: geometry.size) { _, size in gridSize = size }
             }
         }
-        .onPreferenceChange(VitalsWidgetFramesKey.self) { frames = $0 }
+        .onPreferenceChange(FramesKey<VitalsWidget>.self) { frames = $0 }
         .animation(.smooth(duration: 0.25), value: arranging)
         .onChange(of: arranging) { _, isArranging in
             if !isArranging { drag = nil }
         }
-        .onChange(of: pressing) { _, widget in
-            // A press SwiftUI cancelled (no end): drop it once any end that
-            // is still coming has had its turn.
-            guard widget == nil else { return }
-            DispatchQueue.main.async {
-                press?.hold?.cancel()
-                press = nil
-                if drag != nil {
-                    withAnimation(.smooth(duration: 0.25)) { drag = nil }
-                }
-            }
-        }
-        .onDisappear {
-            press?.hold?.cancel()
-            press = nil
-        }
+        .dropsCancelled(press, isDown: pressing != nil, drop: putDown)
     }
 
     // MARK: - Cell
@@ -131,24 +107,9 @@ struct VitalsWidgetGrid<Widget: View>: View {
 
         widget(item)
             .overlay {
-                // In arrange mode the widget is something to pick up, not to
-                // use: this sheet takes the clicks its controls would get.
-                if arranging || tuned != nil {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                        .background(Color.white.opacity(isLifted ? 0.04 : 0.001), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .transition(.opacity)
-                }
+                if arranging || tuned != nil { CardEditSheet(cornerRadius: 12, isLifted: isLifted) }
             }
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.preference(
-                        key: VitalsWidgetFramesKey.self,
-                        value: [item: geometry.frame(in: .named(Self.space))]
-                    )
-                }
-            }
+            .reportsFrame(of: item, in: .named(Self.space))
             .gesture(pressGesture(item))
             .overlay(alignment: .topLeading) {
                 if arranging {
@@ -272,27 +233,9 @@ struct VitalsWidgetGrid<Widget: View>: View {
     }
 
     private func pressChanged(_ item: VitalsWidget, _ value: DragGesture.Value) {
-        if press?.widget != item {
-            press?.hold?.cancel()
-            var newPress = Press(widget: item)
-            if !isArranging, tuned == nil, arrange != nil {
-                let hold = DispatchWorkItem { holdFired(item) }
-                newPress.hold = hold
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuration, execute: hold)
-            }
-            press = newPress
-        }
-
-        let travel = hypot(value.translation.width, value.translation.height)
-        if travel > Self.dragSlop, press?.moved == false {
-            press?.moved = true
-            if press?.holdFired == false {
-                press?.hold?.cancel()
-                press?.hold = nil
-            }
-        }
-
-        guard isArranging, press?.moved == true else { return }
+        let canHold = !isArranging && tuned == nil
+        press.change(item, by: value.translation, onHold: canHold ? arrange.map { control in { control.setArranging(true) } } : nil)
+        guard isArranging, press.hasMoved else { return }
         if drag == nil {
             guard store.layout.isShown(item), let frame = frames[item] else { return }
             withAnimation(.smooth(duration: 0.18)) {
@@ -310,16 +253,10 @@ struct VitalsWidgetGrid<Widget: View>: View {
     }
 
     private func pressEnded(_ item: VitalsWidget, _ value: DragGesture.Value) {
-        let ended = press
-        press?.hold?.cancel()
-        press = nil
-
-        if drag?.widget == item {
-            withAnimation(.smooth(duration: 0.25)) { drag = nil }
-            return
-        }
-        // A hold is never also a click, nor is a press that slid away.
-        guard let ended, ended.widget == item, !ended.holdFired, !ended.moved else { return }
+        let ended = press.end()
+        guard drag?.widget != item else { return putDown() }
+        // Nor is a press that slid away a click.
+        guard let ended, ended.id == item, !ended.wasHeld, !ended.hasMoved else { return }
         let isOver = frames[item].map { $0.insetBy(dx: -2, dy: -2).contains(value.location) } ?? true
         guard isOver else { return }
 
@@ -336,12 +273,8 @@ struct VitalsWidgetGrid<Widget: View>: View {
         withAnimation(.smooth(duration: 0.35, extraBounce: 0.08)) { arrange?.tune(item) }
     }
 
-    private func holdFired(_ item: VitalsWidget) {
-        guard press?.widget == item, press?.holdFired == false, press?.moved == false else { return }
-        press?.holdFired = true
-        press?.hold = nil
-        NotchHaptics.play(.switches)
-        setArranging(true)
+    private func putDown() {
+        if drag != nil { withAnimation(.smooth(duration: 0.25)) { drag = nil } }
     }
 
     private func setArranging(_ isArranging: Bool) {

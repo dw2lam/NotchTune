@@ -13,6 +13,11 @@ enum NotchLibraryItem: Hashable, Identifiable, Sendable {
         }
     }
 
+    /// Nil for a Vitals widget.
+    var feature: ToolFeatureID? {
+        if case let .feature(id) = self { id } else { nil }
+    }
+
     var symbol: String {
         switch self {
         case let .widget(widget): widget.systemImage
@@ -219,8 +224,7 @@ final class NotchLibrary {
     }
 
     private static func unavailableReason(_ item: NotchLibraryItem, _ model: AppModel) -> String? {
-        guard case let .feature(id) = item else { return nil }
-        return model.tools.module(id)?.unavailableReason
+        item.feature.flatMap { model.tools.module($0)?.unavailableReason }
     }
 
     func isOn(_ item: NotchLibraryItem) -> Bool {
@@ -242,47 +246,46 @@ final class NotchLibrary {
 
     /// What it still has to be allowed before it works.
     func missingPermission(_ item: NotchLibraryItem) -> String? {
-        guard let model, case let .feature(id) = item, isOn(item) else { return nil }
+        guard let model, let id = item.feature, isOn(item) else { return nil }
         return ToolFeatureRow.permissionNotes(for: id, status: model.tools.permissions.status)
             .first(where: \.isBlocking)?.text
     }
 
     /// An app the feature could take over from.
     func similarApp(_ item: NotchLibraryItem) -> SimilarApp? {
-        guard case let .feature(id) = item else { return nil }
-        return model?.tools.takeover.offer(id)
+        item.feature.flatMap { model?.tools.takeover.offer($0) }
     }
 
     /// How a switch from another app went.
     func takeover(_ item: NotchLibraryItem) -> Takeover.Switch? {
-        guard case let .feature(id) = item else { return nil }
-        return model?.tools.takeover.switches[id]
+        item.feature.flatMap { model?.tools.takeover.switches[$0] }
     }
 
     func switchOver(_ item: NotchLibraryItem) async {
-        guard let model, case let .feature(id) = item, similarApp(item) != nil else { return }
-        added = (item, (added?.count ?? 0) + 1)
-        if let tab = item.tab, !model.isTabVisible(tab) { model.arrangeIslandTabs { $0.show(tab) } }
-        NotchHaptics.play(.confirm)
+        guard let model, let id = item.feature, similarApp(item) != nil else { return }
+        didAdd(item)
         await model.tools.takeover.takeOver(id)
     }
 
     func goBack(_ item: NotchLibraryItem) {
-        guard let model, case let .feature(id) = item else { return }
+        guard let model, let id = item.feature else { return }
         model.tools.takeover.goBack(id)
         NotchHaptics.play(.decline)
     }
 
-    /// Adds it, and turns its tab on if that was off: it would show nowhere.
     func add(_ item: NotchLibraryItem) {
         guard let model, !isOn(item), unavailableReason(item) == nil else { return }
         switch item {
         case let .widget(widget): model.vitalsLayout.update { $0.show(widget) }
         case let .feature(id): model.tools.store.setEnabled(id, true)
         }
-        if let tab = item.tab, !model.isTabVisible(tab) {
-            model.arrangeIslandTabs { $0.show(tab) }
-        }
+        didAdd(item)
+    }
+
+    /// Its card pops, and its tab comes on if that was off: it would show
+    /// nowhere.
+    private func didAdd(_ item: NotchLibraryItem) {
+        if let model, let tab = item.tab, !model.isTabVisible(tab) { model.arrangeIslandTabs { $0.show(tab) } }
         added = (item, (added?.count ?? 0) + 1)
         NotchHaptics.play(.confirm)
     }

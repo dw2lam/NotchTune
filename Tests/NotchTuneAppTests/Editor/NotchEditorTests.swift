@@ -134,7 +134,7 @@ struct NotchEditorTests {
             // Held, then dragged under the taller one, in one press.
             var at = point(300, 30)
             Self.send(.leftMouseDown, at: at, in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.3)
+            await settle(seconds: HoldToEdit.duration + 0.3)
             #expect(model.isArrangingNotch)
             while at.y > point(0, 170).y {
                 at.y -= 10

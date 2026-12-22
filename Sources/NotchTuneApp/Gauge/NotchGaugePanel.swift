@@ -56,7 +56,8 @@ final class NotchGaugePresenter {
         guard let model else { return }
         let controller = model.overlay.overlayPanelController
         let notchScreen = controller.placedScreen
-        guard let screen = reading.display.flatMap(Self.screen) ?? notchScreen ?? NSScreen.main else { return }
+        let shown = reading.display.flatMap { id in NSScreen.screens.first { $0.displayID == id } }
+        guard let screen = shown ?? notchScreen ?? NSScreen.main else { return }
         let hasNotch = screen == notchScreen && controller.isShowing
         let isOut = hasNotch && (!model.shouldCollapseClosedNotch || model.isPeeking)
         let layout = NotchGaugeLayout(
@@ -88,12 +89,6 @@ final class NotchGaugePresenter {
     private func dismiss() {
         panel?.orderOut(nil)
         panel = nil
-    }
-
-    private static func screen(_ id: UInt32) -> NSScreen? {
-        NSScreen.screens.first {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
-        }
     }
 }
 

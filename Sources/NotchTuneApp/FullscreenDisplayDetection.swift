@@ -33,28 +33,15 @@ enum FullscreenDisplayDetection {
         guard !screens.isEmpty else { return nil }
 
         if let preferredScreenID,
-           let screen = screens.first(where: { screenID(for: $0) == preferredScreenID }) {
+           let screen = screens.first(where: { $0.placementID == preferredScreenID }) {
             return screen
         }
 
         return NSScreen.main ?? screens[0]
     }
 
-    private static func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-        return screen.localizedName
-    }
-
     static func displayUUID(for screen: NSScreen) -> String? {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let number = screen.deviceDescription[key] as? NSNumber else {
-            return nil
-        }
-
-        return displayUUID(displayID: CGDirectDisplayID(number.uint32Value))
+        screen.displayID.flatMap(displayUUID(displayID:))
     }
 
     /// Nil for a display that just went away (unplugged, or asleep) while its

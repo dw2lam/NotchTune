@@ -18,8 +18,7 @@ final class DisplaysModule: ToolModule {
         var hardware: any DisplayHardware = LiveDisplayHardware()
         var names: @MainActor () -> [UInt32: String] = {
             Dictionary(NSScreen.screens.compactMap { screen in
-                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
-                    .map { ($0.uint32Value, screen.localizedName) }
+                screen.displayID.map { ($0, screen.localizedName) }
             }, uniquingKeysWith: { first, _ in first })
         }
         var pointerDisplay: @MainActor () -> UInt32? = {
@@ -83,7 +82,8 @@ final class DisplaysModule: ToolModule {
 
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let system: System
-    @ObservationIgnored private let audio: AudioHub?
+    /// Nil without any audio to move.
+    @ObservationIgnored private var volumeKeys: VolumeKeys?
     @ObservationIgnored private let options: SystemOptions
     @ObservationIgnored private let queue = DispatchQueue(label: "app.notchtune.displays", qos: .userInitiated)
     @ObservationIgnored private var tokens: [SystemSignalToken] = []
@@ -103,14 +103,7 @@ final class DisplaysModule: ToolModule {
     /// Set by a key: the backlight glides there, as it does for macOS.
     @ObservationIgnored private var gliding: Set<UInt32> = []
     @ObservationIgnored private var isWriting = false
-    /// In quarters of a step.
-    @ObservationIgnored private var pendingSteps = 0
-    @ObservationIgnored private var isStepping = false
-    @ObservationIgnored private var pendingVolumeSteps = 0
-    @ObservationIgnored private var isSteppingVolume = false
-    @ObservationIgnored private var volumeKnownAt: TimeInterval?
-    /// What a monitor goes back to when its speakers are unmuted.
-    @ObservationIgnored private var mutedVolumes: [UInt32: Double] = [:]
+    @ObservationIgnored private let steps = StepQueue()
     @ObservationIgnored private var stopKeys: (() -> Void)?
     @ObservationIgnored private lazy var gate = LevelKeyGate { [weak self] key, isFine, isRepeat in
         DispatchQueue.main.async { self?.press(key, isFine: isFine, isRepeat: isRepeat) }
@@ -118,8 +111,8 @@ final class DisplaysModule: ToolModule {
 
     init(_ context: ToolContext, audio: AudioHub? = nil, system: System? = nil) {
         self.context = context
-        self.audio = audio
-        self.system = system ?? System()
+        let system = system ?? System()
+        self.system = system
         let options = SystemOptions(.displays, in: context.defaults)
         self.options = options
         movesTogether = options.bool("together", default: false)
@@ -131,6 +124,12 @@ final class DisplaysModule: ToolModule {
         takesVolumeKeys = options.bool("volumeKeys", default: true)
         for action in Action.allCases {
             shortcuts[action] = ToolShortcutCenter.saved(.displays, action.rawValue, in: context.defaults)
+        }
+        volumeKeys = audio.map {
+            VolumeKeys(
+                audio: $0, gauge: context.gauge, uptime: system.uptime, tick: system.tick,
+                displays: { [weak self] in self?.displays ?? [] }, setMonitor: { [weak self] in self?.setVolume($0, of: $1) }
+            )
         }
     }
 
@@ -159,9 +158,8 @@ final class DisplaysModule: ToolModule {
         pendingLevels = [:]
         pendingVolumes = [:]
         gliding = []
-        pendingSteps = 0
-        pendingVolumeSteps = 0
-        mutedVolumes = [:]
+        steps.clear()
+        volumeKeys?.forgetMonitors()
         displays = []
         hasScanned = false
         knownAt = [:]
@@ -294,18 +292,10 @@ final class DisplaysModule: ToolModule {
         }
     }
 
-    /// `direction` is 1 or -1; a fine step is a quarter of one. Presses that
-    /// arrive while a display is being asked for its level add up instead of
-    /// starting from the same one.
+    /// `direction` is 1 or -1; a fine step is a quarter of one.
     func step(_ direction: Int, isFine: Bool = false) {
         guard isRunning else { return }
-        pendingSteps += direction * (isFine ? 1 : 4)
-        guard !isStepping else { return }
-        isStepping = true
-        Task {
-            await takeSteps()
-            isStepping = false
-        }
+        steps.add(direction, isFine: isFine) { [weak self] in await self?.takeSteps() ?? false }
     }
 
     /// The next stop up or down, as macOS does it: the stops are fixed, so a
@@ -321,39 +311,35 @@ final class DisplaysModule: ToolModule {
         return DisplayDDC.clamp((stop + count) * size)
     }
 
-    private func takeSteps() async {
+    private func takeSteps() async -> Bool {
         if !hasScanned { await refresh() }
-        while pendingSteps != 0, isRunning {
-            let ids = targets()
-            var current: [UInt32: Double] = [:]
-            for id in ids {
-                let shown = displays.first { $0.id == id }?.level
-                if let at = knownAt[id], system.uptime() - at < Self.trustWindow, let shown {
-                    current[id] = shown
-                } else {
-                    // The monitor has buttons of its own.
-                    current[id] = await perform { $0.level(of: id) } ?? shown ?? 0.5
-                }
-            }
-            let quarters = pendingSteps
-            pendingSteps = 0
-            guard isRunning, let first = ids.first else { return }
-            // Kept in step, they move from the first one's level.
-            let shared = movesTogether ? current[first] : nil
-            for id in ids {
-                put(Self.stepped(shared ?? current[id] ?? 0.5, by: quarters, step: step), on: id, glides: true)
-            }
-            guard let shown = displays.first(where: { $0.id == first }), let level = shown.level else { continue }
-            let isAll = ids.count > 1
-            context.gauge.show(
-                NotchGauge.Reading(
-                    kind: .brightness, level: level,
-                    name: isAll ? "All displays" : displays.count > 1 ? shown.name : nil, display: isAll ? nil : first
-                ),
-                isAtLimit: abs(level - (current[first] ?? level)) < 0.001
-            )
+        let ids = targets()
+        var current: [UInt32: Double] = [:]
+        for id in ids { current[id] = await currentLevel(of: id) }
+        let quarters = steps.take()
+        guard isRunning, let first = ids.first else { return false }
+        // Kept in step, they move from the first one's level.
+        let shared = movesTogether ? current[first] : nil
+        for id in ids {
+            put(Self.stepped(shared ?? current[id] ?? 0.5, by: quarters, step: step), on: id, glides: true)
         }
-        pendingSteps = 0
+        guard let shown = displays.first(where: { $0.id == first }), let level = shown.level else { return true }
+        let isAll = ids.count > 1
+        context.gauge.show(
+            NotchGauge.Reading(
+                kind: .brightness, level: level,
+                name: isAll ? "All displays" : displays.count > 1 ? shown.name : nil, display: isAll ? nil : first
+            ),
+            isAtLimit: abs(level - (current[first] ?? level)) < 0.001
+        )
+        return true
+    }
+
+    /// Asked again after a while: a monitor has buttons of its own.
+    private func currentLevel(of id: UInt32) async -> Double {
+        let shown = displays.first { $0.id == id }?.level
+        if let at = knownAt[id], system.uptime() - at < Self.trustWindow, let shown { return shown }
+        return await perform { $0.level(of: id) } ?? shown ?? 0.5
     }
 
     private func targets() -> [UInt32] {
@@ -399,7 +385,7 @@ final class DisplaysModule: ToolModule {
               let stop = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in self?.letGoOfKeys() }) else { return }
         stopKeys = stop
         hasKeys = true
-        if takesVolumeKeys { audio?.attach(id) { [weak self] _, _ in self?.updateGate() } }
+        if takesVolumeKeys { volumeKeys?.start { [weak self] in self?.updateGate() } }
         if hasScanned { updateGate() } else { Task { await refresh() } }
     }
 
@@ -408,7 +394,7 @@ final class DisplaysModule: ToolModule {
         stopKeys = nil
         hasKeys = false
         gate.keys = []
-        audio?.detach(id)
+        volumeKeys?.stop()
     }
 
     private func rewatchKeys() {
@@ -421,11 +407,7 @@ final class DisplaysModule: ToolModule {
         guard hasKeys else { return }
         var keys: Set<LevelKey> = []
         if takesBrightnessKeys, displays.contains(where: \.isAdjustable) { keys = LevelKey.brightness }
-        if takesVolumeKeys, let speakers {
-            keys.formUnion([.volumeUp, .volumeDown])
-            if speakers != .mac || audio?.state.outputLevel.isMuted != nil { keys.insert(.mute) }
-        }
-        gate.keys = keys
+        gate.keys = keys.union(volumeKeys?.answered ?? [])
     }
 
     private func press(_ key: LevelKey, isFine: Bool, isRepeat: Bool) {
@@ -433,96 +415,7 @@ final class DisplaysModule: ToolModule {
         switch key {
         case .brightnessUp: step(1, isFine: isFine)
         case .brightnessDown: step(-1, isFine: isFine)
-        case .volumeUp: stepVolume(1, isFine: isFine)
-        case .volumeDown: stepVolume(-1, isFine: isFine)
-        case .mute: if !isRepeat { Task { await toggleMute() } }
-        }
-        if !isRepeat, !LevelKey.brightness.contains(key), key != .mute { system.tick() }
-    }
-
-    private enum Speakers: Equatable {
-        /// The sound output, which macOS can turn up and down.
-        case mac
-        /// A monitor's, over its cable: macOS has no volume for those.
-        case monitor(UInt32)
-    }
-
-    /// Whose volume the keys move.
-    private var speakers: Speakers? {
-        guard let audio, audio.isLoaded, let output = audio.state.output else { return nil }
-        if audio.state.outputLevel.volume != nil { return .mac }
-        guard output.transport == .display else { return nil }
-        let monitors = displays.filter { $0.volume != nil }
-        let match = monitors.first { $0.name == output.name } ?? (monitors.count == 1 ? monitors.first : nil)
-        return match.map { .monitor($0.id) }
-    }
-
-    private func stepVolume(_ direction: Int, isFine: Bool) {
-        pendingVolumeSteps += direction * (isFine ? 1 : 4)
-        guard !isSteppingVolume else { return }
-        isSteppingVolume = true
-        Task {
-            while pendingVolumeSteps != 0, isRunning { await takeVolumeSteps() }
-            pendingVolumeSteps = 0
-            isSteppingVolume = false
-        }
-    }
-
-    /// The volume may have been moved in Control Center or by an app since.
-    private func freshenVolume() async {
-        let now = system.uptime()
-        if volumeKnownAt.map({ now - $0 >= 1 }) ?? true { await audio?.refresh().value }
-        volumeKnownAt = system.uptime()
-    }
-
-    private func takeVolumeSteps() async {
-        await freshenVolume()
-        let quarters = pendingVolumeSteps
-        pendingVolumeSteps = 0
-        guard isRunning, let speakers else { return }
-        let old: Double, new: Double
-        switch speakers {
-        case .mac:
-            old = audio?.state.outputLevel.volume ?? 0
-            new = Self.stepped(old, by: quarters, step: Self.systemStep)
-            audio?.setVolume(new, .output)
-        case let .monitor(id):
-            old = displays.first { $0.id == id }?.volume ?? 0
-            // From mute, up starts where it was.
-            new = Self.stepped(old == 0 && quarters > 0 ? mutedVolumes[id] ?? 0 : old, by: quarters, step: Self.systemStep)
-            mutedVolumes[id] = nil
-            setVolume(new, of: id)
-        }
-        showVolume(speakers, isAtLimit: abs(new - old) < 0.001)
-    }
-
-    private func toggleMute() async {
-        await freshenVolume()
-        guard isRunning, let speakers else { return }
-        switch speakers {
-        case .mac:
-            guard let audio else { return }
-            audio.setMuted(!(audio.state.outputLevel.isMuted ?? false), .output)
-        case let .monitor(id):
-            let volume = displays.first { $0.id == id }?.volume ?? 0
-            if volume > 0 { mutedVolumes[id] = volume }
-            setVolume(volume > 0 ? 0 : mutedVolumes.removeValue(forKey: id) ?? 0.25, of: id)
-        }
-        showVolume(speakers)
-    }
-
-    private func showVolume(_ speakers: Speakers, isAtLimit: Bool = false) {
-        guard let output = audio?.state.output else { return }
-        switch speakers {
-        case .mac:
-            guard let level = audio?.state.outputLevel, let volume = level.volume else { return }
-            context.gauge.show(NotchGauge.Reading(
-                kind: .volume, level: volume, isMuted: level.isMuted ?? false,
-                name: output.transport == .builtIn ? nil : output.name
-            ), isAtLimit: isAtLimit)
-        case let .monitor(id):
-            guard let monitor = displays.first(where: { $0.id == id }), let volume = monitor.volume else { return }
-            context.gauge.show(NotchGauge.Reading(kind: .volume, level: volume, name: monitor.name, display: id), isAtLimit: isAtLimit)
+        case .volumeUp, .volumeDown, .mute: volumeKeys?.press(key, isFine: isFine, isRepeat: isRepeat)
         }
     }
 

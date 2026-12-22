@@ -32,7 +32,7 @@ struct VitalsWidgetGridInteractionTests {
         try await withHostedTab { rig in
             let point = try rig.center(.memory)
             send(.leftMouseDown, at: point, in: rig.window)
-            await settle(seconds: VitalsWidgetGrid<EmptyView>.holdDuration + 0.25)
+            await settle(seconds: HoldToEdit.duration + 0.25)
             #expect(rig.state.isArranging)
             send(.leftMouseUp, at: point, in: rig.window)
             await settle(seconds: 0.15)
@@ -52,7 +52,7 @@ struct VitalsWidgetGridInteractionTests {
             send(.leftMouseDown, at: point, in: rig.window)
             await settle(seconds: 0.05)
             send(.leftMouseDragged, at: CGPoint(x: point.x, y: point.y - 60), in: rig.window)
-            await settle(seconds: VitalsWidgetGrid<EmptyView>.holdDuration + 0.2)
+            await settle(seconds: HoldToEdit.duration + 0.2)
             #expect(!rig.state.isArranging)
             send(.leftMouseUp, at: CGPoint(x: point.x, y: point.y - 60), in: rig.window)
             await settle(seconds: 0.1)
@@ -122,7 +122,7 @@ struct VitalsWidgetGridInteractionTests {
             let battery = try rig.frame(.battery)
             var point = try rig.center(.memory)
             send(.leftMouseDown, at: point, in: rig.window)
-            await settle(seconds: VitalsWidgetGrid<EmptyView>.holdDuration + 0.2)
+            await settle(seconds: HoldToEdit.duration + 0.2)
             #expect(rig.state.isArranging)
             let target = rig.point(x: battery.maxX - 30, y: battery.midY)
             // Right within Memory's own slot (nothing moves), then down.
@@ -312,7 +312,7 @@ struct VitalsWidgetGridInteractionTests {
                 )
             )
             .environment(fans)
-            .onPreferenceChange(VitalsWidgetFramesKey.self) { frames in
+            .onPreferenceChange(FramesKey<VitalsWidget>.self) { frames in
                 MainActor.assumeIsolated { state.frames = frames }
             }
             .frame(width: VitalsWidgetGridInteractionTests.size.width, height: VitalsWidgetGridInteractionTests.size.height, alignment: .top)

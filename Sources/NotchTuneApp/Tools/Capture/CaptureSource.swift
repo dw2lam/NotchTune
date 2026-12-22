@@ -154,7 +154,7 @@ enum CaptureWindows {
 @MainActor
 extension NSScreen {
     var captureDisplayID: CGDirectDisplayID {
-        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        displayID ?? 0
     }
 
     static var captureUnderPointer: NSScreen? {

@@ -548,7 +548,7 @@ final class OverlayPanelController {
         guard let screen = resolveTargetScreen(preferredScreenID: targetID) else {
             return nil
         }
-        placedScreenID = screenID(for: screen)
+        placedScreenID = screen.placementID
         // Harness runs and tests size the notch the same on any display.
         let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
             && AppModel.isSmallDisplay(screen.frame.size)
@@ -619,7 +619,7 @@ final class OverlayPanelController {
         guard panel != nil, let placedScreenID,
               let target = resolveTargetScreen(preferredScreenID: targetScreenID(preferredScreenID: preferredScreenID))
         else { return false }
-        return screenID(for: target) != placedScreenID
+        return target.placementID != placedScreenID
     }
 
     /// The display the notch is on.
@@ -732,19 +732,11 @@ final class OverlayPanelController {
         guard !screens.isEmpty else { return nil }
 
         if let preferredScreenID,
-           let screen = screens.first(where: { screenID(for: $0) == preferredScreenID }) {
+           let screen = screens.first(where: { $0.placementID == preferredScreenID }) {
             return screen
         }
 
         return NSScreen.main ?? screens[0]
-    }
-
-    private func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-        return screen.localizedName
     }
 
     // MARK: - Mouse event monitoring
@@ -2109,6 +2101,14 @@ final class PointerMoveThrottle {
 // MARK: - NSScreen notch size helper
 
 extension NSScreen {
+    /// What CoreGraphics calls it; nil for one that's going away.
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    /// How the display the user picked for the notch is saved.
+    var placementID: String { displayID.map { "display-\($0)" } ?? localizedName }
+
     var isNotchedScreen: Bool {
         safeAreaInsets.top > 0
             || auxiliaryTopLeftArea?.isEmpty == false

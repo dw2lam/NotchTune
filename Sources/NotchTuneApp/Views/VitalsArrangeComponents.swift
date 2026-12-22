@@ -82,13 +82,6 @@ struct VitalsGridLayout: Layout {
     }
 }
 
-/// Each widget's frame in the grid, for drop targets and click hit tests.
-struct VitalsWidgetFramesKey: PreferenceKey {
-    static let defaultValue: [VitalsWidget: CGRect] = [:]
-    static func reduce(value: inout [VitalsWidget: CGRect], nextValue: () -> [VitalsWidget: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
 
 /// The arrange-mode wobble, the tab bar's (`IslandTabJiggle`) scaled down
 /// for tiles a few times wider than a tab: the same edge travel, a smaller

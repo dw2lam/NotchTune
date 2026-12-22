@@ -37,7 +37,7 @@ struct IslandTabBarInteractionTests {
             let music = try #require(frames[.music])
             let point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.25)
+            await settle(seconds: HoldToEdit.duration + 0.25)
             #expect(model.isArrangingNotch)
             send(.leftMouseUp, at: point, in: window)
             await settle(seconds: 0.1)
@@ -85,7 +85,7 @@ struct IslandTabBarInteractionTests {
             send(.leftMouseDown, at: CGPoint(x: music.midX, y: music.midY), in: window)
             await settle(seconds: 0.05)
             send(.leftMouseDragged, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.2)
+            await settle(seconds: HoldToEdit.duration + 0.2)
             #expect(!model.isArrangingNotch)
             send(.leftMouseUp, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
             await settle(seconds: 0.1)
@@ -123,7 +123,7 @@ struct IslandTabBarInteractionTests {
             let reminders = try #require(frames[.gadgets])
             var point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.2)
+            await settle(seconds: HoldToEdit.duration + 0.2)
             #expect(model.isArrangingNotch)
             while point.x < reminders.midX {
                 point.x += 10
@@ -262,7 +262,7 @@ struct IslandTabBarInteractionTests {
         let windowSize = CGSize(width: Self.barSize.width, height: Self.barSize.height + 10)
         let box = framesBox
         let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: false)
-            .onPreferenceChange(IslandTabFramesKey.self) { frames in
+            .onPreferenceChange(FramesKey<IslandTab>.self) { frames in
                 MainActor.assumeIsolated { box.frames = frames }
             }
             .frame(width: Self.barSize.width, height: Self.barSize.height)

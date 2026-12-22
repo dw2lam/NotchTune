@@ -14,9 +14,8 @@ struct WindowScreen: Equatable, Sendable {
         let screens = NSScreen.screens
         guard let top = screens.first?.frame.maxY else { return [] }
         return screens.map { screen in
-            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            return WindowScreen(
-                id: number?.uint32Value ?? 0,
+            WindowScreen(
+                id: screen.displayID ?? 0,
                 frame: screen.frame.flipped(top: top),
                 visibleFrame: screen.visibleFrame.flipped(top: top)
             )

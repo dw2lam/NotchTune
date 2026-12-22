@@ -45,7 +45,7 @@ enum OverlayDisplayResolver {
     static func availableDisplayOptions() -> [OverlayDisplayOption] {
         NSScreen.screens.map { screen in
             OverlayDisplayOption(
-                id: screenID(for: screen),
+                id: screen.placementID,
                 title: screen.localizedName,
                 subtitle: "\(screenKindDescription(for: screen)) · \(Int(screen.frame.width))×\(Int(screen.frame.height))"
             )
@@ -61,7 +61,7 @@ enum OverlayDisplayResolver {
         let overlayFrame = frame(for: screen, panelSize: panelSize)
 
         return OverlayPlacementDiagnostics(
-            targetScreenID: screenID(for: screen),
+            targetScreenID: screen.placementID,
             targetScreenName: screen.localizedName,
             selectionSummary: resolvedScreen.selectionSummary,
             mode: placementMode(for: screen),
@@ -95,7 +95,7 @@ enum OverlayDisplayResolver {
         }
 
         if let preferredScreenID,
-           let explicitScreen = screens.first(where: { screenID(for: $0) == preferredScreenID }) {
+           let explicitScreen = screens.first(where: { $0.placementID == preferredScreenID }) {
             return (explicitScreen, "manual")
         }
 
@@ -114,14 +114,5 @@ enum OverlayDisplayResolver {
 
     private static func screenKindDescription(for screen: NSScreen) -> String {
         placementMode(for: screen) == .notch ? "Built-in notch" : "Top-bar fallback"
-    }
-
-    private static func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-
-        return screen.localizedName
     }
 }
