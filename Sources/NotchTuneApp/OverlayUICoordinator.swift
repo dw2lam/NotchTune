@@ -329,7 +329,8 @@ final class OverlayUICoordinator {
     /// Backstop for what no notification reports: the keyboard moving between
     /// one app's windows on two displays, and a Mission Control edit dropping
     /// the panel from a desktop. Everything else is an event, so this is slow,
-    /// and stops while the screen is locked or off.
+    /// and stops while the screen is locked or off. Quicker while the notch is
+    /// hidden: a missed event would leave it gone.
     func startFullscreenPolling() {
         fullscreenPollTask?.cancel()
         fullscreenPollTask = Task { @MainActor [weak self] in
@@ -351,12 +352,15 @@ final class OverlayUICoordinator {
         guard !isScreenLocked, !areScreensAsleep else { return nil }
         return Self.fullscreenPollPace(
             displayCount: NSScreen.screens.count,
-            followsKeyboardFocus: preferredOverlayScreenID == nil
+            followsKeyboardFocus: preferredOverlayScreenID == nil,
+            isHidden: appModel?.isOverlayDisplayFullscreen == true
         )
     }
 
-    nonisolated static func fullscreenPollPace(displayCount: Int, followsKeyboardFocus: Bool) -> FullscreenPollPace {
-        displayCount > 1 && followsKeyboardFocus
+    nonisolated static func fullscreenPollPace(
+        displayCount: Int, followsKeyboardFocus: Bool, isHidden: Bool
+    ) -> FullscreenPollPace {
+        isHidden || (displayCount > 1 && followsKeyboardFocus)
             ? FullscreenPollPace(interval: .seconds(4), tolerance: .seconds(1))
             : FullscreenPollPace(interval: .seconds(10), tolerance: .seconds(5))
     }
@@ -364,12 +368,15 @@ final class OverlayUICoordinator {
     // MARK: - Overlay transitions
 
     func toggleOverlay() {
+        let wasClosed = notchStatus == .closed
         // Hidden: it would open (or drop a waiting card) where nobody sees it.
+        refreshFullscreenState()
         guard appModel?.isOverlayDisplayFullscreen != true else { return }
-        if notchStatus == .closed {
-            notchOpen(reason: .click)
-        } else {
+        if !wasClosed {
             notchClose()
+        } else if notchStatus == .closed {
+            // Not when looking again already brought a waiting card back.
+            notchOpen(reason: .click)
         }
     }
 
@@ -996,6 +1003,7 @@ final class OverlayUICoordinator {
         noticeExpiryTask?.cancel()
         noticeExpiryTask = nil
         undeliveredNoticeID = appModel?.notice?.id
+        if undeliveredNoticeID != nil { refreshFullscreenState() }
         deliverNotice()
     }
 

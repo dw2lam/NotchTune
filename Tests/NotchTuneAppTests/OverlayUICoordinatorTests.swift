@@ -51,10 +51,12 @@ struct OverlayUICoordinatorTests {
 
     @Test
     func theBackstopIsQuickerOnlyWhereTheKeyboardCanChangeDisplaysUnseen() {
-        let one = OverlayUICoordinator.fullscreenPollPace(displayCount: 1, followsKeyboardFocus: true)
-        let chosen = OverlayUICoordinator.fullscreenPollPace(displayCount: 3, followsKeyboardFocus: false)
-        let automatic = OverlayUICoordinator.fullscreenPollPace(displayCount: 2, followsKeyboardFocus: true)
+        let one = OverlayUICoordinator.fullscreenPollPace(displayCount: 1, followsKeyboardFocus: true, isHidden: false)
+        let chosen = OverlayUICoordinator.fullscreenPollPace(displayCount: 3, followsKeyboardFocus: false, isHidden: false)
+        let automatic = OverlayUICoordinator.fullscreenPollPace(displayCount: 2, followsKeyboardFocus: true, isHidden: false)
+        let hidden = OverlayUICoordinator.fullscreenPollPace(displayCount: 1, followsKeyboardFocus: true, isHidden: true)
         #expect(one == chosen)
+        #expect(hidden == automatic)
         #expect(one.interval >= .seconds(10))
         #expect(automatic.interval < one.interval)
         #expect(one.tolerance > .zero && automatic.tolerance > .zero)
@@ -92,6 +94,17 @@ struct OverlayUICoordinatorTests {
         try await settle { model.notchStatus == .opened }
         #expect(model.notchStatus == .opened)
         #expect(model.islandSurface.sessionID == "a")
+
+        // The same when the shortcut is what finds the full-screen app gone.
+        model.suppressFrontmostNotifications = false
+        defer { UserDefaults.standard.removeObject(forKey: "app.suppressFrontmostNotifications") }
+        model.overlay.fullscreenForTests = true
+        model.overlay.refreshFullscreenState()
+        #expect(model.notchStatus == .closed)
+        model.overlay.fullscreenForTests = false
+        model.toggleOverlay()
+        #expect(model.notchStatus == .opened)
+        #expect(model.islandSurface.sessionID == "a")
         model.notchClose()
     }
 
@@ -108,6 +121,26 @@ struct OverlayUICoordinatorTests {
         model.toggleOverlay()
         #expect(model.notchStatus == .opened)
         model.notchClose()
+    }
+
+    /// Agent events no longer look for full screen themselves, so what opens
+    /// the notch can't go by what was last seen.
+    @Test
+    func theShortcutAndANoticeLookAgainBeforeTreatingTheNotchAsHidden() {
+        let model = makeModel()
+        model.overlay.fullscreenForTests = false
+        model.isOverlayDisplayFullscreen = true
+        model.toggleOverlay()
+        #expect(model.notchStatus == .opened)
+        model.notchClose()
+
+        let other = makeModel()
+        other.overlay.fullscreenForTests = false
+        other.isOverlayDisplayFullscreen = true
+        other.post(AppNotice(message: "Couldn't jump."))
+        #expect(other.notchStatus == .opened)
+        #expect(other.islandSurface == .notice)
+        other.notchClose()
     }
 
     @Test
