@@ -34,6 +34,17 @@ enum Brew {
             && token.range(of: #"^[A-Za-z0-9][A-Za-z0-9._+@/-]*$"#, options: .regularExpression) != nil
     }
 
+    /// Homebrew keeps a link to each app a cask installed, where that app went.
+    static func isLinked(_ token: String, to path: String, brew: String) -> Bool {
+        let folder = ((brew as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent + "/Caskroom/" + token
+        return SafePath.names(in: folder).filter { !$0.hasPrefix(".") }.contains { version in
+            SafePath.names(in: folder + "/" + version).contains { name in
+                let link = folder + "/" + version + "/" + name
+                return SafePath.isLink(link) && (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == path
+            }
+        }
+    }
+
     static func command(_ brew: String, _ arguments: [String], timeout: TimeInterval = 60, isLong: Bool = false,
                         updates: Bool = false) -> AppToolCommand {
         var environment = [

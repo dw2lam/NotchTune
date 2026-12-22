@@ -171,7 +171,7 @@ struct AppUpdateCheck: Sendable {
             result.homebrewFailed = true
             return
         }
-        let owned = Self.owners(of: apps, casks: casks, folders: services.applicationFolders)
+        let owned = Self.owners(of: apps, casks: casks, folders: services.applicationFolders, brew: brew)
         // One app, one row: its own feed isn't asked as well.
         covered = Set(owned.map(\.0.path))
         result.items += Self.caskUpdates(updates, owned: owned)
@@ -179,16 +179,20 @@ struct AppUpdateCheck: Sendable {
 
     /// Which cask put each app there. Only an app at the very path the cask
     /// names, or with its exact file name in an Applications folder, and
-    /// never one two casks could claim.
-    static func owners(of apps: [InstalledApp], casks: [BrewPackage], folders: [String]) -> [(InstalledApp, BrewPackage)] {
-        apps.compactMap { app in
+    /// never one two casks could claim. Of two copies with that name, it's
+    /// the one Homebrew's own link leads to.
+    static func owners(of apps: [InstalledApp], casks: [BrewPackage], folders: [String], brew: String) -> [(InstalledApp, BrewPackage)] {
+        let names = Dictionary(grouping: apps.filter { folders.contains(($0.path as NSString).deletingLastPathComponent) }, by: \.fileName)
+        return apps.compactMap { app in
             guard !app.isFromAppStore else { return nil }
             let claims = casks.filter { cask in
                 cask.apps.contains {
                     $0.hasPrefix("/") ? $0 == app.path : folders.contains((app.path as NSString).deletingLastPathComponent) && $0 == app.fileName
                 }
             }
-            return claims.count == 1 ? (app, claims[0]) : nil
+            guard claims.count == 1 else { return nil }
+            let isOnlyOne = claims[0].apps.contains(app.path) || names[app.fileName, default: []].count == 1
+            return isOnlyOne || Brew.isLinked(claims[0].token, to: app.path, brew: brew) ? (app, claims[0]) : nil
         }
     }
 
