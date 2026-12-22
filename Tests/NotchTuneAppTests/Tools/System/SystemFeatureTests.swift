@@ -410,6 +410,21 @@ struct MenuBarReadoutsTests {
 @MainActor
 struct SystemToolsTests {
     @Test
+    /// macOS keeps the place under this name, and may drop it with the item.
+    @Test
+    func aReadoutKeepsItsPlace() async {
+        await withSystemContext { context in
+            let key = "NSStatusItem Preferred Position NotchTune.readout.cpu"
+            context.defaults.set(412.5, forKey: key)
+            MenuBarReadout.cpu.keepingPlace(in: context.defaults) { context.defaults.removeObject(forKey: key) }
+            #expect(context.defaults.double(forKey: key) == 412.5)
+            // Never dragged: nothing to keep.
+            var removed = false
+            MenuBarReadout.fan.keepingPlace(in: context.defaults) { removed = true }
+            #expect(removed && context.defaults.object(forKey: "NSStatusItem Preferred Position NotchTune.readout.fan") == nil)
+        }
+    }
+
     func whatIsBuilt() async {
         await withSystemContext { context in
             let modules = SystemTools.modules(context)
