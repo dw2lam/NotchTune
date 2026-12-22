@@ -761,7 +761,6 @@
 "fans.unsupported" = "This Mac's fans can't be controlled";
 
 /* Fan control: Settings → Vitals → Fan control */
-"settings.tab.fans" = "Fans";
 "settings.fans.hero" = "Set your Mac's fan speeds: Automatic, full speed, a Boost, or your own curves.";
 "settings.fans.temperature" = "CPU temperature";
 "settings.fans.fanless.title" = "No fans";
