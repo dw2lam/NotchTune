@@ -375,13 +375,30 @@ final class DiskImageModel {
         phase = .failed(problem)
     }
 
+    /// What we opened and nothing ejects yet.
+    private var opened: DiskImage? {
+        switch phase {
+        case .choosing, .packages: image.flatMap { $0.isOurs ? $0 : nil }
+        case .idle, .opening, .installing, .done, .failed: nil
+        }
+    }
+
+    /// While NotchTune quits: Finder doesn't show what we opened, so it would
+    /// stay until the next restart. Never waits for long.
+    func ejectNow() {
+        guard let image = opened else { return }
+        self.image = nil
+        let worker = DiskImageWorker(services: services), done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            await worker.eject(image)
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 3)
+    }
+
     /// Ejects what we opened and forgets it.
     private func letGo() {
-        let isMounted = switch phase {
-        case .choosing, .packages: true
-        case .idle, .opening, .installing, .done, .failed: false
-        }
-        if let image, image.isOurs, isMounted {
+        if let image = opened {
             let worker = DiskImageWorker(services: services)
             Task.detached(priority: .utility) { await worker.eject(image) }
         }

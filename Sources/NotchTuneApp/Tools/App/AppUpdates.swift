@@ -280,7 +280,9 @@ final class AppUpdatesModel {
             services.notify("notchtune.appUpdates.available", "App updates",
                             items.count == 1 ? "\(items[0].name) \(items[0].latest) is available." : "\(items.count) apps have updates.")
         }
-        options.set("announced", names)
+        // An app that couldn't be asked this time keeps its last one.
+        let others = options.strings("announced").filter { known in !items.contains { known.hasPrefix($0.bundleID + " ") } }
+        options.set("announced", names + others)
         onScheduleChange()
     }
 

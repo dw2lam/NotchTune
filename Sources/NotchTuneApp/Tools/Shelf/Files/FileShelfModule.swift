@@ -396,7 +396,8 @@ final class FileShelfModule: ToolModule {
     /// A drag out finished somewhere that took it.
     func dragFinished(_ stack: ShelfStack, _ operation: NSDragOperation, now: Date = Date()) {
         guard operation != [], removesAfterDrag else { return }
-        letGo(Set(stack.items.filter { !$0.isPinned }.map(\.id)), now: now)
+        // What's on an ejected disk didn't go along.
+        letGo(Set(stack.items.filter { !$0.isPinned && !missing.contains($0.id) }.map(\.id)), now: now)
     }
 
     // MARK: Pictures

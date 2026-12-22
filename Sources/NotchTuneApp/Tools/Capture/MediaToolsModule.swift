@@ -256,7 +256,7 @@ final class MediaToolsModel {
 
     /// The chosen operation with its options as they are now.
     private var job: @Sendable (MediaItem, MediaProgress) async throws -> URL {
-        let operation = operation, image = image, video = video, gif = gif, format = soundFormat, folder = folder
+        let operation = operation, image = image, video = video, gif = gif, format = soundFormat, folder = CaptureFiles.reachable(folder)
         return { item, progress in
             switch operation {
             case .image: try await MediaImages.convert(item.url, to: folder, options: image, progress: progress)

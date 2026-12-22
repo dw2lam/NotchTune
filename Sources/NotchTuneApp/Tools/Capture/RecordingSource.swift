@@ -248,6 +248,12 @@ final class RecordingSession: @unchecked Sendable {
                 writer.append(sample)
                 if writer.hasFailed { onStop() }
             }, onStop: onStop)
+            // Ended just before it began, when there was nothing to stop
+            // yet: it would go on capturing with nobody to end it.
+            if lock.withLock({ isEnding }) {
+                await source.stop()
+                throw CaptureFailure.gone
+            }
         } catch {
             _ = await finish()
             throw error

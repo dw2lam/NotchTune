@@ -34,6 +34,11 @@ final class DiskImageInstallerModule: AppWindowModule {
         model.rest()
     }
 
+    override func prepareForQuit() {
+        model.ejectNow()
+        stop()
+    }
+
     private func watchMounts() {
         let isWanted = isRunning && model.offersOnMount
         if isWanted, mountObserver == nil {
@@ -50,7 +55,9 @@ final class DiskImageInstallerModule: AppWindowModule {
         }
     }
 
-    private func mounted(_ volume: String) {
+    func mounted(_ volume: String) {
+        // Left by an install that finished after the window closed.
+        if !isWindowOpen, case .done = model.phase { model.rest() }
         Task { [weak self] in
             guard let self, await model.offer(volume: volume), isRunning else { return }
             // Beside what you're doing, without taking the keyboard.

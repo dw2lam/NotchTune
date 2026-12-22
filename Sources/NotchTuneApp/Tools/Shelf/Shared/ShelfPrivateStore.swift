@@ -36,8 +36,13 @@ final class ShelfPrivateStore: @unchecked Sendable {
     func load<Value: Decodable & Sendable>(_ type: Value.Type, from name: String) async -> Loaded<Value> {
         await perform { store in
             let url = store.url(name)
-            guard let data = try? Data(contentsOf: url) else { return .missing }
-            if let value = try? JSONDecoder().decode(type, from: data) { return .value(value) }
+            let data = try? Data(contentsOf: url)
+            var isFolder: ObjCBool = false
+            // A file that's there but refused isn't missing: the next save
+            // would replace it.
+            guard data != nil || FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && !isFolder.boolValue
+            else { return .missing }
+            if let data, let value = try? JSONDecoder().decode(type, from: data) { return .value(value) }
             let aside = url.appendingPathExtension("damaged")
             try? FileManager.default.removeItem(at: aside)
             try? FileManager.default.moveItem(at: url, to: aside)

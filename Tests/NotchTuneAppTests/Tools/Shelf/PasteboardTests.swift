@@ -210,6 +210,24 @@ struct PasteboardTests {
         }
     }
 
+    /// The Mac is locked while a new copy is still being read.
+    @Test
+    func pausingWhileACopyIsReadStaysPaused() async {
+        await withShelfRig { rig in
+            let watcher = PasteboardWatcher(board: rig.board, frontmost: { nil })
+            watcher.listen(.clipboardHistory, order: .record) { $0 }
+            rig.copy("a")
+            watcher.check()
+            watcher.pause("lock")
+            await watcher.checkAndWait()
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(!watcher.isWatching)
+            watcher.resume("lock")
+            #expect(watcher.isWatching)
+            watcher.stopListening(.clipboardHistory)
+        }
+    }
+
     // MARK: Private files
 
     /// What was copied is passing through; what someone wrote or parked may
@@ -267,6 +285,24 @@ struct PasteboardTests {
             guard case .damaged = await store.load([String].self, from: "list.json") else { return #expect(Bool(false)) }
             #expect(FileManager.default.fileExists(atPath: store.url("list.json.damaged").path))
             guard case .missing = await store.load([String].self, from: "list.json") else { return #expect(Bool(false)) }
+        }
+    }
+
+    /// There but refused, as after a restore from a backup: the next save
+    /// would replace what it holds.
+    @Test
+    func aFileThatCantBeReadIsSetAsideNotReplaced() async throws {
+        try await withShelfRig { rig in
+            let store = ShelfPrivateStore(folder: rig.folder.appendingPathComponent("Private"), isBackedUp: true)
+            store.save(["mine"], as: "list.json")
+            store.flush()
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.url("list.json").path)
+            guard case .damaged = await store.load([String].self, from: "list.json") else { return #expect(Bool(false)) }
+            store.save(["new"], as: "list.json")
+            store.flush()
+            let aside = store.url("list.json.damaged")
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
+            #expect(try JSONDecoder().decode([String].self, from: Data(contentsOf: aside)) == ["mine"])
         }
     }
 }

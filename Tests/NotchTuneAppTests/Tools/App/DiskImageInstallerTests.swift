@@ -168,6 +168,39 @@ struct DiskImageInstallerTests {
         #expect(lab.commands.filter { $0.arguments.first == "detach" }.allSatisfy { $0.arguments.contains(lab.root + "/volume") })
     }
 
+    /// The window was closed while it copied.
+    @Test func offersAgainAfterAnInstallNobodyWatched() async throws {
+        let lab = try lab()
+        let module = DiskImageInstallerModule(lab.context, lab.services, workspaceCenter: NotificationCenter())
+        module.start()
+        let model = module.model
+        model.receive([lab.home + "/Downloads/Tool.dmg"])
+        await waitUntil("opened") { model.phase == .choosing }
+        model.ask(model.found[0])
+        model.confirmInstall()
+        module.windowClosed()
+        await waitUntil("installed") { self.isDone(model) }
+        module.mounted(lab.root + "/volume")
+        #expect(model.phase == .idle && model.image == nil)
+        module.stop()
+    }
+
+    /// Opened without showing in Finder, so nobody else would eject it.
+    @Test func quittingEjectsWhatItOpened() async throws {
+        let lab = try lab()
+        let module = DiskImageInstallerModule(lab.context, lab.services, workspaceCenter: NotificationCenter())
+        module.start()
+        module.model.receive([lab.home + "/Downloads/Tool.dmg"])
+        await waitUntil("opened") { module.model.phase == .choosing }
+        let ejected = lab.root + "/ejected"
+        lab.respond = { command in
+            if command.arguments.first == "detach" { FileManager.default.createFile(atPath: ejected, contents: nil) }
+            return AppToolOutput(status: 0)
+        }
+        (module as any ToolModule).prepareForQuit()
+        #expect(lab.exists("ejected"))
+    }
+
     @Test func offersOnlyWhenAskedTo() async throws {
         let lab = try lab()
         try lab.file("volume/.mounted")

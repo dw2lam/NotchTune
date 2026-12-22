@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import NotchTuneApp
 
@@ -125,6 +125,49 @@ struct DownloadsTests {
             #expect(module.folder?.resolvingSymlinksInPath().path == folder.path)
             #expect(await rig.wait { module.scan.finished.count == 3 })
             module.stop()
+        }
+    }
+
+    /// On a disk plugged in after NotchTune started, or ejected and back.
+    @Test
+    func aFolderOnAnotherDiskIsFollowedOnceItsBack() async throws {
+        try await withShelfRig { rig in
+            let center = NotificationCenter()
+            @MainActor func module() -> DownloadsModule {
+                DownloadsModule(context: rig.context, feed: .init(subscribe: { _, _ in nil }, unsubscribe: { _ in }), workspaceCenter: center)
+            }
+            func mount(_ volume: URL) {
+                center.post(name: NSWorkspace.didMountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: volume])
+            }
+            let folder = rig.folder.appendingPathComponent("Disk/Downloads")
+            try rig.file("Disk/Downloads/old.txt")
+            let first = module()
+            first.start()
+            first.follow(folder)
+            #expect(await rig.wait { first.scan.finished.count == 1 })
+            // Ejected, and back with another file on it.
+            try FileManager.default.removeItem(at: rig.folder.appendingPathComponent("Disk"))
+            #expect(await rig.wait { first.scan.finished.isEmpty })
+            try rig.file("Disk/Downloads/one.txt")
+            try rig.file("Disk/Downloads/two.txt")
+            mount(rig.folder.appendingPathComponent("Elsewhere"))
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(first.scan.finished.isEmpty)
+            mount(rig.folder.appendingPathComponent("Disk"))
+            #expect(await rig.wait { first.scan.finished.count == 2 })
+            first.stop()
+
+            // Not there at launch.
+            try FileManager.default.removeItem(at: rig.folder.appendingPathComponent("Disk"))
+            let second = module()
+            second.start()
+            #expect(second.folder == nil)
+            try rig.file("Disk/Downloads/three.txt")
+            mount(rig.folder.appendingPathComponent("Disk"))
+            #expect(await rig.wait { second.scan.finished.count == 1 })
+            second.stop()
+            mount(rig.folder.appendingPathComponent("Disk"))
+            #expect(second.folder == nil)
         }
     }
 

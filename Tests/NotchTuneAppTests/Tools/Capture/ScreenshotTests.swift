@@ -88,6 +88,25 @@ struct ScreenshotTests {
         #expect(options.name(date: date, number: 4) == "Shot 4")
     }
 
+    /// The chosen folder is on a disk that isn't plugged in when NotchTune
+    /// starts. It's used again once the disk is back.
+    @Test
+    func aFolderOnAnAbsentDiskIsRemembered() {
+        let rig = CaptureRig(), path = "/Volumes/Absent \(UUID().uuidString)/Clips"
+        rig.saved(.screenshot).set("folder", path)
+        rig.saved(.screenRecording).set("folder", path)
+        var options = ScreenshotOptions(rig.saved(.screenshot))
+        options.delay = 5
+        options.save(rig.saved(.screenshot))
+        #expect(rig.saved(.screenshot).text("folder", "") == path)
+        let recording = RecordingOptions(rig.saved(.screenRecording))
+        recording.save(rig.saved(.screenRecording))
+        #expect(rig.saved(.screenRecording).text("folder", "") == path)
+        // Until then files go to the usual place.
+        #expect(CaptureFiles.reachable(options.folder) == nil && CaptureFiles.reachable(recording.folder) == nil)
+        #expect(CaptureFiles.reachable(rig.folder) == rig.folder && CaptureFiles.reachable(nil) == nil)
+    }
+
     // MARK: The module
 
     private func module(

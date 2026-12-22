@@ -291,9 +291,9 @@ final class ScreenshotModule: ToolModule {
     func save(_ picture: CaptureImage, options: ScreenshotOptions, to folder: URL? = nil) async -> URL? {
         let number = max(1, context.defaults.integer(forKey: id.defaultsPrefix + "next"))
         let name = options.name(date: .now, number: number)
-        let folder = folder ?? options.folder ?? ScreenshotOptions.defaultFolder
         let url = await Task.detached(priority: .userInitiated) {
-            try? CaptureFiles.write(
+            let folder = folder ?? CaptureFiles.reachable(options.folder) ?? ScreenshotOptions.defaultFolder
+            return try? CaptureFiles.write(
                 CaptureFiles.encode(picture, as: options.format, quality: options.quality),
                 in: folder, name: name, fileExtension: options.format.fileExtension
             )

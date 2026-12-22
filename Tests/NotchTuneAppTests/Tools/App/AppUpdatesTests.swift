@@ -151,6 +151,19 @@ struct AppUpdatesTests {
         #expect(again.rules.isEmpty)
     }
 
+    @Test func aCheckWithoutTheInternetDoesntAnnounceItAgain() async throws {
+        let lab = try AppToolLab()
+        try lab.app("Applications/Tool.app", id: "com.maker.Tool", info: ["SUFeedURL": "https://x.example.com/appcast.xml"])
+        let feed = appcast("<item><sparkle:version>2.0</sparkle:version><enclosure url=\"https://x.example.com/2.zip\"/></item>")
+        let model = AppUpdatesModel(services: lab.services, options: lab.options(.appUpdates))
+        for answer in [AppToolFetch.data(feed), .failed, .data(feed)] {
+            lab.answer = { _ in answer }
+            model.check(isScheduled: true)
+            await waitUntil("checked") { !model.isChecking }
+        }
+        #expect(lab.events("notify").count == 1)
+    }
+
     @Test func updatingACaskNeedsTheConfirmation() async throws {
         let lab = try AppToolLab()
         try lab.installBrew()
