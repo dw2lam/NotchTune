@@ -150,15 +150,20 @@ struct CleanerScanner: Sendable {
         }
     }
 
-    static func dates(_ path: String) -> [Date?]? {
+    /// Nil when it can't be told, which includes a folder with too much in it
+    /// to look through.
+    static func dates(_ path: String, limit: Int = 50_000) -> [Date?]? {
         var url = URL(fileURLWithPath: path)
         url.removeAllCachedResourceValues()
         guard let values = try? url.resourceValues(forKeys: [
             .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey, .contentAccessDateKey,
         ]) else { return nil }
-        // For a folder the access date is only the last time something listed it.
-        return [values.addedToDirectoryDate, values.creationDate, values.contentModificationDate,
-                SafePath.isFolder(path) ? nil : values.contentAccessDate]
+        let dates = [values.addedToDirectoryDate, values.creationDate, values.contentModificationDate]
+        guard SafePath.isFolder(path) else { return dates + [values.contentAccessDate] }
+        // A folder's own dates say nothing about the files further down, and
+        // its access date is only the last time something listed it.
+        guard let newest = SafePath.newestChange(in: path, limit: limit) else { return nil }
+        return dates + [newest]
     }
 
     private func audioPlugins() -> Set<String> {
@@ -215,7 +220,10 @@ extension CleanerScanner {
                 .map { CleanerRules.isOrphan($0, installed: installed, isKnown: isKnown) } ?? false
         case .downloads:
             return CleanerRules.isOld(Self.dates(item.path) ?? [], now: services.now(), days: downloadDays)
-        case .caches, .packages, .logs, .simulators:
+        case .caches:
+            // Its app was opened since. Selected by hand while it ran, it goes.
+            return !item.isRecommended || CleanerRules.recommendsCache((item.path as NSString).lastPathComponent, running: running, audioPlugins: [])
+        case .packages, .logs, .simulators:
             return true
         }
     }

@@ -94,6 +94,17 @@ struct MediaToolsTests {
         #expect(try await MediaTranscoder.Source(quiet).sound.isEmpty)
     }
 
+    /// The writer waits for the sound, so it has to hear there's none.
+    @Test
+    func aCutPastTheSoundStillFinishes() async throws {
+        let rig = CaptureRig()
+        let url = try await makeMovie(in: rig.folder, seconds: 8, soundSeconds: 1)
+        let deadline = Date.now.addingTimeInterval(20)
+        let progress = MediaProgress(isCancelled: { Date.now > deadline })
+        let made = try await MediaVideos.convert(url, to: nil, options: MediaVideoOptions(), trim: MediaTrim(start: 3, end: 8), progress: progress)
+        #expect(abs(try await MediaTranscoder.Source(made).duration - 5) < 0.4)
+    }
+
     @Test
     func aTargetSizeIsKept() async throws {
         let rig = CaptureRig()
@@ -202,6 +213,24 @@ struct MediaToolsTests {
         #expect(module.model == nil)
         #expect(MediaTrim.sane(MediaTrim(start: 5, end: 2), duration: 10) == MediaTrim(start: 0, end: 10))
         #expect(MediaFileRow.saving(from: 100, to: 38) == ", 62% smaller" && MediaFileRow.saving(from: 10, to: 20).isEmpty)
+    }
+
+    @Test
+    func theSummaryCountsWhatFailed() {
+        #expect(MediaToolsModule.summary(made: 1, of: 1) == "Converted 1 file.")
+        #expect(MediaToolsModule.summary(made: 5, of: 5) == "Converted 5 files.")
+        #expect(MediaToolsModule.summary(made: 3, of: 5) == "Converted 3 of 5 files.")
+        #expect(MediaToolsModule.summary(made: 0, of: 5) == "The files couldn't be converted.")
+    }
+
+    @Test
+    func theTrimmerKnowsWhatItCantOpen() async throws {
+        let rig = CaptureRig()
+        let junk = rig.folder.appendingPathComponent("Broken.mp4")
+        try Data("x".utf8).write(to: junk)
+        #expect(await !MediaTrimSheet.plays(junk))
+        let movie = try await makeMovie(in: rig.folder)
+        #expect(await MediaTrimSheet.plays(movie))
     }
 
     @Test

@@ -244,10 +244,13 @@ final class DiskImageModel {
             return
         }
         phase = .opening((path as NSString).lastPathComponent)
-        let worker = DiskImageWorker(services: services)
+        let worker = DiskImageWorker(services: services), previous = work
         work = Task { [weak self] in
+            // The window may have closed on one that was still opening.
+            await previous?.value
+            guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .userInitiated) { await worker.open(path) }.value
-            guard let self, case .opening = phase else {
+            guard let self, !Task.isCancelled else {
                 // Closed or turned off meanwhile.
                 if case .success(let (image, _)) = result, image.isOurs { await worker.eject(image) }
                 return
@@ -374,7 +377,11 @@ final class DiskImageModel {
 
     /// Ejects what we opened and forgets it.
     private func letGo() {
-        if let image, image.isOurs, phase == .choosing {
+        let isMounted = switch phase {
+        case .choosing, .packages: true
+        case .idle, .opening, .installing, .done, .failed: false
+        }
+        if let image, image.isOurs, isMounted {
             let worker = DiskImageWorker(services: services)
             Task.detached(priority: .utility) { await worker.eject(image) }
         }
@@ -394,6 +401,7 @@ final class DiskImageModel {
     /// The window closed. A copy in progress finishes; it's never left half done.
     func rest() {
         if case .installing = phase { return }
+        work?.cancel()
         letGo()
         phase = .idle
     }

@@ -176,4 +176,30 @@ struct AppUpdatesTests {
         model.ignore(model.items[0], onlyThisVersion: false)
         try renderSettings(AnyView(AppUpdatesSettings(model: model)), name: "updates")
     }
+
+    /// Quitting or turning the feature off leaves brew to finish.
+    @Test func anUpgradeOutlivesTheFeature() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        lab.respond = BrewSample.respond
+        try lab.app("Applications/Harbor.app", id: "com.harbor.App", version: "4.12.1")
+        let module = AppUpdatesModule(lab.context, lab.services, workspaceCenter: NotificationCenter()), model = module.model
+        module.start()
+        model.check()
+        await waitUntil("checked") { !model.isChecking }
+        let item = try #require(model.items.first { $0.cask != nil })
+        let gate = AppToolGate(), stopped = CaptureFlag()
+        lab.hold = { command in
+            guard command.arguments.first == "upgrade" else { return }
+            await withTaskCancellationHandler { await gate.pass() } onCancel: { stopped.raise() }
+        }
+        model.pending = item
+        model.confirmUpgrade()
+        await waitUntil("upgrading") { lab.commands.last?.arguments.first == "upgrade" }
+        module.prepareForQuit()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!stopped.isRaised && model.upgrades == [item.id: .running])
+        await gate.open()
+        await waitUntil("done") { model.upgrades.isEmpty }
+    }
 }

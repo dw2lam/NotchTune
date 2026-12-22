@@ -501,16 +501,37 @@ struct MediaFooter: View {
 struct MediaTrimSheet: View {
     let url: URL
     let done: @MainActor (MediaTrim?) -> Void
+    @State private var hasBegun = false
+    @State private var isUnreadable = false
 
     var body: some View {
-        MediaTrimPlayer(url: url, done: done)
+        MediaTrimPlayer(url: url, began: { hasBegun = true }, done: done)
             .frame(width: 680, height: 430)
             .background(.black)
+            .overlay {
+                // The bar has its own Cancel, but it never comes for a file
+                // macOS can't play.
+                if !hasBegun {
+                    VStack(spacing: 12) {
+                        Text(isUnreadable ? MediaFailure.unreadable.message : "Opening…")
+                        Button("Cancel") { done(nil) }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .foregroundStyle(V6Palette.paper)
+                    .environment(\.colorScheme, .dark)
+                }
+            }
+            .task { isUnreadable = await !Self.plays(url) }
+    }
+
+    static func plays(_ url: URL) async -> Bool {
+        (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
     }
 }
 
 private struct MediaTrimPlayer: NSViewRepresentable {
     let url: URL
+    let began: @MainActor () -> Void
     let done: @MainActor (MediaTrim?) -> Void
 
     @MainActor
@@ -525,11 +546,12 @@ private struct MediaTrimPlayer: NSViewRepresentable {
         let view = AVPlayerView()
         view.controlsStyle = .inline
         view.player = AVPlayer(url: url)
-        let coordinator = context.coordinator, done = done
+        let coordinator = context.coordinator, began = began, done = done
         coordinator.ready = view.observe(\.canBeginTrimming, options: [.initial, .new]) { view, _ in
             Task { @MainActor in
                 guard view.canBeginTrimming, !coordinator.hasBegun else { return }
                 coordinator.hasBegun = true
+                began()
                 let button = await view.beginTrimming()
                 view.player?.pause()
                 guard button == .okButton, let item = view.player?.currentItem else { return done(nil) }

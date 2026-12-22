@@ -3,9 +3,13 @@ import SwiftUI
 @MainActor
 final class UninstallerModule: AppWindowModule {
     let model: UninstallerModel
+    /// Only while the window is open.
+    private var quitObserver: NSObjectProtocol?
+    private let workspaceCenter: NotificationCenter
 
-    init(_ context: ToolContext, _ services: AppToolServices) {
+    init(_ context: ToolContext, _ services: AppToolServices, workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         model = UninstallerModel(services: services)
+        self.workspaceCenter = workspaceCenter
         super.init(.uninstaller, context, services)
         model.hasAccess = { [weak self] in self?.hasFullDiskAccess ?? false }
     }
@@ -13,8 +17,22 @@ final class UninstallerModule: AppWindowModule {
     override var windowContent: AnyView {
         AnyView(UninstallerView(model: model, needsAccess: !hasFullDiskAccess) { [weak self] in self?.askForFullDiskAccess() })
     }
-    override func windowWillOpen() { model.load() }
-    override func windowClosed() { model.rest() }
+    override func windowWillOpen() {
+        model.load()
+        guard quitObserver == nil else { return }
+        // The app may be quit from its own menu while its files are listed.
+        quitObserver = workspaceCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.model.checkRunning() }
+        }
+    }
+
+    override func windowClosed() {
+        if let quitObserver { workspaceCenter.removeObserver(quitObserver) }
+        quitObserver = nil
+        model.rest()
+    }
 
     override func stop() {
         super.stop()

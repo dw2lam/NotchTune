@@ -62,7 +62,7 @@ struct AppToolServices: Sendable {
         fetch: { await AppToolFeedLoader.load($0) },
         signal: { Darwin.kill($0, $1) == 0 ? 0 : errno },
         runningApps: {
-            NSWorkspace.shared.runningApplications.map {
+            NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.map {
                 AppToolRunningApp(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier, path: $0.bundleURL?.path)
             }
         },
@@ -98,18 +98,19 @@ struct AppToolCommand: Equatable, Sendable {
     var arguments: [String]
     /// Added to the app's own environment.
     var environment: [String: String] = [:]
-    /// The longest it may run, or, with `timesSilence`, may go without
-    /// printing: a big download is slow but never silent.
+    /// The longest it may run.
     var timeout: TimeInterval
-    var timesSilence = false
+    /// Finishes on its own when NotchTune quits. Its output goes to a file:
+    /// a pipe would close with the app and break it.
+    var outlivesApp = false
 
     init(_ executable: String, _ arguments: [String], environment: [String: String] = [:],
-         timeout: TimeInterval = 30, timesSilence: Bool = false) {
+         timeout: TimeInterval = 30, outlivesApp: Bool = false) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.timeout = timeout
-        self.timesSilence = timesSilence
+        self.outlivesApp = outlivesApp
     }
 }
 
@@ -152,8 +153,11 @@ private final class AppToolChild: @unchecked Sendable {
     private var exited = false
     private var stopped = false
     private var timedOut = false
-    private var lastOutput = Date()
     private var readers: [FileHandle] = []
+    /// Reads the output file of a command that outlives the app.
+    private let logQueue = DispatchQueue(label: "app.notchtune.child", qos: .utility)
+    private var log: FileHandle?
+    private var logChanges: (any DispatchSourceFileSystemObject)?
 
     init(_ command: AppToolCommand, onOutput: (@Sendable (String) -> Void)?) {
         self.command = command
@@ -165,13 +169,17 @@ private final class AppToolChild: @unchecked Sendable {
         defer { lock.unlock() }
         guard !stopped else { return continuation.resume(returning: AppToolOutput(status: -1)) }
         let out = Pipe(), err = Pipe()
+        let file = command.outlivesApp ? Self.outputFile() : nil
+        guard !command.outlivesApp || file != nil else {
+            return continuation.resume(returning: AppToolOutput(status: -1, errors: String(cString: strerror(errno))))
+        }
         process.executableURL = URL(fileURLWithPath: command.executable)
         process.arguments = command.arguments
         process.environment = ProcessInfo.processInfo.environment.merging(command.environment) { $1 }
         process.qualityOfService = .utility
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = out
-        process.standardError = err
+        process.standardOutput = file?.writing ?? out
+        process.standardError = file?.writing ?? err
         process.terminationHandler = { [self] _ in ended() }
         do {
             try process.run()
@@ -179,11 +187,43 @@ private final class AppToolChild: @unchecked Sendable {
             return continuation.resume(returning: AppToolOutput(status: -1, errors: error.localizedDescription))
         }
         self.continuation = continuation
-        readers = [out.fileHandleForReading, err.fileHandleForReading]
-        for (reader, isError) in zip(readers, [false, true]) {
-            reader.readabilityHandler = { [self] in received($0.availableData, isError: isError, from: $0) }
+        if let file {
+            follow(file.reading)
+        } else {
+            readers = [out.fileHandleForReading, err.fileHandleForReading]
+            for (reader, isError) in zip(readers, [false, true]) {
+                reader.readabilityHandler = { [self] in received($0.availableData, isError: isError, from: $0) }
+            }
         }
-        watch(after: command.timeout)
+        if command.timeout.isFinite { watch(after: command.timeout) }
+    }
+
+    /// A temporary file with both ends open and no name, so it's gone when
+    /// the last program lets go of it.
+    private static func outputFile() -> (writing: FileHandle, reading: FileHandle)? {
+        var path = Array((NSTemporaryDirectory() + "notchtune.XXXXXX").utf8CString)
+        let writing = mkostemp(&path, O_CLOEXEC)
+        guard writing >= 0 else { return nil }
+        let reading = open(path, O_RDONLY | O_CLOEXEC)
+        unlink(path)
+        let writer = FileHandle(fileDescriptor: writing, closeOnDealloc: true)
+        return reading >= 0 ? (writer, FileHandle(fileDescriptor: reading, closeOnDealloc: true)) : nil
+    }
+
+    private func follow(_ file: FileHandle) {
+        log = file
+        let changes = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file.fileDescriptor, eventMask: [.write, .extend], queue: logQueue)
+        changes.setEventHandler { [self] in readLog() }
+        // The source needs the file open until it's done.
+        changes.setCancelHandler { try? file.close() }
+        logChanges = changes
+        changes.resume()
+        logQueue.async { [self] in readLog() }
+    }
+
+    private func readLog() {
+        guard let log, let data = try? log.readToEnd(), !data.isEmpty else { return }
+        received(data, isError: false, from: log)
     }
 
     func stop() {
@@ -206,13 +246,10 @@ private final class AppToolChild: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             lock.lock()
-            let quietFor = Date().timeIntervalSince(lastOutput)
-            let remaining = command.timesSilence ? command.timeout - quietFor : 0
             let isOver = exited
-            if !isOver, remaining <= 0 { timedOut = true }
+            if !isOver { timedOut = true }
             lock.unlock()
-            guard !isOver else { return }
-            if remaining > 0 { watch(after: remaining) } else { end() }
+            if !isOver { end() }
         }
     }
 
@@ -227,7 +264,6 @@ private final class AppToolChild: @unchecked Sendable {
             return
         }
         lock.lock()
-        lastOutput = Date()
         // Keep draining past the limit so the child never blocks on a full pipe.
         if isError {
             errors.append(data.prefix(max(0, 1024 * 1024 - errors.count)))
@@ -242,7 +278,14 @@ private final class AppToolChild: @unchecked Sendable {
         lock.lock()
         exited = true
         let isDone = openPipes == 0
+        let hasLog = log != nil
         lock.unlock()
+        if hasLog {
+            return logQueue.async { [self] in
+                readLog()
+                finish()
+            }
+        }
         if isDone { return finish() }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { [self] in finish() }
     }
@@ -258,7 +301,11 @@ private final class AppToolChild: @unchecked Sendable {
         )
         let readers = readers
         self.readers = []
+        let changes = logChanges
+        logChanges = nil
+        log = nil
         lock.unlock()
+        changes?.cancel()
         guard let waiting else { return }
         for reader in readers { reader.readabilityHandler = nil }
         waiting.resume(returning: result)
@@ -342,6 +389,26 @@ enum SafePath {
             total += Int64(file.pointee.st_blocks) * 512
         }
         return total
+    }
+
+    /// When anything in a folder last changed. Nil when that can't be told:
+    /// cancelled, a part we may not read, or more than `limit` items.
+    static func newestChange(in folder: String, limit: Int) -> Date? {
+        guard let name = strdup(folder) else { return nil }
+        defer { free(name) }
+        var roots: [UnsafeMutablePointer<CChar>?] = [name, nil]
+        guard let walk = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else { return nil }
+        defer { fts_close(walk) }
+        var newest = 0, count = 0
+        while let entry = fts_read(walk) {
+            let kind = Int32(entry.pointee.fts_info)
+            if kind == FTS_DP { continue }
+            count += 1
+            guard ![FTS_DNR, FTS_ERR, FTS_NS].contains(kind), count <= limit, !Task.isCancelled,
+                  let file = entry.pointee.fts_statp else { return nil }
+            newest = max(newest, file.pointee.st_mtimespec.tv_sec)
+        }
+        return Date(timeIntervalSince1970: TimeInterval(newest))
     }
 
     static func attribute(_ name: String, of path: String) -> Data? {

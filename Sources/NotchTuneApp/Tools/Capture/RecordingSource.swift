@@ -240,9 +240,14 @@ final class RecordingSession: @unchecked Sendable {
         done.enter()
     }
 
+    /// `onStop`: macOS ended it, or the file can't be written any more.
     func start(onStop: @escaping @Sendable () -> Void) async throws {
         do {
-            try await source.start(on: queue, onSample: { [weak self] in self?.writer.append($0) }, onStop: onStop)
+            try await source.start(on: queue, onSample: { [weak self] sample in
+                guard let writer = self?.writer, !writer.hasFailed else { return }
+                writer.append(sample)
+                if writer.hasFailed { onStop() }
+            }, onStop: onStop)
         } catch {
             _ = await finish()
             throw error

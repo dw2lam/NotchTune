@@ -346,6 +346,12 @@ final class MediaToolsModule: ToolModule {
 
     var settingsView: AnyView? { AnyView(MediaToolsSettings(module: self)) }
 
+    static func summary(made: Int, of count: Int) -> String {
+        if made == 0 { return count == 1 ? "The file couldn't be converted." : "The files couldn't be converted." }
+        if made < count { return "Converted \(made) of \(count) files." }
+        return made == 1 ? "Converted 1 file." : "Converted \(made) files."
+    }
+
     /// The model, made on first use. It outlives the window while it works.
     func prepare() -> MediaToolsModel {
         if let model { return model }
@@ -353,8 +359,7 @@ final class MediaToolsModule: ToolModule {
         model.onFinish = { [weak self] made, count in
             guard let self, window == nil else { return }
             // Finished behind a closed window: say so, then let go.
-            if made > 0 { context.notice(made == 1 ? "Converted 1 file." : "Converted \(made) files.") }
-            else if count > 0 { context.notice("The files couldn't be converted.") }
+            if count > 0 { context.notice(Self.summary(made: made, of: count)) }
             self.model = nil
         }
         self.model = model
