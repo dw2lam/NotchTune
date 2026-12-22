@@ -285,6 +285,23 @@ struct SnippetTypingTests {
     }
 
     @Test
+    func aSnippetMadeWhileTheyLoadLosesNothing() async {
+        await withShelfRig { rig in
+            let first = await module(rig)
+            first.save(Snippet(trigger: ";a", text: "x"))
+            first.stop()
+            first.start()
+            first.save(Snippet(trigger: ";b", text: "y"))
+            await first.waitUntilLoaded()
+            #expect(first.library.snippets.map(\.trigger) == [";a", ";b"])
+            first.stop()
+            let second = await module(rig)
+            #expect(second.library.snippets.map(\.trigger) == [";a", ";b"])
+            second.stop()
+        }
+    }
+
+    @Test
     func snippetsAreSavedPrivately() async throws {
         try await withShelfRig { rig in
             let first = await module(rig)

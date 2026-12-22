@@ -222,6 +222,31 @@ struct ClipboardModuleTests {
     }
 
     @Test
+    func aCopyMadeWhileTheHistoryLoadsLosesNothing() async throws {
+        try await withShelfRig { rig in
+            let first = await module(rig)
+            await copy(rig, "one")
+            rig.pasteboard.clearContents()
+            rig.pasteboard.setData(testPNG(), forType: .png)
+            await rig.services.watcher.checkAndWait()
+            let picture = try #require(first.list.entries.first?.pictureFile)
+            first.stop()
+
+            let second = ClipboardHistoryModule(context: rig.context, services: rig.services)
+            second.start()
+            second.add(ClipboardCopy(entry: ClipboardEntry(kind: .text, text: "early", byteCount: 5, copiedAt: Date())))
+            await second.waitUntilLoaded()
+            #expect(second.list.entries.compactMap(\.text) == ["early", "one"])
+            second.stop()
+            #expect(FileManager.default.fileExists(atPath: rig.folder.appendingPathComponent("Store/Clipboard/\(picture)").path))
+
+            let third = await module(rig)
+            #expect(third.list.entries.count == 3)
+            third.stop()
+        }
+    }
+
+    @Test
     func pausingAndExcludedAppsRecordNothing() async {
         await withShelfRig { rig in
             let module = await module(rig)
