@@ -63,12 +63,19 @@ enum AppCatalog {
 /// Applications folders. macOS wakes it only for a change there, at most
 /// once every few seconds.
 final class AppFolderWatcher: @unchecked Sendable {
-    private let onChange: @Sendable () -> Void
+    /// What the callback borrows. Not the watcher itself, which may be let go
+    /// while a callback starts.
+    private final class Handler: Sendable {
+        let onChange: @Sendable () -> Void
+        init(_ onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    }
+
+    private let handler: Handler
     private let queue = DispatchQueue(label: "app.notchtune.launch.apps", qos: .utility)
     private let lock = NSLock()
     private var stream: FSEventStreamRef?
 
-    init(onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    init(onChange: @escaping @Sendable () -> Void) { handler = Handler(onChange) }
 
     deinit { stop() }
 
@@ -76,13 +83,13 @@ final class AppFolderWatcher: @unchecked Sendable {
         lock.withLock {
             guard stream == nil else { return }
             var context = FSEventStreamContext()
-            context.info = Unmanaged.passUnretained(self).toOpaque()
+            context.info = Unmanaged.passUnretained(handler).toOpaque()
             guard let stream = FSEventStreamCreate(nil, { _, info, count, paths, _, _ in
                 guard let info else { return }
-                let watcher = Unmanaged<AppFolderWatcher>.fromOpaque(info).takeUnretainedValue()
+                let handler = Unmanaged<Handler>.fromOpaque(info).takeUnretainedValue()
                 let paths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
                 if (0..<count).contains(where: { AppCatalog.affectsList(String(cString: paths[$0])) }) {
-                    watcher.onChange()
+                    handler.onChange()
                 }
             }, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency,
                FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot)) else { return }
@@ -98,5 +105,7 @@ final class AppFolderWatcher: @unchecked Sendable {
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
+        // Callbacks run on this queue: the last one is over when this runs.
+        queue.async { [handler] in withExtendedLifetime(handler) {} }
     }
 }
