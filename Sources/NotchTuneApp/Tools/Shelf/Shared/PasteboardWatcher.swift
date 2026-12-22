@@ -33,6 +33,9 @@ final class PasteboardWatcher {
     /// How often to look, by how long ago the last change was.
     static let pace: [(after: TimeInterval, interval: TimeInterval)] = [(0, 1), (60, 2), (600, 4)]
 
+    /// An app's copy can land a moment after it was left.
+    static let afterglow: TimeInterval = 3
+
     static func interval(quietFor seconds: TimeInterval) -> TimeInterval {
         pace.last { seconds >= $0.after }?.interval ?? pace[0].interval
     }
@@ -54,7 +57,8 @@ final class PasteboardWatcher {
     private var pauses: Set<String> = []
     private var lastCount = 0
     private var lastChange = Date.distantPast
-    private var sources: [String] = []
+    /// The apps in front since the last look, and when each was left.
+    private var sources: [(app: String, left: Date?)] = []
     private var delivery: Task<Void, Never>?
 
     init(
@@ -97,14 +101,17 @@ final class PasteboardWatcher {
     private func check(justSwitchedApps: Bool) {
         guard !listeners.isEmpty, pauses.isEmpty else { return }
         // Found while switching apps, a copy was made in the one just left.
-        let left = justSwitchedApps ? sources.last : nil
+        let left = justSwitchedApps ? sources.last?.app : nil
         noteFrontmost()
         guard delivery == nil else { return }
         guard board.changeCount != lastCount else {
+            // Nothing was copied in the apps left before this.
+            let oldest = now().addingTimeInterval(-Self.afterglow)
+            sources.removeAll { $0.left.map { $0 < oldest } ?? false }
             schedule(Self.interval(quietFor: now().timeIntervalSince(lastChange)))
             return
         }
-        let source = left ?? sources.last
+        let source = left ?? sources.last?.app
         delivery = Task { [weak self] in
             await self?.deliver(from: source)
             if !Task.isCancelled { self?.delivery = nil }
@@ -176,8 +183,9 @@ final class PasteboardWatcher {
     }
 
     private func noteFrontmost() {
-        guard let app = frontmost(), sources.last != app else { return }
-        sources.append(app)
+        guard let app = frontmost(), sources.last?.app != app else { return }
+        if !sources.isEmpty { sources[sources.count - 1].left = now() }
+        sources.append((app, nil))
         if sources.count > 8 { sources.removeFirst(sources.count - 8) }
     }
 
@@ -188,7 +196,7 @@ final class PasteboardWatcher {
         lastChange = now()
         schedule(Self.pace[0].interval)
         var change = PasteboardChange(
-            changeCount: count, types: types, sources: sources, source: source,
+            changeCount: count, types: types, sources: sources.map(\.app), source: source,
             ownWrite: board.ownWrite(at: count)
         )
         sources = sources.suffix(1)

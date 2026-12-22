@@ -139,6 +139,9 @@ final class TransientPaster {
     private let holdTime: Duration
     private let settleTime: Duration
     private var pending: Pending?
+    /// What was copied a moment ago has to be noticed first: afterwards the
+    /// clipboard looks like NotchTune's own doing.
+    var beforePaste: @MainActor () async -> Void = {}
 
     init(
         board: ShelfPasteboard, keyboard: ShelfKeyboard, isAllowed: @escaping @MainActor () async -> Bool = { true },
@@ -155,6 +158,7 @@ final class TransientPaster {
 
     func paste(_ text: String) async -> Outcome {
         guard await isAllowed() else { return .notAllowed }
+        await beforePaste()
         // Two pastes in a row share the first one's originals.
         let original: PasteboardSnapshot
         let expected: Int

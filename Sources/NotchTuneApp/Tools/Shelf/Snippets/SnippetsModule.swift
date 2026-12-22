@@ -88,7 +88,7 @@ final class SnippetsModule: ToolModule {
         updateSuspension()
         loading = Task { [weak self] in
             await self?.load()
-            self?.loading = nil
+            if !Task.isCancelled { self?.loading = nil }
         }
     }
 
@@ -112,10 +112,14 @@ final class SnippetsModule: ToolModule {
     func waitUntilLoaded() async { await loading?.value }
 
     private func load() async {
-        guard case let .value(snippets) = await store.load([Snippet].self, from: Self.file), isRunning, !Task.isCancelled
-        else { return }
-        library.snippets = snippets
-        libraryChanged()
+        let loaded = await store.load([Snippet].self, from: Self.file)
+        guard isRunning, !Task.isCancelled else { return }
+        loading = nil
+        // Some may have been made while this was reading.
+        let early = library.snippets
+        if case let .value(saved) = loaded { library.snippets = saved }
+        early.forEach { library.save($0) }
+        if early.isEmpty { libraryChanged() } else { save() }
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
@@ -157,7 +161,8 @@ final class SnippetsModule: ToolModule {
 
     private func save() {
         libraryChanged()
-        if isRunning { store.save(library.snippets, as: Self.file) }
+        // Before the saved ones are in, this would write over them.
+        if isRunning, loading == nil { store.save(library.snippets, as: Self.file) }
     }
 
     // MARK: Editing

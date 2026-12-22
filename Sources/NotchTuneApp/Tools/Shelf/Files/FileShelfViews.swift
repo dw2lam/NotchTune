@@ -32,7 +32,12 @@ struct FileShelfSection: View {
             }
         } content: {
             if isClearing {
-                ShelfConfirmBar(question: "Clear everything that isn’t pinned? Your files stay where they are.", confirm: "Clear") {
+                ShelfConfirmBar(
+                    question: module.clearsOwnFiles
+                        ? "Clear what isn’t pinned? Files kept only here go to the Trash."
+                        : "Clear everything that isn’t pinned? Your files stay where they are.",
+                    confirm: "Clear"
+                ) {
                     module.clear()
                     isClearing = false
                 } onCancel: { isClearing = false }

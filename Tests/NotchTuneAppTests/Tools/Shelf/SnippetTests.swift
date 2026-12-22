@@ -211,6 +211,36 @@ struct SnippetTypingTests {
         }
     }
 
+    /// Something new was copied as it was about to paste.
+    @Test
+    func aTriggerComesBackWhenItsTextCantBePasted() async {
+        await withShelfRig { rig in
+            rig.copy("mine")
+            nonisolated(unsafe) let board = rig.pasteboard
+            let keys = rig.keys
+            let services = ShelfServices(
+                permissions: rig.context.permissions, board: rig.board,
+                keyboard: ShelfKeyboard(
+                    canReach: { _ in true },
+                    hasModifiersDown: {
+                        board.clearContents()
+                        return false
+                    },
+                    press: { keys.add(.press(Int($0), $1.rawValue)) }, type: { keys.add(.type($0)) }
+                ),
+                shortcuts: rig.shortcuts, makeTap: { _, _ in fatalError() }, storage: rig.folder, frontmost: { nil }
+            )
+            let inserter = SnippetInserter(services: services, hasSelection: { false })
+            let snippet = Snippet(trigger: ";two", text: "one\ntwo")
+            await inserter.insert(snippet, replacing: 4, thenPressing: CGKeyCode(kVK_Space))
+            #expect(keys.all.suffix(2) == [.type(";two"), .press(kVK_Space, 0)])
+            // Chosen from the list, there's nothing to put back.
+            keys.clear()
+            await inserter.insert(snippet)
+            #expect(keys.all.isEmpty)
+        }
+    }
+
     @Test
     func keysTypedMeanwhileAreHeldAndHandedBack() async {
         await withShelfRig { rig in
@@ -281,6 +311,23 @@ struct SnippetTypingTests {
             module.library.snippets.forEach(module.delete)
             #expect(!module.isListening)
             module.stop()
+        }
+    }
+
+    @Test
+    func aSnippetMadeWhileTheyLoadLosesNothing() async {
+        await withShelfRig { rig in
+            let first = await module(rig)
+            first.save(Snippet(trigger: ";a", text: "x"))
+            first.stop()
+            first.start()
+            first.save(Snippet(trigger: ";b", text: "y"))
+            await first.waitUntilLoaded()
+            #expect(first.library.snippets.map(\.trigger) == [";a", ";b"])
+            first.stop()
+            let second = await module(rig)
+            #expect(second.library.snippets.map(\.trigger) == [";a", ";b"])
+            second.stop()
         }
     }
 

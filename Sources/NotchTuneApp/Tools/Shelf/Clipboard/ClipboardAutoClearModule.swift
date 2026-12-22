@@ -54,7 +54,7 @@ final class ClipboardAutoClearModule: ToolModule {
     @ObservationIgnored private let services: ShelfServices
     @ObservationIgnored private let options: ShelfOptions
     @ObservationIgnored private var expiry: ClipboardExpiry?
-    @ObservationIgnored private(set) var timer: Timer?
+    @ObservationIgnored private(set) var timer: EverydayCancel?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(context: ToolContext, services: ShelfServices) {
@@ -88,7 +88,7 @@ final class ClipboardAutoClearModule: ToolModule {
         services.watcher.stopListening(id)
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
-        timer?.invalidate()
+        timer?()
         timer = nil
     }
 
@@ -119,18 +119,14 @@ final class ClipboardAutoClearModule: ToolModule {
     }
 
     private func schedule() {
-        timer?.invalidate()
+        timer?()
         timer = nil
-        guard clearsAfterDelay, let left = expiry?.remaining(delay: TimeInterval(delay), now: Date()) else { return }
-        let timer = Timer(timeInterval: max(left, 0.05), repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let count = self.expiry?.changeCount else { return }
-                Task { await self.clear(ifStill: count) }
-            }
+        let now = Date()
+        guard clearsAfterDelay, let left = expiry?.remaining(delay: TimeInterval(delay), now: now) else { return }
+        timer = EverydayClock.at(now + max(left, 0.05)) { [weak self] in
+            guard let self, let count = expiry?.changeCount else { return }
+            Task { await self.clear(ifStill: count) }
         }
-        timer.tolerance = min(5, TimeInterval(delay) * 0.05)
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
     /// Something copied in the meantime is left alone.

@@ -81,6 +81,8 @@ struct TimersSystem {
     var askForNotifications: () -> Void
     var addNotification: (TimerNotification) -> Void
     var removeNotifications: ([UUID]) -> Void
+    /// Calls back when macOS starts letting NotchTune notify.
+    var whenNotificationsAllowed: (@escaping @MainActor () -> Void) -> EverydayCancel = { _ in {} }
 
     static func live(_ context: ToolContext) -> TimersSystem {
         TimersSystem(
@@ -113,7 +115,12 @@ struct TimersSystem {
                 context.permissions.request(.notifications)
             },
             addNotification: TimerNotification.post,
-            removeNotifications: TimerNotification.remove
+            removeNotifications: TimerNotification.remove,
+            whenNotificationsAllowed: { [weak context] allowed in
+                guard let context else { return {} }
+                let watch = NotificationsWatch(context.permissions, allowed: allowed)
+                return { watch.stop() }
+            }
         )
     }
 }
@@ -166,8 +173,9 @@ final class TimersStore {
     /// Rings this often, and for no longer than this.
     static let ringInterval: TimeInterval = 2.5
     static let ringLimit: TimeInterval = 5 * 60
-    /// A timer that ended longer ago than this (asleep, or not running)
-    /// shows as ended but doesn't ring.
+    /// A timer that ended longer ago than this shows as ended: it rings
+    /// just once if the Mac was asleep, and not at all if NotchTune wasn't
+    /// running.
     static let lateLimit: TimeInterval = 60
     /// How long the notch stays open by itself for a timer nobody attends to.
     static let openLimit: TimeInterval = 30
@@ -183,6 +191,7 @@ final class TimersStore {
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var cancelWake: EverydayCancel?
     @ObservationIgnored private var cancelRing: EverydayCancel?
+    @ObservationIgnored private var cancelAllowed: EverydayCancel?
     @ObservationIgnored private var ringUntil: Date?
     @ObservationIgnored private var cancelClose: EverydayCancel?
     @ObservationIgnored private var didOpenNotch = false
@@ -204,7 +213,8 @@ final class TimersStore {
                 item.isValid && now.timeIntervalSince(item.finishedAt ?? item.endsAt ?? now) < Self.staleLimit
             }
             .prefix(Self.limit).map { $0 }
-        settle()
+        settle(isLaunching: true)
+        cancelAllowed = system.whenNotificationsAllowed { [weak self] in self?.notifyAll() }
     }
 
     /// Turned off: every timer goes, with its notification.
@@ -229,6 +239,8 @@ final class TimersStore {
         cancelWake = nil
         cancelClose?()
         cancelClose = nil
+        cancelAllowed?()
+        cancelAllowed = nil
         didOpenNotch = false
         stopRinging()
     }
@@ -298,7 +310,7 @@ final class TimersStore {
     // MARK: Ending
 
     /// Ends what's due, saves, and waits for the next one.
-    private func settle() {
+    private func settle(isLaunching: Bool = false) {
         guard isStarted else { return }
         let now = system.now()
         var ended: [TimerItem] = []
@@ -314,7 +326,11 @@ final class TimersStore {
         }
         saved.encode("items", items.isEmpty ? nil : items)
         let fresh = ended.filter { !isLate($0, now) }
-        if !fresh.isEmpty { ring(now) }
+        if !fresh.isEmpty {
+            ring(now)
+        } else if !ended.isEmpty, !isLaunching {
+            ring(now, once: true)
+        }
         // With nothing left to dismiss (the next round started by itself),
         // it rings just the once.
         if !items.contains(where: \.isFinished) {
@@ -360,6 +376,10 @@ final class TimersStore {
     /// Notifications for what's running follow the switch at once.
     func notificationsChanged() {
         if options.notifies { system.askForNotifications() }
+        notifyAll()
+    }
+
+    private func notifyAll() {
         for item in items { notify(item.id) }
     }
 
@@ -387,9 +407,9 @@ final class TimersStore {
 
     // MARK: Ringing
 
-    private func ring(_ now: Date) {
+    private func ring(_ now: Date, once: Bool = false) {
         guard options.soundMode != .off, !system.isMuted() else { return }
-        ringUntil = options.soundMode == .once ? now : now + Self.ringLimit
+        ringUntil = once || options.soundMode == .once ? now : now + Self.ringLimit
         ringNow()
     }
 

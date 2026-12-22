@@ -109,7 +109,7 @@ final class ClipboardHistoryModule: ToolModule {
         isBlocked = services.board.isBlocked
         loading = Task { [weak self] in
             await self?.load()
-            self?.loading = nil
+            if !Task.isCancelled { self?.loading = nil }
         }
         listen()
         // Age limits apply while nothing is copied too.
@@ -156,18 +156,23 @@ final class ClipboardHistoryModule: ToolModule {
             store.removeAll()
             return
         }
-        guard case let .value(entries) = await store.load([ClipboardEntry].self, from: Self.indexFile),
-              isRunning, !Task.isCancelled
-        else { return }
+        let loaded = await store.load([ClipboardEntry].self, from: Self.indexFile)
+        guard isRunning, !Task.isCancelled else { return }
+        loading = nil
         // Something may have been copied while this was reading.
         let recent = list.entries
-        list = ClipboardList(entries)
-        for entry in recent.reversed() { list.add(entry) }
+        if case let .value(entries) = loaded {
+            list = ClipboardList(entries)
+            for entry in recent.reversed() { list.add(entry) }
+        }
         trim()
+        if !recent.isEmpty { save() }
     }
 
+    /// Not before the saved history is in: that would write over it, and
+    /// delete its pictures.
     private func save() {
-        guard isRunning, options.survivesQuit else { return }
+        guard isRunning, options.survivesQuit, loading == nil else { return }
         store.save(list.entries, as: Self.indexFile)
         let keep = Set(list.entries.flatMap(\.files))
         store.prune(prefix: "image-", keep: keep)

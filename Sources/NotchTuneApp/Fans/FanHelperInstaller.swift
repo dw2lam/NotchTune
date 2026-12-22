@@ -117,6 +117,37 @@ enum FanHelperInstallScript {
     }
 }
 
+/// Runs an AppleScript that asks for an administrator's password. The
+/// prompt can stay up for minutes, so it waits on a thread of its own
+/// instead of freezing the notch.
+@MainActor
+enum AdministratorPrompt {
+    struct Failure: Error, Equatable {
+        var number: Int?
+        var message: String?
+        var isCancelled: Bool { number == -128 }
+    }
+
+    static func run(_ source: String) async throws(Failure) {
+        // AppleScript sets itself up at its first use, which fails if two
+        // threads get there together. This does it here, on the main one.
+        NSAppleScript(source: "return")?.compileAndReturnError(nil)
+        let failure: Failure? = await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(returning: autoreleasepool {
+                    guard let script = NSAppleScript(source: source) else { return Failure() }
+                    var error: NSDictionary?
+                    script.executeAndReturnError(&error)
+                    return error.map {
+                        Failure(number: $0[NSAppleScript.errorNumber] as? Int, message: $0[NSAppleScript.errorMessage] as? String)
+                    }
+                })
+            }
+        }
+        if let failure { throw failure }
+    }
+}
+
 /// The real installer: stages the plist in a temporary folder, then runs
 /// the script through NSAppleScript, which shows macOS's own password
 /// prompt in NotchTune's name.
@@ -125,6 +156,7 @@ final class FanHelperInstaller: FanHelperInstalling {
     let location: FanHelperLocation
     private let bundle: Bundle
     private let prompt: String
+    private var isAsking = false
 
     init(location: FanHelperLocation, bundle: Bundle = .main, prompt: String) {
         self.location = location
@@ -155,25 +187,22 @@ final class FanHelperInstaller: FanHelperInstalling {
             bundledHelperPath: bundledHelperURL.path,
             stagedPlistPath: plistURL.path
         )
-        try runAsAdministrator(script)
+        try await runAsAdministrator(script)
     }
 
     func uninstall() async throws {
-        try runAsAdministrator(FanHelperInstallScript.uninstall(location: location))
+        try await runAsAdministrator(FanHelperInstallScript.uninstall(location: location))
     }
 
-    private func runAsAdministrator(_ shell: String) throws {
-        let source = FanHelperInstallScript.appleScript(running: shell, prompt: prompt)
-        guard let script = NSAppleScript(source: source) else {
-            throw FanHelperInstallError.failed("Couldn't prepare the installer")
+    private func runAsAdministrator(_ shell: String) async throws {
+        // The buttons still work while macOS asks: one prompt at a time.
+        guard !isAsking else { throw FanHelperInstallError.cancelled }
+        isAsking = true
+        defer { isAsking = false }
+        do throws(AdministratorPrompt.Failure) {
+            try await AdministratorPrompt.run(FanHelperInstallScript.appleScript(running: shell, prompt: prompt))
+        } catch {
+            throw error.isCancelled ? FanHelperInstallError.cancelled : .failed(error.message ?? "The installer failed")
         }
-        var error: NSDictionary?
-        script.executeAndReturnError(&error)
-        guard let error else { return }
-        if (error[NSAppleScript.errorNumber] as? Int) == -128 {
-            throw FanHelperInstallError.cancelled
-        }
-        let message = (error[NSAppleScript.errorMessage] as? String) ?? "The installer failed"
-        throw FanHelperInstallError.failed(message)
     }
 }

@@ -222,6 +222,31 @@ struct ClipboardModuleTests {
     }
 
     @Test
+    func aCopyMadeWhileTheHistoryLoadsLosesNothing() async throws {
+        try await withShelfRig { rig in
+            let first = await module(rig)
+            await copy(rig, "one")
+            rig.pasteboard.clearContents()
+            rig.pasteboard.setData(testPNG(), forType: .png)
+            await rig.services.watcher.checkAndWait()
+            let picture = try #require(first.list.entries.first?.pictureFile)
+            first.stop()
+
+            let second = ClipboardHistoryModule(context: rig.context, services: rig.services)
+            second.start()
+            second.add(ClipboardCopy(entry: ClipboardEntry(kind: .text, text: "early", byteCount: 5, copiedAt: Date())))
+            await second.waitUntilLoaded()
+            #expect(second.list.entries.compactMap(\.text) == ["early", "one"])
+            second.stop()
+            #expect(FileManager.default.fileExists(atPath: rig.folder.appendingPathComponent("Store/Clipboard/\(picture)").path))
+
+            let third = await module(rig)
+            #expect(third.list.entries.count == 3)
+            third.stop()
+        }
+    }
+
+    @Test
     func pausingAndExcludedAppsRecordNothing() async {
         await withShelfRig { rig in
             let module = await module(rig)
@@ -268,6 +293,39 @@ struct ClipboardModuleTests {
             rig.copy("y")
             await watcher.checkAndWait()
             #expect(sources == [["com.apple.Passwords", "com.apple.TextEdit"], ["com.apple.TextEdit"]])
+            watcher.stopListening(.clipboardHistory)
+        }
+    }
+
+    @Test
+    func anAppLeftAWhileAgoDoesntCount() async {
+        await withShelfRig { rig in
+            @MainActor final class Desk { var app = "com.apple.Passwords", now = Date() }
+            let desk = Desk()
+            let watcher = PasteboardWatcher(board: rig.board, frontmost: { desk.app }, now: { desk.now })
+            var sources: [[String]] = []
+            watcher.listen(.clipboardHistory, order: .record) {
+                sources.append($0.sources)
+                return $0
+            }
+            // Only looked at; nothing was copied there.
+            desk.app = "com.apple.TextEdit"
+            await watcher.checkAndWait()
+            desk.now += 60
+            await watcher.checkAndWait()
+            rig.copy("x")
+            await watcher.checkAndWait()
+            // Copied just after leaving: some apps take a moment.
+            desk.app = "com.apple.Passwords"
+            await watcher.checkAndWait()
+            desk.app = "com.apple.TextEdit"
+            await watcher.checkAndWait()
+            desk.now += 1
+            await watcher.checkAndWait()
+            rig.copy("y")
+            await watcher.checkAndWait()
+            #expect(sources.first == ["com.apple.TextEdit"])
+            #expect(sources.last?.contains("com.apple.Passwords") == true)
             watcher.stopListening(.clipboardHistory)
         }
     }
@@ -391,6 +449,20 @@ struct ClipboardModuleTests {
             await rig.services.paster.finish()
             await rig.services.watcher.checkAndWait()
             #expect(history.list.entries.map(\.text) == ["kept"])
+            history.stop()
+        }
+    }
+
+    @Test
+    func aCopyMadeJustBeforeAPlainPasteIsRecorded() async {
+        await withShelfRig { rig in
+            let history = await module(rig)
+            rig.copy("just copied")
+            #expect(await rig.services.paster.paste("plain") == .pasted)
+            await rig.services.paster.finish()
+            await rig.services.watcher.checkAndWait()
+            #expect(history.list.entries.map(\.text) == ["just copied"])
+            #expect(rig.pasteboard.string(forType: .string) == "just copied")
             history.stop()
         }
     }

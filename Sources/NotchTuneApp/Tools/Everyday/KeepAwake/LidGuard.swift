@@ -85,7 +85,7 @@ struct LidSystem {
     var isSleepDisabled: () -> Bool
     var isLidClosed: () -> Bool
     /// Runs a script as root, after macOS asks for a password.
-    var runAsAdministrator: (_ script: String, _ prompt: String) throws -> Void
+    var runAsAdministrator: @MainActor (_ script: String, _ prompt: String) async throws -> Void
     var stopFileFolder: () -> URL
     var now: () -> Date
     var schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
@@ -95,11 +95,11 @@ struct LidSystem {
         isSleepDisabled: { rootDomain("SleepDisabled") ?? false },
         isLidClosed: { rootDomain("AppleClamshellState") ?? false },
         runAsAdministrator: { script, prompt in
-            let source = FanHelperInstallScript.appleScript(running: script, prompt: prompt)
-            var error: NSDictionary?
-            NSAppleScript(source: source)?.executeAndReturnError(&error)
-            guard let error else { return }
-            throw (error[NSAppleScript.errorNumber] as? Int) == -128 ? LidGuardError.cancelled : .failed
+            do throws(AdministratorPrompt.Failure) {
+                try await AdministratorPrompt.run(FanHelperInstallScript.appleScript(running: script, prompt: prompt))
+            } catch {
+                throw error.isCancelled ? LidGuardError.cancelled : .failed
+            }
         },
         stopFileFolder: { FileManager.default.temporaryDirectory },
         now: { Date() },
@@ -122,7 +122,7 @@ struct LidSystem {
 final class LidGuard {
     enum State: Equatable {
         case off
-        /// Allowed, and waiting for macOS to say sleep is off.
+        /// Waiting for the password, then for macOS to say sleep is off.
         case starting
         case on
         /// Something else (another app, or a setting) already has sleep off.
@@ -145,6 +145,9 @@ final class LidGuard {
     @ObservationIgnored private let system: LidSystem
     @ObservationIgnored private var stopFile: URL?
     @ObservationIgnored private var cancelCheck: EverydayCancel?
+    /// macOS is asking for the password, which can take minutes.
+    @ObservationIgnored private var isAsking = false
+    @ObservationIgnored var onNeedsRepair: () -> Void = {}
 
     init(defaults: UserDefaults, system: LidSystem) {
         saved = EverydayDefaults(defaults, .keepAwake)
@@ -161,8 +164,8 @@ final class LidGuard {
     }
 
     /// Call only once the user has agreed: macOS asks for a password.
-    func turnOn() {
-        guard isAvailable, state == .off || state == .needsRepair else { return }
+    func turnOn() async {
+        guard isAvailable, !isAsking, state == .off || state == .needsRepair else { return }
         problem = nil
         if system.isSleepDisabled() {
             state = .alreadyOff
@@ -170,19 +173,30 @@ final class LidGuard {
         }
         let file = system.stopFileFolder().appendingPathComponent("notchtune-lid-\(UUID().uuidString)")
         mark = true
+        stopFile = file
+        state = .starting
+        isAsking = true
+        defer { isAsking = false }
         do {
-            try system.runAsAdministrator(
+            try await system.runAsAdministrator(
                 LidGuardScript.guarding(pid: ProcessInfo.processInfo.processIdentifier, stopFile: file.path),
                 "NotchTune wants to keep your Mac awake with the lid closed until this session ends."
             )
         } catch {
             mark = false
+            guard stopFile == file else {
+                // Turned off meanwhile, and no script is there to take this.
+                try? FileManager.default.removeItem(at: file)
+                return
+            }
+            stopFile = nil
             state = .off
             if error as? LidGuardError != .cancelled { problem = "macOS didn't allow it." }
             return
         }
-        stopFile = file
-        state = .starting
+        // Turned off meanwhile: the script finds the stop file and puts
+        // sleep straight back.
+        if stopFile != file { state = .restoring }
         check(until: system.now() + Self.patience)
     }
 
@@ -199,6 +213,8 @@ final class LidGuard {
         }
         self.stopFile = nil
         write(stopFile, sleepsNow: sleepsNow)
+        // Nothing to put back yet. `turnOn` picks this up once it's answered.
+        guard !isAsking else { return state = .off }
         state = .restoring
         check(until: system.now() + Self.patience)
     }
@@ -220,7 +236,7 @@ final class LidGuard {
 
     /// At launch: was sleep left off by a session that never got to end?
     func recover() {
-        guard mark, state == .off else { return }
+        guard mark, state == .off, !isAsking else { return }
         guard system.isSleepDisabled() else {
             mark = false
             return
@@ -247,6 +263,7 @@ final class LidGuard {
                 problem = "macOS didn't turn it on."
             case .restoring where system.now() >= deadline:
                 state = .needsRepair
+                onNeedsRepair()
             case .starting, .restoring:
                 check(until: deadline)
             default:
@@ -256,15 +273,20 @@ final class LidGuard {
     }
 
     /// The button beside "still off": asks for a password.
-    func repair() {
-        guard state == .needsRepair else { return }
+    func repair() async {
+        guard state == .needsRepair, !isAsking else { return }
+        isAsking = true
+        defer { isAsking = false }
         do {
-            try system.runAsAdministrator(
+            try await system.runAsAdministrator(
                 LidGuardScript.repair(), "NotchTune wants to let your Mac sleep again when the lid is closed."
             )
+            // Unless it was ignored meanwhile.
+            guard state == .needsRepair else { return }
             state = .restoring
             check(until: system.now() + Self.patience)
         } catch {
+            guard state == .needsRepair else { return }
             problem = error as? LidGuardError == .cancelled ? nil : "macOS didn't allow it."
         }
     }

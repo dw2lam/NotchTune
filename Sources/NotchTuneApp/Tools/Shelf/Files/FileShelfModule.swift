@@ -44,7 +44,7 @@ final class FileShelfModule: ToolModule {
     @ObservationIgnored private var isRunning = false
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    private static let indexFile = "shelf.json"
+    private nonisolated static let indexFile = "shelf.json"
 
     /// `discard` gets rid of a file only the shelf had; the Trash unless a
     /// test says otherwise.
@@ -122,12 +122,16 @@ final class FileShelfModule: ToolModule {
     private func save() { if isRunning { store.save(items, as: Self.indexFile) } }
 
     /// Follows files that moved and marks the ones that are gone.
-    func refresh() async {
+    func refresh(now: Date = Date()) async {
         await loading?.value
         let snapshot = items
-        let found = await store.perform { _ in
+        // Files from Myspace may still be on their way here.
+        await store.perform { _ in }
+        // Off the store's queue: quitting waits for that, and a file on a
+        // slow disk can take its time.
+        let found = await Task.detached(priority: .userInitiated) {
             snapshot.map { (id: $0.id, old: $0.content, now: ShelfList.locate($0.content)) }
-        }
+        }.value
         guard isRunning else { return }
         missing = Set(found.filter { !$0.now.exists }.map(\.id))
         var changed = false
@@ -137,8 +141,12 @@ final class FileShelfModule: ToolModule {
             changed = true
         }
         let before = items.count
-        removeExpired()
+        removeExpired(now: now)
         if changed, items.count == before { save() }
+        let shelved = items.compactMap(\.path), discard = discard
+        await store.perform {
+            ShelfLeftovers.sweep($0, index: Self.indexFile, shelved: shelved, left: [], now: now, discard: discard)
+        }
     }
 
     // MARK: Adding
@@ -168,6 +176,7 @@ final class FileShelfModule: ToolModule {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.prompt = "Add"
+        NSApp.activate()
         guard panel.runModal() == .OK else { return }
         add(urls: panel.urls)
     }
@@ -273,17 +282,11 @@ final class FileShelfModule: ToolModule {
 
     // MARK: Removing
 
+    /// Files that only existed on the shelf go to the Trash; everything else
+    /// is just forgotten.
     func remove(_ ids: Set<UUID>) {
-        let gone = items.filter { ids.contains($0.id) }
-        guard !gone.isEmpty else { return }
-        items.removeAll { ids.contains($0.id) }
-        missing.subtract(ids)
-        save()
-        // Files that only existed on the shelf go to the Trash; everything
-        // else is just forgotten.
-        let own = store.url("Received").path + "/"
         let discard = discard
-        for path in gone.compactMap(\.path) where path.hasPrefix(own) {
+        for path in take(ids).compactMap(\.path) where isOwn(path) {
             store.perform(async: { discard(URL(fileURLWithPath: path)) })
         }
     }
@@ -291,7 +294,34 @@ final class FileShelfModule: ToolModule {
     /// Everything but the pinned items.
     func clear() { remove(Set(items.filter { !$0.isPinned }.map(\.id))) }
 
-    private func removeExpired() { remove(Set(ShelfList.expired(items, days: days, now: Date()).map(\.id))) }
+    /// Clearing would put files in the Trash.
+    var clearsOwnFiles: Bool { items.contains { !$0.isPinned && $0.path.map(isOwn) == true } }
+
+    private func isOwn(_ path: String) -> Bool { path.hasPrefix(store.url("Received").path + "/") }
+
+    /// Off the shelf without the user having thrown it away: a file that
+    /// only existed here stays on disk for now (`ShelfLeftovers`).
+    private func letGo(_ ids: Set<UUID>, now: Date) {
+        let left = take(ids).compactMap(\.path).filter(isOwn)
+        guard !left.isEmpty else { return }
+        let shelved = items.compactMap(\.path), discard = discard
+        store.perform(async: { [store] in
+            ShelfLeftovers.sweep(store, index: Self.indexFile, shelved: shelved, left: left, now: now, discard: discard)
+        })
+    }
+
+    private func take(_ ids: Set<UUID>) -> [ShelfItem] {
+        let gone = items.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return [] }
+        items.removeAll { ids.contains($0.id) }
+        missing.subtract(ids)
+        save()
+        return gone
+    }
+
+    private func removeExpired(now: Date = Date()) {
+        letGo(Set(ShelfList.expired(items, days: days, now: now).map(\.id)), now: now)
+    }
 
     func setPinned(_ stack: ShelfStack, _ isPinned: Bool) {
         let ids = Set(stack.items.map(\.id))
@@ -364,9 +394,9 @@ final class FileShelfModule: ToolModule {
     var dragOperations: NSDragOperation { dragsCopies ? .copy : [.copy, .move, .link, .generic] }
 
     /// A drag out finished somewhere that took it.
-    func dragFinished(_ stack: ShelfStack, _ operation: NSDragOperation) {
+    func dragFinished(_ stack: ShelfStack, _ operation: NSDragOperation, now: Date = Date()) {
         guard operation != [], removesAfterDrag else { return }
-        remove(Set(stack.items.filter { !$0.isPinned }.map(\.id)))
+        letGo(Set(stack.items.filter { !$0.isPinned }.map(\.id)), now: now)
     }
 
     // MARK: Pictures
@@ -408,11 +438,4 @@ final class FileShelfModule: ToolModule {
 
     func notchSection(isLive: Bool) -> AnyView? { AnyView(FileShelfSection(module: self, isLive: isLive)) }
     var settingsView: AnyView? { AnyView(FileShelfSettings(module: self)) }
-}
-
-extension ShelfPrivateStore {
-    /// Runs `work` after pending writes, without waiting for it.
-    func perform(async work: @escaping @Sendable () -> Void) {
-        Task { await self.perform { _ in work() } }
-    }
 }

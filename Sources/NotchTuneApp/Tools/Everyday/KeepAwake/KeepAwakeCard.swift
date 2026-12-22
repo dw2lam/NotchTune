@@ -40,7 +40,7 @@ struct KeepAwakeCard: View {
                         symbol: "exclamationmark.triangle.fill", title: "Sleep with the lid closed is still off",
                         detail: controller.lid.problem ?? "An earlier session couldn't turn it back on.",
                         dismissTitle: "Ignore", actionTitle: "Turn On…",
-                        onDismiss: controller.lid.dismissRepair, onAction: controller.lid.repair
+                        onDismiss: controller.lid.dismissRepair, onAction: { Task { await controller.lid.repair() } }
                     )
                 } else if asking == .lid {
                     EverydayPrompt(
@@ -48,7 +48,7 @@ struct KeepAwakeCard: View {
                         detail: "It can run hot in a bag. macOS asks for your password.",
                         actionTitle: "Continue",
                         onDismiss: { asking = nil },
-                        onAction: { asking = nil; controller.lid.turnOn() }
+                        onAction: { asking = nil; Task { await controller.lid.turnOn() } }
                     )
                 } else if controller.session != nil {
                     running

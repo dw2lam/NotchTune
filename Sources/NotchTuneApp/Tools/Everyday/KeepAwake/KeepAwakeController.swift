@@ -4,6 +4,7 @@
 import AppKit
 import IOKit.ps
 import IOKit.pwr_mgt
+import NotchTuneCore
 import Observation
 
 enum KeepAwakeClosedNotch: String, CaseIterable, Sendable {
@@ -87,9 +88,16 @@ struct KeepAwakeSystem {
     var lid: LidSystem
 
     static func live(_ context: ToolContext) -> KeepAwakeSystem {
+        live(context, now: { Date() }, schedule: EverydayClock.at)
+    }
+
+    static func live(
+        _ context: ToolContext, now: @escaping () -> Date,
+        schedule: @escaping @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
+    ) -> KeepAwakeSystem {
         KeepAwakeSystem(
-            now: { Date() },
-            schedule: EverydayClock.at,
+            now: now,
+            schedule: schedule,
             hold: { kind in
                 var id = IOPMAssertionID(0)
                 let status = IOPMAssertionCreateWithName(
@@ -117,15 +125,25 @@ struct KeepAwakeSystem {
             isLocked: {
                 KeepAwakeMath.isScreenLocked(sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
             },
-            agents: { [weak context] in readAgents(context) },
-            observe: { [weak context] source, changed in observe(source, context, changed) },
+            agents: { [weak context] in readAgents(context, now()) },
+            observe: { [weak context] source, changed in observe(source, context, now, schedule, changed) },
             notice: { [weak context] in context?.notice($0) },
             lid: .live
         )
     }
 
-    private static func readAgents(_ context: ToolContext?) -> KeepAwakeAgents {
-        let sessions = (context?.model?.surfacedSessions ?? []).filter { $0.origin != .demo }
+    /// A remote session counts for this long after its last word: when the
+    /// connection drops, nothing says that it ended.
+    static let remotePatience: TimeInterval = 30 * 60
+
+    private static func silentAt(_ session: AgentSession) -> Date? {
+        session.isRemote ? session.updatedAt + remotePatience : nil
+    }
+
+    private static func readAgents(_ context: ToolContext?, _ now: Date) -> KeepAwakeAgents {
+        let sessions = (context?.model?.surfacedSessions ?? []).filter { session in
+            session.origin != .demo && silentAt(session).map { $0 > now } ?? true
+        }
         return KeepAwakeAgents(
             isWorking: sessions.contains { $0.phase == .running },
             isWaiting: sessions.contains { $0.phase.requiresAttention }
@@ -147,7 +165,9 @@ struct KeepAwakeSystem {
     }
 
     private static func observe(
-        _ source: Source, _ context: ToolContext?, _ changed: @escaping @MainActor () -> Void
+        _ source: Source, _ context: ToolContext?, _ now: @escaping () -> Date,
+        _ schedule: @escaping @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel,
+        _ changed: @escaping @MainActor () -> Void
     ) -> EverydayCancel {
         switch source {
         case .display:
@@ -187,7 +207,7 @@ struct KeepAwakeSystem {
                 pointer.release()
             }
         case .agents:
-            let watcher = AgentWatcher(context, { [weak context] in readAgents(context) }, changed)
+            let watcher = AgentWatcher(context, now, schedule, changed)
             watcher.watch()
             return { watcher.stop() }
         }
@@ -205,16 +225,23 @@ struct KeepAwakeSystem {
     @MainActor
     private final class AgentWatcher {
         private weak var context: ToolContext?
+        private let now: () -> Date
+        private let schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
         private let changed: @MainActor () -> Void
-        private let read: @MainActor () -> KeepAwakeAgents
         private var last: KeepAwakeAgents
         private var isStopped = false
+        private var cancelSilence: EverydayCancel?
 
-        init(_ context: ToolContext?, _ read: @escaping @MainActor () -> KeepAwakeAgents, _ changed: @escaping @MainActor () -> Void) {
+        init(
+            _ context: ToolContext?, _ now: @escaping () -> Date,
+            _ schedule: @escaping @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel,
+            _ changed: @escaping @MainActor () -> Void
+        ) {
             self.context = context
-            self.read = read
+            self.now = now
+            self.schedule = schedule
             self.changed = changed
-            last = read()
+            last = readAgents(context, now())
         }
 
         func watch() {
@@ -223,17 +250,41 @@ struct KeepAwakeSystem {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(2))
                     guard let self, !self.isStopped else { return }
-                    let agents = self.read()
+                    let agents = readAgents(self.context, self.now())
                     // Watching again first, so nothing between is missed.
                     self.watch()
-                    guard agents != self.last else { return }
-                    self.last = agents
-                    self.changed()
+                    self.note(agents)
                 }
             }
+            waitForSilence(of: model.surfacedSessions)
         }
 
-        func stop() { isStopped = true }
+        private func note(_ agents: KeepAwakeAgents) {
+            guard agents != last else { return }
+            last = agents
+            changed()
+        }
+
+        /// One look at the moment the next remote session stops counting.
+        private func waitForSilence(of sessions: [AgentSession]) {
+            cancelSilence?()
+            let now = now()
+            cancelSilence = sessions.filter { $0.phase == .running || $0.phase.requiresAttention }
+                .compactMap(silentAt).filter { $0 > now }.min().map { date in
+                    schedule(date) { [weak self] in
+                        guard let self, !isStopped else { return }
+                        cancelSilence = nil
+                        waitForSilence(of: context?.model?.surfacedSessions ?? [])
+                        note(readAgents(context, self.now()))
+                    }
+                }
+        }
+
+        func stop() {
+            isStopped = true
+            cancelSilence?()
+            cancelSilence = nil
+        }
     }
 }
 
@@ -284,6 +335,15 @@ final class KeepAwakeController {
         self.system = system
         options = KeepAwakeOptions(defaults)
         lid = LidGuard(defaults: defaults, system: system.lid)
+        lid.onNeedsRepair = { [weak self] in self?.sayLidSleepIsOff() }
+    }
+
+    /// With Keep Awake turned off its card isn't there to say it, and a Mac
+    /// that can't sleep runs hot in a bag.
+    private func sayLidSleepIsOff() {
+        system.notice(
+            "Sleep with the lid closed is still off. " + (isStarted ? "Fix it in Keep Awake." : "Turn Keep Awake back on to fix it.")
+        )
     }
 
     var now: Date { system.now() }
@@ -324,6 +384,7 @@ final class KeepAwakeController {
         message = nil
         isSuppressed = false
         lid.turnOff(sleepsNow: false)
+        if lid.state == .needsRepair { sayLidSleepIsOff() }
         observers.values.forEach { $0() }
         observers = [:]
     }
@@ -421,9 +482,9 @@ final class KeepAwakeController {
     /// Runs when something changes, never on a clock of its own.
     func evaluate() {
         guard isStarted else { return }
+        lastPower = system.power() ?? lastPower
         syncObservers()
         let now = system.now()
-        lastPower = system.power() ?? lastPower
 
         if session != nil, let reason = floorMessage(starting: false) {
             close(message: reason)
@@ -546,6 +607,10 @@ final class KeepAwakeController {
         if rules.contains(.apps) { wanted.insert(.apps) }
         if rules.contains(.display) { wanted.insert(.display) }
         if rules.contains(.power) || (session != nil && (options.batteryFloor > 0 || options.endsWhenUnplugged)) {
+            wanted.insert(.power)
+        }
+        // Too low to start: the charger is what they wait for.
+        if session == nil, !rules.isEmpty, KeepAwakeMath.isBelowFloor(lastPower, floor: options.batteryFloor) {
             wanted.insert(.power)
         }
         if session != nil, options.pausesWhenLocked { wanted.insert(.lock) }

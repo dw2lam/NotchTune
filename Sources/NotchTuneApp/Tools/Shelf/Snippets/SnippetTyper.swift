@@ -165,7 +165,14 @@ final class SnippetInserter {
         }
         let isPasted = result.text.count > Self.maxTyped || result.text.contains(where: \.isNewline)
         if isPasted {
-            _ = await services.paster.paste(result.text)
+            guard await services.paster.paste(result.text) == .pasted else {
+                // Nothing came in its place, so what was typed goes back.
+                if typed > 0 {
+                    keyboard.type(snippet.trigger)
+                    if let key { keyboard.press(key, []) }
+                }
+                return
+            }
         } else if !result.text.isEmpty {
             keyboard.type(result.text)
         }
