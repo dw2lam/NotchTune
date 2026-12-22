@@ -225,7 +225,15 @@ final class CalendarHeadsUpService {
         var ids = selectedCalendarIDs ?? Set(calendars.map(\.id))
         if selected { ids.insert(id) } else { ids.remove(id) }
         // Everything ticked is the same as "all": keep following new calendars.
-        selectedCalendarIDs = ids == Set(calendars.map(\.id)) ? nil : ids
+        // (The choice can still hold calendars that were removed since.)
+        selectedCalendarIDs = ids.isSuperset(of: calendars.map(\.id)) ? nil : ids
+    }
+
+    /// Whether Settings lists the calendars. A single one is listed only when
+    /// it isn't ticked (the ticked ones were removed), or its meetings could
+    /// never be turned back on.
+    var offersCalendarChoice: Bool {
+        calendars.count > 1 || calendars.contains { !isCalendarSelected($0.id) }
     }
 
     // MARK: Refresh

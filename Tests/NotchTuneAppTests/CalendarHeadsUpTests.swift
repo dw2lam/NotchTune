@@ -258,6 +258,30 @@ struct CalendarHeadsUpServiceTests {
         #expect(reloaded.quietDuringMeetings)
     }
 
+    /// Only "work" was ticked, and it was removed from macOS: the one left
+    /// can still be ticked, or no meeting would ever show again.
+    @Test
+    func theOnlyCalendarLeftCanBeTickedAgain() async {
+        let source = StubCalendarSource(authorization: .granted, events: [event("a", startsIn: 2)])
+        let service = CalendarHeadsUpService(source: source, defaults: makeDefaults(), clock: { now })
+        await service.setEnabled(true)
+        #expect(service.offersCalendarChoice)
+        service.setCalendar("home", selected: false)
+        await service.settle()
+
+        source.stubCalendars.removeAll { $0.id == "work" }
+        await service.refreshNow()
+        #expect(!service.isCalendarSelected("home"))
+        #expect(service.offersCalendarChoice)
+
+        service.setCalendar("home", selected: true)
+        #expect(service.selectedCalendarIDs == nil)
+        // One calendar, and it's read: nothing to choose.
+        #expect(!service.offersCalendarChoice)
+        await service.settle()
+        #expect(source.lastCalendarIDs == .some(nil))
+    }
+
     @Test
     func resetCalendarAccessWaitsForExplicitRequest() async {
         let defaults = makeDefaults()
