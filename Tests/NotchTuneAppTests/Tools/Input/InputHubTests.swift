@@ -88,6 +88,22 @@ struct InputHubTests {
         }
     }
 
+    /// The glide's clock went with the old displays: added to it, the next
+    /// notches would go nowhere.
+    @Test
+    func aDisplayChangeMidGlideDoesntSwallowTheWheel() async throws {
+        try await scratch { defaults in
+            let rig = InputRig(defaults)
+            rig.hub.start(.smoothScroll)
+            let tap = try #require(rig.fake.tap("scroll"))
+            #expect(tap.send(.scrollWheel, inputWheelEvent(line: (1, 0))).isEmpty && rig.clock.isTicking)
+            rig.environment.onChange?(.displays)
+            #expect(rig.clock.isAttached && !rig.clock.isTicking)
+            #expect(tap.send(.scrollWheel, inputWheelEvent(line: (1, 0))).isEmpty)
+            #expect(rig.clock.isTicking)
+        }
+    }
+
     @Test
     func withoutPermissionItWaitsQuietly() async throws {
         try await scratch { defaults in
