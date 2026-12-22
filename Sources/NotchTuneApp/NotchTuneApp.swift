@@ -196,7 +196,8 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            // Hide all windows on launch — settings opens on demand only.
+            // Hide all windows on launch — settings opens on demand only
+            // (macOS 14 makes it anyway: `opensOnlyWhenAsked`).
             // Harness scenarios keep the overlay panel they just presented,
             // otherwise the capture finds no visible window to snapshot.
             if harnessLaunchConfiguration.scenario == nil {
@@ -288,6 +289,11 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
         window.isVisible && !(window is NSPanel) && window.styleMask.contains(.titled)
     }
 
+    /// Back from System Settings, maybe with a permission granted.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.tools.permissions.refreshAfterReturning()
+    }
+
     private static func hideAllAppWindows() {
         for window in NSApp.windows {
             window.orderOut(nil)
@@ -337,12 +343,14 @@ struct NotchTuneApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
+        let _ = registerWindowOpeners()
         Window("NotchTune Settings", id: "settings") {
             SettingsWindowContent(model: appDelegate.model)
         }
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
         .defaultSize(SettingsView.idealSize)
+        .opensOnlyWhenAsked()
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(appDelegate.model.lang.t("settings.updates.checkForUpdates")) {
@@ -366,6 +374,29 @@ struct NotchTuneApp: App {
         // Sit low on screen so the real notch stays visible above the wizard —
         // the personalize step and the guided tour both preview up there.
         .defaultPosition(UnitPoint(x: 0.5, y: 0.82))
+        .opensOnlyWhenAsked()
+    }
+
+    /// The notch and Settings register their own once they're on screen;
+    /// started behind the lock screen or a full-screen app, neither is.
+    private func registerWindowOpeners() {
+        let model = appDelegate.model
+        guard model.openSettingsWindow == nil else { return }
+        model.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
+        model.openOnboardingWindow = { [openWindow] in openWindow(id: "onboarding") }
+    }
+}
+
+private extension Scene {
+    /// SwiftUI opens an app's first window at every launch, and macOS brings
+    /// back what was open at quit. Settings would be built and drawn each
+    /// time only to be hidden, and kept in memory for good.
+    func opensOnlyWhenAsked() -> some Scene {
+        if #available(macOS 15.0, *) {
+            return defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
+        } else {
+            return self
+        }
     }
 }
 

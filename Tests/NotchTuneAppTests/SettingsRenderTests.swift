@@ -7,7 +7,11 @@ import Testing
 /// screen, drawn into a bitmap), so the sidebar layout can be checked
 /// without opening Settings on the real screen. Set
 /// `NOTCHTUNE_SETTINGS_RENDER_DIR` to write `settings-<page>.png` files.
+///
+/// One at a time, with `SettingsWindowSizeTests`: every Settings window hears
+/// `.notchTuneSelectSettingsTab`, so another test's would change the page.
 @MainActor
+@Suite(.serialized)
 struct SettingsRenderTests {
     private static let orderKey = "island.tabOrder"
     private static let hiddenKey = "island.hiddenTabs.v2"
@@ -42,6 +46,42 @@ struct SettingsRenderTests {
         for (name, query) in [("search-screen", "screen"), ("search-airpods", "airpods"), ("search-none", "zebra")] {
             try await render(model: model, query: query, size: SettingsView.idealSize, prefix: "", targets: [name])
         }
+    }
+
+    /// The window isn't made until it's first opened, so it can't hear which
+    /// page was asked for.
+    @Test
+    func settingsOpensOnThePageAskedForBeforeItExisted() async throws {
+        let model = AppModel()
+        let general = try await picture(of: model)
+        model.pendingSettingsTarget = "permissions"
+        let asked = try await picture(of: model)
+        #expect(model.pendingSettingsTarget == nil)
+        let told = try await picture(of: model, telling: "permissions")
+        let changed = { (a: [UInt8], b: [UInt8]) in zip(a, b).count { abs(Int($0) - Int($1)) > 24 } }
+        #expect(changed(general, told) > 1_000)
+        #expect(changed(asked, told) < changed(general, told) / 5)
+    }
+
+    private func picture(of model: AppModel, telling target: String? = nil) async throws -> [UInt8] {
+        let size = SettingsView.idealSize
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let view = NSHostingView(rootView: SettingsView(model: model))
+        window.contentView = view
+        window.setContentSize(size)
+        defer { window.close() }
+        view.layoutSubtreeIfNeeded()
+        if let target { NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: target) }
+        try await Task.sleep(for: .milliseconds(900))
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let data = try #require(rep.bitmapData)
+        return stride(from: 0, to: rep.bytesPerRow * rep.pixelsHigh, by: 16).map { data[$0 + 1] }
     }
 
     /// With a `query`, the search's results; else each target's page.

@@ -21,8 +21,7 @@ extension AppModel {
     /// comes forward to show the answer; it also holds "Restart to Update"
     /// when an update is already prepared.
     func checkForUpdatesFromMenu() {
-        showSettings()
-        NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: SettingsTab.general.rawValue)
+        showSettings(at: SettingsTab.general.rawValue)
         updateChecker.checkForUpdates()
     }
 

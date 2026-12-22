@@ -5,12 +5,8 @@ import NotchTuneCore
 import SwiftUI
 
 extension Notification.Name {
-    /// Posted by `AppModel.showOnboarding()` to ask `SettingsView` to
-    /// switch to the Setup tab. Lets the empty-state CTAs deliver the
-    /// user to the right place without `SettingsView`'s `@State` having
-    /// to leak into `AppModel`.
-    static let notchTuneSelectSetupTab = Notification.Name("notchTuneSelectSetupTab")
-    /// Harness: `object` = a `SettingsTab.rawValue` to show.
+    /// `object` = the page to show (`SettingsTab.route`). Only a Settings
+    /// window that exists hears it: use `AppModel.showSettings(at:)`.
     static let notchTuneSelectSettingsTab = Notification.Name("notchTuneSelectSettingsTab")
     /// Harness: `object` = an onboarding step index to jump to.
     static let notchTuneSelectOnboardingStep = Notification.Name("notchTuneSelectOnboardingStep")
@@ -313,12 +309,7 @@ final class AppModel {
         case let .openPrivacyPane(pane):
             pane.settingsURL.map { _ = NSWorkspace.shared.open($0) }
         case .openSetup:
-            showSettings()
-            // `showSettings` may be what first mounts SettingsView, and the
-            // tab selection is only heard once it has.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                NotificationCenter.default.post(name: .notchTuneSelectSetupTab, object: nil)
-            }
+            showSettings(at: SettingsTab.setup.rawValue)
         case .retryBridge:
             retryBridgeStart()
         case .showCrashReport:
@@ -847,6 +838,17 @@ final class AppModel {
 
     @ObservationIgnored
     var openOnboardingWindow: (() -> Void)?
+
+    /// The page asked for, until a Settings window shows it. The window
+    /// isn't made until it's first opened, so it can't always hear the
+    /// notification.
+    @ObservationIgnored
+    var pendingSettingsTarget: String?
+
+    func takePendingSettingsTarget() -> String? {
+        defer { pendingSettingsTarget = nil }
+        return pendingSettingsTarget
+    }
 
     @ObservationIgnored
     private var hasFinishedInit = false
@@ -1418,13 +1420,7 @@ final class AppModel {
         calendar.onHeadsUpChange = { [weak self] in self?.refreshOverlayPlacementIfVisible() }
         calendar.start()
         fans.openSettings = { [weak self] in
-            self?.showSettings()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                NotificationCenter.default.post(
-                    name: .notchTuneSelectSettingsTab,
-                    object: "\(SettingsTab.vitals.rawValue)#\(SettingsAnchor.fanControl)"
-                )
-            }
+            self?.showSettings(at: "\(SettingsTab.vitals.rawValue)#\(SettingsAnchor.fanControl)")
         }
         connectUpdateChecker()
         hasFinishedInit = true
@@ -2499,7 +2495,10 @@ final class AppModel {
         overlay.applyOverlayState(from: snapshot, presentOverlay: presentOverlay, autoCollapseNotificationCards: autoCollapseNotificationCards)
     }
 
-    func showSettings() {
+    /// Opens Settings, on `target` if given (`"<tab>"` or `"<tab>#<anchor>"`),
+    /// otherwise where it was left.
+    func showSettings(at target: String? = nil) {
+        pendingSettingsTarget = target
         if let opener = openSettingsWindow {
             opener()
         } else {
@@ -2509,6 +2508,9 @@ final class AppModel {
             // `showSettingsWindow:` responder action (macOS 13+) so it fires
             // the `CommandGroup(.appSettings)` button that opens the window.
             NSApp.sendAction(NSSelectorFromString("showSettingsWindow:"), to: nil, from: nil)
+        }
+        if let target {
+            NotificationCenter.default.post(name: .notchTuneSelectSettingsTab, object: target)
         }
         if HarnessHeadless.isActive {
             HarnessHeadless.parkAppWindows()
@@ -2530,8 +2532,7 @@ final class AppModel {
                 NSApp.activate(ignoringOtherApps: true)
             }
         } else {
-            showSettings()
-            NotificationCenter.default.post(name: .notchTuneSelectSetupTab, object: nil)
+            showSettings(at: SettingsTab.setup.rawValue)
         }
     }
 

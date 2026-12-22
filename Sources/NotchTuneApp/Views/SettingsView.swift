@@ -227,26 +227,26 @@ struct SettingsView: View {
         .background(SettingsWindowGlass().ignoresSafeArea())
         .settingsTheme()
         .onWindowOnScreenChange { isWindowOnScreen = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.tools.permissions.refreshAfterReturning()
-        }
         .frame(
             minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width, maxWidth: 1340,
             minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height
         )
-        .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSetupTab)) { _ in
-            query = ""
-            scrollAnchor = nil
-            selectedTab = .setup
+        .onAppear {
+            if let target = model.takePendingSettingsTarget() { land(on: target) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSettingsTab)) { note in
-            // A page name, a retired one ("music", "fans"), or
-            // "<tab>#<anchor>" to land on a section of it.
-            guard let raw = note.object as? String, let route = SettingsTab.route(raw) else { return }
-            query = ""
-            scrollAnchor = route.anchor
-            selectedTab = route.tab
+            _ = model.takePendingSettingsTarget()
+            if let target = note.object as? String { land(on: target) }
         }
+    }
+
+    /// A page name, a retired one ("music", "fans"), or "<tab>#<anchor>" to
+    /// land on a section of it.
+    private func land(on target: String) {
+        guard let route = SettingsTab.route(target) else { return }
+        query = ""
+        scrollAnchor = route.anchor
+        selectedTab = route.tab
     }
 
     private var isSearching: Bool { SettingsSearch.isQuery(query) }
