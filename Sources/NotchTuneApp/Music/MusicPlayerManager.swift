@@ -187,6 +187,7 @@ final class MusicPlayerManager {
         if track == notificationTrack { return }
 
         getPlaybackSettingInfo()
+        getRepeatState()
         getNewSongInfo(notificationTrack)
         noteObservedTrack()
         onTrackChange?(track)
@@ -283,6 +284,14 @@ final class MusicPlayerManager {
         shuffleIsOn = shuffle
         shuffleContextEnabled = canShuffle
         repeatContextEnabled = canRepeat
+    }
+
+    /// Asked for with each new track and when the controls come on screen,
+    /// not on every poll: it rarely changes.
+    private func getRepeatState() {
+        let isOn = musicApp.repeatIsOn
+        guard musicApp.isResponding else { return }
+        repeatIsOn = isOn
     }
 
     func getNewSongInfo(_ polled: PlayerTrack) {
@@ -413,6 +422,7 @@ final class MusicPlayerManager {
         positionUpdateClients += 1
         guard positionUpdateClients == 1 else { return }
         getCurrentSeekerPosition()
+        if musicApp.isRunning() { getRepeatState() }
         startTimer()
     }
 

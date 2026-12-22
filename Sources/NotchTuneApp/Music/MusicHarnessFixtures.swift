@@ -136,6 +136,7 @@ final class MusicHarnessPlayer: MusicPlayerProtocol {
     var isLikeAuthorized: Bool { false }
     var shuffleIsOn: Bool { false }
     var shuffleContextEnabled: Bool { true }
+    var repeatIsOn: Bool { false }
     var repeatContextEnabled: Bool { true }
     var playbackSeekerEnabled: Bool { true }
 

@@ -29,6 +29,8 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     var isLikeAuthorized: Bool { false }
     var shuffleIsOn: Bool { false }
     var shuffleContextEnabled: Bool { true }
+    var repeating = false
+    var repeatIsOn: Bool { responding && repeating }
     var repeatContextEnabled: Bool { true }
     var playbackSeekerEnabled: Bool { true }
 
@@ -49,7 +51,10 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     func nextTrack() {}
     func toggleLoveTrack() -> Bool { false }
     func setShuffle(shuffleIsOn: Bool) -> Bool { shuffleIsOn }
-    func setRepeat(repeatIsOn: Bool) -> Bool { repeatIsOn }
+    func setRepeat(repeatIsOn: Bool) -> Bool {
+        repeating = !repeatIsOn
+        return repeating
+    }
     func getCurrentSeekerPosition() -> Double { responding ? position : 0 }
     func seekTrack(seekerPosition: CGFloat) {
         seeks.append(seekerPosition)
@@ -142,6 +147,26 @@ struct MusicPlayerManagerTests {
         player.title = "Low Tide"
         manager.playStateOrTrackDidChange(nil)
         #expect(manager.track.title == "Low Tide")
+    }
+
+    /// Repeat already on in the player: one click turns it off.
+    @Test
+    func repeatShowsWhatThePlayerIsSetTo() throws {
+        player.repeating = true
+        let manager = try makeManager()
+        #expect(manager.repeatIsOn)
+        manager.setRepeat()
+        #expect(!player.repeating && !manager.repeatIsOn)
+
+        // Changed in the player while the controls were off screen.
+        player.repeating = true
+        manager.beginPositionUpdates()
+        #expect(manager.repeatIsOn)
+        manager.endPositionUpdates()
+        player.responding = false
+        manager.beginPositionUpdates()
+        #expect(manager.repeatIsOn)
+        manager.endPositionUpdates()
     }
 
     /// A swipe on the closed notch: nothing has followed the position since
