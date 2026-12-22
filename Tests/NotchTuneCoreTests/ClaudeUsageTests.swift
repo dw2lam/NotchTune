@@ -90,6 +90,32 @@ struct ClaudeUsageTests {
         #expect(snapshot?.sevenDay?.resetsAt == formatter.date(from: "2026-02-09T12:00:00.462679+00:00"))
     }
 
+    /// Written by a status line script, so anything can be in it. Showing a
+    /// reading like these used to end the app.
+    @Test
+    func readingsThatAreNotPercentagesAreSkipped() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-usage-nonsense-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+
+        let claude = rootURL.appendingPathComponent("claude.json")
+        try Data(#"{"five_hour":{"used_percentage":"nan"},"seven_day":{"used_percentage":1e300},"seven_day_opus":{"used_percentage":12}}"#.utf8).write(to: claude)
+        let snapshot = try ClaudeUsageLoader.load(from: claude)
+        #expect(snapshot?.fiveHour?.roundedUsedPercentage == nil)
+        #expect(snapshot?.sevenDay?.roundedUsedPercentage == nil)
+
+        let gemini = rootURL.appendingPathComponent("gemini.json")
+        for contents in [
+            #"{"windows":[{"label":"RPM","usedPercentage":1e300},{"label":"TPM","usedPercentage":7}]}"#,
+            #"[{"label":"RPM","usedPercentage":1e300},{"label":"TPM","usedPercentage":7}]"#,
+            #"{"RPM":{"used_percentage":1e300},"TPM":{"used_percentage":7}}"#,
+        ] {
+            try Data(contents.utf8).write(to: gemini)
+            #expect(try GeminiUsageLoader.load(from: gemini)?.windows.map(\.roundedUsedPercentage) == [7], "\(contents)")
+        }
+    }
+
     @Test
     func claudeUsageLoaderPrefersMostRecentLegacyOrCurrentCache() throws {
         let rootURL = FileManager.default.temporaryDirectory

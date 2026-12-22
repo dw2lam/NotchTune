@@ -129,6 +129,38 @@ struct HookRoundTripTests {
         #expect(HookRoundTripTest.run(target, socketURL: socket) == .passed)
     }
 
+    /// A stopped app still takes connections; nobody answers them.
+    @Test
+    func anEventDoesNotWaitLongForAnAppThatIsStopped() throws {
+        let binary = try #require(builtBinary)
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        try withUnixSocketAddress(path: socketURL.path) { address, length in
+            #expect(bind(listener, address, length) == 0)
+        }
+        #expect(listen(listener, 4) == 0)
+        defer {
+            close(listener)
+            try? fileManager.removeItem(at: socketURL)
+        }
+
+        for (source, payload) in [
+            ("claude", #"{"cwd":"/tmp","hook_event_name":"PostToolUse","session_id":"s","tool_name":"Bash"}"#),
+            ("codex", #"{"cwd":"/tmp","hook_event_name":"UserPromptSubmit","session_id":"s","model":"m","permission_mode":"default","transcript_path":null}"#),
+        ] {
+            let started = Date.now
+            let output = BoundedProcess.run(
+                executablePath: binary.path,
+                arguments: ["--source", source],
+                deadline: 12,
+                environment: ["NOTCHTUNE_SOCKET_PATH": socketURL.path, "HOME": NSTemporaryDirectory()],
+                input: Data(payload.utf8)
+            )
+            #expect(output?.status == 0, "\(source)")
+            #expect(Date.now.timeIntervalSince(started) > 1, "\(source) never reached the socket")
+        }
+    }
+
     @Test
     func anUnknownEventIsAcknowledgedAndCreatesNoSession() throws {
         let home = try scratchDirectory()

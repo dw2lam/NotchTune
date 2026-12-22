@@ -1,5 +1,11 @@
 import Foundation
 
+extension Double {
+    /// Usage files come from other tools. A reading like `nan` or 1e300 can't
+    /// become the whole number that's shown, and trying ends the app.
+    var isPlausiblePercentage: Bool { magnitude < 1_000_000 }
+}
+
 public struct ClaudeUsageWindow: Equatable, Codable, Sendable {
     public var usedPercentage: Double
     public var resetsAt: Date?
@@ -123,7 +129,8 @@ public enum ClaudeUsageLoader {
 
     private static func usageWindow(for key: String, in payload: [String: Any]) -> ClaudeUsageWindow? {
         guard let window = payload[key] as? [String: Any],
-              let rawPercentage = number(from: window["used_percentage"]) ?? number(from: window["utilization"]) else {
+              let rawPercentage = number(from: window["used_percentage"]) ?? number(from: window["utilization"]),
+              rawPercentage.isPlausiblePercentage else {
             return nil
         }
 

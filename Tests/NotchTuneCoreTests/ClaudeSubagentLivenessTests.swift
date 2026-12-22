@@ -69,6 +69,59 @@ struct ClaudeSubagentLivenessTests {
         #expect(session.claudeMetadata?.activeSubagents.isEmpty == true)
     }
 
+    /// The app hands its state back after every change, one busy moment behind.
+    @Test
+    func aStateThatIsBehindDoesNotBringBackAStoppedSubagent() async throws {
+        let rig = try await BridgeRig()
+        defer { rig.tearDown() }
+        let id = "liveness-behind"
+
+        try rig.send(.userPromptSubmit, id, prompt: "Go")
+        try rig.send(.subagentStart, id, agentID: "a", agentType: "Explore")
+        try rig.send(.subagentStart, id, agentID: "b", agentType: "Explore")
+        try rig.send(.stop, id, lastAssistantMessage: "Waiting on agents.", backgroundTasks: [
+            ClaudeBackgroundTask(id: "a", type: "subagent", status: "running"),
+            ClaudeBackgroundTask(id: "b", type: "subagent", status: "running"),
+        ])
+        let behind = try await rig.session(id) { $0.claudeMetadata?.activeSubagents.count == 2 }
+
+        try rig.send(.subagentStop, id, agentID: "a")
+        rig.server.updateStateSnapshot(SessionState(sessions: [behind]))
+        try rig.send(.subagentStop, id, agentID: "b")
+
+        let session = try await rig.session(id) { $0.phase == .completed }
+        #expect(session.phase == .completed)
+        #expect(session.claudeMetadata?.activeSubagents.isEmpty == true)
+    }
+
+    /// Claude Code compacts in the middle of a long turn and carries on.
+    @Test
+    func compactingKeepsTheTurnGoing() async throws {
+        let rig = try await BridgeRig()
+        defer { rig.tearDown() }
+        let id = "liveness-compact"
+        let compacted = ClaudeHookPayload(cwd: "/tmp/liveness", hookEventName: .sessionStart, sessionID: id, source: .compact)
+
+        try rig.send(.userPromptSubmit, id, prompt: "Fix the parser")
+        try rig.send(.subagentStart, id, agentID: "a", agentType: "Explore")
+        try rig.send(.preCompact, id)
+        _ = try BridgeCommandClient(socketURL: rig.socketURL).send(.processClaudeHook(compacted))
+        var session = try await rig.session(id) { $0.claudeMetadata?.startupSource == .compact }
+        #expect(session.phase == .running)
+        #expect(session.claudeMetadata?.lastUserPrompt == "Fix the parser")
+        #expect(session.claudeMetadata?.activeSubagents.count == 1)
+
+        // `/compact` typed between turns goes back to waiting for the user.
+        try rig.send(.subagentStop, id, agentID: "a")
+        try rig.send(.stop, id, lastAssistantMessage: "Done.")
+        try rig.send(.preCompact, id)
+        session = try await rig.session(id) { $0.phase == .running && $0.summary.contains("compacting") }
+        _ = try BridgeCommandClient(socketURL: rig.socketURL).send(.processClaudeHook(compacted))
+        session = try await rig.session(id) { $0.phase == .completed }
+        #expect(session.phase == .completed)
+        #expect(session.claudeMetadata?.lastUserPrompt == "Fix the parser")
+    }
+
     @Test
     func stopListingRunningBackgroundTasksDefersTheCompletion() async throws {
         let rig = try await BridgeRig()

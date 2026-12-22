@@ -747,6 +747,9 @@ private extension AgentSession {
         return (characters, originalIndices)
     }
 
+    /// Where the longest ending that also appears earlier (not overlapping
+    /// itself) begins. Views ask for this text while drawing, so it has to
+    /// stay linear: this is the Z-algorithm run from the end of the text.
     static func longestRepeatedGeminiTailStart(
         in characters: [Character],
         minimumLength: Int
@@ -756,23 +759,26 @@ private extension AgentSession {
             return nil
         }
 
-        for length in stride(from: count / 2, through: minimumLength, by: -1) {
-            let tailStart = count - length
-            let tail = Array(characters[tailStart...])
-
-            if tailStart < length {
-                continue
+        let reversed = Array(characters.reversed())
+        // matches[i]: how many characters from i on repeat the start.
+        var matches = [Int](repeating: 0, count: count)
+        var windowStart = 0
+        var windowEnd = 0
+        var longest = 0
+        for index in 1..<count {
+            var length = index < windowEnd ? min(windowEnd - index, matches[index - windowStart]) : 0
+            while index + length < count, reversed[length] == reversed[index + length] {
+                length += 1
             }
-
-            for candidateStart in 0...(tailStart - length) {
-                let candidateEnd = candidateStart + length
-                if Array(characters[candidateStart..<candidateEnd]) == tail {
-                    return tailStart
-                }
+            matches[index] = length
+            if index + length > windowEnd {
+                windowStart = index
+                windowEnd = index + length
             }
+            longest = max(longest, min(length, index))
         }
 
-        return nil
+        return longest >= minimumLength ? count - longest : nil
     }
 
     static func adjustedGeminiDuplicateBoundary(in text: String, from index: String.Index) -> String.Index {

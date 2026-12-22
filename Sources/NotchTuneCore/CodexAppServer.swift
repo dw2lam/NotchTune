@@ -87,6 +87,9 @@ public enum CodexAppServerNotification: Sendable {
 public final class CodexAppServerClient: @unchecked Sendable {
     private let codexPath: String
     private var process: Process?
+    /// The server's stdout and stderr. A closed pipe is always readable, so a
+    /// handler left on one runs non-stop until the app quits.
+    private(set) var readers: [FileHandle] = []
     /// Internal access so tests can inject a discard `Pipe` and drive
     /// the request path without launching a real codex subprocess.
     var stdin: FileHandle?
@@ -138,14 +141,20 @@ public final class CodexAppServerClient: @unchecked Sendable {
         // Read stdout in a background thread.
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                self?.failPendingRequests()
+                return
+            }
             self?.handleIncomingData(data)
         }
 
         // Drain stderr so a full pipe can't block the child process.
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            _ = handle.availableData
+            if handle.availableData.isEmpty { handle.readabilityHandler = nil }
         }
+        readers = [stdoutPipe.fileHandleForReading, stderrPipe.fileHandleForReading]
+        BoundedProcess.ignoreBrokenPipe(on: stdinPipe.fileHandleForWriting)
 
         try proc.run()
 
@@ -168,6 +177,12 @@ public final class CodexAppServerClient: @unchecked Sendable {
         process?.terminate()
         process = nil
         stdin = nil
+        readers.forEach { $0.readabilityHandler = nil }
+        readers = []
+        failPendingRequests()
+    }
+
+    private func failPendingRequests() {
         lock.lock()
         let pending = pendingRequests
         pendingRequests.removeAll()
@@ -248,7 +263,11 @@ public final class CodexAppServerClient: @unchecked Sendable {
             lock.lock()
             pendingRequests[requestID] = continuation
             lock.unlock()
-            stdin.write(line)
+            do {
+                try stdin.write(contentsOf: line)
+            } catch {
+                failPendingRequest(id: requestID, with: .disconnected)
+            }
         }
     }
 

@@ -85,8 +85,6 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         let manifestURL = codexDirectory.appendingPathComponent(CodexHookInstallerManifest.fileName)
         let legacyManifestURL = codexDirectory.appendingPathComponent(CodexHookInstallerManifest.legacyFileName)
 
-        let existingConfig = try HookConfigFile.readText(configURL) ?? ""
-        let existingHooks = try HookConfigFile.read(hooksURL)
         let installedHooksBinaryURL = try ManagedHooksBinary.install(
             from: hooksBinaryURL,
             to: managedHooksBinaryURL,
@@ -95,6 +93,10 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
 
         let command = CodexHookInstaller.hookCommand(for: installedHooksBinaryURL.path)
         let featureKey = featureKeyProvider()
+        // Read last: asking `codex` for the key takes seconds, and a file
+        // saved meanwhile mustn't be written over with its older self.
+        let existingConfig = try HookConfigFile.readText(configURL) ?? ""
+        let existingHooks = try HookConfigFile.read(hooksURL)
         let featureMutation = CodexHookInstaller.enableCodexHooksFeature(
             in: existingConfig,
             preferredKey: featureKey
@@ -147,7 +149,7 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         let existingHooks = try HookConfigFile.read(hooksURL)
         let hooksMutation = try CodexHookInstaller.uninstallHooksJSON(
             existingData: existingHooks,
-            managedCommand: manifest?.hookCommand
+            managedCommand: manifest?.hookCommand ?? CodexHookInstaller.hookCommand(for: managedHooksBinaryURL.path)
         )
 
         if hooksMutation.changed, fileManager.fileExists(atPath: hooksURL.path) {
@@ -225,6 +227,7 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         if fileManager.fileExists(atPath: backupURL.path) {
             try fileManager.removeItem(at: backupURL)
         }
-        try fileManager.copyItem(at: url, to: backupURL)
+        // A copied link would lead to the file about to be changed.
+        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backupURL)
     }
 }

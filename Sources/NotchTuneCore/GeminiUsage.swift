@@ -29,14 +29,14 @@ public struct GeminiUsageSnapshot: Equatable, Codable, Sendable {
         // 1. Try decoding as the standard struct {"windows": [...]}
         let container = try? decoder.container(keyedBy: CodingKeys.self)
         if let windows = try? container?.decode([GeminiUsageWindow].self, forKey: .windows) {
-            self.windows = windows
+            self.windows = windows.filter { $0.usedPercentage.isPlausiblePercentage }
             self.cachedAt = try? container?.decodeIfPresent(Date.self, forKey: .cachedAt)
             return
         }
 
         // 2. Try decoding as a flat array [...]
         if let windows = try? [GeminiUsageWindow](from: decoder) {
-            self.windows = windows
+            self.windows = windows.filter { $0.usedPercentage.isPlausiblePercentage }
             self.cachedAt = nil
             return
         }
@@ -44,7 +44,7 @@ public struct GeminiUsageSnapshot: Equatable, Codable, Sendable {
         // 3. Try decoding as a dictionary where keys are labels {"RPM": {...}, "TPM": {...}}
         // This matches Claude Code's rate_limits format.
         if let dict = try? [String: PartialUsageWindow](from: decoder) {
-            self.windows = dict.map { label, partial in
+            self.windows = dict.filter { $0.value.usedPercentage.isPlausiblePercentage }.map { label, partial in
                 GeminiUsageWindow(
                     label: label,
                     usedPercentage: partial.usedPercentage,

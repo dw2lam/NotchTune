@@ -93,6 +93,27 @@ struct KimiHooksTests {
         #expect(remaining.contains("--source kimi") == false)
     }
 
+    /// Kimi and the user both add tables after ours.
+    @Test
+    func whatFollowsOurBlocksIsNotOurs() throws {
+        let command = KimiHookInstaller.hookCommand(for: "/opt/open-island/NotchTuneHooks")
+        let installed = try #require(KimiHookInstaller.installConfigTOML(existingContents: "default_model = \"k2\"\n", hookCommand: command).contents)
+        let mine = """
+        # --- my providers ---
+        [providers.moonshot] # work account
+        api_key = "secret"
+
+        """
+
+        let removed = try #require(KimiHookInstaller.uninstallConfigTOML(existingContents: installed + mine, managedCommand: command).contents)
+        #expect(removed.contains(mine))
+        #expect(!removed.contains("--source kimi"))
+
+        let reinstalled = try #require(KimiHookInstaller.installConfigTOML(existingContents: installed + mine, hookCommand: command).contents)
+        #expect(reinstalled.contains(mine))
+        #expect(reinstalled.components(separatedBy: "--source kimi").count == installed.components(separatedBy: "--source kimi").count)
+    }
+
     @Test
     func uninstallHandlesEmptyInputGracefully() {
         let emptyMutation = KimiHookInstaller.uninstallConfigTOML(
