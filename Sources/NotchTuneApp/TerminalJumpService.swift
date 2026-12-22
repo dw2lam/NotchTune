@@ -668,8 +668,8 @@ struct TerminalJumpService {
 
         // Find the client TTY so we can explicitly target it with switch-client.
         let clientTTY = runTmuxCommand(tmuxPath: tmuxPath, socketArgs: socketArgs(),
-                                       args: ["list-clients", "-F", "#{client_tty}"])?
-            .components(separatedBy: "\n").first { !$0.isEmpty }
+                                       args: ["-u", "list-clients", "-F", "#{client_tty}\t#{client_session}"])
+            .flatMap { Self.tmuxClient(in: $0, showing: sessionName) }
 
         // Step 1: switch-client — point the client at the target session.
         if let clientTTY = clientTTY {
@@ -686,6 +686,13 @@ struct TerminalJumpService {
                                       args: ["select-pane", "-t", tmuxTarget])
 
         return spResult != nil
+    }
+
+    /// The tmux window to switch: the one already showing `session`, so the
+    /// others keep what they show, or any when none is.
+    static func tmuxClient(in listing: String, showing session: String) -> String? {
+        let clients = listing.split(separator: "\n").map { $0.split(separator: "\t", maxSplits: 1).map(String.init) }
+        return (clients.first { $0.count == 2 && $0[1] == session } ?? clients.first)?.first
     }
 
     /// Run a tmux command and return its stdout (nil on failure).

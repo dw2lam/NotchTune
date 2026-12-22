@@ -81,6 +81,13 @@ final class TerminalJumpServiceTests: XCTestCase {
         XCTAssertEqual(opened.values, [["-b", "com.mitchellh.ghostty"]])
     }
 
+    func testTheTmuxWindowAlreadyShowingTheSessionIsTheOneThatMoves() {
+        let clients = "/dev/ttys001\tnotes\n/dev/ttys002\tapi server"
+        XCTAssertEqual(TerminalJumpService.tmuxClient(in: clients, showing: "api server"), "/dev/ttys002")
+        XCTAssertEqual(TerminalJumpService.tmuxClient(in: clients, showing: "elsewhere"), "/dev/ttys001")
+        XCTAssertNil(TerminalJumpService.tmuxClient(in: "", showing: "notes"))
+    }
+
     func testAnyOtherScriptFailureFallsBackWithoutBlamingPermissions() throws {
         let opened = OpenedArgumentsBox()
         let service = serviceWithFailingScript(
