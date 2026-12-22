@@ -197,4 +197,66 @@ struct BridgeServerClientTests {
         #expect(response == .acknowledged)
         #expect(Date.now.timeIntervalSince(started) < 3, "\(Date.now.timeIntervalSince(started)) s")
     }
+
+    /// One card per session: the request it replaced goes back to the terminal.
+    @Test
+    func aReplacedRequestIsReleased() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+
+        let commands: [(BridgeCommand, BridgeCommand)] = [
+            (.processCodexHook(codexPermission("first")), .processCodexHook(codexPermission("second"))),
+            (.processOpenCodeHook(openCodePermission("first")), .processOpenCodeHook(openCodePermission("second"))),
+        ]
+        for (first, second) in commands {
+            let firstHook = try RawClient(socketURL: socketURL)
+            let secondHook = try RawClient(socketURL: socketURL)
+            defer {
+                firstHook.close()
+                secondHook.close()
+            }
+            try firstHook.send(first)
+            usleep(200_000)
+            try secondHook.send(second)
+            #expect(try firstHook.envelopes().contains(.response(.acknowledged)))
+            #expect(try secondHook.envelopes().allSatisfy { if case .response = $0 { false } else { true } })
+        }
+    }
+
+    /// The user clicked Allow on the first command just as the second arrived.
+    @Test
+    func aLateAnswerDoesNotApproveTheNextCommand() async throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let observer = LocalBridgeClient(socketURL: socketURL)
+        let stream = try observer.connect()
+        try await observer.send(.registerClient(role: .observer))
+        defer { observer.disconnect() }
+        var events = stream.makeAsyncIterator()
+
+        for (sessionID, first, second) in [
+            ("codex-1", BridgeCommand.processCodexHook(codexPermission("ls")), BridgeCommand.processCodexHook(codexPermission("rm -rf /"))),
+            ("opencode-1", .processOpenCodeHook(openCodePermission("ls")), .processOpenCodeHook(openCodePermission("rm -rf /"))),
+        ] {
+            let firstHook = try RawClient(socketURL: socketURL)
+            let secondHook = try RawClient(socketURL: socketURL)
+            defer {
+                firstHook.close()
+                secondHook.close()
+            }
+            try firstHook.send(first)
+            var shown: PermissionRequest?
+            while shown == nil, let event = try await events.next() {
+                if case let .permissionRequested(payload) = event, payload.sessionID == sessionID { shown = payload.request }
+            }
+            try secondHook.send(second)
+            usleep(200_000)
+            _ = try BridgeCommandClient(socketURL: socketURL).send(
+                .resolvePermission(sessionID: sessionID, resolution: .allowOnce(), requestID: shown?.id),
+                timeout: 3
+            )
+            let answers = try secondHook.envelopes().filter { if case .response = $0 { true } else { false } }
+            #expect(answers.isEmpty)
+        }
+    }
 }

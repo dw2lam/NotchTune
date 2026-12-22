@@ -13,6 +13,7 @@ public final class BridgeServer: @unchecked Sendable {
 
     private struct PendingApproval {
         let clientID: UUID
+        let requestID: UUID
         let hookEventName: CodexHookEventName
     }
 
@@ -71,6 +72,7 @@ public final class BridgeServer: @unchecked Sendable {
         }
 
         let clientID: UUID
+        let requestID: UUID
         let kind: Kind
     }
 
@@ -99,6 +101,9 @@ public final class BridgeServer: @unchecked Sendable {
     private var pendingClaudeInteractions: [String: [PendingClaudeInteraction]] = [:]
     private var pendingOpenCodeInteractions: [String: PendingOpenCodeInteraction] = [:]
     private var pendingCursorInteractions: [String: PendingCursorInteraction] = [:]
+    /// Requests a newer one took the place of. An answer to one of these can
+    /// still arrive, and must not settle the request that's waiting now.
+    private var replacedRequestIDs: Set<UUID> = []
     /// Caches Agent tool description from preToolUse for use by the next subagentStart.
     private var pendingAgentDescriptions: [String: String] = [:]
     /// Main-turn completions held back while background subagents keep
@@ -231,6 +236,7 @@ public final class BridgeServer: @unchecked Sendable {
         pendingTaskCreations.removeAll()
         pendingOpenCodeInteractions.removeAll()
         pendingCursorInteractions.removeAll()
+        replacedRequestIDs.removeAll()
 
         let activeConnections = Array(clients.values)
         activeConnections.forEach { $0.readSource.cancel() }
@@ -392,6 +398,10 @@ public final class BridgeServer: @unchecked Sendable {
                     )
                 )
             )
+            send(.response(.acknowledged), to: clientID)
+
+        case let .resolvePermission(_, _, requestID?) where replacedRequestIDs.contains(requestID),
+             let .answerQuestion(_, _, requestID?) where replacedRequestIDs.contains(requestID):
             send(.response(.acknowledged), to: clientID)
 
         case let .resolvePermission(sessionID, resolution, requestID):
@@ -594,26 +604,18 @@ public final class BridgeServer: @unchecked Sendable {
 
             let command = payload.commandPreview ?? "Bash command"
 
-            let approvalEvent = AgentEvent.permissionRequested(
-                PermissionRequested(
-                    sessionID: payload.sessionID,
-                    request: PermissionRequest(
-                        title: "Run Bash command",
-                        summary: "Codex wants to run a shell command.",
-                        affectedPath: payload.commandText ?? command,
-                        commandPreview: PermissionCommandPreview(payload.commandText),
-                        primaryActionTitle: "Allow",
-                        secondaryActionTitle: "Deny"
-                    ),
-                    timestamp: .now
-                )
-            )
-
-            emit(approvalEvent)
-
-            pendingApprovals[payload.sessionID] = PendingApproval(
-                clientID: clientID,
-                hookEventName: .preToolUse
+            requestApproval(
+                PermissionRequest(
+                    title: "Run Bash command",
+                    summary: "Codex wants to run a shell command.",
+                    affectedPath: payload.commandText ?? command,
+                    commandPreview: PermissionCommandPreview(payload.commandText),
+                    primaryActionTitle: "Allow",
+                    secondaryActionTitle: "Deny"
+                ),
+                sessionID: payload.sessionID,
+                hookEventName: .preToolUse,
+                clientID: clientID
             )
 
         case .permissionRequest:
@@ -621,28 +623,20 @@ public final class BridgeServer: @unchecked Sendable {
             synchronizeJumpTarget(for: payload)
             synchronizeCodexMetadata(for: payload)
 
-            emit(
-                .permissionRequested(
-                    PermissionRequested(
-                        sessionID: payload.sessionID,
-                        request: PermissionRequest(
-                            title: payload.permissionRequestTitle,
-                            summary: payload.permissionRequestSummary,
-                            affectedPath: payload.permissionRequestAffectedPath,
-                            commandPreview: PermissionCommandPreview(payload.commandText),
-                            primaryActionTitle: "Allow",
-                            secondaryActionTitle: "Deny",
-                            toolName: payload.toolName,
-                            toolUseID: payload.toolUseID
-                        ),
-                        timestamp: .now
-                    )
-                )
-            )
-
-            pendingApprovals[payload.sessionID] = PendingApproval(
-                clientID: clientID,
-                hookEventName: .permissionRequest
+            requestApproval(
+                PermissionRequest(
+                    title: payload.permissionRequestTitle,
+                    summary: payload.permissionRequestSummary,
+                    affectedPath: payload.permissionRequestAffectedPath,
+                    commandPreview: PermissionCommandPreview(payload.commandText),
+                    primaryActionTitle: "Allow",
+                    secondaryActionTitle: "Deny",
+                    toolName: payload.toolName,
+                    toolUseID: payload.toolUseID
+                ),
+                sessionID: payload.sessionID,
+                hookEventName: .permissionRequest,
+                clientID: clientID
             )
 
         case .postToolUse:
@@ -1274,27 +1268,32 @@ public final class BridgeServer: @unchecked Sendable {
             synchronizeOpenCodeJumpTarget(for: payload)
             synchronizeOpenCodeMetadata(for: payload)
 
+            let request = PermissionRequest(
+                title: payload.permissionTitle ?? payload.toolName.map { "Allow \($0)" } ?? "Allow OpenCode tool",
+                summary: payload.permissionDescription ?? "OpenCode needs permission to continue.",
+                affectedPath: payload.toolInputPreview ?? payload.cwd,
+                commandPreview: PermissionCommandPreview(payload.toolInput),
+                primaryActionTitle: "Allow",
+                secondaryActionTitle: "Deny",
+                toolName: payload.toolName
+            )
             emit(
                 .permissionRequested(
                     PermissionRequested(
                         sessionID: payload.sessionID,
-                        request: PermissionRequest(
-                            title: payload.permissionTitle ?? payload.toolName.map { "Allow \($0)" } ?? "Allow OpenCode tool",
-                            summary: payload.permissionDescription ?? "OpenCode needs permission to continue.",
-                            affectedPath: payload.toolInputPreview ?? payload.cwd,
-                            commandPreview: PermissionCommandPreview(payload.toolInput),
-                            primaryActionTitle: "Allow",
-                            secondaryActionTitle: "Deny",
-                            toolName: payload.toolName
-                        ),
+                        request: request,
                         timestamp: .now
                     )
                 )
             )
 
-            pendingOpenCodeInteractions[payload.sessionID] = PendingOpenCodeInteraction(
-                clientID: clientID,
-                kind: .permission(payload)
+            waitForAnswer(
+                PendingOpenCodeInteraction(
+                    clientID: clientID,
+                    requestID: request.id,
+                    kind: .permission(payload)
+                ),
+                sessionID: payload.sessionID
             )
 
         case .questionAsked:
@@ -1302,19 +1301,24 @@ public final class BridgeServer: @unchecked Sendable {
             synchronizeOpenCodeJumpTarget(for: payload)
             synchronizeOpenCodeMetadata(for: payload)
 
+            let prompt = payload.questionPrompt
             emit(
                 .questionAsked(
                     QuestionAsked(
                         sessionID: payload.sessionID,
-                        prompt: payload.questionPrompt,
+                        prompt: prompt,
                         timestamp: .now
                     )
                 )
             )
 
-            pendingOpenCodeInteractions[payload.sessionID] = PendingOpenCodeInteraction(
-                clientID: clientID,
-                kind: .question(payload)
+            waitForAnswer(
+                PendingOpenCodeInteraction(
+                    clientID: clientID,
+                    requestID: prompt.id,
+                    kind: .question(payload)
+                ),
+                sessionID: payload.sessionID
             )
 
         case .stop:
@@ -1687,24 +1691,17 @@ public final class BridgeServer: @unchecked Sendable {
             }
 
             if isPermissionRequest {
-                let approvalEvent = AgentEvent.permissionRequested(
-                    PermissionRequested(
-                        sessionID: payload.sessionID,
-                        request: PermissionRequest(
-                            title: "Approval Required",
-                            summary: payload.message ?? "Antigravity needs approval.",
-                            affectedPath: payload.cwd,
-                            primaryActionTitle: "Allow",
-                            secondaryActionTitle: "Deny"
-                        ),
-                        timestamp: .now
-                    )
-                )
-                emit(approvalEvent)
-
-                pendingApprovals[payload.sessionID] = PendingApproval(
-                    clientID: clientID,
-                    hookEventName: .preToolUse
+                requestApproval(
+                    PermissionRequest(
+                        title: "Approval Required",
+                        summary: payload.message ?? "Antigravity needs approval.",
+                        affectedPath: payload.cwd,
+                        primaryActionTitle: "Allow",
+                        secondaryActionTitle: "Deny"
+                    ),
+                    sessionID: payload.sessionID,
+                    hookEventName: .preToolUse,
+                    clientID: clientID
                 )
             } else {
                 emit(
@@ -2106,6 +2103,32 @@ public final class BridgeServer: @unchecked Sendable {
         case .sessionStart, .userPromptSubmit, .preToolUse, .permissionRequest, .questionAsked:
             return existing
         }
+    }
+
+    private func requestApproval(
+        _ request: PermissionRequest,
+        sessionID: String,
+        hookEventName: CodexHookEventName,
+        clientID: UUID
+    ) {
+        emit(.permissionRequested(PermissionRequested(sessionID: sessionID, request: request, timestamp: .now)))
+        let approval = PendingApproval(clientID: clientID, requestID: request.id, hookEventName: hookEventName)
+        if let replaced = pendingApprovals.updateValue(approval, forKey: sessionID) {
+            release(clientID: replaced.clientID, requestID: replaced.requestID)
+        }
+    }
+
+    private func waitForAnswer(_ interaction: PendingOpenCodeInteraction, sessionID: String) {
+        if let replaced = pendingOpenCodeInteractions.updateValue(interaction, forKey: sessionID) {
+            release(clientID: replaced.clientID, requestID: replaced.requestID)
+        }
+    }
+
+    /// A session shows one request. The one it replaces has nowhere left to
+    /// be answered but the agent itself, so its hook stops waiting.
+    private func release(clientID: UUID, requestID: UUID) {
+        replacedRequestIDs.insert(requestID)
+        send(.response(.acknowledged), to: clientID)
     }
 
     private func resolvePendingOpenCodeInteraction(
