@@ -493,6 +493,13 @@ final class RecordingModule: ToolModule {
         }
     }
 
+    /// From a finished recording's card. Never over one started since, which
+    /// would lose its Stop button.
+    func makeGIFFromCard(of file: URL) async {
+        guard !isBusy, let gif = await makeGIF(of: file) else { return }
+        outlet.reveal([gif])
+    }
+
     // MARK: Windows
 
     private func showPanels(_ target: CaptureTarget) {
@@ -529,12 +536,15 @@ final class RecordingModule: ToolModule {
 
     private func showResult(_ file: URL) async {
         guard showsWindows else { return }
+        let length = RecordingClock.label(elapsed)
         let poster = await MediaVideos.poster(file, maxPixels: 480)
+        // Turned off, or already on to the next recording.
+        guard stored != nil, !isBusy, lastFile == file else { return }
         result?.close()
         let controller = CaptureThumbnailController(size: ScreenshotThumbnailView.panelSize, corner: .right, seconds: 12)
         controller.show { controller in
             RecordingResultView(
-                poster: poster, file: file, length: RecordingClock.label(elapsed), size: MediaFiles.size(file),
+                poster: poster, file: file, length: length, size: MediaFiles.size(file),
                 actions: RecordingResultActions(
                     open: { [weak self] in self?.outlet.open(file) },
                     reveal: { [weak self] in self?.outlet.reveal([file]) },
@@ -545,9 +555,7 @@ final class RecordingModule: ToolModule {
                     },
                     gif: { [weak self, weak controller] in
                         controller?.close()
-                        Task { [weak self] in
-                            if let gif = await self?.makeGIF(of: file) { self?.outlet.reveal([gif]) }
-                        }
+                        Task { [weak self] in await self?.makeGIFFromCard(of: file) }
                     },
                     close: { [weak controller] in controller?.close() }
                 ),

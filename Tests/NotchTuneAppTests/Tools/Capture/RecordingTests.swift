@@ -367,6 +367,22 @@ struct RecordingTests {
         #expect(module.phase == .idle)
     }
 
+    /// It took the new recording's Stop button and never gave it back.
+    @Test
+    func aCardsGIFNeverTouchesANewRecording() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        let old = try await makeMovie(in: rig.folder)
+        module.record(.area)
+        await module.settle()
+        await module.makeGIFFromCard(of: old)
+        #expect(module.phase == .recording(isPaused: false) && rig.revealed.isEmpty)
+        module.finish()
+        await module.settle()
+        await module.makeGIFFromCard(of: old)
+        #expect(module.phase == .idle && rig.revealed.map(\.pathExtension) == ["gif"])
+    }
+
     @Test
     func badOptionsReadAsDefaults() {
         let rig = CaptureRig()
