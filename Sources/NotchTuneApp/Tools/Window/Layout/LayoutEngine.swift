@@ -9,6 +9,7 @@ final class LayoutEngine {
     private let system: WindowSystem
     private var records: [WindowHandle: LayoutRecord] = [:]
     private var used: [WindowHandle] = []
+    private var last: Task<Bool, Never>?
     var gaps = LayoutGaps()
     var repeats = LayoutRepeat.resize
     var excluded: Set<String> = []
@@ -27,7 +28,12 @@ final class LayoutEngine {
     /// The front app's window, or nil when that's NotchTune, an excluded app
     /// or one with nothing to move.
     func frontWindow() async -> (app: RunningApp, window: WindowInfo)? {
-        guard let app = system.frontApp(), allows(app) else { return nil }
+        guard let app = system.frontApp() else { return nil }
+        return await window(of: app)
+    }
+
+    private func window(of app: RunningApp) async -> (app: RunningApp, window: WindowInfo)? {
+        guard allows(app) else { return nil }
         let window = await WindowWork.run { [system] in system.access.focusedWindow(of: app.pid) }
         guard let window, !window.isFullscreen, !window.isMinimized else { return nil }
         return (app, window)
@@ -39,11 +45,23 @@ final class LayoutEngine {
 
     /// Runs `action` on `window`, or on the front window. `from` is where a
     /// dragged window started, for `restore`. False when nothing could move.
+    /// One after another: each starts from where the last left the window.
     @discardableResult
     func perform(_ action: LayoutAction, on window: WindowInfo? = nil, screens: [WindowScreen]? = nil, from origin: CGRect? = nil) async -> Bool {
-        var target = window
-        if target == nil { target = await frontWindow()?.window }
-        guard let target, !target.isFullscreen else { return false }
+        let front = window == nil ? system.frontApp() : nil
+        let task = Task { [last] in
+            _ = await last?.value
+            var target = window
+            if target == nil, let front { target = await self.window(of: front)?.window }
+            guard let target else { return false }
+            return await place(action, target, screens, origin)
+        }
+        last = task
+        return await task.value
+    }
+
+    private func place(_ action: LayoutAction, _ target: WindowInfo, _ screens: [WindowScreen]?, _ origin: CGRect?) async -> Bool {
+        guard !target.isFullscreen else { return false }
         let handle = target.handle
         let record = records[handle]
         guard let (placement, step) = LayoutGeometry.placement(

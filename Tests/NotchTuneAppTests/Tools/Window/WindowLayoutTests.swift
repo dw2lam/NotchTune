@@ -237,6 +237,25 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// Two quick presses: the second starts from where the first ends.
+    @Test
+    func actionsRunOneAfterAnother() async {
+        await run { desktop, module, _, _, _ in
+            await module.engine.perform(.leftHalf)
+            await module.engine.perform(.leftHalf)
+            let second = desktop.frame(1)
+            await module.engine.perform(.restore)
+            #expect(desktop.frame(1) == original && second != leftHalf)
+
+            async let first = module.engine.perform(.leftHalf)
+            async let next = module.engine.perform(.leftHalf)
+            #expect(await [first, next] == [true, true])
+            #expect(desktop.frame(1) == second)
+            await module.engine.perform(.restore)
+            #expect(desktop.frame(1) == original)
+        }
+    }
+
     @Test
     func leavesExcludedAppsFullScreenWindowsAndNotchTuneAlone() async {
         await run { desktop, module, _, _, _ in
