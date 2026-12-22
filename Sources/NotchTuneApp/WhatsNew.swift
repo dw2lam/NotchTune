@@ -65,6 +65,28 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.5.2", pages: [
+            WhatsNewPage(
+                id: "rex",
+                visual: .symbol("terminal.fill", .running),
+                title: "Works with Rex",
+                body: "Agents you run in the Rex terminal show up in the notch, and a click takes you back to their pane.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "fan-fixes",
+                visual: .fans,
+                title: "Fan buttons that answer",
+                body: "Change fan speed right from the notch, without opening Settings first. A busy Mac keeps the speed you chose.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "fixes",
+                visual: .symbol("checkmark.seal.fill", .completed),
+                title: "Dozens of fixes",
+                body: "Files dragged off the Shelf stay on your Mac, timers ring after sleep, and Homebrew installs finish even if you quit."
+            ),
+        ]),
         WhatsNewEntry(version: "2.5.0", pages: [
             WhatsNewPage(
                 id: "tools",
