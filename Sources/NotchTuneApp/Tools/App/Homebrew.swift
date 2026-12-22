@@ -286,6 +286,8 @@ final class HomebrewModel {
     private(set) var hasLoaded = false
     private(set) var isLoading = false
     private(set) var isCheckingUpdates = false
+    /// Homebrew has said what's outdated, so no update means there's none.
+    private(set) var hasCheckedUpdates = false
     private(set) var problem: String?
     private(set) var packages: [BrewPackage] = []
     private(set) var results: [BrewPackage]?
@@ -358,12 +360,14 @@ final class HomebrewModel {
                 found.contains { $0.id == old.id && $0.installed != old.latest }
             }, to: found)
             guard checkUpdates else { return }
+            hasCheckedUpdates = false
             isCheckingUpdates = true
             let outdated = await services.run(Brew.outdated(brew), nil)
             guard !Task.isCancelled else { return }
             isCheckingUpdates = false
             if outdated.status == 0, let updates = Brew.parseOutdated(outdated.output) {
                 packages = Brew.applying(updates, to: packages)
+                hasCheckedUpdates = true
             } else {
                 problem = Self.lastLines(outdated.errors) ?? "Homebrew couldn't check for updates."
             }
@@ -466,6 +470,7 @@ final class HomebrewModel {
         searching?.cancel()
         isLoading = false
         isCheckingUpdates = false
+        hasCheckedUpdates = false
         isSearching = false
         pending = nil
         results = nil
