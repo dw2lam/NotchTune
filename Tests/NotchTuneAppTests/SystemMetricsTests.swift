@@ -40,6 +40,15 @@ struct SystemMetricsMathTests {
         }
     }
 
+    /// A VPN's or a virtual machine's traffic also crosses en0: counting the
+    /// tunnel too showed every download at twice its speed.
+    @Test
+    func tunnelsAndVirtualMachinesAreNotCountedTwice() {
+        for name in ["ipsec0", "ppp0", "tun0", "tap0", "vmenet0", "feth4371"] {
+            #expect(!SystemMetricsMath.countsTowardsThroughput(name: name, isUp: true, isLoopback: false), "\(name)")
+        }
+    }
+
     @Test
     func memoryUsedIsAppMemoryPlusWiredPlusCompressed() {
         let pages = VMPageCounts(pageSize: 16_384, internal: 500_000, purgeable: 20_000, wired: 100_000, compressed: 50_000)

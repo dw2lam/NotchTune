@@ -54,12 +54,12 @@ enum SystemMetricsMath {
     }
 
     /// Interfaces whose traffic counts towards throughput: real links only.
-    /// Tunnels (`utun`) would double-count VPN traffic, and AirDrop/Wi-Fi
-    /// Aware (`awdl`, `llw`) and bridges carry nothing the user means by
-    /// "my network".
+    /// VPN tunnels and virtual machines (`vmenet`, `feth`) would count it
+    /// twice, and AirDrop/Wi-Fi Aware (`awdl`, `llw`) and bridges carry
+    /// nothing the user means by "my network".
     static func countsTowardsThroughput(name: String, isUp: Bool, isLoopback: Bool) -> Bool {
-        guard isUp, !isLoopback else { return false }
-        let excluded = ["lo", "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap"]
+        guard isUp, !isLoopback, !isTunnelInterface(name) else { return false }
+        let excluded = ["lo", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap", "vmenet", "feth"]
         return !excluded.contains { name.hasPrefix($0) }
     }
 
