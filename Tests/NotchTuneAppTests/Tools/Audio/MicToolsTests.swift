@@ -221,6 +221,83 @@ struct MicToolsModuleTests {
         }
     }
 
+    /// Turned off before the switch to the preferred mic has even begun.
+    @Test
+    func turningItOffStopsASwitchThatHasNotBegun() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let module = module(hardware, defaults)
+            module.start()
+            await module.settle()
+            module.setPreferred("headset")
+            module.stop()
+            for _ in 0..<20 { await Task.yield() }
+            await module.hub.perform { _ in }
+            #expect(hardware[\.inputUID] == "mic")
+        }
+    }
+
+    /// The switch is on its way to a slow audio daemon, and what the hub
+    /// last read still says the old mic is in use.
+    @Test
+    func turningItOffUndoesASwitchStillUnderWay() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware(), daemon = DispatchSemaphore(value: 0)
+            let module = module(hardware, defaults)
+            module.start()
+            await module.settle()
+            let busy = Task { await module.hub.perform { _ in daemon.wait() } }
+            await Task.yield()
+            module.setPreferred("headset")
+            for _ in 0..<20 { await Task.yield() }
+            #expect(module.hub.state.inputUID == "mic" && hardware[\.inputUID] == "mic")
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { daemon.signal() }
+            module.stop()
+            await busy.value
+            await module.hub.perform { _ in }
+            #expect(hardware[\.inputUID] == "mic")
+        }
+    }
+
+    @Test
+    func theOriginalInputComesBackEvenAfterACrash() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            defaults.set("headset", forKey: "tools.micTools.preferred")
+            let crashed = module(hardware, defaults)
+            crashed.start()
+            #expect(await becomesTrue { crashed.hub.state.inputUID == "headset" })
+
+            let module = module(hardware, defaults)
+            module.start()
+            await module.settle()
+            #expect(hardware[\.inputUID] == "headset")
+            module.stop()
+            #expect(hardware[\.inputUID] == "mic")
+        }
+    }
+
+    /// Another mic was picked while NotchTune wasn't running: what it was
+    /// before that no longer matters.
+    @Test
+    func anInputPickedSinceACrashIsTheOneThatComesBack() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            hardware[\.inputs] = [.builtInMic, .headsetMic, .iPhoneMic]
+            defaults.set("headset", forKey: "tools.micTools.preferred")
+            let crashed = module(hardware, defaults)
+            crashed.start()
+            #expect(await becomesTrue { crashed.hub.state.inputUID == "headset" })
+
+            hardware[\.inputUID] = "iphone"
+            let module = module(hardware, defaults)
+            module.start()
+            #expect(await becomesTrue { module.hub.state.inputUID == "headset" })
+            module.stop()
+            #expect(hardware[\.inputUID] == "iphone")
+        }
+    }
+
     @Test
     func theShortcutTogglesAndIsGivenBack() async {
         await withAudioDefaults { defaults in
