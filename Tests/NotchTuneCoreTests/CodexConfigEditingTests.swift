@@ -47,6 +47,17 @@ struct CodexConfigEditingTests {
             == "features = { agents = {enabled = true, limits = {depth = 2}}, tags = [\"a, b\", \"c\"] }\n")
     }
 
+    /// TOML reads `"hooks"` and `hooks` as one key, and refuses it twice.
+    @Test
+    func aQuotedInlineFlagIsReplacedNotRepeated() throws {
+        let result = try enable("features = { \"hooks\" = false, \"a=b\" = 1 }\n")
+        #expect(result.contents == "features = { \"a=b\" = 1, hooks = true }\n")
+        #expect(try enable("features = { 'codex_hooks' = true }\n").contents == "features = { hooks = true }\n")
+        #expect(CodexHookInstaller.isCodexHooksFeatureExplicitlyDisabled(in: "features = { \"hooks\" = false }\n"))
+        #expect(CodexHookInstaller.disableCodexHooksFeatureIfManaged(in: "features = { \"hooks\" = true, other = true }\n").contents
+            == "features = { other = true }\n")
+    }
+
     @Test
     func inlineFeaturesOverSeveralLinesAreRefused() {
         #expect(throws: CodexHookInstallerError.self) {

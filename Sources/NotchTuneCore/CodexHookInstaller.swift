@@ -211,7 +211,10 @@ public enum CodexHookInstaller {
         case let .inline(index, value):
             // Left alone, the edit fails its check and the user is told.
             if let entries = inlineEntries(value) {
-                let kept = entries.filter { $0.key != featureKey && $0.key != alternateFeatureKey }
+                let kept = entries.filter {
+                    !CodexTOMLDocument.isSameKey($0.key, featureKey)
+                        && !CodexTOMLDocument.isSameKey($0.key, alternateFeatureKey)
+                }
                 writeInline(kept + [(featureKey, "true")], replacing: value, at: index, in: &document)
             }
 
@@ -516,7 +519,7 @@ public enum CodexHookInstaller {
             }
         case let .inline(index, value):
             if let entries = inlineEntries(value) {
-                writeInline(entries.filter { $0.key != key }, replacing: value, at: index, in: &document)
+                writeInline(entries.filter { !CodexTOMLDocument.isSameKey($0.key, key) }, replacing: value, at: index, in: &document)
             }
         case .absent:
             break
@@ -541,7 +544,7 @@ public enum CodexHookInstaller {
                 return nil
             }
         case let .inline(_, inlineValue):
-            value = inlineEntries(inlineValue)?.first { $0.key == key }?.value
+            value = inlineEntries(inlineValue)?.first { CodexTOMLDocument.isSameKey($0.key, key) }?.value
         case .absent:
             value = nil
         }
@@ -594,11 +597,10 @@ public enum CodexHookInstaller {
 
         var entries: [(key: String, value: String)] = []
         for part in parts where !part.allSatisfy(\.isWhitespace) {
-            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard pair.count == 2 else {
+            guard let entry = CodexTOMLDocument.assignment(in: part) else {
                 return nil
             }
-            entries.append((pair[0], pair[1]))
+            entries.append(entry)
         }
         return entries
     }
