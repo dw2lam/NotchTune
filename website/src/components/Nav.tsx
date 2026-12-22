@@ -4,10 +4,10 @@ const LINKS = [
   { label: 'Vitals', href: '#vitals' },
   { label: 'Tools', href: '#tools' },
   { label: 'Shelf', href: '#shelf' },
-  { label: 'Myspace', href: '#myspace' },
   { label: 'Mirror', href: '#mirror' },
   { label: 'Meetings', href: '#meetings' },
   { label: 'Personalize', href: '#personalize' },
+  { label: 'All features', href: '#features' },
 ];
 
 export default function Nav({ section }: { section: string | null }) {
