@@ -7,6 +7,10 @@ import Testing
 private final class ScriptedPlayer: MusicPlayerProtocol {
     var notificationSubject = PassthroughSubject<MusicAlertItem, Never>()
     var running = true
+    /// Hung: like the real ones, every answer is then empty.
+    var responding = true
+    /// Stops answering at the next question about the track.
+    var hangsOnNextTrackQuestion = false
     var playing = true
     var title = "Still Water"
 
@@ -15,8 +19,9 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     var appNotification: String { "app.notchtune.tests.scripted-player" }
     var bundleId: String { "app.notchtune.tests.scripted-player" }
     var defaultAlbumArt: NSImage { NSImage() }
-    var playerPosition: Double? { 81 }
-    var isPlaying: Bool { playing }
+    var playerPosition: Double? { responding ? 81 : nil }
+    var isResponding: Bool { responding }
+    var isPlaying: Bool { responding && playing }
     var volume: CGFloat { 50 }
     var isLikeAuthorized: Bool { false }
     var shuffleIsOn: Bool { false }
@@ -25,7 +30,9 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     var playbackSeekerEnabled: Bool { true }
 
     func getTrackInfo() -> PlayerTrack {
+        if hangsOnNextTrackQuestion { responding = false }
         var track = PlayerTrack()
+        guard responding else { return track }
         track.title = title
         track.artist = "Juniper Coast"
         track.album = "Night Swims"
@@ -40,7 +47,7 @@ private final class ScriptedPlayer: MusicPlayerProtocol {
     func toggleLoveTrack() -> Bool { false }
     func setShuffle(shuffleIsOn: Bool) -> Bool { shuffleIsOn }
     func setRepeat(repeatIsOn: Bool) -> Bool { repeatIsOn }
-    func getCurrentSeekerPosition() -> Double { 81 }
+    func getCurrentSeekerPosition() -> Double { responding ? 81 : 0 }
     func seekTrack(seekerPosition: CGFloat) {}
     func setVolume(volume: Int) {}
     func isRunning() -> Bool { running }
@@ -91,6 +98,34 @@ struct MusicPlayerManagerTests {
     func anotherAppQuittingChangesNothing() async throws {
         let manager = try makeManager()
         await someAppQuit()
+        #expect(manager.track.title == "Still Water")
+        #expect(manager.isPlaying)
+    }
+
+    /// A hung player's empty answers aren't "nothing playing".
+    @Test
+    func aHungPlayerKeepsWhatWasPlaying() throws {
+        let manager = try makeManager()
+        manager.getCurrentSeekerPosition()
+        player.responding = false
+        manager.playStateOrTrackDidChange(nil)
+        manager.getCurrentSeekerPosition()
+        #expect(manager.track.title == "Still Water")
+        #expect(manager.isPlaying)
+        #expect(manager.seekerPosition == 81)
+
+        player.responding = true
+        player.title = "Low Tide"
+        manager.playStateOrTrackDidChange(nil)
+        #expect(manager.track.title == "Low Tide")
+    }
+
+    @Test
+    func aPlayerThatHangsHalfwayKeepsWhatWasPlaying() throws {
+        let manager = try makeManager()
+        player.playing = false
+        player.hangsOnNextTrackQuestion = true
+        manager.playStateOrTrackDidChange(nil)
         #expect(manager.track.title == "Still Water")
         #expect(manager.isPlaying)
     }

@@ -174,20 +174,47 @@ final class MusicPlayerManager {
             track = PlayerTrack()
             timerCancellable?.cancel()
             timerCancellable = nil
+            unansweredRetry = nil
             return
         }
 
-        getPlayState()
+        guard let notificationTrack = readPlayer() else {
+            readAgainOnceThePlayerAnswers()
+            return
+        }
         updateFormattedDuration()
 
-        let notificationTrack = musicApp.getTrackInfo()
         if track == notificationTrack { return }
 
         getPlaybackSettingInfo()
-        getNewSongInfo()
+        getNewSongInfo(notificationTrack)
         noteObservedTrack()
         onTrackChange?(track)
         _ = isRunningFromNotification
+    }
+
+    /// The play state (applied) and the track, or `nil` from a player that
+    /// isn't answering: what the notch shows then stays as it is.
+    private func readPlayer() -> PlayerTrack? {
+        guard musicApp.isResponding else { return nil }
+        let polledState = musicApp.isPlaying
+        let polledTrack = musicApp.getTrackInfo()
+        guard musicApp.isResponding else { return nil }
+        unansweredRetry = nil
+        applyPolledPlayState(polledState)
+        return polledTrack
+    }
+
+    @ObservationIgnored private var unansweredRetry: Task<Void, Never>?
+
+    /// Once, not until it works: each try can hold the notch up for seconds.
+    /// The player's own next notification reads it anyway.
+    private func readAgainOnceThePlayerAnswers() {
+        guard unansweredRetry == nil else { return }
+        unansweredRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(MusicResponseWatch.quietPeriod + 1))
+            self?.playStateOrTrackDidChange(nil)
+        }
     }
 
     /// A new track started: remember it for the empty state's "Recent" list
@@ -201,10 +228,6 @@ final class MusicPlayerManager {
     }
 
     // MARK: - Media & Playback
-
-    private func getPlayState() {
-        applyPolledPlayState(musicApp.isPlaying)
-    }
 
     /// The state the play/pause button just asked for, until the player
     /// reports it (or `PendingPlayState.window` passes).
@@ -253,13 +276,16 @@ final class MusicPlayerManager {
     }
 
     func getPlaybackSettingInfo() {
-        shuffleIsOn = musicApp.shuffleIsOn
-        shuffleContextEnabled = musicApp.shuffleContextEnabled
-        repeatContextEnabled = musicApp.repeatContextEnabled
+        let shuffle = musicApp.shuffleIsOn
+        let canShuffle = musicApp.shuffleContextEnabled
+        let canRepeat = musicApp.repeatContextEnabled
+        guard musicApp.isResponding else { return }
+        shuffleIsOn = shuffle
+        shuffleContextEnabled = canShuffle
+        repeatContextEnabled = canRepeat
     }
 
-    func getNewSongInfo() {
-        let polled = musicApp.getTrackInfo()
+    func getNewSongInfo(_ polled: PlayerTrack) {
         var updatedPolled = polled
         updatedPolled.clearAlbumArt()
 
@@ -349,7 +375,9 @@ final class MusicPlayerManager {
 
     func getCurrentSeekerPosition() {
         guard musicApp.isRunning(), !isDraggingPlaybackPositionView else { return }
-        seekerPosition = musicApp.getCurrentSeekerPosition()
+        let position = musicApp.getCurrentSeekerPosition()
+        guard musicApp.isResponding else { return }
+        seekerPosition = position
         updateFormattedPlaybackPosition()
     }
 
@@ -407,9 +435,7 @@ final class MusicPlayerManager {
     }
 
     private func pollForTrackChanges() {
-        guard musicApp.isRunning() else { return }
-        applyPolledPlayState(musicApp.isPlaying)
-        let polled = musicApp.getTrackInfo()
+        guard musicApp.isRunning(), let polled = readPlayer() else { return }
         guard polled.title != track.title || polled.artist != track.artist ||
               polled.album != track.album || polled.duration != track.duration else { return }
         

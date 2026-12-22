@@ -33,6 +33,9 @@ protocol MusicPlayerProtocol {
     func seekTrack(seekerPosition: CGFloat)
     func setVolume(volume: Int)
     func isRunning() -> Bool
+    /// False while a hung player is left alone. Its answers are then empty,
+    /// and mean nothing about what is playing.
+    var isResponding: Bool { get }
     /// Replay handle + cover URL of the current track. Only asked on a track
     /// change (never per poll); players without one return `nil`.
     func currentTrackIdentity() -> MusicTrackIdentity?
@@ -44,6 +47,7 @@ struct MusicTrackIdentity: Equatable, Sendable {
 }
 
 extension MusicPlayerProtocol {
+    var isResponding: Bool { true }
     func currentTrackIdentity() -> MusicTrackIdentity? { nil }
 
     func sendNotification(title: String, message: String) {
