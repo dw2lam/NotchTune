@@ -987,9 +987,10 @@ struct ActiveAgentProcessDiscovery {
                 // Extract socket path from tmux-server command line
                 let parts = process.command.split(separator: " ").map(String.init)
                 for (index, part) in parts.enumerated() {
-                    if (part == "-S" || part == "-L"), parts.indices.contains(index + 1) {
-                        return String(parts[index + 1])
-                    }
+                    guard parts.indices.contains(index + 1) else { continue }
+                    if part == "-S" { return parts[index + 1] }
+                    // A name, not a path: tmux keeps those in one folder.
+                    if part == "-L" { return "/private/tmp/tmux-\(getuid())/\(parts[index + 1])" }
                 }
                 return nil
             }

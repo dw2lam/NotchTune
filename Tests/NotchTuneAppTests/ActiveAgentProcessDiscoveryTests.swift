@@ -223,4 +223,14 @@ struct ActiveAgentProcessDiscoveryTests {
         #expect(found.map(\.terminalApp) == ["Ghostty"])
         #expect(found.map(\.tmuxSocketPath) == [nil])
     }
+
+    /// `-L` names a socket and `-S` is its path; the name was used as a path.
+    @Test
+    func aTmuxServerWithANamedSocketIsAskedAtItsPath() {
+        let path = "/private/tmp/tmux-\(getuid())/work"
+        let named = discoverInTmux(server: "tmux -L work new-session")
+        #expect(named.snapshots.map(\.tmuxSocketPath) == [path])
+        #expect(named.tmuxCalls.allSatisfy { $0.starts(with: ["-S", path]) })
+        #expect(discoverInTmux(server: "tmux -S /tmp/mine new-session").snapshots.map(\.tmuxSocketPath) == ["/tmp/mine"])
+    }
 }
