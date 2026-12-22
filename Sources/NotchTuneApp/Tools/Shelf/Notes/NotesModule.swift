@@ -39,6 +39,7 @@ final class NotesModule: ToolModule {
     @ObservationIgnored private let alerts: NoteAlerts
     @ObservationIgnored private let undoTime: Duration
     @ObservationIgnored private var isRunning = false
+    @ObservationIgnored private var allowance: NotificationsWatch?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var forgetting: Task<Void, Never>?
     @ObservationIgnored private var uncopying: Task<Void, Never>?
@@ -59,6 +60,7 @@ final class NotesModule: ToolModule {
         isRunning = true
         days = options.choice("days", of: Self.dayChoices, 0)
         playsSound = options.bool("playsSound", true)
+        allowance = NotificationsWatch(context.permissions) { [weak self] in self?.scheduleAll() }
         loading = Task { [weak self] in
             await self?.load()
             self?.loading = nil
@@ -69,6 +71,8 @@ final class NotesModule: ToolModule {
     func stop() {
         guard isRunning else { return }
         isRunning = false
+        allowance?.stop()
+        allowance = nil
         loading?.cancel()
         loading = nil
         forgetting?.cancel()
@@ -122,9 +126,10 @@ final class NotesModule: ToolModule {
         return true
     }
 
-    func setDone(_ note: Note, _ isDone: Bool) {
+    func setDone(_ note: Note, _ isDone: Bool, now: Date = Date()) {
         guard let index = notes.firstIndex(where: { $0.id == note.id }), notes[index].isDone != isDone else { return }
         notes[index].isDone = isDone
+        notes[index].doneAt = isDone ? now : nil
         save()
         if isDone { alerts.cancel([note.id]) } else { schedule(notes[index]) }
     }
@@ -163,6 +168,13 @@ final class NotesModule: ToolModule {
         }
     }
 
+    /// The Shelf was opened: the days pass while NotchTune just runs, and
+    /// alerts may have been allowed in System Settings since.
+    func opened() {
+        removeStale()
+        if cannotAlert { context.permissions.refresh() }
+    }
+
     private func removeStale() {
         let stale = NoteList.stale(notes, days: days, now: Date())
         guard !stale.isEmpty else { return }
@@ -177,7 +189,10 @@ final class NotesModule: ToolModule {
         context.permissions.status(.notifications) == .denied && due.contains { !$0.isOverdue() && $0.reminderAt != nil }
     }
 
-    func allowAlerts() { context.ask(for: .notifications) }
+    func allowAlerts() {
+        context.ask(for: .notifications)
+        allowance?.lookAfterSettings()
+    }
 
     private func schedule(_ note: Note) {
         guard isRunning, !note.isDone, let date = note.reminderAt, date > Date() else { return }
@@ -209,29 +224,66 @@ struct NoteAlerts {
     var schedule: (NoteAlert) -> Void
     var cancel: ([UUID]) -> Void
 
-    static let system = NoteAlerts(schedule: { alert in
+    static let system = asking({ alert, answered in
         guard isAvailable else { return }
         let center = UNUserNotificationCenter.current()
         // The old one would alert as well.
         center.removePendingNotificationRequests(withIdentifiers: [formerPrefix + alert.id.uuidString])
         // Asks only the first time a reminder has a time.
-        center.requestAuthorization(options: [.alert, .sound]) { isAllowed, _ in
-            guard isAllowed else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Reminder"
-            content.body = alert.body
-            content.sound = alert.playsSound ? .default : nil
-            UNUserNotificationCenter.current().add(UNNotificationRequest(
-                identifier: ToolFeatureID.notes.notificationPrefix + alert.id.uuidString, content: content,
-                trigger: UNCalendarNotificationTrigger(dateMatching: components(for: alert.date), repeats: false)
-            ))
-        }
+        center.requestAuthorization(options: [.alert, .sound]) { isAllowed, _ in answered(isAllowed) }
+    }, add: { alert in
+        let content = UNMutableNotificationContent()
+        content.title = "Reminder"
+        content.body = alert.body
+        content.sound = alert.playsSound ? .default : nil
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: ToolFeatureID.notes.notificationPrefix + alert.id.uuidString, content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: components(for: alert.date), repeats: false)
+        ))
     }, cancel: { ids in
         guard isAvailable, !ids.isEmpty else { return }
         let names = [ToolFeatureID.notes.notificationPrefix, formerPrefix].flatMap { prefix in ids.map { prefix + $0.uuidString } }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: names)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: names)
     })
+
+    /// Each alert waits for `ask` to be answered. macOS may answer minutes
+    /// later, from a thread of its own.
+    static func asking(
+        _ ask: @escaping (NoteAlert, @escaping @Sendable (Bool) -> Void) -> Void,
+        add: @escaping @Sendable (NoteAlert) -> Void,
+        cancel: @escaping ([UUID]) -> Void
+    ) -> NoteAlerts {
+        let wanted = Wanted()
+        return NoteAlerts(schedule: { alert in
+            wanted.want(alert)
+            ask(alert) { isAllowed in
+                wanted.take(alert) { if isAllowed { add(alert) } }
+            }
+        }, cancel: { ids in
+            wanted.forget(ids)
+            cancel(ids)
+        })
+    }
+
+    /// The alerts still waiting for an answer. Deleted or changed meanwhile,
+    /// one must not be added after all.
+    private final class Wanted: @unchecked Sendable {
+        private let lock = NSLock()
+        private var alerts: [UUID: NoteAlert] = [:]
+
+        func want(_ alert: NoteAlert) { lock.withLock { alerts[alert.id] = alert } }
+        func forget(_ ids: [UUID]) { lock.withLock { ids.forEach { alerts[$0] = nil } } }
+
+        /// Under the lock, so a cancel comes wholly before or after.
+        func take(_ alert: NoteAlert, _ body: () -> Void) {
+            lock.withLock {
+                guard alerts[alert.id] == alert else { return }
+                alerts[alert.id] = nil
+                body()
+            }
+        }
+    }
 
     /// `UNUserNotificationCenter` raises in a process with no app bundle.
     private static var isAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
