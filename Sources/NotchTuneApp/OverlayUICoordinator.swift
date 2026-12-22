@@ -708,6 +708,12 @@ final class OverlayUICoordinator {
         }
         // Runs on every desktop switch and its deferred re-checks.
         overlayPanelController.keepPanelOffDesktops()
+        // Automatic: the pill moves to the display the user went to work on.
+        // A close still settling places the panel itself.
+        if !fullscreen, notchStatus == .closed, !isClosing,
+           overlayPanelController.isMisplaced(preferredScreenID: preferredOverlayScreenID) {
+            refreshOverlayPlacement()
+        }
     }
 
     private func reconcileOverlayVisibility() {

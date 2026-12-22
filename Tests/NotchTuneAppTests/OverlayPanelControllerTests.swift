@@ -66,6 +66,16 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func aNotchOpenedByHandStaysOnItsDisplay() {
+        for reason in [NotchOpenReason.hover, .click, .drag] {
+            #expect(OverlayPanelController.staysOnItsDisplay(openedBy: reason))
+        }
+        for reason in [NotchOpenReason.notification, .boot, nil] {
+            #expect(!OverlayPanelController.staysOnItsDisplay(openedBy: reason))
+        }
+    }
+
+    @Test
     func closedSurfaceRectCentersOnNotch() {
         let notchRect = NSRect(x: 200, y: 900, width: 200, height: 38)
         let closedWidth: CGFloat = 320

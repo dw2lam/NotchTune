@@ -539,7 +539,8 @@ final class OverlayPanelController {
         preferredScreenID: String?,
         animated: Bool
     ) -> OverlayPlacementDiagnostics? {
-        guard let screen = resolveTargetScreen(preferredScreenID: preferredScreenID) else {
+        let targetID = targetScreenID(preferredScreenID: preferredScreenID)
+        guard let screen = resolveTargetScreen(preferredScreenID: targetID) else {
             return nil
         }
         placedScreenID = screenID(for: screen)
@@ -586,9 +587,34 @@ final class OverlayPanelController {
         computeNotchRect(screen: screen)
 
         return OverlayDisplayResolver.diagnostics(
-            preferredScreenID: preferredScreenID,
+            preferredScreenID: targetID,
             panelSize: panel.frame.size
         )
+    }
+
+    /// The display to place the panel on; nil for the one with the keyboard.
+    /// Automatic follows the keyboard, but a notch the user opened by hand
+    /// stays under their pointer.
+    private func targetScreenID(preferredScreenID: String?) -> String? {
+        if let preferredScreenID { return preferredScreenID }
+        guard let model, model.notchStatus == .opened,
+              Self.staysOnItsDisplay(openedBy: model.notchOpenReason) else { return nil }
+        return placedScreenID
+    }
+
+    nonisolated static func staysOnItsDisplay(openedBy reason: NotchOpenReason?) -> Bool {
+        switch reason {
+        case .hover, .click, .drag: true
+        case .notification, .boot, nil: false
+        }
+    }
+
+    /// The panel is on a display it no longer belongs on.
+    func isMisplaced(preferredScreenID: String?) -> Bool {
+        guard panel != nil, let placedScreenID,
+              let target = resolveTargetScreen(preferredScreenID: targetScreenID(preferredScreenID: preferredScreenID))
+        else { return false }
+        return screenID(for: target) != placedScreenID
     }
 
     private var placedScreen: NSScreen? {
