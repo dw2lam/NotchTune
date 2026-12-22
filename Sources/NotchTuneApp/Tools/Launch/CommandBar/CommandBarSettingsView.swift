@@ -26,13 +26,13 @@ struct CommandBarSettingsView: View {
         SettingsRowDivider()
         SettingsPickerRow(
             "Results", subtitle: "The most rows to show.",
-            selection: Binding(get: { options.limit }, set: options.setLimit), style: .segmented,
+            selection: Binding(get: { options.limit }, set: { options.setLimit($0) }), style: .segmented,
             segments: CommandBarOptions.limits.map { SettingsSegment($0, "\($0)") }
         )
         SettingsRowDivider()
         SettingsToggleRow(
             "Suggest before typing", subtitle: "Starts with what you run most. Off shows only the field.",
-            isOn: Binding(get: { options.suggests }, set: options.setSuggests)
+            isOn: Binding(get: { options.suggests }, set: { options.setSuggests($0) })
         )
         SettingsRowDivider()
         SettingsStackedRow("Look in") {
@@ -61,7 +61,7 @@ struct CommandBarSettingsView: View {
         if options.isOn(.web) {
             SettingsRowDivider()
             SettingsPickerRow(
-                "Search the web with", selection: Binding(get: { options.engine }, set: options.setEngine),
+                "Search the web with", selection: Binding(get: { options.engine }, set: { options.setEngine($0) }),
                 segments: CommandBarSearchEngine.allCases.map { SettingsSegment($0, $0.title) }
             )
         }
@@ -70,11 +70,11 @@ struct CommandBarSettingsView: View {
             SettingsToggleRow(
                 "Type emoji at the cursor",
                 subtitle: "Needs \(PermissionKind.accessibility.title). Without it, or when off, the emoji is copied.",
-                isOn: Binding(get: { options.typesEmoji }, set: options.setTypesEmoji)
+                isOn: Binding(get: { options.typesEmoji }, set: { options.setTypesEmoji($0) })
             )
             SettingsRowDivider()
             SettingsPickerRow(
-                "Skin tone", selection: Binding(get: { options.skinTone }, set: options.setSkinTone), style: .segmented,
+                "Skin tone", selection: Binding(get: { options.skinTone }, set: { options.setSkinTone($0) }), style: .segmented,
                 segments: CommandBarEmoji.SkinTone.allCases.map { SettingsSegment($0, $0.swatch) }
             )
         }

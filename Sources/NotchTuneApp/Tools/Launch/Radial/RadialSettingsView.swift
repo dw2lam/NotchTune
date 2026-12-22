@@ -16,13 +16,13 @@ struct RadialSettingsView: View {
     var body: some View {
         SettingsPickerRow(
             "Open with", subtitle: activationDetail,
-            selection: Binding(get: { options.activation }, set: options.setActivation), style: .segmented,
+            selection: Binding(get: { options.activation }, set: { options.setActivation($0) }), style: .segmented,
             segments: RadialActivation.allCases.map { SettingsSegment($0, $0.title) }
         )
         SettingsRowDivider()
         SettingsToggleRow(
             "Around the pointer", subtitle: "Off opens rings in the middle of the screen.",
-            isOn: Binding(get: { options.isAtPointer }, set: options.setAtPointer)
+            isOn: Binding(get: { options.isAtPointer }, set: { options.setAtPointer($0) })
         )
         SettingsRowDivider()
         if let ring {
