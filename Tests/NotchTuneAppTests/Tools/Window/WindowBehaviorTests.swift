@@ -288,6 +288,35 @@ struct FocusFollowsMouseTests {
         }
     }
 
+    /// The pointer moved on and stopped while a slow app was coming forward.
+    @Test
+    func theLastMoveIsNeverMissed() async {
+        await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Notes")
+            desktop.addApp(30, "Mail")
+            desktop.addWindow(1, of: 20, "Note", CGRect(x: 0, y: 100, width: 700, height: 600))
+            desktop.addWindow(2, of: 30, "Inbox", CGRect(x: 800, y: 100, width: 700, height: 600))
+            desktop.front = 10
+            var system = desktop.system()
+            let focused = Locked<[CGWindowID]>([])
+            system.focusOnly = { window, _, _ in
+                focused.withLock { $0.append(window) }
+                if window == 2 {
+                    DispatchQueue.main.sync { MainActor.assumeIsolated { _ = desktop.send(.mouseMoved, at: CGPoint(x: 300, y: 300)) } }
+                }
+                return true
+            }
+            let module = FocusFollowsMouseModule(context: context, hub: WindowHub(system: system))
+            module.options.load()
+            module.options.value.delay = 100
+            module.options.value.raises = false
+            module.start()
+            desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
+            await eventually { focused.value == [2, 1] }
+            module.stop()
+        }
+    }
+
     private func staysPut(_ change: (FakeDesktop, FocusFollowsMouseModule) -> Void) async {
         await run(change) { desktop, _ in
             desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
