@@ -18,8 +18,10 @@ struct AppWindow: Identifiable, Equatable, Sendable {
     var isElsewhere = false
     var isOnScreen = true
 
-    var id: String { handle.map { "w\($0.id)" } ?? "a\(app.pid)" }
-    var windowID: CGWindowID? { handle?.id }
+    // Never inlined: Swift 6.3's optimizer crashes on release builds where
+    // these are (CopyPropagation: "Found outside of lifetime use").
+    var id: String { @inline(never) get { handle.map { "w\($0.id)" } ?? "a\(app.pid)" } }
+    var windowID: CGWindowID? { @inline(never) get { handle?.id } }
     var isHidden: Bool { app.isHidden }
 
     var name: String {

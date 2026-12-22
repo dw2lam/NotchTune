@@ -24,9 +24,9 @@ struct SettingsSearchFieldTests {
         }
     }
 
-    private func field(in view: NSView) -> NSTextField? {
+    private func editableField(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.isEditable { return field }
-        return view.subviews.lazy.compactMap { field(in: $0) }.first
+        return view.subviews.lazy.compactMap { editableField(in: $0) }.first
     }
 
     private func until(_ condition: () -> Bool) async {
@@ -44,9 +44,9 @@ struct SettingsSearchFieldTests {
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         defer { window.close() }
-        await until { field(in: controller.view) != nil }
+        await until { editableField(in: controller.view) != nil }
 
-        let field = try #require(field(in: controller.view))
+        let field = try #require(editableField(in: controller.view))
         #expect(field.currentEditor() == nil)
         let commandF = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
