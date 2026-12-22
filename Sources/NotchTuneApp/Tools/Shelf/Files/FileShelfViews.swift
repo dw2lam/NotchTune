@@ -371,7 +371,9 @@ extension ShelfMenuItem {
             items.append(.init(title: "Open") { module.open(stack.items[0]) })
         }
         if hasFiles { items.append(.init(title: "Show in Finder") { module.reveal(stack.items) }) }
-        items.append(.init(title: "Copy") { Task { await module.copy(stack.items) } })
+        if !stack.items.allSatisfy({ module.missing.contains($0.id) }) {
+            items.append(.init(title: "Copy") { Task { await module.copy(stack.items) } })
+        }
         items.append(.init(title: "AirDrop") { module.airDrop(stack.items) })
         items.append(.init(title: "") {})
         items.append(.init(title: stack.isPinned ? "Unpin" : "Pin") { module.setPinned(stack, !stack.isPinned) })

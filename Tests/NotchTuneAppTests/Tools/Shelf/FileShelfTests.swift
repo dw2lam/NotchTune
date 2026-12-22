@@ -152,6 +152,22 @@ struct FileShelfTests {
         }
     }
 
+    @Test
+    func copyingAMissingFileLeavesTheClipboardAlone() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            let file = try rig.file("gone.txt")
+            module.add(urls: [file])
+            try FileManager.default.removeItem(at: file)
+            await module.refresh()
+            rig.copy("mine")
+            await module.copy(module.stacks[0].items)
+            #expect(rig.pasteboard.string(forType: .string) == "mine")
+            #expect(!ShelfMenuItem.items(for: module.stacks[0], module: module).contains { $0.title == "Copy" })
+            module.stop()
+        }
+    }
+
     /// Other disks have a Trash of their own, by another name.
     @Test(arguments: [".Trash", ".Trashes/501"])
     func aFileInTheTrashIsGone(trash: String) async throws {
