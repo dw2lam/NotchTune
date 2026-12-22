@@ -1004,7 +1004,9 @@ struct ActiveAgentProcessDiscovery {
         if let cached = pass.tmuxPaneOutputs[cacheKey] {
             output = cached
         } else {
-            var args: [String] = ["list-panes", "-a", "-F", "#{pane_tty}\t#{session_name}:#{window_index}.#{pane_index}"]
+            // -u: an app opened from Finder has no locale, and without one
+            // tmux prints tabs and every non-ASCII letter as "_".
+            var args: [String] = ["-u", "list-panes", "-a", "-F", "#{pane_tty}\t#{session_name}:#{window_index}.#{pane_index}"]
 
             if let socketPath = socketPath {
                 args = ["-S", socketPath] + args
@@ -1045,7 +1047,7 @@ struct ActiveAgentProcessDiscovery {
         if let cached = pass.tmuxClientOutputs[cacheKey] {
             output = cached
         } else {
-            var args: [String] = ["list-clients", "-F", "#{client_tty}"]
+            var args: [String] = ["-u", "list-clients", "-F", "#{client_tty}"]
 
             if let socketPath = socketPath {
                 args = ["-S", socketPath] + args

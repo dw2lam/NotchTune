@@ -345,7 +345,7 @@ struct TerminalJumpTargetResolver {
         guard let output = runTmuxCommand(
             tmuxPath: tmuxPath,
             arguments: [
-                "list-panes", "-a", "-F",
+                "-u", "list-panes", "-a", "-F",
                 "#{session_name}:#{window_index}.#{pane_index}\(tmuxSep)#{pane_tty}\(tmuxSep)#{pane_title}",
             ]
         ) else {
