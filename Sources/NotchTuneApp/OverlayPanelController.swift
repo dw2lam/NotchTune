@@ -265,6 +265,9 @@ final class OverlayPanelController {
 
     /// A click inside made the panel key (see `NotchHostingView.mouseDown`):
     /// that focus stays until the notch closes.
+    /// The user is typing in the notch (a reply, a note).
+    var isEditingText: Bool { Self.isEditingText(panel?.firstResponder) }
+
     fileprivate func panelBecameKeyByClick() {
         pointerMadePanelKey = false
     }
@@ -883,7 +886,7 @@ final class OverlayPanelController {
 
     /// `windowNumber` is the window of ours that got the click; nil when
     /// another app did.
-    private func handleMouseDown(_ screenLocation: NSPoint, inOwnWindow windowNumber: Int?) {
+    func handleMouseDown(_ screenLocation: NSPoint, inOwnWindow windowNumber: Int?) {
         guard let model else { return }
         guard !model.isOverlayDisplayFullscreen else { return }
 
@@ -909,10 +912,13 @@ final class OverlayPanelController {
                 if Self.swallowedClick(inOwnWindow: windowNumber, panelNumber: panel?.windowNumber) {
                     repostMouseDown(at: screenLocation)
                 }
-            } else if model.notchOpenReason != .click {
+            } else if model.notchOpenReason != .click, !isNotificationMode(model) {
                 // Passive hover/drag opens do not make the non-activating panel
                 // key. Promote an intentional inside click before SwiftUI
                 // handles it so text fields and editors can receive focus.
+                // Not a card: it would turn into the session list under the
+                // pressed button, which then never fired. The click itself
+                // gives the panel the keyboard (`NotchHostingView.mouseDown`).
                 model.notchOpen(reason: .click, surface: model.islandSurface)
             }
         }

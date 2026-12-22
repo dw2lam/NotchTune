@@ -895,6 +895,11 @@ final class OverlayUICoordinator {
             return true
         }
 
+        // Closing it would throw away the reply being typed in it.
+        if overlayPanelController.isEditingText {
+            return false
+        }
+
         return notchOpenReason == .notification
             && islandSurface.autoDismissesWhenPresentedAsNotification(session: activeIslandCardSession)
     }
@@ -1136,7 +1141,7 @@ final class OverlayUICoordinator {
             return true
         }
 
-        return isPointerInsideCurrentNotificationCard
+        return isPointerInsideCurrentNotificationCard || overlayPanelController.isEditingText
     }
 
     func reconcileIslandSurfaceAfterStateChange() {
