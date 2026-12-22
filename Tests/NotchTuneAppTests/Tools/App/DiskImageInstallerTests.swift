@@ -115,6 +115,37 @@ struct DiskImageInstallerTests {
         #expect(InstalledApps.read(old)?.version == "1.0" && lab.events("trash").isEmpty)
     }
 
+    /// Ejected in Finder and another image opened in its place, with the
+    /// question still up.
+    @Test(arguments: ["CDHash", "Authority", "damaged", "unsigned"])
+    func onlyWhatWasCheckedIsInstalled(_ change: String) async throws {
+        let lab = try lab()
+        let old = try lab.app("Applications/Tool.app", id: "com.maker.Tool", version: "1.0")
+        let respond = lab.respond
+        func sign(_ hash: String, _ authority: String, isValid: Bool = true) {
+            lab.respond = { command in
+                guard command.executable.hasSuffix("codesign") else { return respond(command) }
+                if change == "unsigned" { return AppToolOutput(status: 1, errors: "code object is not signed at all") }
+                if command.arguments[0] == "--verify" { return AppToolOutput(status: isValid ? 0 : 1) }
+                return AppToolOutput(status: 0, errors: "CDHash=\(hash)\nAuthority=\(authority)\n")
+            }
+        }
+        sign("a1", "Maker")
+        let model = model(lab)
+        model.receive([lab.home + "/Downloads/Tool.dmg"])
+        await waitUntil("opened") { model.phase == .choosing }
+        model.ask(model.found[0])
+        switch change {
+        case "CDHash": sign("b2", "Maker")
+        case "Authority": sign("a1", "Somebody")
+        case "damaged": sign("a1", "Maker", isValid: false)
+        default: try lab.app("volume/Tool.app", id: "com.maker.Tool", version: "2.0", bytes: 9_000)
+        }
+        model.confirmInstall()
+        await waitUntil("refused") { if case .failed = model.phase { true } else { false } }
+        #expect(InstalledApps.read(old)?.version == "1.0" && lab.events("trash").isEmpty)
+    }
+
     @Test func linksAndBrokenBundlesArentApps() throws {
         let lab = try AppToolLab()
         let real = try lab.app("elsewhere/Real.app", id: "com.maker.Real")

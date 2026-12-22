@@ -11,7 +11,15 @@ struct DiskImageApp: Identifiable, Equatable, Sendable {
     var signer: String?
     /// The signature doesn't match what's in the bundle.
     var isDamaged = false
+    /// Tells this exact build from any other with the same name and version.
+    var fingerprint = ""
     var id: String { app.path }
+
+    /// Whether `copy` is what was checked and shown, now somewhere else.
+    func matches(_ copy: DiskImageApp) -> Bool {
+        copy.app.bundleID == app.bundleID && copy.app.version == app.version && copy.app.build == app.build
+            && copy.signer == signer && copy.fingerprint == fingerprint && (isDamaged || !copy.isDamaged)
+    }
 }
 
 struct DiskImage: Equatable, Sendable {
@@ -125,14 +133,25 @@ struct DiskImageWorker: Sendable {
     }
 
     private func inspect(_ app: InstalledApp) async -> DiskImageApp {
-        let details = await services.run(AppToolCommand("/usr/bin/codesign", ["-dv", "--verbose=2", app.path], timeout: 60), nil)
-        guard details.status == 0 else { return DiskImageApp(app: app, signer: nil) }
-        let signer = details.errors.split(whereSeparator: \.isNewline).first { $0.hasPrefix("Authority=") }.map { String($0.dropFirst(10)) }
+        let details = await services.run(AppToolCommand("/usr/bin/codesign", ["-dv", "--verbose=3", app.path], timeout: 60), nil)
+        guard details.status == 0 else { return DiskImageApp(app: app, signer: nil, fingerprint: Self.program(of: app)) }
+        let lines = details.errors.split(whereSeparator: \.isNewline)
+        let signer = lines.first { $0.hasPrefix("Authority=") }.map { String($0.dropFirst(10)) }
+        let hash = lines.first { $0.hasPrefix("CDHash=") }.map(String.init)
         let check = await services.run(AppToolCommand("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], timeout: 300), nil)
-        return DiskImageApp(app: app, signer: signer, isDamaged: check.status != 0)
+        return DiskImageApp(app: app, signer: signer, isDamaged: check.status != 0, fingerprint: hash ?? Self.program(of: app))
     }
 
-    func eject(_ image: DiskImage) async { _ = await services.run(DiskImages.detach(image.mountPoint), nil) }
+    /// The size and date of an unsigned app's program, which copying keeps.
+    private static func program(of app: InstalledApp) -> String {
+        guard let name = InstalledApps.info(app.path)?["CFBundleExecutable"] as? String,
+              let file = SafePath.status(app.path + "/Contents/MacOS/" + name) else { return "" }
+        return "\(file.st_size) \(file.st_mtimespec.tv_sec)"
+    }
+
+    /// False when something still uses it.
+    @discardableResult
+    func eject(_ image: DiskImage) async -> Bool { await services.run(DiskImages.detach(image.mountPoint), nil).status == 0 }
 
     /// Copies the app next to its destination first, so a copy that fails
     /// halfway never leaves a broken app behind. `replacing` is the version
@@ -156,8 +175,12 @@ struct DiskImageWorker: Sendable {
         let copy = staging.path + "/" + item.app.fileName
         // ditto keeps signatures, links and the quarantine mark.
         let copied = await services.run(AppToolCommand("/usr/bin/ditto", ["--qtn", item.app.path, copy], timeout: 1800), nil)
-        guard copied.status == 0, !Task.isCancelled, InstalledApps.read(copy)?.bundleID == item.app.bundleID else {
+        guard copied.status == 0, !Task.isCancelled, let app = InstalledApps.read(copy) else {
             return .failure(DiskImageProblem(text: copied.timedOut ? "Copying took too long." : "The app couldn't be copied. Is there enough space?"))
+        }
+        // Another image can take the place of the one that was checked.
+        guard item.matches(await inspect(app)) else {
+            return .failure(DiskImageProblem(text: "The app on the image isn't the one that was checked. Open the image again."))
         }
         // Files on a downloaded image don't always carry the mark themselves.
         // Without it macOS would skip its first-launch check.
