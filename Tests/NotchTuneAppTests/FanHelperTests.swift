@@ -85,6 +85,92 @@ struct FanCommandHandlerTests {
         #expect(smc.value("Ftst") == 0)
     }
 
+    /// The SMC can refuse the write that hands a fan back.
+    @Test(arguments: ["disconnect", "reset", "automatic"])
+    func aFanThatCouldntBeHandedBackIsTriedAgain(way: String) {
+        let smc = FakeSMC.appleSilicon()
+        let clock = FakeClock()
+        let handler = handler(smc, clock: clock)
+        let app = UUID()
+        let changes = ChangeLog()
+        handler.onManualChange = { manual in changes.append(manual) }
+        _ = handler.setTarget(from: app, fan: 0, rpm: 2400)
+
+        smc.failWrite = { $0 == "F0md" ? .smc(0x82) : nil }
+        switch way {
+        case "reset":
+            #expect(handler.resetAll(from: app).error != nil)
+        case "automatic":
+            #expect(handler.setMode(from: app, fan: 0, manual: false).error != nil)
+            handler.clientDisconnected(app)
+        default:
+            handler.clientDisconnected(app)
+        }
+        #expect(smc.value("F0md") == 1)
+        #expect(handler.isManual)
+        #expect(changes.values == [true], "the watchdog stays on")
+
+        // Someone looking at the fans doesn't put it off.
+        smc.failWrite = nil
+        _ = handler.readFans(from: UUID())
+        #expect(handler.watchdogCheck())
+        #expect(smc.value("F0md") == 0)
+        #expect(!handler.isManual)
+        #expect(changes.values == [true, false])
+        #expect(!handler.watchdogCheck())
+    }
+
+    @Test
+    func aFanACrashLeftManualIsTriedAgainWhenTheFirstResetFails() {
+        let smc = FakeSMC.appleSilicon()
+        smc.set("F1md", type: "ui8 ", size: 1, value: 1)
+        smc.failWrite = { _ in .smc(0x82) }
+        let changes = ChangeLog()
+        let handler = handler(smc, clock: FakeClock())
+        handler.onManualChange = { manual in changes.append(manual) }
+        handler.startUp()
+        #expect(changes.values == [true])
+        smc.failWrite = nil
+        #expect(handler.watchdogCheck())
+        #expect(smc.value("F1md") == 0)
+        #expect(changes.values == [true, false])
+    }
+
+    /// M3 and M4 Pro and Max: macOS stays out until the unlock is dropped too.
+    @Test
+    func anUnlockThatCouldntBeDroppedIsTriedAgain() {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        let handler = handler(smc, clock: FakeClock())
+        let app = UUID()
+        _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+        smc.failWrite = { $0 == "Ftst" ? .smc(0x82) : nil }
+        handler.clientDisconnected(app)
+        #expect(smc.value("F0Md") == 0)
+        #expect(smc.value("Ftst") == 1)
+        smc.failWrite = nil
+        #expect(handler.watchdogCheck())
+        #expect(smc.value("Ftst") == 0)
+        #expect(!handler.watchdogCheck())
+    }
+
+    @Test
+    func intelFansThatCouldntBeHandedBackAreTriedAgain() {
+        let bitmask = FakeSMC.intel(), floor = FakeSMC.intelFloorOnly()
+        for (smc, key, original) in [(bitmask, "FS! ", 0.0), (floor, "F0Mn", 1500)] {
+            let handler = handler(smc, clock: FakeClock())
+            let app = UUID()
+            _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+            #expect(smc.value(key) != original)
+            smc.failWrite = { _ in .smc(0x82) }
+            handler.clientDisconnected(app)
+            #expect(smc.value(key) != original)
+            smc.failWrite = nil
+            #expect(handler.watchdogCheck())
+            #expect(smc.value(key) == original)
+            #expect(!handler.isManual)
+        }
+    }
+
     @Test
     func readingDoesntTakeOwnershipButCommandingDoes() {
         let smc = FakeSMC.appleSilicon()
