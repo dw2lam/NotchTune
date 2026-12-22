@@ -392,6 +392,24 @@ struct ClipboardModuleTests {
         }
     }
 
+    /// Four bytes a pixel, however small the file was.
+    @Test
+    func bigPicturesDontPileUpInMemory() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig)
+            for index in 0..<24 {
+                rig.pasteboard.clearContents()
+                rig.pasteboard.setData(testPNG(width: 960, height: 960, red: CGFloat(index) / 24), forType: .png)
+                await rig.services.watcher.checkAndWait()
+            }
+            #expect(module.list.entries.count == 24)
+            for entry in module.list.entries { #expect(await module.thumbnail(entry) != nil) }
+            let held = module.list.entries.compactMap { module.cachedThumbnail($0) }.count
+            #expect(held > 4 && held * 960 * 960 * 4 <= 64 << 20)
+            module.stop()
+        }
+    }
+
     @Test
     func optionsAreSavedAndNonsenseReadsAsTheDefault() async {
         await withShelfRig { rig in

@@ -96,6 +96,7 @@ final class ClipboardHistoryModule: ToolModule {
         saved = ShelfOptions(context.defaults, .clipboardHistory)
         store = ShelfPrivateStore(folder: services.storage.appendingPathComponent("Clipboard", isDirectory: true), isBackedUp: false)
         thumbnails.countLimit = 80
+        thumbnails.totalCostLimit = 48 << 20
     }
 
     // MARK: Life
@@ -369,7 +370,7 @@ final class ClipboardHistoryModule: ToolModule {
         }.value
         guard let small else { return nil }
         let image = NSImage(cgImage: small, size: .zero)
-        thumbnails.setObject(image, forKey: name as NSString)
+        thumbnails.setObject(image, forKey: name as NSString, cost: small.bytesPerRow * small.height)
         return image
     }
 
