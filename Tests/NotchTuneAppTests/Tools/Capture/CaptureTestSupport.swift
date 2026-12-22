@@ -10,6 +10,7 @@ final class CaptureRig {
     let name = "notchtune.tests.\(UUID().uuidString)"
     let defaults: UserDefaults
     let folder: URL
+    private let settings: URL
     let context: ToolContext
     let shortcuts: ToolShortcutCenter
     private(set) var asked: [String] = []
@@ -19,7 +20,12 @@ final class CaptureRig {
     private(set) var opened: [URL] = []
 
     init(screen: PermissionStatus = .allowed, microphone: PermissionStatus = .allowed) {
-        defaults = UserDefaults(suiteName: name)!
+        // By path, in a folder of its own: a named domain leaves an empty
+        // file in ~/Library/Preferences for every test.
+        let settings = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).settings", isDirectory: true)
+        try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        self.settings = settings
+        defaults = UserDefaults(suiteName: settings.appendingPathComponent("tests").path)!
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let permissions = PermissionCenter(probe: PermissionProbe(
@@ -37,7 +43,7 @@ final class CaptureRig {
     }
 
     deinit {
-        UserDefaults().removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: settings)
         try? FileManager.default.removeItem(at: folder)
     }
 
