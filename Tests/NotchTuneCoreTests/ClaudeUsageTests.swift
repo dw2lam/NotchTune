@@ -404,6 +404,49 @@ struct ClaudeUsageTests {
         #expect(restored?["padding"] as? Int == 0)
     }
 
+    /// Cleaning up ~/.notchtune takes our scripts, not the user's own line,
+    /// which only the settings remember then.
+    @Test
+    func repairingAMissingWrapperKeepsTheCustomStatusLine() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-wrapper-repair-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let originalCommand = "/usr/local/bin/custom-status --flag"
+
+        for key in [notchTuneOriginalStatusLineKey, legacyOriginalStatusLineKey] {
+            let home = rootURL.appendingPathComponent(key, isDirectory: true)
+            let claudeDirectory = home.appendingPathComponent(".claude", isDirectory: true)
+            let scriptDirectory = home.appendingPathComponent("bin", isDirectory: true)
+            let settingsURL = claudeDirectory.appendingPathComponent("settings.json")
+            let manager = ClaudeStatusLineInstallationManager(
+                claudeDirectory: claudeDirectory,
+                scriptDirectoryURL: scriptDirectory,
+                legacyScriptDirectoryURL: home.appendingPathComponent("legacy-bin", isDirectory: true)
+            )
+            try FileManager.default.createDirectory(at: claudeDirectory, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: [
+                "statusLine": [
+                    "type": "command",
+                    "command": scriptDirectory.appendingPathComponent(ClaudeStatusLineInstallationManager.managedScriptName).path,
+                ],
+                key: ["type": "command", "command": originalCommand],
+            ]).write(to: settingsURL)
+            #expect(try manager.status().managedStatusLineNeedsRepair)
+
+            let repaired = try manager.install()
+            #expect(repaired.managedStatusLineInstalled)
+            #expect(repaired.managedStatusLineIsWrapper)
+            let delegateURL = scriptDirectory.appendingPathComponent(ClaudeStatusLineInstallationManager.wrappedDelegateScriptName)
+            #expect(try String(contentsOf: repaired.scriptURL, encoding: .utf8).contains(delegateURL.path))
+            #expect(try String(contentsOf: delegateURL, encoding: .utf8).contains(originalCommand))
+            #expect(FileManager.default.isExecutableFile(atPath: delegateURL.path))
+
+            try manager.uninstall()
+            let restored = try jsonObject(from: Data(contentsOf: settingsURL))["statusLine"] as? [String: Any]
+            #expect(restored?["command"] as? String == originalCommand)
+        }
+    }
+
     @Test
     func claudeStatusLineInstallAutoFallsBackToWrapperViaHandler() throws {
         // Simulates HookInstallationCoordinator's catch-and-fall-back behavior.
