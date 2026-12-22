@@ -72,6 +72,9 @@ struct ToolClosedActivity: Equatable, Sendable {
     /// Counts down to this date; the notch draws the time itself, so the
     /// feature needn't tick once a second.
     var endsAt: Date?
+    /// Counts up from this date (a stopwatch), drawn the same way. A
+    /// countdown wins when both are set.
+    var startedAt: Date?
 }
 
 /// What a feature may ask of the app.

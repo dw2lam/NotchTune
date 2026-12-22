@@ -68,12 +68,21 @@ final class ToolHost {
 
     // MARK: What shows where
 
-    func enabledModules(in home: ToolHome) -> [any ToolModule] {
-        available.filter { $0.home == home && store.isEnabled($0) }.compactMap { modules[$0] }
+    /// The features that are on and that this Mac can run, in catalog order.
+    private var usableModules: [any ToolModule] {
+        available.filter(store.isEnabled).compactMap { modules[$0] }.filter { $0.unavailableReason == nil }
     }
 
-    var tiles: [ToolTile] {
-        available.filter(store.isEnabled).compactMap { modules[$0] }.flatMap(\.tiles)
+    func enabledModules(in home: ToolHome) -> [any ToolModule] {
+        usableModules.filter { $0.id.home == home }
+    }
+
+    var tiles: [ToolTile] { usableModules.flatMap(\.tiles) }
+
+    /// Opens the notch where the feature lives: its tab, or the Tools tab
+    /// for one that works in the background.
+    func openHome(of id: ToolFeatureID) {
+        context.openNotch(id.home.islandTab ?? .tools)
     }
 
     /// The busiest feature, for the closed notch.

@@ -219,6 +219,22 @@ struct TimersTests {
         }
     }
 
+    /// A running stopwatch hands the notch its start, so the pill counts up
+    /// without the store ticking; a countdown beside it takes the pill.
+    @Test
+    func aStopwatchShowsItsTimeInTheClosedNotch() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.store.startStopwatch()
+            let activity = rig.store.closedActivity
+            #expect(activity?.symbol == "stopwatch" && activity?.priority == .ambient)
+            #expect(activity?.startedAt == rig.clock.now && activity?.endsAt == nil)
+            rig.store.startCountdown(300)
+            #expect(rig.store.closedActivity?.endsAt == rig.clock.now + 300)
+            #expect(rig.store.closedActivity?.startedAt == nil)
+        }
+    }
+
     @Test
     func turningOffLeavesNothing() {
         withScratchDefaults { defaults in

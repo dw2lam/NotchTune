@@ -2008,8 +2008,15 @@ struct IslandPanelView: View {
         }
     }
 
+    /// The Usage & Limits card on the Agents tab already shows the plan
+    /// limits; the header needn't repeat them right above it.
+    private var usageCardShowsLimits: Bool {
+        model.islandActiveTab == .agents
+            && (model.tools.module(.agentUsage) as? AgentUsageModule)?.showsLimits == true
+    }
+
     private var openedUsageProviders: [UsageProviderPresentation] {
-        guard model.islandUsageDisplay == .compact else {
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits else {
             return []
         }
 
@@ -2216,7 +2223,7 @@ struct IslandPanelView: View {
 
     /// Per-model weekly caps ("Fable 32% 1d5h") for the header's right lane.
     private var modelWeeklyUsage: [UsageWindowPresentation] {
-        guard model.islandUsageDisplay == .compact,
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits,
               let windows = model.claudeUsageSnapshot?.modelWeekly else { return [] }
         return windows.map {
             UsageWindowPresentation(

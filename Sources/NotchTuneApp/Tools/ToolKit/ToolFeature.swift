@@ -1,6 +1,16 @@
 import Foundation
 
 /// Where a feature shows up in the notch.
+extension ToolFeatureID {
+    /// A feature's macOS notifications are named `notchtune.<feature>.…`, so
+    /// a click on one can open that feature's home.
+    var notificationPrefix: String { "notchtune.\(rawValue)." }
+
+    static func feature(forNotification identifier: String) -> ToolFeatureID? {
+        allCases.first { identifier.hasPrefix($0.notificationPrefix) }
+    }
+}
+
 enum ToolHome: String, CaseIterable, Sendable {
     /// The Tools tab: a section, or a tile in its launcher grid.
     case tools

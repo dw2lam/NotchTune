@@ -22,6 +22,27 @@ struct ToolClosedActivityTests {
     }
 
     @Test
+    func aStopwatchCountsUp() {
+        func text(_ seconds: TimeInterval) -> String {
+            ToolClosedActivity.elapsedText(since: now, now: now.addingTimeInterval(seconds))
+        }
+        #expect(text(0.9) == "0:00")
+        #expect(text(69.9) == "1:09")
+        #expect(text(3849) == "1:04:09")
+        #expect(text(-5) == "0:00")
+
+        var stopwatch = activity(.ambient)
+        stopwatch.startedAt = now
+        #expect(stopwatch.clockText(now: now.addingTimeInterval(75)) == "1:15")
+        #expect(stopwatch.intrinsicWidth(now: now.addingTimeInterval(11)) == stopwatch.intrinsicWidth(now: now.addingTimeInterval(48)))
+        #expect(stopwatch.intrinsicWidth(now: now) > ToolClosedActivity.symbolWidth)
+        // A countdown wins when a feature sets both.
+        stopwatch.endsAt = now.addingTimeInterval(100)
+        #expect(stopwatch.clockText(now: now.addingTimeInterval(75)) == "0:25")
+        #expect(activity(.ambient, text: "Awake").clockText(now: now) == nil)
+    }
+
+    @Test
     func aCountdownKeepsItsWidthAsDigitsChange() {
         var countdown = activity(.countdown)
         countdown.endsAt = now.addingTimeInterval(11 * 60 + 11)
@@ -77,7 +98,9 @@ struct ToolClosedActivityTests {
         var download = ToolClosedActivity(feature: .downloads, symbol: "arrow.down.circle", text: "62%", priority: .progress)
         download.progress = 0.62
         let muted = ToolClosedActivity(feature: .micTools, symbol: "mic.slash.fill", text: "Muted", priority: .alert)
-        for (name, item) in [("countdown", countdown), ("download", download), ("muted", muted)] {
+        var stopwatch = ToolClosedActivity(feature: .timers, symbol: "stopwatch", priority: .ambient)
+        stopwatch.startedAt = Date(timeIntervalSinceNow: -754)
+        for (name, item) in [("countdown", countdown), ("download", download), ("muted", muted), ("stopwatch", stopwatch)] {
             let fitting = NSHostingView(rootView: ToolClosedActivityView(activity: item)).fittingSize.width
             #expect(fitting <= item.intrinsicWidth() + 0.5, "\(name): \(fitting)")
             try renderToolView(

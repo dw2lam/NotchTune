@@ -121,7 +121,7 @@ struct TimersSystem {
 /// The macOS notification for a countdown's end. Handed over when the timer
 /// starts, so it arrives even if NotchTune isn't running by then.
 struct TimerNotification: Equatable, Sendable {
-    static let prefix = "notchtune.timers."
+    static let prefix = ToolFeatureID.timers.notificationPrefix
 
     let id: UUID
     let title: String
@@ -435,8 +435,10 @@ final class TimersStore {
                 text: TimerText.reading(paused, at: .distantPast), priority: .ambient
             )
         }
-        if items.contains(where: \.countsUp) {
-            return ToolClosedActivity(feature: .timers, symbol: "stopwatch", priority: .ambient)
+        if let stopwatch = items.first(where: { $0.countsUp && $0.isRunning }) {
+            return ToolClosedActivity(
+                feature: .timers, symbol: "stopwatch", priority: .ambient, startedAt: stopwatch.anchor
+            )
         }
         return nil
     }

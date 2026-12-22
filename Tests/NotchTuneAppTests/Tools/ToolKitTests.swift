@@ -86,6 +86,37 @@ struct ToolKitTests {
         }
     }
 
+    /// A click on a feature's notification opens where the feature lives.
+    @Test
+    func notificationsLeadBackToTheirFeature() {
+        #expect(ToolFeatureID.feature(forNotification: "notchtune.timers.3F2A") == .timers)
+        #expect(ToolFeatureID.feature(forNotification: TimerNotification.prefix + UUID().uuidString) == .timers)
+        #expect(ToolFeatureID.feature(forNotification: MyspaceReminderService.notificationPrefix + "x") == nil)
+        #expect(ToolFeatureID.feature(forNotification: "notchtune.timersX") == nil)
+        // No feature's name starts another's, so a prefix names one feature.
+        for a in ToolFeatureID.allCases {
+            for b in ToolFeatureID.allCases where a != b {
+                #expect(!a.notificationPrefix.hasPrefix(b.notificationPrefix), "\(a) / \(b)")
+            }
+        }
+        #expect(ToolHome.background.islandTab == nil && ToolHome.tools.islandTab == .tools)
+    }
+
+    /// One this Mac can't run shows no section and no tiles, though it's on.
+    @Test
+    func aFeatureThisMacCantRunShowsNothing() {
+        withScratchDefaults { defaults in
+            let timers = FakeToolModule(.timers)
+            timers.unavailableReason = "Needs a newer macOS"
+            let host = host(defaults, [timers])
+            #expect(host.store.isEnabled(.timers))
+            #expect(host.enabledModules(in: .tools).isEmpty && host.tiles.isEmpty)
+            timers.unavailableReason = nil
+            #expect(host.enabledModules(in: .tools).map(\.id) == [.timers])
+            #expect(host.tiles.map(\.id) == ["timers.tile"])
+        }
+    }
+
     @Test
     func theNotchShowsOnlyEnabledFeatures() {
         withScratchDefaults { defaults in

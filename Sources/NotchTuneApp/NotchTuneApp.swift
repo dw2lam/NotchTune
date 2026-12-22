@@ -312,9 +312,13 @@ extension NotchTuneAppDelegate: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard response.notification.request.identifier.hasPrefix(
-            MyspaceReminderService.notificationPrefix
-        ) else { return }
+        let identifier = response.notification.request.identifier
+        if let feature = ToolFeatureID.feature(forNotification: identifier) {
+            // A feature's notification (a timer that ended) opens its home.
+            await MainActor.run { model.tools.openHome(of: feature) }
+            return
+        }
+        guard identifier.hasPrefix(MyspaceReminderService.notificationPrefix) else { return }
 
         await MainActor.run {
             // Reminders sit at the top of Myspace; with Myspace turned off,

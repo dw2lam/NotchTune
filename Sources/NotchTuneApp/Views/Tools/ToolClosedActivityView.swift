@@ -21,20 +21,33 @@ extension ToolClosedActivity {
 
     /// "4:09", or "1:04:09" from an hour up.
     static func countdownText(until end: Date, now: Date) -> String {
-        let seconds = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+        clockText(max(0, Int(end.timeIntervalSince(now).rounded(.up))))
+    }
+
+    private static func clockText(_ seconds: Int) -> String {
         let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60)
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, rest)
             : String(format: "%d:%02d", minutes, rest)
     }
 
+    /// "0:07", or "1:00:07" from an hour up.
+    static func elapsedText(since start: Date, now: Date) -> String {
+        clockText(max(0, Int(now.timeIntervalSince(start))))
+    }
+
+    /// The running time to draw, if it counts down or up.
+    func clockText(now: Date) -> String? {
+        if let endsAt { return Self.countdownText(until: endsAt, now: now) }
+        if let startedAt { return Self.elapsedText(since: startedAt, now: now) }
+        return nil
+    }
+
     /// Room it needs in the pill. A countdown reserves its widest digits, so
     /// the pill doesn't twitch as they change.
     func intrinsicWidth(now: Date = .now) -> CGFloat {
         var width = Self.symbolWidth
-        let label = endsAt.map { end in
-            String(Self.countdownText(until: end, now: now).map { $0.isNumber ? "0" : $0 })
-        } ?? text
+        let label = clockText(now: now).map { clock in String(clock.map { $0.isNumber ? "0" : $0 }) } ?? text
         if let label, !label.isEmpty {
             let measured = ceil((label as NSString).size(withAttributes: [.font: Self.font]).width) + 1
             width += Self.gap + min(measured, Self.maxTextWidth)
@@ -55,9 +68,9 @@ struct ToolClosedActivityView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: ToolClosedActivity.symbolWidth)
-            if let endsAt = activity.endsAt {
+            if activity.endsAt != nil || activity.startedAt != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    label(ToolClosedActivity.countdownText(until: endsAt, now: context.date))
+                    label(activity.clockText(now: context.date) ?? "")
                 }
             } else if let text = activity.text, !text.isEmpty {
                 label(text)
@@ -95,7 +108,7 @@ struct ToolClosedActivityView: View {
     }
 
     private var accessibilityValue: String {
-        if let endsAt = activity.endsAt { return ToolClosedActivity.countdownText(until: endsAt, now: .now) }
+        if let clock = activity.clockText(now: .now) { return clock }
         if let progress = activity.progress { return "\(Int(progress * 100)) percent" }
         return activity.text ?? ""
     }
