@@ -391,6 +391,26 @@ enum InstalledApps {
             version: info["CFBundleShortVersionString"] as? String ?? "",
             build: (info["CFBundleVersion"]).map { "\($0)" } ?? "",
             isFromAppStore: SafePath.exists(path + "/Contents/_MASReceipt/receipt")
+    /// When anything in a folder last changed. Nil when that can't be told:
+    /// cancelled, a part we may not read, or more than `limit` items.
+    static func newestChange(in folder: String, limit: Int) -> Date? {
+        guard let name = strdup(folder) else { return nil }
+        defer { free(name) }
+        var roots: [UnsafeMutablePointer<CChar>?] = [name, nil]
+        guard let walk = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else { return nil }
+        defer { fts_close(walk) }
+        var newest = 0, count = 0
+        while let entry = fts_read(walk) {
+            let kind = Int32(entry.pointee.fts_info)
+            if kind == FTS_DP { continue }
+            count += 1
+            guard ![FTS_DNR, FTS_ERR, FTS_NS].contains(kind), count <= limit, !Task.isCancelled,
+                  let file = entry.pointee.fts_statp else { return nil }
+            newest = max(newest, file.pointee.st_mtimespec.tv_sec)
+        }
+        return Date(timeIntervalSince1970: TimeInterval(newest))
+    }
+
         )
     }
 

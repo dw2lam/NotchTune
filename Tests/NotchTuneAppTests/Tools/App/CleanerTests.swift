@@ -120,6 +120,38 @@ struct CleanerTests {
         #expect(!CleanerRules.isOld([.distantPast], now: Date(), days: 0))
     }
 
+    /// A folder's own dates say nothing about the files further down.
+    @Test func aFolderIsAsOldAsItsNewestFile() async throws {
+        let lab = try AppToolLab()
+        let edited = try lab.file("home/Downloads/project/src/deep/main.swift")
+        try lab.file("home/Downloads/archive/src/deep/main.swift")
+        lab.now = Date().addingTimeInterval(100 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: lab.now.addingTimeInterval(-86_400)], ofItemAtPath: edited)
+        let scanner = CleanerScanner(services: lab.services, downloadDays: 90)
+        let found = await scanner.scan(.downloads)
+        #expect(found.map(\.name) == ["archive"])
+        // Too much to look through isn't old.
+        #expect(CleanerScanner.dates(lab.home + "/Downloads/archive", limit: 4)?.count == 4)
+        #expect(CleanerScanner.dates(lab.home + "/Downloads/archive", limit: 3) == nil)
+        // Edited after the scan, it stays.
+        let other = lab.home + "/Downloads/archive/src/deep/main.swift"
+        try FileManager.default.setAttributes([.modificationDate: lab.now], ofItemAtPath: other)
+        #expect(scanner.clean(found).kept == ["archive"] && SafePath.exists(other))
+    }
+
+    /// An app opened since the scan keeps its cache, unless it was open then
+    /// and the cache was ticked by hand.
+    @Test func anAppOpenedSinceKeepsItsCache() async throws {
+        let lab = try AppToolLab()
+        try lab.file("home/Library/Caches/com.maker.App/data")
+        try lab.file("home/Library/Caches/com.other.App/data")
+        let before = await CleanerScanner(services: lab.services, running: ["com.other.app"], audioFolders: []).scan(.caches)
+        #expect(before.filter(\.isRecommended).map(\.name) == ["com.maker.App"])
+        let now = CleanerScanner(services: lab.services, running: ["com.maker.app", "com.other.app"], audioFolders: [])
+        #expect(now.clean(before).kept == ["com.maker.App"])
+        #expect(lab.events("trash") == ["home/Library/Caches/com.other.App"])
+    }
+
     @Test func oldSimulatorsComeFromSimctl() async throws {
         let lab = try AppToolLab()
         let gone = UUID().uuidString, fine = UUID().uuidString, unknown = UUID().uuidString
