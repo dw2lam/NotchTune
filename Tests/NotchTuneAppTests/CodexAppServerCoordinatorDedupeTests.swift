@@ -80,4 +80,41 @@ struct CodexAppServerCoordinatorDedupeTests {
 
         #expect(events().filter(isPermissionRequested).count == 2)
     }
+
+    /// Codex quit while its server was still starting: the server was kept,
+    /// running and "connected", for an app that was gone.
+    @Test
+    func quittingCodexWhileConnectingStopsItsServer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Answers the first request late, then stays until its input closes.
+        let tool = folder.appendingPathComponent("codex")
+        try """
+        #!/bin/sh
+        echo $$ > "\(folder.path)/pid"
+        read -r _
+        touch "\(folder.path)/asked"
+        sleep 1
+        echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+        exec cat > /dev/null
+        """.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let (coordinator, _) = makeCoordinator()
+        coordinator.codexToolPath = { tool.path }
+        coordinator.ensureConnected()
+        let asked = folder.appendingPathComponent("asked").path
+        for _ in 0..<1_000 where !FileManager.default.fileExists(atPath: asked) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: asked))
+        coordinator.disconnect()
+
+        let pid = try #require(Int32(String(contentsOf: folder.appendingPathComponent("pid"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        try await Task.sleep(for: .seconds(3))
+        #expect(!coordinator.isConnected)
+        #expect(kill(pid, 0) != 0)
+    }
 }
