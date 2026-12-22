@@ -226,7 +226,9 @@ public final class BridgeServer: @unchecked Sendable {
     public func updateStateSnapshot(_ snapshot: SessionState) {
         queue.async { [self] in
             stateSnapshot = snapshot
-            localState = snapshot
+            var state = snapshot
+            state.keepUnseenChanges(from: localState)
+            localState = state
         }
     }
 

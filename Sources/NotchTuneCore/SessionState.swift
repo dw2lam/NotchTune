@@ -253,6 +253,23 @@ public struct SessionState: Equatable, Sendable {
         }
     }
 
+    /// For the bridge, which hears back from the app a moment after sending it
+    /// events. A session those events changed keeps the bridge's version until
+    /// the app has them too, or the next hook would build on the older one and
+    /// undo them. The limit lets the app win if it never takes an event.
+    mutating func keepUnseenChanges(from bridge: SessionState, now: Date = .now) {
+        for (id, session) in sessionsByID {
+            // Dates cross the socket as milliseconds and lose a hair.
+            guard let sent = bridge.sessionsByID[id],
+                  sent.updatedAt.timeIntervalSince(session.updatedAt) > 0.000_01,
+                  now.timeIntervalSince(sent.updatedAt) < 5 else {
+                continue
+            }
+
+            sessionsByID[id] = sent
+        }
+    }
+
     public mutating func resolvePermission(
         sessionID: String,
         resolution: PermissionResolution,

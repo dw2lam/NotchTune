@@ -69,6 +69,31 @@ struct ClaudeSubagentLivenessTests {
         #expect(session.claudeMetadata?.activeSubagents.isEmpty == true)
     }
 
+    /// The app hands its state back after every change, one busy moment behind.
+    @Test
+    func aStateThatIsBehindDoesNotBringBackAStoppedSubagent() async throws {
+        let rig = try await BridgeRig()
+        defer { rig.tearDown() }
+        let id = "liveness-behind"
+
+        try rig.send(.userPromptSubmit, id, prompt: "Go")
+        try rig.send(.subagentStart, id, agentID: "a", agentType: "Explore")
+        try rig.send(.subagentStart, id, agentID: "b", agentType: "Explore")
+        try rig.send(.stop, id, lastAssistantMessage: "Waiting on agents.", backgroundTasks: [
+            ClaudeBackgroundTask(id: "a", type: "subagent", status: "running"),
+            ClaudeBackgroundTask(id: "b", type: "subagent", status: "running"),
+        ])
+        let behind = try await rig.session(id) { $0.claudeMetadata?.activeSubagents.count == 2 }
+
+        try rig.send(.subagentStop, id, agentID: "a")
+        rig.server.updateStateSnapshot(SessionState(sessions: [behind]))
+        try rig.send(.subagentStop, id, agentID: "b")
+
+        let session = try await rig.session(id) { $0.phase == .completed }
+        #expect(session.phase == .completed)
+        #expect(session.claudeMetadata?.activeSubagents.isEmpty == true)
+    }
+
     /// Claude Code compacts in the middle of a long turn and carries on.
     @Test
     func compactingKeepsTheTurnGoing() async throws {
