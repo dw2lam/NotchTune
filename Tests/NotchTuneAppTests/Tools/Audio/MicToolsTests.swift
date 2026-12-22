@@ -34,6 +34,36 @@ struct MicMuteLogicTests {
     }
 }
 
+struct AudioMuteSwitchTests {
+    private func writes(channels: UInt32, hasWhole: Bool) -> [UInt32] {
+        var written: [UInt32] = []
+        let worked = AudioMuteSwitches.set(channels: channels) { element in
+            if element == 0, !hasWhole { return false }
+            written.append(element)
+            return true
+        }
+        #expect(worked)
+        return written
+    }
+
+    /// Channels 3 and up of an audio interface stayed live.
+    @Test
+    func everyChannelIsMuted() {
+        #expect(writes(channels: 8, hasWhole: false) == Array(1...8))
+        #expect(writes(channels: 8, hasWhole: true) == [0, 1, 2])
+        #expect(writes(channels: 1, hasWhole: false) == [1, 2])
+        #expect(!AudioMuteSwitches.set(channels: 2) { _ in false })
+    }
+
+    @Test
+    func oneLiveChannelIsNotMuted() {
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: [true, true, false]) == false)
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: [true, true]) == true)
+        #expect(AudioMuteSwitches.isMuted(whole: true, channels: [false]) == true)
+        #expect(AudioMuteSwitches.isMuted(whole: nil, channels: []) == nil)
+    }
+}
+
 @MainActor
 struct MicToolsModuleTests {
     private func module(
@@ -104,6 +134,93 @@ struct MicToolsModuleTests {
             hardware.change(.devices) { $0.inputs = [.builtInMic, .headsetMic] }
             #expect(await becomesTrue { values(hardware, "headset") == [0.8, 0.75] })
             #expect(await becomesTrue { defaults.object(forKey: "tools.micTools.claims") == nil })
+            module.stop()
+        }
+    }
+
+    /// Its driver was busy: what it was set to isn't forgotten.
+    @Test
+    func aMicThatWontUnmuteIsRepairedLater() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let stuck = module(hardware, defaults)
+            stuck.restoreDelay = .zero
+            stuck.start()
+            await stuck.settle()
+            await stuck.setMuted(true).value
+            hardware[\.mics]["mic"]?.ignoresWrites = true
+            await stuck.setMuted(false).value
+            #expect(values(hardware, "mic") == [1, 0.27] && values(hardware, "headset") == [0.8, 0.75])
+            stuck.stop()
+            #expect(defaults.data(forKey: "tools.micTools.claims") != nil)
+
+            hardware[\.mics]["mic"]?.ignoresWrites = false
+            let module = module(hardware, defaults)
+            module.start()
+            #expect(await becomesTrue { values(hardware, "mic") == [0, 0.27] })
+            #expect(await becomesTrue { defaults.object(forKey: "tools.micTools.claims") == nil })
+            module.stop()
+        }
+    }
+
+    @Test
+    func aMicThatRefusesOnceIsAskedAgain() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let module = module(hardware, defaults)
+            module.restoreDelay = .zero
+            module.start()
+            await module.settle()
+            await module.setMuted(true).value
+            hardware[\.mics]["mic"]?.refusals = 1
+            await module.setMuted(false).value
+            #expect(values(hardware, "mic") == [0, 0.27])
+            #expect(defaults.object(forKey: "tools.micTools.claims") == nil)
+            module.stop()
+        }
+    }
+
+    /// One channel can't be read while the headset reconnects.
+    @Test
+    func aChannelThatWasAwayComesBackToo() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let module = module(hardware, defaults)
+            module.restoreDelay = .zero
+            module.start()
+            await module.settle()
+            await module.setMuted(true).value
+            hardware[\.mics]["headset"]?.controls.removeLast()
+            await module.setMuted(false).value
+            #expect(values(hardware, "headset") == [0.8])
+
+            hardware[\.mics]["headset"]?.controls.append(MicControl(kind: .gain, element: 2, value: 0))
+            await module.setMuted(true).value
+            #expect(values(hardware, "headset") == [0, 0])
+            await module.setMuted(false).value
+            #expect(values(hardware, "headset") == [0.8, 0.75])
+            module.stop()
+        }
+    }
+
+    /// Muted by hand after that, it stays muted.
+    @Test
+    func aMicSetByHandIsLeftAlone() async {
+        await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let module = module(hardware, defaults)
+            module.restoreDelay = .zero
+            module.start()
+            await module.settle()
+            await module.setMuted(true).value
+            hardware[\.mics]["mic"]?.ignoresWrites = true
+            await module.setMuted(false).value
+            hardware[\.mics]["mic"]?.ignoresWrites = false
+            module.takeOver()
+            hardware.change(.devices) { $0.inputs = [.builtInMic] }
+            #expect(await becomesTrue { module.hub.state.inputs.count == 1 })
+            await module.settle()
+            #expect(values(hardware, "mic") == [1, 0.27])
             module.stop()
         }
     }

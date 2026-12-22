@@ -55,6 +55,8 @@ final class StereoHFPVolumeController: @unchecked Sendable {
     private var generation: UInt64 = 0
     private var activeOutputID: AudioDeviceID = 0
     private var savedA2DPVolume: Float?
+    /// The headset `savedA2DPVolume` belongs to; it must never reach another one.
+    private var savedVolumeUID: String?
     private var settledSCOLevel: Float?
     private var syncVolumeToA2DP: Bool = false
     private var isFadedOut: Bool = false
@@ -98,6 +100,14 @@ final class StereoHFPVolumeController: @unchecked Sendable {
             activeOutputID = outputDeviceID
             settledSCOLevel = nil
             syncVolumeToA2DP = false
+
+            let uid = hardware.deviceUID(outputDeviceID)
+            if uid == nil || uid != savedVolumeUID {
+                savedA2DPVolume = nil
+                isFadedOut = false
+                awaitingEntryFadeIn = false
+                savedVolumeUID = uid
+            }
 
             let currentProfile = hardware.currentAudioProfile(outputDeviceID)
             let isPlaying = hardware.isRunningSomewhere(outputDeviceID)
@@ -303,6 +313,7 @@ final class StereoHFPVolumeController: @unchecked Sendable {
             self.cancelPendingWorkLocked()
             self.activeOutputID = 0
             self.savedA2DPVolume = nil
+            self.savedVolumeUID = nil
             self.settledSCOLevel = nil
             self.syncVolumeToA2DP = false
             self.isFadedOut = false

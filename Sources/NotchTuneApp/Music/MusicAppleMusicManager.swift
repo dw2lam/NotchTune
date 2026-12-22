@@ -25,6 +25,10 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
     var isLikeAuthorized: Bool = true
     var shuffleIsOn: Bool { reads?.shuffleEnabled ?? false }
     var shuffleContextEnabled: Bool = true
+    var repeatIsOn: Bool {
+        let mode = reads?.songRepeat
+        return mode == .one || mode == .all
+    }
     var repeatContextEnabled: Bool = true
     var playbackSeekerEnabled: Bool = true
 

@@ -187,6 +187,7 @@ final class MusicPlayerManager {
         if track == notificationTrack { return }
 
         getPlaybackSettingInfo()
+        getRepeatState()
         getNewSongInfo(notificationTrack)
         noteObservedTrack()
         onTrackChange?(track)
@@ -285,6 +286,14 @@ final class MusicPlayerManager {
         repeatContextEnabled = canRepeat
     }
 
+    /// Asked for with each new track and when the controls come on screen,
+    /// not on every poll: it rarely changes.
+    private func getRepeatState() {
+        let isOn = musicApp.repeatIsOn
+        guard musicApp.isResponding else { return }
+        repeatIsOn = isOn
+    }
+
     func getNewSongInfo(_ polled: PlayerTrack) {
         var updatedPolled = polled
         updatedPolled.clearAlbumArt()
@@ -351,8 +360,7 @@ final class MusicPlayerManager {
 
     func previousTrack() {
         if track.isPodcast {
-            seekerPosition = seekerPosition - MusicConstants.podcastRewindDurationSec
-            seekTrack()
+            skip(by: -MusicConstants.podcastRewindDurationSec)
         } else {
             musicApp.previousTrack()
         }
@@ -360,11 +368,22 @@ final class MusicPlayerManager {
 
     func nextTrack() {
         if track.isPodcast {
-            seekerPosition = seekerPosition + MusicConstants.podcastRewindDurationSec
-            seekTrack()
+            skip(by: MusicConstants.podcastRewindDurationSec)
         } else {
             musicApp.nextTrack()
         }
+    }
+
+    private func skip(by seconds: Double) {
+        // With no controls on screen nothing follows the position, and the
+        // last one known can be minutes old.
+        if timerCancellable == nil {
+            getCurrentSeekerPosition()
+            guard musicApp.isResponding else { return }
+        }
+        let end = track.duration > 0 ? track.duration : .infinity
+        seekerPosition = min(max(seekerPosition + seconds, 0), end)
+        seekTrack()
     }
 
     func toggleLoveTrack() { isLoved = musicApp.toggleLoveTrack() }
@@ -403,6 +422,7 @@ final class MusicPlayerManager {
         positionUpdateClients += 1
         guard positionUpdateClients == 1 else { return }
         getCurrentSeekerPosition()
+        if musicApp.isRunning() { getRepeatState() }
         startTimer()
     }
 

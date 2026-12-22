@@ -436,6 +436,44 @@ final class HighStereoTransitionTests: XCTestCase {
         waitUntil("reports High Stereo") { controller.state == .activeHighStereo }
     }
 
+    // Instant Mic switched while the headset is still changing over.
+    func testInstantMicTurnedOffWhileEngagingLetsTheMicGo() {
+        hardware.scoDelay = 0.25
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("changing over") { self.hardware.btfoWrites == [1] }
+        controller.prewarmMic = false
+
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+        waitUntil("the mic is let go") { !self.keeper.isHolding && !controller.isKeeperHolding }
+        spin(0.2)
+        XCTAssertFalse(keeper.isHolding)
+    }
+
+    func testInstantMicTurnedOnWhileEngagingStarts() {
+        hardware.scoDelay = 0.25
+        let controller = makeController(instantMic: false)
+        controller.isEnabled = true
+        waitUntil("changing over") { self.hardware.btfoWrites == [1] }
+        controller.prewarmMic = true
+
+        waitUntil("the mic is held") { self.keeper.isHolding && controller.isKeeperHolding }
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+    }
+
+    func testChoosingNeverEndsAnIdlePause() {
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+        controller.idleTimeout = .fiveMinutes
+        controller.checkUserIdle(idleSeconds: 600)
+        waitUntil("paused") { controller.state == .paused(.idle) }
+
+        controller.idleTimeout = .never
+        waitUntil("engaged again") { controller.state == .activeHighStereo }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1])
+    }
+
     func testLandingInLowStereoRecoversOnceWhenOutputIsIdle() {
         hardware.forcedLowStereoEngages = 1
         let controller = makeController()

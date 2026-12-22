@@ -21,6 +21,21 @@ struct MusicScriptingHandleTests {
         spotify.setVolume(volume: 10)
     }
 
+    /// Only a first contact may be waiting for the user's permission.
+    @Test
+    func aPlayerThatEverAnsweredIsRememberedAtTheNextLaunch() {
+        let suite = scratchSuite("notchtune.tests.\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let missing = "app.notchtune.tests.not-installed"
+        let first = MusicScriptingHandle(bundleID: missing, defaults: defaults)
+        #expect(!first.hasAnswered)
+        first.noteAnswer()
+        #expect(first.hasAnswered)
+        #expect(MusicScriptingHandle(bundleID: missing, defaults: defaults).hasAnswered)
+        #expect(!MusicScriptingHandle(bundleID: missing + ".other", defaults: defaults).hasAnswered)
+    }
+
     private final class Uptime {
         var now: TimeInterval = 100
     }

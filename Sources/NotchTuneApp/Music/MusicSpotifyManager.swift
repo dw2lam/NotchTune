@@ -25,6 +25,7 @@ class MusicSpotifyManager: MusicPlayerProtocol {
     var isLikeAuthorized: Bool = false
     var shuffleIsOn: Bool { reads?.shuffling ?? false }
     var shuffleContextEnabled: Bool { reads?.shufflingEnabled ?? false }
+    var repeatIsOn: Bool { reads?.repeating ?? false }
     var repeatContextEnabled: Bool { reads?.repeatingEnabled ?? false }
     var playbackSeekerEnabled: Bool { true }
 

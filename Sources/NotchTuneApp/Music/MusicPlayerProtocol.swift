@@ -18,6 +18,7 @@ protocol MusicPlayerProtocol {
     var isLikeAuthorized: Bool { get }
     var shuffleIsOn: Bool { get }
     var shuffleContextEnabled: Bool { get }
+    var repeatIsOn: Bool { get }
     var repeatContextEnabled: Bool { get }
     var playbackSeekerEnabled: Bool { get }
 
