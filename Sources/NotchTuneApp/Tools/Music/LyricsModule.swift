@@ -127,9 +127,6 @@ final class LyricsModule: ToolModule {
         }
     }
 
-    /// Whether the closed notch's music pill can draw the line.
-    let offersClosedLine: Bool
-
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let player: any MusicToolsPlayer
     @ObservationIgnored private let finder: LyricsFinder
@@ -154,15 +151,13 @@ final class LyricsModule: ToolModule {
 
     init(
         context: ToolContext, player: any MusicToolsPlayer, finder: LyricsFinder = .live,
-        clock: MusicToolsClock = .live, screen: MusicToolsScreen = MusicToolsScreen(),
-        offersClosedLine: Bool = MusicTools.closedNotchIsWired
+        clock: MusicToolsClock = .live, screen: MusicToolsScreen = MusicToolsScreen()
     ) {
         self.context = context
         self.player = player
         self.finder = finder
         self.clock = clock
         self.screen = screen
-        self.offersClosedLine = offersClosedLine
         options = LyricsOptions(context.defaults)
     }
 
@@ -198,7 +193,7 @@ final class LyricsModule: ToolModule {
     var isWaiting: Bool { cancelTimer != nil }
     var isFollowing: Bool { follower.isFollowing }
 
-    private var wantsClosedLine: Bool { offersClosedLine && options.showsClosedLine }
+    private var wantsClosedLine: Bool { options.showsClosedLine }
     private var isShowing: Bool { isTabShowing || (wantsClosedLine && isPillShowing) }
 
     // MARK: Following the player

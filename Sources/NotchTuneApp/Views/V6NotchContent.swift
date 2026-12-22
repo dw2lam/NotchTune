@@ -654,6 +654,9 @@ struct V6ClosedMusicSurface: View {
     var physicalNotchWidth: CGFloat = 0
     var panelContentWidth: CGFloat = .greatestFiniteMagnitude
 
+    /// The line being sung, beside the waveform. `nil` leaves no room for one.
+    var lyric: String? = nil
+
     /// Liquid Glass material for the surface background. `nil` renders solid ink.
     var glass: ResolvedGlass? = nil
 
@@ -669,6 +672,7 @@ struct V6ClosedMusicSurface: View {
             }
         }
         .animation(V6ClosedMusicSurfaceMetrics.morphAnimation, value: phase)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: lyric != nil)
     }
 
     // MARK: MacBook
@@ -687,7 +691,7 @@ struct V6ClosedMusicSurface: View {
             physicalNotchWidth: physicalNotchWidth
         )
         let compactLeftWing = metrics.notchedCompactMusicLeftWingReserve()
-        let compactRightWing = metrics.notchedCompactMusicRightWingReserve()
+        let compactRightWing = metrics.notchedCompactMusicRightWingReserve(showsLyric: lyric != nil)
         let notificationRightWing = metrics.notchedMusicNotificationRightWingReserve()
         let leftWing = isNotification ? notificationLeftWing : compactLeftWing
         let rightWing = isNotification ? notificationRightWing : compactRightWing
@@ -769,6 +773,10 @@ struct V6ClosedMusicSurface: View {
 
             HStack(spacing: 0) {
                 MusicWaveformView(isPlaying: isPlaying && !isNotification, color: track.avgAlbumColor)
+                if let lyric {
+                    LyricsClosedLine(text: lyric)
+                        .padding(.leading, metrics.notchedClosedContentGap)
+                }
                 Spacer(minLength: 0)
                 musicTrailingInset
             }
@@ -829,6 +837,10 @@ struct V6ClosedMusicSurface: View {
                 .frame(width: externalRenderedTextWidth, alignment: .leading)
                 .clipped()
                 .allowsHitTesting(true)
+
+            if let lyric, !isNotification {
+                LyricsClosedLine(text: lyric)
+            }
 
             Spacer(minLength: 0)
 
@@ -929,11 +941,19 @@ struct MusicWaveformView: View {
     let color: Color
 
     @Environment(\.islandChromeMetrics) private var metrics
+    @Environment(\.islandEqualizer) private var equalizer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { index in
-                MusicWaveformBar(index: index, isPlaying: isPlaying, color: color)
+        Group {
+            if !reduceMotion, let live = equalizer?.closedBars(isPlaying: isPlaying, color: NSColor(color)) {
+                live
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { index in
+                        MusicWaveformBar(index: index, isPlaying: isPlaying, color: color)
+                    }
+                }
             }
         }
         .frame(width: metrics.waveformWidth, height: metrics.waveformHeight)

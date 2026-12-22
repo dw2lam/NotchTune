@@ -316,13 +316,11 @@ struct EqualizerSettings: View {
             "Slow down on battery", subtitle: "Draws half as often on battery power and in Low Power Mode.",
             isOn: $module.options.savesBattery
         )
-        if module.offersClosedBars {
-            SettingsRowDivider()
-            SettingsToggleRow(
-                "Closed notch", subtitle: "The small music bars move with the sound too.",
-                isOn: $module.options.usesClosedNotch
-            )
-        }
+        SettingsRowDivider()
+        SettingsToggleRow(
+            "Closed notch", subtitle: "The small music bars move with the sound too.",
+            isOn: $module.options.usesClosedNotch
+        )
         SettingsFooterText("Listens only to your music player, only while it plays and the bars are on screen. Nothing is recorded or sent.")
             .padding(.vertical, 8)
             .task { module.readAccess() }

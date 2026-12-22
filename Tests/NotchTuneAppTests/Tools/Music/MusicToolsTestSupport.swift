@@ -83,7 +83,7 @@ enum PlaceholderLyrics {
 
 @MainActor
 func withScratchDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async rethrows {
-    let name = "notchtune.tests.\(UUID().uuidString)"
+    let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
     let defaults = UserDefaults(suiteName: name)!
     defer { defaults.removePersistentDomain(forName: name) }
     try await body(defaults)

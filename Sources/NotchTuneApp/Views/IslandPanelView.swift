@@ -288,6 +288,9 @@ struct IslandPanelView: View {
 
     private var liveActivityWingWidth: CGFloat { liveActivityLeftWingWidth }
 
+    /// The lyrics feature's line for the music pill, when it's on.
+    private var closedLyric: String? { (model.tools.module(.lyrics) as? LyricsModule)?.closedLine }
+
     private var compactClipLeftWingWidth: CGFloat {
         guard !isExternalDisplayPlacement else { return 0 }
         switch closedNotchState {
@@ -306,7 +309,7 @@ struct IslandPanelView: View {
         case .musicNotification:
             return musicNotificationRightWingWidth
         case .compactMusic:
-            return chromeMetrics.notchedCompactMusicRightWingReserve()
+            return chromeMetrics.notchedCompactMusicRightWingReserve(showsLyric: closedLyric != nil)
         case .hidden, .liveActivity, .pill:
             return liveActivityRightWingWidth > 0 ? liveActivityRightWingWidth : standardClosedWingReserve
         }
@@ -332,7 +335,7 @@ struct IslandPanelView: View {
             return -(musicNotificationLeftWingWidth - musicNotificationRightWingWidth) / 2
         case .compactMusic:
             let leftWing = chromeMetrics.notchedCompactMusicLeftWingReserve()
-            let rightWing = chromeMetrics.notchedCompactMusicRightWingReserve()
+            let rightWing = chromeMetrics.notchedCompactMusicRightWingReserve(showsLyric: closedLyric != nil)
             return -(leftWing - rightWing) / 2
         case .hidden, .liveActivity, .pill:
             return -(compactClipLeftWingWidth - compactClipRightWingWidth) / 2
@@ -377,12 +380,13 @@ struct IslandPanelView: View {
             // Aiming there made the morph land short, then jump to size.
             if !isExternalDisplayPlacement {
                 return chromeMetrics.notchedCompactMusicOuterWidth(
-                    physicalNotchWidth: macbookPhysicalNotchWidth
+                    physicalNotchWidth: macbookPhysicalNotchWidth,
+                    showsLyric: closedLyric != nil
                 )
             }
             if closedPillWidth > 0, !shouldRenderOpenedSurface { return closedPillWidth }
             return min(
-                chromeMetrics.estimatedExternalMusicWidth(track: model.playerManager.track),
+                chromeMetrics.estimatedExternalMusicWidth(track: model.playerManager.track, showsLyric: closedLyric != nil),
                 panelContentWidth
             )
         case .liveActivity:
@@ -633,6 +637,7 @@ struct IslandPanelView: View {
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.isPeeking)
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.shouldCollapseClosedNotch)
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isShowingMusicNotification)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: closedLyric != nil)
                         .animation(.easeInOut(duration: 0.58), value: closedMusicSurfacePhase)
                         .allowsHitTesting(!usesOpenedVisualState)
                 }
@@ -753,8 +758,10 @@ struct IslandPanelView: View {
                     height: closedNotchHeight,
                     physicalNotchWidth: layout == .macbook ? macbookPhysicalNotchWidth : 0,
                     panelContentWidth: panelContentWidth,
+                    lyric: closedLyric,
                     glass: model.glassSettings.closedGlass(layout: layout)
                 )
+                .environment(\.islandEqualizer, model.tools.module(.equalizer) as? EqualizerModule)
                 .id("closed-music-surface-\(surfaceTrack.title)|\(surfaceTrack.artist)|\(model.playerManager.track.artworkVersion)")
                 .background(closedSurfaceWidthReader)
             } else {

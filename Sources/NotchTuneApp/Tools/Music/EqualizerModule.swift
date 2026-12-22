@@ -127,9 +127,6 @@ final class EqualizerModule: ToolModule {
         }
     }
 
-    /// Whether the closed notch's music pill can draw the bars.
-    let offersClosedBars: Bool
-
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let player: any MusicToolsPlayer
     @ObservationIgnored private let system: EqualizerSystem
@@ -155,15 +152,13 @@ final class EqualizerModule: ToolModule {
 
     init(
         context: ToolContext, player: any MusicToolsPlayer, system: EqualizerSystem? = nil,
-        clock: MusicToolsClock = .live, screen: MusicToolsScreen = MusicToolsScreen(),
-        offersClosedBars: Bool = MusicTools.closedNotchIsWired
+        clock: MusicToolsClock = .live, screen: MusicToolsScreen = MusicToolsScreen()
     ) {
         self.context = context
         self.player = player
         self.system = system ?? .live
         self.clock = clock
         self.screen = screen
-        self.offersClosedBars = offersClosedBars
         options = EqualizerOptions(context.defaults)
     }
 
@@ -176,7 +171,7 @@ final class EqualizerModule: ToolModule {
         isStarted = true
         screen.start { [weak self] in self?.watch() }
         // The pill shows its usual bars until this says otherwise.
-        if offersClosedBars, options.usesClosedNotch { readAccess() }
+        if options.usesClosedNotch { readAccess() }
         watch()
     }
 
@@ -326,7 +321,7 @@ final class EqualizerModule: ToolModule {
     /// Live bars in place of the music pill's drawn ones; nil when those
     /// should stay.
     func closedBars(isPlaying: Bool, color: NSColor, barWidth: CGFloat = 2.2, bars: Int = 4) -> AnyView? {
-        guard offersClosedBars, isStarted, options.usesClosedNotch, mayListen, silentTrack == nil || silentTrack != player.track
+        guard isStarted, options.usesClosedNotch, mayListen, silentTrack == nil || silentTrack != player.track
         else { return nil }
         return AnyView(EqualizerBars(module: self, isActive: isPlaying, count: bars, color: color, barWidth: barWidth)
             .accessibilityHidden(true))

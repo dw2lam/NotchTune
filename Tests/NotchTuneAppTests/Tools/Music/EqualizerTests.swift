@@ -291,7 +291,7 @@ struct EqualizerModuleTests {
         let view = NSObject()
         var opened: [URL] = []
 
-        init(_ defaults: UserDefaults, access answer: EqualizerAccess = .granted, isSupported: Bool = true, offersClosedBars: Bool = true) {
+        init(_ defaults: UserDefaults, access answer: EqualizerAccess = .granted, isSupported: Bool = true) {
             access.withLock { $0.answer = answer }
             let system = EqualizerSystem(
                 isSupported: isSupported,
@@ -312,7 +312,7 @@ struct EqualizerModuleTests {
             )
             module = EqualizerModule(
                 context: musicToolsContext(defaults, opened: { [unowned self] in self.opened.append($0) }), player: player, system: system, clock: clock.clock,
-                screen: isolatedMusicToolsScreen(notices), offersClosedBars: offersClosedBars)
+                screen: isolatedMusicToolsScreen(notices))
         }
 
         var running: Int { sources.filter { $0.state.withLock { $0.starts > $0.stops } }.count }
@@ -475,10 +475,6 @@ struct EqualizerModuleTests {
             refused.module.start()
             await musicToolsSettle()
             #expect(refused.module.closedBars(isPlaying: true, color: .white) == nil)
-            let unwired = Rig(defaults, offersClosedBars: false)
-            unwired.module.start()
-            await musicToolsSettle()
-            #expect(unwired.module.access == nil && unwired.module.closedBars(isPlaying: true, color: .white) == nil)
         }
     }
 
@@ -557,7 +553,7 @@ struct EqualizerModuleTests {
     @Test
     func renders() async throws {
         try await withScratchDefaults { defaults in
-            let rig = Rig(defaults, offersClosedBars: false)
+            let rig = Rig(defaults)
             rig.player.artworkColor = NSColor(srgbRed: 0.20, green: 0.32, blue: 0.55, alpha: 1)
             await rig.begin()
             func pose(_ count: Int, _ level: Float) -> [Float] {

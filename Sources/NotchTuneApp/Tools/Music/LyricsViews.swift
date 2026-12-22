@@ -285,13 +285,11 @@ struct LyricsSettings: View {
             "Hide when there are none", subtitle: "Leave the Music tab as it is for tracks without lyrics.",
             isOn: $module.options.hidesWhenNone
         )
-        if module.offersClosedLine {
-            SettingsRowDivider()
-            SettingsToggleRow(
-                "Current line in the closed notch", subtitle: "Beside the music bars, while timed lyrics play.",
-                isOn: $module.options.showsClosedLine
-            )
-        }
+        SettingsRowDivider()
+        SettingsToggleRow(
+            "Current line in the closed notch", subtitle: "Beside the music bars, while timed lyrics play.",
+            isOn: $module.options.showsClosedLine
+        )
         SettingsRowDivider()
         SettingsRow("Saved lyrics", subtitle: Self.usage(module.cacheUsage)) {
             Button("Clear") { Task { await module.clearCache() } }

@@ -159,10 +159,10 @@ struct IslandChromeMetrics: Equatable, Sendable {
     // MARK: Compact music wings
 
     /// Total outer width of a compact music pill on a notched MacBook.
-    func notchedCompactMusicOuterWidth(physicalNotchWidth: CGFloat) -> CGFloat {
+    func notchedCompactMusicOuterWidth(physicalNotchWidth: CGFloat, showsLyric: Bool = false) -> CGFloat {
         notchedCompactMusicLeftWingReserve()
             + physicalNotchWidth
-            + notchedCompactMusicRightWingReserve()
+            + notchedCompactMusicRightWingReserve(showsLyric: showsLyric)
     }
 
     /// Left wing for compact music — outer leading inset plus album art against the notch.
@@ -170,10 +170,13 @@ struct IslandChromeMetrics: Equatable, Sendable {
         notchedMusicLeadingPadding + albumArtSize
     }
 
-    /// Right wing for compact music — waveform against the notch, trailing outer inset.
-    func notchedCompactMusicRightWingReserve() -> CGFloat {
-        ceil(waveformWidth + notchedMusicTrailingPadding)
+    /// Right wing for compact music — waveform against the notch, the current
+    /// lyric when it shows, trailing outer inset.
+    func notchedCompactMusicRightWingReserve(showsLyric: Bool = false) -> CGFloat {
+        ceil(waveformWidth + notchedMusicTrailingPadding + (showsLyric ? compactMusicLyricReserve : 0))
     }
+
+    var compactMusicLyricReserve: CGFloat { notchedClosedContentGap + LyricsClosedLine.width }
 
     // MARK: Music notification wings
 
@@ -262,7 +265,7 @@ struct IslandChromeMetrics: Equatable, Sendable {
         )
     }
 
-    func estimatedExternalMusicWidth(track: PlayerTrack) -> CGFloat {
+    func estimatedExternalMusicWidth(track: PlayerTrack, showsLyric: Bool = false) -> CGFloat {
         let textWidth = estimatedTextBlockWidth(title: track.title, artist: track.artist)
         return notchedMusicLeadingPadding
             + albumArtSize
@@ -271,6 +274,7 @@ struct IslandChromeMetrics: Equatable, Sendable {
             + notchedClosedContentGap
             + playIconWidth
             + notchedMusicTrailingPadding
+            + (showsLyric ? compactMusicLyricReserve : 0)
     }
 
     func intrinsicTitleWidth(_ text: String) -> CGFloat {

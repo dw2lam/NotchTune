@@ -15,12 +15,12 @@ struct LyricsModuleTests {
         let context: ToolContext
         let module: LyricsModule
 
-        init(_ defaults: UserDefaults, replies: [LyricsReply] = [FakeLyricsServer.found()], stored: String? = nil, offersClosedLine: Bool = true) {
+        init(_ defaults: UserDefaults, replies: [LyricsReply] = [FakeLyricsServer.found()], stored: String? = nil) {
             server = FakeLyricsServer(replies)
             context = musicToolsContext(defaults)
             module = LyricsModule(
                 context: context, player: player, finder: server.finder(folder: folder, stored: stored),
-                clock: clock.clock, screen: isolatedMusicToolsScreen(notices), offersClosedLine: offersClosedLine)
+                clock: clock.clock, screen: isolatedMusicToolsScreen(notices))
         }
 
         deinit { try? FileManager.default.removeItem(at: folder) }
@@ -253,12 +253,6 @@ struct LyricsModuleTests {
             rig.player.showsClosedPill = false
             await musicToolsSettle()
             #expect(rig.clock.waiting == 0)
-
-            let unwired = Rig(defaults, offersClosedLine: false)
-            unwired.player.showsClosedPill = true
-            unwired.module.start()
-            await unwired.found()
-            #expect(unwired.server.count == 0 && !unwired.module.isFollowing && unwired.module.closedActivity == nil)
         }
     }
 

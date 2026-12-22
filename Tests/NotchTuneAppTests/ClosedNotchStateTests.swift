@@ -60,9 +60,13 @@ struct ClosedNotchStateTests {
         #expect(model.overlay.presentedOpenReason == .click)
         #expect(model.islandActiveTab == .mirror)
 
-        try await Task.sleep(for: .seconds(CloseMorph.settled + 0.15))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+        while model.overlay.presentedOpenReason != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(model.overlay.presentedOpenReason == nil)
-        #expect(model.islandActiveTab == .agents)
+        // Where it rests, whichever tab the order saved on this Mac makes that.
+        #expect(model.islandActiveTab == model.fallbackTab)
     }
 
     @Test @MainActor
@@ -73,7 +77,7 @@ struct ClosedNotchStateTests {
         model.notchClose()
         model.notchOpen(reason: .hover)
 
-        #expect(model.islandActiveTab == .agents)
+        #expect(model.islandActiveTab == model.fallbackTab)
         #expect(model.overlay.presentedOpenReason == .hover)
     }
 
