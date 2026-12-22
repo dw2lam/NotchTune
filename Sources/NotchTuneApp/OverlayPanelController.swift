@@ -85,6 +85,9 @@ final class OverlayPanelController {
     private var suppressHoverOpenAfterCollapse = false
     weak var model: AppModel?
     private(set) var notchRect: NSRect = .zero
+    /// The display the panel was last placed on, which needn't be the one
+    /// with the keyboard (`NSScreen.main`).
+    private var placedScreenID: String?
 
     var isVisible: Bool {
         panel?.isVisible == true
@@ -539,6 +542,7 @@ final class OverlayPanelController {
         guard let screen = resolveTargetScreen(preferredScreenID: preferredScreenID) else {
             return nil
         }
+        placedScreenID = screenID(for: screen)
         // Harness runs and tests size the notch the same on any display.
         let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
             && AppModel.isSmallDisplay(screen.frame.size)
@@ -585,6 +589,10 @@ final class OverlayPanelController {
             preferredScreenID: preferredScreenID,
             panelSize: panel.frame.size
         )
+    }
+
+    private var placedScreen: NSScreen? {
+        resolveTargetScreen(preferredScreenID: placedScreenID)
     }
 
     /// The window during a close: its height stays, since the morph starts
@@ -983,7 +991,7 @@ final class OverlayPanelController {
         let activationRect = Self.fileDragActivationRect(closedSurfaceRect: closedRect)
         let retentionRect = Self.fileDragRetentionRect(
             notchRect: notchRect,
-            openedWidth: openedPanelWidth(for: resolveTargetScreen())
+            openedWidth: openedPanelWidth(for: placedScreen)
         )
         let isInsideTarget = Self.shouldPresentFileDragTarget(
             hasFileURLs: hasFileURLs,
@@ -1348,7 +1356,7 @@ final class OverlayPanelController {
     }
 
     private func closedSurfaceRect(for model: AppModel) -> NSRect? {
-        guard let screen = resolveTargetScreen() else {
+        guard let screen = placedScreen else {
             return nil
         }
 
@@ -1474,7 +1482,7 @@ final class OverlayPanelController {
     /// may reach before the window would run off the screen; past it the
     /// list has to scroll. `nil` before there is a target screen.
     func agentsContentHeightCap() -> CGFloat? {
-        guard let model, let screen = resolveTargetScreen() else { return nil }
+        guard let model, let screen = placedScreen else { return nil }
         return Self.maxOpenedContentHeight(
             availableHeight: Self.availableHeightBelowTop(of: screen),
             closedHeight: screen.closedIslandHeight(density: model.islandDensity),
