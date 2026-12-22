@@ -90,6 +90,22 @@ struct AppModelAttentionQueueTests {
         return request
     }
 
+    /// Keeps a send waiting until the test lets it go.
+    private actor Hold {
+        private var isReleased = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            if !isReleased { await withCheckedContinuation { waiting.append($0) } }
+        }
+
+        func release() {
+            isReleased = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
     private func settle(until condition: () -> Bool) async throws {
         for _ in 0..<80 where !condition() {
             await Task.yield()
@@ -372,6 +388,8 @@ struct AppModelAttentionQueueTests {
         try await settle { cardID(model) == "a" }
         let shown = try #require(model.state.session(id: "a"))
 
+        // Showing the panel can take longer than the guard on a busy Mac.
+        model.notificationCardShownAt = Date()
         model.approveFromCard(shown, action: .allowOnce)
         #expect(model.state.session(id: "a")?.phase == .waitingForApproval)
 
@@ -423,6 +441,41 @@ struct AppModelAttentionQueueTests {
         #expect(model.notice?.message.contains("wasn't delivered") == true)
         try await settle { cardID(model) == "a" }
         #expect(cardID(model) == "a")
+    }
+
+    /// A send can take a while to fail. By then the notch has closed, and the
+    /// notice and the returning card arrive together: the card may not
+    /// sweep the notice away before anyone could read it.
+    @Test
+    func aSlowFailureStillSaysSo() async throws {
+        let model = makeModel()
+        model.overlay.noticeDisplayDuration = 600
+        let hold = Hold()
+        model.bridgeCommandSender = { _ in
+            await hold.wait()
+            throw Unreachable()
+        }
+        start(model, "a")
+        request(model, "a")
+        try await settle { cardID(model) == "a" }
+
+        model.approvePermission(for: "a", action: .allowOnce)
+        model.overlay.notchClose()
+        while model.notchStatus != .closed || model.overlay.isClosing {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await hold.release()
+
+        while model.state.session(id: "a")?.phase != .waitingForApproval {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(cardID(model) == "a")
+        #expect(model.notice?.message.contains("wasn't delivered") == true)
+
+        // Answered again, it would only be wrong: nothing is waiting now.
+        model.bridgeCommandSender = { _ in }
+        model.approvePermission(for: "a", action: .allowOnce)
+        #expect(model.notice == nil)
     }
 
     @Test

@@ -286,6 +286,8 @@ final class AppModel {
     private(set) var bridgeStartFailed = false
     /// The failure on screen, if any (see `AppNotice`).
     private(set) var notice: AppNotice?
+    /// The last answer that didn't get through, and the notice about it.
+    @ObservationIgnored private var undeliveredAnswer: (sessionID: String, noticeID: AppNotice.ID)?
 
     func post(_ notice: AppNotice) {
         if let current = self.notice, current.isSameProblem(as: notice) { return }
@@ -2631,6 +2633,7 @@ final class AppModel {
               requestID == nil || session.permissionRequest?.id == requestID else {
             return
         }
+        forgetUndeliveredAnswer(for: sessionID)
 
         let resolution: PermissionResolution
         let message: String
@@ -2678,6 +2681,7 @@ final class AppModel {
               requestID == nil || session.questionPrompt?.id == requestID else {
             return
         }
+        forgetUndeliveredAnswer(for: sessionID)
 
         state.answerQuestion(sessionID: session.id, response: answer)
         let resolvedAt = state.session(id: session.id)?.updatedAt
@@ -2708,12 +2712,22 @@ final class AppModel {
             scheduleIdleNudgeIfNeeded(for: original.id)
         }
         synchronizeSelection()
-        post(AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName)))
-
+        // The card first: over a notice it would take its place, and the
+        // notice would count as seen.
         let surface = IslandSurface.sessionList(actionableSessionID: original.id)
         if notificationSurfaceIsEligibleForPresentation(surface, ingress: .bridge) {
             presentNotificationSurface(surface)
         }
+        let undelivered = AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName))
+        post(undelivered)
+        undeliveredAnswer = (original.id, undelivered.id)
+    }
+
+    /// Answering again makes "wasn't delivered, still waiting" untrue.
+    private func forgetUndeliveredAnswer(for sessionID: String) {
+        guard let undelivered = undeliveredAnswer, undelivered.sessionID == sessionID else { return }
+        undeliveredAnswer = nil
+        if notice?.id == undelivered.noticeID { dismissNotice() }
     }
 
     /// The card stays up until the reply has landed: a failed send puts the
