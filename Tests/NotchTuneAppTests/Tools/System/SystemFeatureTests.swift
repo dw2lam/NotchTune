@@ -208,7 +208,7 @@ struct SystemAlertsModuleTests {
             module.start()
             #expect(world.power.count == 1 && world.pressure.count == 1 && module.timer?.timeInterval == 300)
             #expect((module.timer?.tolerance ?? 0) > 0)
-            await eventually { world.notices == ["Battery low: 10% left."] }
+            await waitUntilTrue { world.notices == ["Battery low: 10% left."] }
             world.pressure.fire()
             #expect(world.notices.count == 2)
 
@@ -240,7 +240,7 @@ struct SystemAlertsModuleTests {
             let module = SystemAlertsModule(context, system: world.system)
             module.settings = SystemAlertSettings(lowBattery: false, disk: false, memory: false, cpu: true)
             module.start()
-            await eventually { world.reader.asked.count == 1 }
+            await waitUntilTrue { world.reader.asked.count == 1 }
             await module.look()
             #expect(world.notices.isEmpty)
             await module.look()
@@ -314,7 +314,7 @@ struct MenuBarReadoutsTests {
             #expect(world.made == [.network, .memory, .cpu])
             #expect(module.timer?.timeInterval == 3 && (module.timer?.tolerance ?? 0) > 0)
             #expect(world.power.count == 0)
-            await eventually { world.items[.memory]?.text == "61%" }
+            await waitUntilTrue { world.items[.memory]?.text == "61%" }
             #expect(world.items[.cpu]?.text == "–")
             await module.read()
             #expect(world.items[.cpu]?.text == "25%")
@@ -344,14 +344,14 @@ struct MenuBarReadoutsTests {
             #expect(world.made.isEmpty && module.timer == nil && world.power.count == 0)
             module.chosen = [.battery]
             #expect(module.timer == nil && world.power.count == 1)
-            await eventually { world.items[.battery]?.text == "44%" }
+            await waitUntilTrue { world.items[.battery]?.text == "44%" }
             #expect(world.items[.battery]?.symbol == "battery.50percent")
             world.reader.battery?.percent = 9
             world.power.fire()
-            await eventually { world.items[.battery]?.text == "9%" }
+            await waitUntilTrue { world.items[.battery]?.text == "9%" }
             module.chosen = [.fan]
             #expect(world.power.count == 0 && world.items[.battery]!.removed)
-            await eventually { world.items[.fan]?.text == "None" }
+            await waitUntilTrue { world.items[.fan]?.text == "None" }
             #expect(world.reader.asked.last == .fans)
             module.stop()
             #expect(MenuBarReadoutsModule(context, system: world.system).chosen == [.fan])

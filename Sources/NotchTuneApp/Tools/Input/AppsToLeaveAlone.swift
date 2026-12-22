@@ -25,7 +25,7 @@ struct AppIdentity: RawRepresentable, Hashable, Sendable, Identifiable {
     }
 }
 
-struct RunningApp: Equatable, Sendable {
+struct InputApp: Equatable, Sendable {
     var pid: pid_t
     var bundleID: String?
     var bundlePath: String?
@@ -59,7 +59,7 @@ struct RunningApp: Equatable, Sendable {
 enum AppsToLeaveAlone {
     /// The processes a list covers now: the apps on it, and helpers that run
     /// from inside one of them (a game's window can belong to its helper).
-    static func processes(_ list: [AppIdentity], running: [RunningApp]) -> Set<pid_t> {
+    static func processes(_ list: [AppIdentity], running: [InputApp]) -> Set<pid_t> {
         guard !list.isEmpty else { return [] }
         let listed = running.filter { $0.matches(list) }
         let folders = listed.compactMap(\.bundlePath).filter { $0.hasSuffix(".app") }.map { $0 + "/" }

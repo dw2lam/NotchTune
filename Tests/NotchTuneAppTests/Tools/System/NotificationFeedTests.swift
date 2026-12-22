@@ -104,18 +104,18 @@ struct NotificationFeedTests {
             module.start()
             #expect(signal.count == 0)
             module.setLive(true)
-            await eventually { module.items.count == 4 && signal.count == 1 }
+            await waitUntilTrue { module.items.count == 4 && signal.count == 1 }
             try database.add(9, app: 2, title: "New", date: 700_000_900)
             signal.fire()
             signal.fire()
-            await eventually { module.items.first?.title == "New" }
+            await waitUntilTrue { module.items.first?.title == "New" }
             try renderToolView(module.notchSection(isLive: true)!, name: "notificationFeed")
             module.setLive(true)
             module.hideApp(of: module.items[0])
-            await eventually { module.items.map(\.id) == [3, 1] }
+            await waitUntilTrue { module.items.map(\.id) == [3, 1] }
             #expect(make(context, nil, signal).hiddenApps == ["com.example.chat"])
             module.showAllApps()
-            await eventually { module.items.count == 5 }
+            await waitUntilTrue { module.items.count == 5 }
             module.setLive(false)
             #expect(signal.count == 0)
             module.stop()
@@ -137,7 +137,7 @@ struct NotificationFeedTests {
             #expect(locked.unavailableReason == nil)
             locked.start()
             locked.setLive(true)
-            await eventually { locked.result == .needsAccess }
+            await waitUntilTrue { locked.result == .needsAccess }
             #expect(signal.count == 0)
             try renderToolView(locked.notchSection(isLive: true)!, name: "notificationFeed-access")
         }

@@ -185,11 +185,11 @@ struct InputHubTests {
             rig.hub.start(.superKey)
             await rig.settle()
             #expect(rig.hub.superKeyResult == .mapped)
-            rig.environment.frontApp = RunningApp(pid: 600, bundleID: "com.example.game")
+            rig.environment.frontApp = InputApp(pid: 600, bundleID: "com.example.game")
             rig.environment.onChange?(.frontApp)
             await rig.settle()
             #expect(rig.keyboards.contents == [1: []] && rig.hub.superKeyResult == nil)
-            rig.environment.frontApp = RunningApp(pid: 500, bundleID: "com.example.editor")
+            rig.environment.frontApp = InputApp(pid: 500, bundleID: "com.example.editor")
             rig.environment.onChange?(.frontApp)
             await rig.settle()
             #expect(rig.keyboards.contents == [1: [.superKey(.capsLock)]])
@@ -298,8 +298,8 @@ struct InputHubTests {
         try await scratch { defaults in
             let rig = InputRig(defaults)
             rig.environment.runningApps = [
-                RunningApp(pid: 500, bundleID: "com.example.cad", bundlePath: "/Applications/CAD.app"),
-                RunningApp(pid: 501, executablePath: "/Applications/CAD.app/Contents/Helpers/view"),
+                InputApp(pid: 500, bundleID: "com.example.cad", bundlePath: "/Applications/CAD.app"),
+                InputApp(pid: 501, executablePath: "/Applications/CAD.app/Contents/Helpers/view"),
             ]
             rig.hub.start(.scrollDirection)
             rig.hub.settings.mouseLeavesAlone = [AppIdentity(rawValue: "com.example.cad")]
@@ -309,7 +309,7 @@ struct InputHubTests {
                     .getIntegerValueField(.scrollWheelEventDeltaAxis1) == line)
             }
             // The app starts again under another number.
-            rig.environment.runningApps = [RunningApp(pid: 502, bundleID: "com.example.cad")]
+            rig.environment.runningApps = [InputApp(pid: 502, bundleID: "com.example.cad")]
             rig.environment.onChange?(.runningApps)
             #expect(tap.send(.scrollWheel, inputWheelEvent(line: (1, 0), target: 502)).first?
                 .getIntegerValueField(.scrollWheelEventDeltaAxis1) == 1)
@@ -347,7 +347,7 @@ struct InputHubTests {
             let tap = try #require(rig.fake.tap("buttons"))
             #expect(tap.send(.otherMouseDown, inputButtonEvent(.otherMouseDown, 3, time: 1)).count == 1)
             #expect(tap.send(.otherMouseUp, inputButtonEvent(.otherMouseUp, 3, time: 2)).count == 1)
-            rig.environment.frontApp = RunningApp(pid: 700, bundleID: "com.example.browser")
+            rig.environment.frontApp = InputApp(pid: 700, bundleID: "com.example.browser")
             rig.environment.onChange?(.frontApp)
             try await Task.sleep(for: .milliseconds(80))
             #expect(tap.send(.otherMouseDown, inputButtonEvent(.otherMouseDown, 3, time: 3)).count == 1)
@@ -476,9 +476,9 @@ struct InputHubTests {
     func appListsAreCleanedUp() {
         #expect(AppIdentity.decode([" com.a ", "", "com.a", "/x/y "]).map(\.rawValue) == ["com.a", "/x/y "])
         #expect(AppIdentity.decode(nil).isEmpty)
-        let apps = [RunningApp(pid: 1, bundleID: "com.a", bundlePath: "/A.app", executablePath: "/A.app/Contents/MacOS/A"),
-                    RunningApp(pid: 2, bundleID: "com.a.helper", executablePath: "/A.app/Contents/Helpers/H"),
-                    RunningApp(pid: 3, executablePath: "/A.application/x"), RunningApp(pid: 4, executablePath: "/x/y ")]
+        let apps = [InputApp(pid: 1, bundleID: "com.a", bundlePath: "/A.app", executablePath: "/A.app/Contents/MacOS/A"),
+                    InputApp(pid: 2, bundleID: "com.a.helper", executablePath: "/A.app/Contents/Helpers/H"),
+                    InputApp(pid: 3, executablePath: "/A.application/x"), InputApp(pid: 4, executablePath: "/x/y ")]
         #expect(AppsToLeaveAlone.processes(AppIdentity.decode(["com.a", "/x/y "]), running: apps) == [1, 2, 4])
         #expect(AppsToLeaveAlone.processes([], running: apps).isEmpty)
     }

@@ -79,7 +79,7 @@ struct MicToolsModuleTests {
             module.prepareForQuit()
             #expect(values(hardware, "mic") == [0, 0.27] && values(hardware, "headset") == [0.8, 0.75])
             #expect(!module.isMuted && !module.hub.isWatching)
-            #expect(await eventually { hardware[\.observers].isEmpty })
+            #expect(await becomesTrue { hardware[\.observers].isEmpty })
             #expect(defaults.object(forKey: "tools.micTools.claims") == nil)
         }
     }
@@ -102,8 +102,8 @@ struct MicToolsModuleTests {
             #expect(!module.isMuted && values(hardware, "mic") == [0, 0.27])
             #expect(values(hardware, "headset") == [0, 0])
             hardware.change(.devices) { $0.inputs = [.builtInMic, .headsetMic] }
-            #expect(await eventually { values(hardware, "headset") == [0.8, 0.75] })
-            #expect(await eventually { defaults.object(forKey: "tools.micTools.claims") == nil })
+            #expect(await becomesTrue { values(hardware, "headset") == [0.8, 0.75] })
+            #expect(await becomesTrue { defaults.object(forKey: "tools.micTools.claims") == nil })
             module.stop()
         }
     }
@@ -118,9 +118,9 @@ struct MicToolsModuleTests {
             await module.settle()
             await module.setMuted(true).value
             hardware.change(.devices) { $0.inputs = [.builtInMic, .headsetMic] }
-            #expect(await eventually { values(hardware, "headset") == [0, 0] })
+            #expect(await becomesTrue { values(hardware, "headset") == [0, 0] })
             hardware.change(.micControls(11)) { $0.mics["mic"]?.controls[0].value = 0 }
-            #expect(await eventually { values(hardware, "mic") == [1, 0.27] })
+            #expect(await becomesTrue { values(hardware, "mic") == [1, 0.27] })
             module.stop()
             #expect(values(hardware, "headset") == [0.8, 0.75])
         }
@@ -138,10 +138,10 @@ struct MicToolsModuleTests {
             await module.setMuted(true).value
             for _ in 0..<3 {
                 hardware.change(.micControls(11)) { $0.mics["mic"]?.controls[0].value = 0 }
-                #expect(await eventually { values(hardware, "mic").first == 1 })
+                #expect(await becomesTrue { values(hardware, "mic").first == 1 })
             }
             hardware.change(.micControls(11)) { $0.mics["mic"]?.controls[0].value = 0 }
-            #expect(await eventually { module.unconfirmed.first?.outcome == .unmuted })
+            #expect(await becomesTrue { module.unconfirmed.first?.outcome == .unmuted })
             #expect(values(hardware, "mic").first == 0)
             module.stop()
         }
@@ -162,7 +162,7 @@ struct MicToolsModuleTests {
             #expect(module.unconfirmed.map(\.device.uid) == ["iphone"])
             // Used as the microphone, it counts as one.
             hardware.change(.devices) { $0.inputUID = "loopback" }
-            #expect(await eventually { values(hardware, "loopback") == [1] })
+            #expect(await becomesTrue { values(hardware, "loopback") == [1] })
             await module.setMuted(false).value
             #expect(values(hardware, "mic") == [1, 0.27] && values(hardware, "loopback") == [0])
             module.stop()
@@ -192,13 +192,13 @@ struct MicToolsModuleTests {
             module.start()
             await module.settle()
             module.setPreferred("headset")
-            #expect(await eventually { hardware[\.inputUID] == "headset" })
+            #expect(await becomesTrue { hardware[\.inputUID] == "headset" })
             // It leaves, and returns.
             hardware.change(.devices) { $0.inputs = [.builtInMic]; $0.inputUID = "mic" }
-            #expect(await eventually { module.hub.state.inputs.count == 1 })
+            #expect(await becomesTrue { module.hub.state.inputs.count == 1 })
             #expect(module.preferredName == "USB Headset")
             hardware.change(.devices) { $0.inputs = [.builtInMic, .headsetMic] }
-            #expect(await eventually { hardware[\.inputUID] == "headset" })
+            #expect(await becomesTrue { hardware[\.inputUID] == "headset" })
             await module.settle()
             // The user picks another one: that stands.
             await module.use(.builtInMic).value
@@ -215,7 +215,7 @@ struct MicToolsModuleTests {
             defaults.set("headset", forKey: "tools.micTools.preferred")
             let module = module(hardware, defaults)
             module.start()
-            #expect(await eventually { hardware[\.inputUID] == "headset" && module.hub.state.inputUID == "headset" })
+            #expect(await becomesTrue { hardware[\.inputUID] == "headset" && module.hub.state.inputUID == "headset" })
             module.stop()
             #expect(hardware[\.inputUID] == "mic")
         }
@@ -232,7 +232,7 @@ struct MicToolsModuleTests {
             module.setShortcut(ToolShortcut(keyCode: 46, modifiers: [.command, .control]))
             #expect(shortcuts.shortcut("micTools.mute") != nil)
             shortcuts.fire(number: 1)
-            #expect(await eventually { values(hardware, "mic").first == 1 })
+            #expect(await becomesTrue { values(hardware, "mic").first == 1 })
             #expect(module.tiles.first?.isActive == true)
             module.setShowsInClosedNotch(false)
             #expect(module.closedActivity == nil)

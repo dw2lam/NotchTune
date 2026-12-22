@@ -154,7 +154,7 @@ struct VolumeMixerModuleTests {
             // Back to 100%: its own sound again.
             mixer.setVolume(1, for: try app(mixer, 40))
             await mixer.settle()
-            #expect(await eventually { hardware.runningEngines.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty })
             mixer.stop()
         }
     }
@@ -178,11 +178,11 @@ struct VolumeMixerModuleTests {
 
             // They disconnect: the app goes back to the Mac's output, untouched.
             hardware.change(.devices) { $0.outputs = [.speakers] }
-            #expect(await eventually { hardware.runningEngines.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty })
             #expect(mixer.outputNames["airpods"] == "AirPods Pro")
             // And moves again when they return.
             hardware.change(.devices) { $0.outputs = [.speakers, .headphones] }
-            #expect(await eventually { hardware.runningEngines.map(\.path.outputUID) == ["airpods"] })
+            #expect(await becomesTrue { hardware.runningEngines.map(\.path.outputUID) == ["airpods"] })
             mixer.stop()
         }
     }
@@ -198,7 +198,7 @@ struct VolumeMixerModuleTests {
             mixer.setVolume(0.5, for: try app(mixer, 40))
             await mixer.settle()
             hardware.change(.devices) { $0.outputUID = "airpods" }
-            #expect(await eventually { hardware.runningEngines.map(\.path.outputUID) == ["airpods"] })
+            #expect(await becomesTrue { hardware.runningEngines.map(\.path.outputUID) == ["airpods"] })
             // The new one waited in silence until the old one stopped.
             let engine = try #require(hardware.runningEngines.first)
             #expect(engine.firstGain == 0 && engine.gain == 0.25)
@@ -222,13 +222,13 @@ struct VolumeMixerModuleTests {
             // Stopped before this returns: nothing plays through NotchTune.
             mixer.stop()
             #expect(hardware.runningEngines.isEmpty && !mixer.hub.isWatching)
-            #expect(await eventually { hardware[\.observers].isEmpty })
+            #expect(await becomesTrue { hardware[\.observers].isEmpty })
             mixer.stop()
 
             // The volumes were kept, and come back with the notch closed.
             let again = self.mixer(hardware, defaults)
             again.start()
-            #expect(await eventually { hardware.runningEngines.count == 2 })
+            #expect(await becomesTrue { hardware.runningEngines.count == 2 })
             #expect(Set(hardware.runningEngines.map(\.gain)) == [0, 0.25])
             again.prepareForQuit()
             #expect(hardware.runningEngines.isEmpty)
@@ -244,9 +244,9 @@ struct VolumeMixerModuleTests {
             let mixer = mixer(hardware, defaults)
             mixer.start()
             mixer.setLive(true)
-            #expect(await eventually { mixer.apps.count == 1 && mixer.access == .granted })
+            #expect(await becomesTrue { mixer.apps.count == 1 && mixer.access == .granted })
             mixer.setVolume(0.5, for: try app(mixer, 40))
-            #expect(await eventually { hardware[\.buildsStarted] == 1 })
+            #expect(await becomesTrue { hardware[\.buildsStarted] == 1 })
             // It finishes while NotchTune is already stopping.
             DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { gate.signal() }
             mixer.stop()
@@ -291,7 +291,7 @@ struct VolumeMixerModuleTests {
             #expect(hardware.watched == [.devices, .jack(1), .processList, .process(40)] && hardware.runningEngines.count == 1)
             mixer.resetAll()
             await mixer.settle()
-            #expect(await eventually { hardware.watched.isEmpty && hardware.runningEngines.isEmpty })
+            #expect(await becomesTrue { hardware.watched.isEmpty && hardware.runningEngines.isEmpty })
             mixer.stop()
         }
     }
@@ -306,12 +306,12 @@ struct VolumeMixerModuleTests {
             mixer.setLive(true)
             await mixer.settle()
             mixer.setVolume(0.5, for: try app(mixer, 40))
-            #expect(await eventually { mixer.engines.failed == ["com.example.player40"] })
+            #expect(await becomesTrue { mixer.engines.failed == ["com.example.player40"] })
             #expect(hardware.runningEngines.isEmpty)
             // Touching it tries again.
             hardware[\.enginesWork] = true
             mixer.setVolume(0.6, for: try app(mixer, 40))
-            #expect(await eventually { hardware.runningEngines.count == 1 && mixer.engines.failed.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.count == 1 && mixer.engines.failed.isEmpty })
             mixer.stop()
         }
     }
@@ -329,9 +329,9 @@ struct VolumeMixerModuleTests {
             await mixer.settle()
             // Stuck, and so is the one that replaces it.
             hardware.runningEngines.first?.isHealthy.withLock { $0 = false }
-            #expect(await eventually { hardware[\.engines].count == 2 })
+            #expect(await becomesTrue { hardware[\.engines].count == 2 })
             hardware[\.engines].last?.isHealthy.withLock { $0 = false }
-            #expect(await eventually { hardware.runningEngines.isEmpty && !mixer.engines.failed.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty && !mixer.engines.failed.isEmpty })
             #expect(hardware[\.engines].count == 2)
             mixer.stop()
         }
@@ -348,7 +348,7 @@ struct VolumeMixerModuleTests {
             mixer.setVolume(0.5, for: try app(mixer, 40))
             await mixer.settle()
             hardware.runningEngines.first?.outputChanged()
-            #expect(await eventually { hardware[\.engines].count == 2 && hardware.runningEngines.count == 1 })
+            #expect(await becomesTrue { hardware[\.engines].count == 2 && hardware.runningEngines.count == 1 })
             mixer.stop()
         }
     }
@@ -365,7 +365,7 @@ struct VolumeMixerModuleTests {
             await mixer.settle()
             hardware.change(.process(40)) { $0.processes[0].isPlaying = false }
             // A fresh one, asleep until the app plays.
-            #expect(await eventually { hardware[\.engines].count == 2 && hardware.runningEngines.count == 1 })
+            #expect(await becomesTrue { hardware[\.engines].count == 2 && hardware.runningEngines.count == 1 })
             mixer.stop()
         }
     }
@@ -382,7 +382,7 @@ struct VolumeMixerModuleTests {
             await mixer.settle()
             #expect(hardware[\.requests] == 0)
             mixer.setVolume(0.5, for: try app(mixer, 40))
-            #expect(await eventually { mixer.access == .denied })
+            #expect(await becomesTrue { mixer.access == .denied })
             #expect(hardware[\.requests] == 1 && hardware[\.engines].isEmpty)
             // A denied permission isn't asked for again.
             mixer.setVolume(0.4, for: try app(mixer, 40))
@@ -411,9 +411,9 @@ struct VolumeMixerModuleTests {
             mixer.setLive(true)
             await mixer.settle()
             mixer.setVolume(0.5, for: try app(mixer, 40))
-            #expect(await eventually { !hardware[\.engines].isEmpty })
+            #expect(await becomesTrue { !hardware[\.engines].isEmpty })
             hardware[\.engines].first?.hearsSound.withLock { $0 = false }
-            #expect(await eventually { hardware.runningEngines.isEmpty && mixer.access == .denied })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty && mixer.access == .denied })
             mixer.stop()
         }
     }
@@ -433,12 +433,12 @@ struct VolumeMixerModuleTests {
             #expect(mixer.list.shown.map(\.pid) == [43, 40, 41] && mixer.list.quiet.map(\.pid) == [42])
             // Pausing doesn't make a row jump away.
             hardware.change(.process(40)) { $0.processes[0].isPlaying = false }
-            #expect(await eventually { mixer.apps.allSatisfy { !$0.isPlaying } })
+            #expect(await becomesTrue { mixer.apps.allSatisfy { !$0.isPlaying } })
             #expect(mixer.list.shown.map(\.pid) == [43, 40, 41])
             // A hidden app is let go of.
             mixer.hide(try app(mixer, 41))
             await mixer.settle()
-            #expect(await eventually { hardware.runningEngines.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty })
             #expect(!mixer.list.shown.contains { $0.pid == 41 } && mixer.hidden.count == 1)
             mixer.setShowsQuietApps(true)
             #expect(mixer.list.quiet.isEmpty)
@@ -456,10 +456,10 @@ struct VolumeMixerModuleTests {
             mixer.start()
             await mixer.settle()
             #expect(mixer.allowsBoost && mixer.volume("com.example.player40") == 1.8 && mixer.volume("com.example.player41") == 1)
-            #expect(await eventually { hardware.runningEngines.count == 1 })
+            #expect(await becomesTrue { hardware.runningEngines.count == 1 })
             mixer.setAllowsBoost(false)
             // 180% is now 100%, which needs no engine.
-            #expect(await eventually { hardware.runningEngines.isEmpty })
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty })
             mixer.stop()
         }
     }

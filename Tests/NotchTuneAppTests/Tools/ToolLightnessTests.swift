@@ -74,11 +74,19 @@ struct ToolLightnessTests {
     /// wakes the app that often for as long as the feature is on.
     @Test
     func noTapListensToEveryMouseMove() throws {
-        let allowed: Set<String> = []
-        for (path, text) in try Self.sources() where !allowed.contains(path) {
-            let code = Self.code(text)
-            guard code.contains("ToolEventTap(") || code.contains("tapCreate") else { continue }
-            #expect(!code.contains(".mouseMoved"), "\(path): an event tap on mouse-moved; explain and allow it here if it's truly needed")
+        // Off by default, and about where the pointer is. Both listen only,
+        // and drop nearly every move on the tap's thread, without waking the
+        // main one: Dock Preview unless it's near the Dock, Focus Follows
+        // Mouse while a check is already due.
+        let allowed: Set<String> = [
+            "Sources/NotchTuneApp/Tools/Window/DockPreview/DockPreviewModule.swift",
+            "Sources/NotchTuneApp/Tools/Window/FocusFollowsMouse/FocusFollowsMouseModule.swift",
+        ]
+        var found: Set<String> = []
+        for (path, text) in try Self.sources() where Self.code(text).contains(".mouseMoved") {
+            found.insert(path)
+            #expect(allowed.contains(path), "\(path): listens to every pointer move; explain and allow it here if it's truly needed")
         }
+        #expect(found == allowed, "one that no longer does can leave the list")
     }
 }

@@ -224,7 +224,7 @@ struct QuitPromptView: View {
     let prompt: QuitPrompt
     /// Fixes the progress, for still renders.
     var progress: Double?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var elapsed: Double?
 
     var body: some View {
         Text(prompt.title)
@@ -237,13 +237,13 @@ struct QuitPromptView: View {
             // As an overlay, so the bar is as wide as the text.
             .overlay(alignment: .bottom) {
                 if prompt.rule.method != .extraModifier {
-                    if let progress {
-                        bar(progress)
-                    } else {
-                        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : nil)) { timeline in
-                            bar(timeline.date.timeIntervalSince(prompt.startedAt) / prompt.duration)
+                    bar(progress ?? elapsed ?? 0)
+                        // One animation to the end, not a redraw per frame.
+                        .onAppear {
+                            let passed = Date.now.timeIntervalSince(prompt.startedAt)
+                            elapsed = min(max(passed / prompt.duration, 0), 1)
+                            withAnimation(.linear(duration: max(prompt.duration - passed, 0))) { elapsed = 1 }
                         }
-                    }
                 }
             }
         .padding(.horizontal, 20)
@@ -260,11 +260,9 @@ struct QuitPromptView: View {
         return Capsule()
             .fill(V6Palette.paper.opacity(0.16))
             .overlay(alignment: .leading) {
-                GeometryReader { geometry in
-                    Capsule()
-                        .fill(V6Palette.paper.opacity(0.9))
-                        .frame(width: geometry.size.width * amount)
-                }
+                Rectangle()
+                    .fill(V6Palette.paper.opacity(0.9))
+                    .scaleEffect(x: amount, anchor: .leading)
             }
             .frame(height: 3)
             .clipShape(Capsule())

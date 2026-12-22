@@ -78,8 +78,8 @@ final class FakeInputSystem: @unchecked Sendable {
 @MainActor
 final class FakeInputEnvironment: InputEnvironment {
     var isSessionActive = true
-    var frontApp: RunningApp? = RunningApp(pid: 500, bundleID: "com.example.editor", name: "Editor")
-    var runningApps: [RunningApp] = []
+    var frontApp: InputApp? = InputApp(pid: 500, bundleID: "com.example.editor", name: "Editor")
+    var runningApps: [InputApp] = []
     private(set) var onChange: (@MainActor (InputEnvironmentChange) -> Void)?
     func watch(_ onChange: @escaping @MainActor (InputEnvironmentChange) -> Void) { self.onChange = onChange }
     func unwatch() { onChange = nil }
@@ -196,7 +196,7 @@ final class InputRig {
     init(
         _ defaults: UserDefaults, keyboards: [UInt64: [KeyMapping]?] = [1: []],
         mice: [UInt64: Mouse] = [9: Mouse(curve: nil, values: [PointerAcceleration.linearKey: PointerValue(raw: 0, isBoolean: true)])],
-        handlesSideButtons: @escaping @Sendable (RunningApp) -> Bool = { _ in false }
+        handlesSideButtons: @escaping @Sendable (InputApp) -> Bool = { _ in false }
     ) {
         self.keyboards = FakeKeyboards(keyboards)
         self.mice = FakeMice(mice)

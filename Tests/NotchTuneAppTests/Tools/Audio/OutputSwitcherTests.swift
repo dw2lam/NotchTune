@@ -108,7 +108,7 @@ struct OutputSwitcherModuleTests {
             module.stop()
             #expect(shortcuts.shortcut("outputSwitcher.next") == nil && shortcuts.shortcut("outputSwitcher.device.display") == nil)
             #expect(!module.hub.isWatching)
-            #expect(await eventually { hardware[\.observers].isEmpty })
+            #expect(await becomesTrue { hardware[\.observers].isEmpty })
             // Saved for next time, and cleared for good when cleared.
             module.start()
             #expect(shortcuts.shortcut("outputSwitcher.device.display") == other)
@@ -133,10 +133,10 @@ struct OutputSwitcherModuleTests {
             // The bottom of the slider mutes, and leaving it unmutes.
             module.hub.setVolume(0, .output)
             await module.hub.settle()
-            #expect(await eventually { hardware[\.mutes]["speakers"] == true })
+            #expect(await becomesTrue { hardware[\.mutes]["speakers"] == true })
             module.hub.setVolume(0.3, .output)
             await module.hub.settle()
-            #expect(await eventually { hardware[\.mutes]["speakers"] == false })
+            #expect(await becomesTrue { hardware[\.mutes]["speakers"] == false })
             module.stop()
         }
     }
@@ -155,12 +155,12 @@ struct OutputSwitcherModuleTests {
             await module.hub.settle()
             #expect(hardware.watched == [.devices, .jack(1), .level(1, .output), .level(11, .input)])
             hardware.change(.level(1, .output)) { $0.volumes["speakers"] = 0.35 }
-            #expect(await eventually { module.hub.state.outputLevel.volume == 0.35 })
+            #expect(await becomesTrue { module.hub.state.outputLevel.volume == 0.35 })
             module.hub.setShown(module.id, false)
             await module.hub.settle()
             #expect(hardware.watched == [.devices, .jack(1)])
             module.stop()
-            #expect(await eventually { hardware.watched.isEmpty })
+            #expect(await becomesTrue { hardware.watched.isEmpty })
         }
     }
 
@@ -182,7 +182,7 @@ struct OutputSwitcherModuleTests {
             await module.hub.settle()
             module.setTurnsDown(true)
             disconnect(hardware)
-            #expect(await eventually { hardware[\.volumes]["speakers"] == 0.25 })
+            #expect(await becomesTrue { hardware[\.volumes]["speakers"] == 0.25 })
             // Quitting doesn't make the room loud.
             module.stop()
             #expect(hardware[\.volumes]["speakers"] == 0.25)
@@ -191,7 +191,7 @@ struct OutputSwitcherModuleTests {
             again.start()
             await again.hub.settle()
             connect(hardware)
-            #expect(await eventually { hardware[\.volumes]["speakers"] == 0.6 })
+            #expect(await becomesTrue { hardware[\.volumes]["speakers"] == 0.6 })
             again.stop()
         }
     }
@@ -209,7 +209,7 @@ struct OutputSwitcherModuleTests {
             await module.hub.settle()
             module.setTurnsDown(true)
             hardware.change(.jack(1)) { $0.outputs = [.speakers] }
-            #expect(await eventually { hardware[\.volumes]["speakers"] == 0.25 })
+            #expect(await becomesTrue { hardware[\.volumes]["speakers"] == 0.25 })
             module.stop()
         }
     }
@@ -225,10 +225,10 @@ struct OutputSwitcherModuleTests {
             module.setTurnsDown(true)
             module.setTurnDownLevel(0)
             disconnect(hardware)
-            #expect(await eventually { hardware[\.volumes]["speakers"] == 0 && hardware[\.mutes]["speakers"] == true })
+            #expect(await becomesTrue { hardware[\.volumes]["speakers"] == 0 && hardware[\.mutes]["speakers"] == true })
             hardware.change(.level(1, .output)) { $0.volumes["speakers"] = 0.45; $0.mutes["speakers"] = false }
             connect(hardware)
-            #expect(await eventually { module.hub.state.outputUID == "airpods" })
+            #expect(await becomesTrue { module.hub.state.outputUID == "airpods" })
             await module.hub.perform { _ in }
             #expect(hardware[\.volumes]["speakers"] == 0.45)
             module.stop()
@@ -246,7 +246,7 @@ struct OutputSwitcherModuleTests {
             await module.hub.settle()
             module.setTurnsDown(true)
             disconnect(hardware)
-            #expect(await eventually { module.hub.state.outputUID == "speakers" })
+            #expect(await becomesTrue { module.hub.state.outputUID == "speakers" })
             await module.hub.settle()
             #expect(hardware[\.volumes]["speakers"] == 0.1 && hardware[\.log].isEmpty)
             module.stop()

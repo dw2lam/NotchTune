@@ -66,14 +66,14 @@ struct AudioViewTests {
             mixer.start()
             mixer.setLive(true)
             await mixer.settle()
-            #expect(await eventually { mixer.access == .denied })
+            #expect(await becomesTrue { mixer.access == .denied })
             expectDrawn(try renderToolView(VolumeMixerCard(module: mixer, isLive: true), name: "audio-mixer-denied"), atLeast: 160)
             hardware[\.access] = .granted
             hardware.change(.processList) { $0.processes = [] }
             mixer.setLive(false)
             mixer.setLive(true)
             await mixer.settle()
-            #expect(await eventually { mixer.apps.isEmpty && mixer.access == .granted })
+            #expect(await becomesTrue { mixer.apps.isEmpty && mixer.access == .granted })
             expectDrawn(try renderToolView(VolumeMixerCard(module: mixer, isLive: true), name: "audio-mixer-empty"), atLeast: 60)
             mixer.stop()
 

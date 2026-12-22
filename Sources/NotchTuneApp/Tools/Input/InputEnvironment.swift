@@ -10,8 +10,8 @@ import Carbon.HIToolbox
 protocol InputEnvironment: AnyObject {
     /// This user is at the screen, and it isn't locked.
     var isSessionActive: Bool { get }
-    var frontApp: RunningApp? { get }
-    var runningApps: [RunningApp] { get }
+    var frontApp: InputApp? { get }
+    var runningApps: [InputApp] { get }
     func watch(_ onChange: @escaping @MainActor (InputEnvironmentChange) -> Void)
     func unwatch()
 }
@@ -38,8 +38,8 @@ final class SystemInputEnvironment: InputEnvironment {
         return session["kCGSSessionOnConsoleKey"] as? Bool == true && session["CGSSessionScreenIsLocked"] as? Bool != true
     }
 
-    var frontApp: RunningApp? { NSWorkspace.shared.frontmostApplication.map(RunningApp.init) }
-    var runningApps: [RunningApp] { NSWorkspace.shared.runningApplications.map(RunningApp.init) }
+    var frontApp: InputApp? { NSWorkspace.shared.frontmostApplication.map(InputApp.init) }
+    var runningApps: [InputApp] { NSWorkspace.shared.runningApplications.map(InputApp.init) }
 
     func watch(_ onChange: @escaping @MainActor (InputEnvironmentChange) -> Void) {
         guard observers.isEmpty else { return }

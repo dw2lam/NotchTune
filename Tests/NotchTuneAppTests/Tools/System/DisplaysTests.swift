@@ -151,7 +151,7 @@ struct DisplaysModuleTests {
             #expect(world.hardware.log == ["scan"])
             module.stop()
             #expect(world.changed.count == 0 && world.woke.count == 0 && module.displays.isEmpty)
-            await eventually { world.hardware.log.suffix(2) == ["restore", "forget"] }
+            await waitUntilTrue { world.hardware.log.suffix(2) == ["restore", "forget"] }
         }
     }
 
@@ -164,16 +164,16 @@ struct DisplaysModuleTests {
             await module.setLive(true)
             module.setLevel(0.25, of: 2)
             #expect(module.displays[1].level == 0.25 && module.displays[0].level == 0.5)
-            await eventually { world.hardware.log.last == "set 2 25" }
+            await waitUntilTrue { world.hardware.log.last == "set 2 25" }
             module.setLevel(0.9, of: 3)
             #expect(module.displays[2].level == nil)
             module.movesTogether = true
             module.setLevel(4, of: 1)
             #expect(module.displays.map(\.level) == [1, 1, nil])
-            await eventually { Set(world.hardware.log.suffix(2)) == ["set 1 100", "set 2 100"] }
+            await waitUntilTrue { Set(world.hardware.log.suffix(2)) == ["set 1 100", "set 2 100"] }
             module.setVolume(0.6, of: 2)
             module.setVolume(0.6, of: 1)
-            await eventually { world.hardware.log.last == "volume 2 60" }
+            await waitUntilTrue { world.hardware.log.last == "volume 2 60" }
             module.stop()
             module.setLevel(0.1, of: 1)
             #expect(module.displays.isEmpty)
@@ -188,17 +188,17 @@ struct DisplaysModuleTests {
             module.step = 10
             module.start()
             for _ in 0..<3 { module.step(1) }
-            await eventually { module.displays.first?.level == 0.8 }
+            await waitUntilTrue { module.displays.first?.level == 0.8 }
             #expect(module.closedActivity?.text == "80%")
             #expect(!world.hardware.log.contains("read 1"))
             // Later, the display may have been moved by its own buttons.
-            await eventually { world.hardware.log.last == "set 1 80" }
+            await waitUntilTrue { world.hardware.log.last == "set 1 80" }
             world.uptime += 60
             world.hardware.readings[0].level = 0.3
             module.step(-1)
-            await eventually { module.displays.first?.level.map { abs($0 - 0.2) < 0.001 } ?? false }
+            await waitUntilTrue { module.displays.first?.level.map { abs($0 - 0.2) < 0.001 } ?? false }
             #expect(world.hardware.log.contains("read 1"))
-            await eventually { world.hardware.log.last == "set 1 20" }
+            await waitUntilTrue { world.hardware.log.last == "set 1 20" }
             // A pointer on no display we can move does nothing.
             world.pointer = 9
             let before = world.hardware.log.filter { $0.hasPrefix("set") }.count
@@ -207,7 +207,7 @@ struct DisplaysModuleTests {
             #expect(world.hardware.log.filter { $0.hasPrefix("set") }.count == before)
             module.target = .all
             module.step(-1)
-            await eventually { module.displays[1].level.map { abs($0 - 0.7) < 0.001 } ?? false }
+            await waitUntilTrue { module.displays[1].level.map { abs($0 - 0.7) < 0.001 } ?? false }
             module.stop()
             #expect(module.closedActivity == nil)
         }
@@ -248,7 +248,7 @@ struct DisplaysModuleTests {
             world.hardware.readings.append(monitor)
             world.names = [1: "a", 2: "b"]
             for _ in 0..<50 { world.changed.fire() }
-            await eventually { module.displays.count == 2 }
+            await waitUntilTrue { module.displays.count == 2 }
             #expect(world.hardware.log.filter { $0 == "scan" }.count == 2)
             #expect(world.hardware.log.contains("forget"))
             module.stop()
@@ -264,14 +264,14 @@ struct DisplaysModuleTests {
             await module.setLive(true)
             #expect(!module.displays[0].isAdjustable)
             module.dimsUnsupported = true
-            await eventually { module.displays[0].method == .software }
+            await waitUntilTrue { module.displays[0].method == .software }
             #expect(!world.hardware.log.contains("reapply"))
             world.woke.fire()
-            await eventually { world.hardware.log.contains("reapply") }
+            await waitUntilTrue { world.hardware.log.contains("reapply") }
             module.dimsUnsupported = false
-            await eventually { world.hardware.log.contains("restore") && !module.displays[0].isAdjustable }
+            await waitUntilTrue { world.hardware.log.contains("restore") && !module.displays[0].isAdjustable }
             module.sleepDisplays()
-            await eventually { world.hardware.log.last == "sleep" }
+            await waitUntilTrue { world.hardware.log.last == "sleep" }
             module.prepareForQuit()
         }
     }

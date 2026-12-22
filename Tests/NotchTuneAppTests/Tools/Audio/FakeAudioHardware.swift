@@ -255,7 +255,7 @@ func withAudioDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) a
 
 /// Waits for something a notification sets off.
 @MainActor
-func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+func becomesTrue(_ condition: @MainActor () -> Bool) async -> Bool {
     // Long enough for a Mac busy with other builds.
     let deadline = ContinuousClock.now + .seconds(30)
     while .now < deadline {

@@ -16,7 +16,7 @@ struct InputDependencies {
     var mainMenu: () -> NSMenu?
     var isThreeFingerDragOn: () -> Bool
     /// Runs off the main thread: it reads the app's Info.plist.
-    var handlesSideButtons: @Sendable (RunningApp) -> Bool
+    var handlesSideButtons: @Sendable (InputApp) -> Bool
     var selectNextInputSource: @MainActor () -> Void
 
     static func live() -> InputDependencies {
@@ -231,7 +231,7 @@ final class InputHub {
         .clickFilter,
     ]
 
-    private func syncSuperKey(_ front: RunningApp?) {
+    private func syncSuperKey(_ front: InputApp?) {
         guard isOn(.superKey) || superKeyKeeper.isStarted else { return }
         // Without the tap the mapped key would do nothing at all.
         let isWanted = isOn(.superKey) && taps[.keys] != nil && front?.matches(settings.superKeyLeavesAlone) != true
@@ -246,7 +246,7 @@ final class InputHub {
         if isWanted { touches.start() } else { touches.stop() }
     }
 
-    private func syncButtons(_ canTap: Bool, _ settings: InputSettings, _ leaveAlone: Set<pid_t>, _ front: RunningApp?) {
+    private func syncButtons(_ canTap: Bool, _ settings: InputSettings, _ leaveAlone: Set<pid_t>, _ front: InputApp?) {
         var config = ButtonConfig()
         if isOn(.clickFilter) { config.clickWindow = UInt64(settings.clickWindow) * 1_000_000 }
         config.middleClick = isOn(.middleClick)
@@ -433,7 +433,7 @@ final class InputHub {
     @ObservationIgnored private let recheck = Settling()
 
     /// The front app, if Back and Forward should go to its menu.
-    private func sideButtonTarget(_ front: RunningApp?) -> pid_t? {
+    private func sideButtonTarget(_ front: InputApp?) -> pid_t? {
         guard let front, front.pid != ProcessInfo.processInfo.processIdentifier,
               let key = front.bundleID ?? front.executablePath else { return nil }
         if let handlesThem = sideButtonApps[key] { return handlesThem ? nil : front.pid }
@@ -491,7 +491,7 @@ final class InputHub {
 
     var canUseTouches: Bool { dependencies.touches.isAvailable }
     var isThreeFingerDragOn: Bool { dependencies.isThreeFingerDragOn() }
-    var runningApps: [RunningApp] { dependencies.environment.runningApps }
+    var runningApps: [InputApp] { dependencies.environment.runningApps }
     /// Whether a pressed button would be noticed.
     var canCapture: Bool { isAllowed }
 

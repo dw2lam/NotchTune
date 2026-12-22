@@ -62,7 +62,7 @@ func withSystemContext(_ body: @MainActor (ToolContext) async throws -> Void) as
 
 /// Waits for work on another queue; generous, as the machine may be busy.
 @MainActor
-func eventually(_ condition: @MainActor () -> Bool, _ location: SourceLocation = #_sourceLocation) async {
+func waitUntilTrue(_ condition: @MainActor () -> Bool, _ location: SourceLocation = #_sourceLocation) async {
     for _ in 0..<2000 {
         if condition() { return }
         try? await Task.sleep(for: .milliseconds(5))

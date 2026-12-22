@@ -97,7 +97,7 @@ struct AppListRow: View {
     let title: String
     let subtitle: String
     @Binding var apps: [AppIdentity]
-    let running: () -> [RunningApp]
+    let running: () -> [InputApp]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -124,7 +124,7 @@ struct AppListRow: View {
         }
     }
 
-    private var choices: [RunningApp] {
+    private var choices: [InputApp] {
         running().filter { $0.isRegular && $0.name != nil && $0.identity != nil && !$0.matches(apps) }
             .sorted { ($0.name ?? "").localizedStandardCompare($1.name ?? "") == .orderedAscending }
     }
