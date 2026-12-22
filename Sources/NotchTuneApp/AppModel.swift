@@ -111,10 +111,9 @@ final class AppModel {
     let monitoring = ProcessMonitoringCoordinator()
     let codexAppServer = CodexAppServerCoordinator()
     let playerManager = MusicPlayerManager()
-    let myspaceStore = MyspaceStore.forLaunch()
     let mirror = MirrorCamera()
     /// The System tab's live metrics; samples only while that tab is open.
-    let systemMetrics = SystemMetricsSampler()
+    var systemMetrics = SystemMetricsSampler()
     /// Which Vitals widgets show, in what order (`AppModel+VitalsArrangement`).
     let vitalsLayout = VitalsLayoutStore(defaults: .standard)
     /// Fan control through the privileged helper. Idle in Automatic.
@@ -125,6 +124,9 @@ final class AppModel {
     /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
     /// the tab shows), plus Better mic audio (off unless turned on).
     let gadgets = GadgetsFeature()
+    /// The optional features (`ToolFeatureID`). Inert until launch.
+    /// Replaceable in tests only, before anything reads it.
+    var tools = ToolHost(defaults: .standard)
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -283,6 +285,8 @@ final class AppModel {
     private(set) var bridgeStartFailed = false
     /// The failure on screen, if any (see `AppNotice`).
     private(set) var notice: AppNotice?
+    /// The last answer that didn't get through, and the notice about it.
+    @ObservationIgnored private var undeliveredAnswer: (sessionID: String, noticeID: AppNotice.ID)?
 
     func post(_ notice: AppNotice) {
         if let current = self.notice, current.isSameProblem(as: notice) { return }
@@ -731,6 +735,7 @@ final class AppModel {
         /// asked only when the rest says a chip may show).
         var musicMayBePlaying: Bool
         var meeting: CalendarEventSnapshot?
+        var tool: ToolClosedActivity?
     }
 
     @ObservationIgnored
@@ -754,7 +759,8 @@ final class AppModel {
             musicMayBePlaying: playerManager.isMusicEnabled
                 && playerManager.isPlaying
                 && !playerManager.track.isEmpty(),
-            meeting: calendar.headsUp
+            meeting: calendar.headsUp,
+            tool: tools.closedActivity
         )
         if let cache = islandLiveActivityCache, cache.inputs == inputs {
             return cache.activity
@@ -773,6 +779,9 @@ final class AppModel {
         // single-minded.
         if activity?.kind == .working, inputs.musicMayBePlaying, playerManager.isRunning {
             activity?.showsMusicChip = true
+        }
+        if activity?.kind == .working, let tool = inputs.tool, tool.joinsLiveActivity {
+            activity?.toolActivity = tool
         }
         islandLiveActivityCache = (inputs, activity)
         return activity
@@ -1484,6 +1493,7 @@ final class AppModel {
     /// (or was paused moments ago).
     var shouldShowCompactMusicView: Bool {
         notchStatus != .opened && agentsAreIdle && hasClosedMusicPresence
+            && tools.closedActivity?.outranksMusic != true
     }
 
     /// Album art for the live activity's music chip (agents working while
@@ -1494,7 +1504,7 @@ final class AppModel {
 
     var isIslandInactive: Bool {
         agentsAreIdle && !shouldShowCompactMusicView && calendar.headsUp == nil
-            && finishedPeekSessionID == nil
+            && finishedPeekSessionID == nil && tools.closedActivity?.keepsNotchVisible != true
     }
 
     /// Collapse the closed notch when nothing needs the surface: no running or
@@ -1511,6 +1521,7 @@ final class AppModel {
             && agentsAreIdle
             && calendar.headsUp == nil
             && finishedPeekSessionID == nil
+            && tools.closedActivity?.keepsNotchVisible != true
     }
 
     var shouldAutoHideIsland: Bool {
@@ -1579,18 +1590,6 @@ final class AppModel {
         overlay.overlayPanelController.agentsContentHeightCap()
     }
 
-    /// Measured by SwiftUI from Myspace's natural content height.
-    var measuredMyspaceContentHeight: CGFloat = 0 {
-        didSet {
-            let delta = abs(measuredMyspaceContentHeight - oldValue)
-            if delta >= 2, measuredMyspaceContentHeight > 0 {
-                DispatchQueue.main.async { [weak self] in
-                    self?.overlay.refreshOverlayPlacementIfVisible()
-                }
-            }
-        }
-    }
-
     /// Measured by SwiftUI from the System tab's natural content height.
     var measuredSystemContentHeight: CGFloat = 0 {
         didSet {
@@ -1615,7 +1614,52 @@ final class AppModel {
         }
     }
 
+    /// The Tools and Shelf tabs' natural content heights.
+    var measuredToolContentHeights: [IslandTab: CGFloat] = [:] {
+        didSet {
+            let tab = islandActiveTab
+            guard abs((measuredToolContentHeights[tab] ?? 0) - (oldValue[tab] ?? 0)) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
+    /// Usage and limits under the Agents tab's empty state (with sessions
+    /// it's part of the measured list).
+    var measuredAgentsSlotHeight: CGFloat = 0 {
+        didSet {
+            guard abs(measuredAgentsSlotHeight - oldValue) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
+    /// The Music tab's extras (lyrics, equalizer), under its controls.
+    var measuredMusicSlotHeight: CGFloat = 0 {
+        didSet {
+            guard abs(measuredMusicSlotHeight - oldValue) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
     var completionFlashSessionID: String?
+    @ObservationIgnored private var completionFlashEnd: Task<Void, Never>?
+
+    /// Lights a just-finished session for two seconds from now, however
+    /// recently it was lit before.
+    private func flashCompletion(sessionID: String) {
+        completionFlashSessionID = sessionID
+        completionFlashEnd?.cancel()
+        completionFlashEnd = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.completionFlashSessionID = nil
+        }
+    }
 
     /// When the current notification card appeared (open or rotate). Keyboard
     /// control uses it to keep a bare Return from approving a card the user
@@ -1816,6 +1860,10 @@ final class AppModel {
     /// is `.none` or there's nothing meaningful to show.
     func islandClosedRightSlotContent() -> IslandRightSlotContent? {
         let sessions = surfacedSessions
+        // A running timer or download says more than how many sessions there
+        // are; an ambient mark only fills an empty slot.
+        let tool = tools.closedActivity
+        if let tool, tool.keepsNotchVisible || agentsAreIdle { return .tool(tool) }
         switch islandRightSlot {
         case .none:
             return nil
@@ -2027,6 +2075,7 @@ final class AppModel {
             hooks.startGeminiUsageMonitoringIfNeeded()
             // Re-applies a saved fan setting; does nothing in Automatic.
             fans.start()
+            tools.activate(model: self)
             if showCodexUsage {
                 hooks.refreshCodexUsageState()
                 hooks.startCodexUsageMonitoringIfNeeded()
@@ -2041,9 +2090,6 @@ final class AppModel {
         }
         if loadRuntimeState {
             evaluateWhatsNewOnLaunch()
-        }
-        if let problem = myspaceStore.loadProblem {
-            post(AppNotice(message: problem))
         }
 
         guard startBridge else {
@@ -2584,6 +2630,7 @@ final class AppModel {
               requestID == nil || session.permissionRequest?.id == requestID else {
             return
         }
+        forgetUndeliveredAnswer(for: sessionID)
 
         let resolution: PermissionResolution
         let message: String
@@ -2631,6 +2678,7 @@ final class AppModel {
               requestID == nil || session.questionPrompt?.id == requestID else {
             return
         }
+        forgetUndeliveredAnswer(for: sessionID)
 
         state.answerQuestion(sessionID: session.id, response: answer)
         let resolvedAt = state.session(id: session.id)?.updatedAt
@@ -2661,12 +2709,22 @@ final class AppModel {
             scheduleIdleNudgeIfNeeded(for: original.id)
         }
         synchronizeSelection()
-        post(AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName)))
-
+        // The card first: over a notice it would take its place, and the
+        // notice would count as seen.
         let surface = IslandSurface.sessionList(actionableSessionID: original.id)
         if notificationSurfaceIsEligibleForPresentation(surface, ingress: .bridge) {
             presentNotificationSurface(surface)
         }
+        let undelivered = AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName))
+        post(undelivered)
+        undeliveredAnswer = (original.id, undelivered.id)
+    }
+
+    /// Answering again makes "wasn't delivered, still waiting" untrue.
+    private func forgetUndeliveredAnswer(for sessionID: String) {
+        guard let undelivered = undeliveredAnswer, undelivered.sessionID == sessionID else { return }
+        undeliveredAnswer = nil
+        if notice?.id == undelivered.noticeID { dismissNotice() }
     }
 
     /// The card stays up until the reply has landed: a failed send puts the
@@ -2804,15 +2862,7 @@ final class AppModel {
             noteToastableCompletion(payload)
         }
         if case let .sessionCompleted(payload) = event, !wasAlreadyCompleted, payload.isInterrupt != true, payload.isSessionEnd != true {
-            completionFlashSessionID = payload.sessionID
-
-            // Clear the flash after a delay
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                if completionFlashSessionID == payload.sessionID {
-                    completionFlashSessionID = nil
-                }
-            }
+            flashCompletion(sessionID: payload.sessionID)
         }
 
         if ingress == .bridge {
@@ -2955,14 +3005,9 @@ final class AppModel {
     /// bounce when the completion was downgraded because its terminal is
     /// frontmost (see `NotificationCoalescer.decisionForFrontmostSession`).
     private func showSubtleCompletion(sessionID: String, bounce: Bool) {
-        completionFlashSessionID = sessionID
+        flashCompletion(sessionID: sessionID)
         if bounce {
             notchPop()
-        }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard let self, self.completionFlashSessionID == sessionID else { return }
-            self.completionFlashSessionID = nil
         }
     }
 

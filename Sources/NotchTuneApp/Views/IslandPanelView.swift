@@ -288,6 +288,9 @@ struct IslandPanelView: View {
 
     private var liveActivityWingWidth: CGFloat { liveActivityLeftWingWidth }
 
+    /// The lyrics feature's line for the music pill, when it's on.
+    private var closedLyric: String? { (model.tools.module(.lyrics) as? LyricsModule)?.closedLine }
+
     private var compactClipLeftWingWidth: CGFloat {
         guard !isExternalDisplayPlacement else { return 0 }
         switch closedNotchState {
@@ -306,7 +309,7 @@ struct IslandPanelView: View {
         case .musicNotification:
             return musicNotificationRightWingWidth
         case .compactMusic:
-            return chromeMetrics.notchedCompactMusicRightWingReserve()
+            return chromeMetrics.notchedCompactMusicRightWingReserve(showsLyric: closedLyric != nil)
         case .hidden, .liveActivity, .pill:
             return liveActivityRightWingWidth > 0 ? liveActivityRightWingWidth : standardClosedWingReserve
         }
@@ -332,7 +335,7 @@ struct IslandPanelView: View {
             return -(musicNotificationLeftWingWidth - musicNotificationRightWingWidth) / 2
         case .compactMusic:
             let leftWing = chromeMetrics.notchedCompactMusicLeftWingReserve()
-            let rightWing = chromeMetrics.notchedCompactMusicRightWingReserve()
+            let rightWing = chromeMetrics.notchedCompactMusicRightWingReserve(showsLyric: closedLyric != nil)
             return -(leftWing - rightWing) / 2
         case .hidden, .liveActivity, .pill:
             return -(compactClipLeftWingWidth - compactClipRightWingWidth) / 2
@@ -377,12 +380,13 @@ struct IslandPanelView: View {
             // Aiming there made the morph land short, then jump to size.
             if !isExternalDisplayPlacement {
                 return chromeMetrics.notchedCompactMusicOuterWidth(
-                    physicalNotchWidth: macbookPhysicalNotchWidth
+                    physicalNotchWidth: macbookPhysicalNotchWidth,
+                    showsLyric: closedLyric != nil
                 )
             }
             if closedPillWidth > 0, !shouldRenderOpenedSurface { return closedPillWidth }
             return min(
-                chromeMetrics.estimatedExternalMusicWidth(track: model.playerManager.track),
+                chromeMetrics.estimatedExternalMusicWidth(track: model.playerManager.track, showsLyric: closedLyric != nil),
                 panelContentWidth
             )
         case .liveActivity:
@@ -633,6 +637,7 @@ struct IslandPanelView: View {
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.isPeeking)
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.shouldCollapseClosedNotch)
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isShowingMusicNotification)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: closedLyric != nil)
                         .animation(.easeInOut(duration: 0.58), value: closedMusicSurfacePhase)
                         .allowsHitTesting(!usesOpenedVisualState)
                 }
@@ -753,8 +758,10 @@ struct IslandPanelView: View {
                     height: closedNotchHeight,
                     physicalNotchWidth: layout == .macbook ? macbookPhysicalNotchWidth : 0,
                     panelContentWidth: panelContentWidth,
+                    lyric: closedLyric,
                     glass: model.glassSettings.closedGlass(layout: layout)
                 )
+                .environment(\.islandEqualizer, model.tools.module(.equalizer) as? EqualizerModule)
                 .id("closed-music-surface-\(surfaceTrack.title)|\(surfaceTrack.artist)|\(model.playerManager.track.artworkVersion)")
                 .background(closedSurfaceWidthReader)
             } else {
@@ -1202,28 +1209,19 @@ struct IslandPanelView: View {
                         agentsContent
                             .frame(maxWidth: .infinity)
                     case .music:
-                        MusicPanelView(
-                            playerManager: model.playerManager,
-                            horizontalPadding: usesNotchAwareOpenedHeader
-                                ? Self.notchHeaderHorizontalPadding
-                                : 16
-                        )
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                    case .myspace:
-                        MyspacePanelView(
-                            store: model.myspaceStore,
-                            onFilesHeld: {
-                                model.notchOpen(reason: .click)
-                            }
-                        )
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                        .onPreferenceChange(MyspaceContentHeightKey.self) { height in
-                            if height > 0 {
-                                model.measuredMyspaceContentHeight = height
-                            }
+                        VStack(spacing: 0) {
+                            MusicPanelView(
+                                playerManager: model.playerManager,
+                                horizontalPadding: toolHorizontalPadding
+                            )
+                            ToolSlot(host: model.tools, home: .music, isLive: model.notchStatus == .opened)
+                                .padding(.horizontal, toolHorizontalPadding)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    model.measuredMusicSlotHeight = $0
+                                }
                         }
+                        .transition(Self.tabContentTransition)
+                        .frame(maxWidth: .infinity)
                     case .mirror:
                         MirrorPanelView(
                             camera: model.mirror,
@@ -1263,6 +1261,7 @@ struct IslandPanelView: View {
                     case .gadgets:
                         GadgetsPanelView(
                             feature: model.gadgets,
+                            tools: model.tools,
                             isLive: model.notchStatus == .opened,
                             horizontalPadding: usesNotchAwareOpenedHeader
                                 ? Self.notchHeaderHorizontalPadding
@@ -1274,6 +1273,25 @@ struct IslandPanelView: View {
                         .onPreferenceChange(GadgetsContentHeightKey.self) { height in
                             if height > 0 {
                                 model.measuredGadgetsContentHeight = height
+                            }
+                        }
+                    case .tools, .shelf:
+                        let tab = model.islandActiveTab
+                        ScrollView(.vertical) {
+                            ToolHomePanelView(
+                                host: model.tools,
+                                home: tab == .shelf ? .shelf : .tools,
+                                isLive: model.notchStatus == .opened,
+                                horizontalPadding: toolHorizontalPadding
+                            )
+                        }
+                        .id(tab)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .transition(Self.tabContentTransition)
+                        .frame(maxWidth: .infinity)
+                        .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
+                            if height > 0 {
+                                model.measuredToolContentHeights[tab] = height
                             }
                         }
                     }
@@ -1289,6 +1307,17 @@ struct IslandPanelView: View {
         .animation(.easeInOut(duration: 0.18), value: model.overlay.presentedOpenReason)
         .animation(.smooth(duration: 0.35, extraBounce: 0.1), value: model.islandActiveTab)
         .animation(.smooth(duration: 0.25), value: model.isArrangingIslandTabs)
+    }
+
+    private var toolHorizontalPadding: CGFloat {
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+    }
+
+    /// Usage and limits, under the sessions.
+    private var agentsToolSlot: some View {
+        ToolSlot(host: model.tools, home: .agents, isLive: model.notchStatus == .opened)
+            .padding(.horizontal, sessionListSideInset)
+            .padding(.vertical, 6)
     }
 
     /// The notice, while there is one (nothing, padding included, otherwise).
@@ -1316,7 +1345,7 @@ struct IslandPanelView: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.68))
 
-            Text("Release to hold a copy in Myspace")
+            Text("Release to put it on the Shelf")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.3))
         }
@@ -1331,7 +1360,7 @@ struct IslandPanelView: View {
                 .padding(7)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Drop files to hold them in Myspace")
+        .accessibilityLabel("Drop files to put them on the Shelf")
     }
 
     /// The tab bar, with its press-and-hold arrange mode (`IslandTabBar`).
@@ -1396,6 +1425,12 @@ struct IslandPanelView: View {
                 emptyState
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
+                if !isNotificationMode {
+                    agentsToolSlot
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            model.measuredAgentsSlotHeight = $0
+                        }
+                }
             } else {
                 sessionList
             }
@@ -1635,6 +1670,10 @@ struct IslandPanelView: View {
                    }
 
                    sessionPanelFooter
+
+                   if !isNotificationMode {
+                       agentsToolSlot
+                   }
                }
                .padding(.vertical, 2)
                .fixedSize(horizontal: false, vertical: true)
@@ -1962,8 +2001,15 @@ struct IslandPanelView: View {
         }
     }
 
+    /// The Usage & Limits card on the Agents tab already shows the plan
+    /// limits; the header needn't repeat them right above it.
+    private var usageCardShowsLimits: Bool {
+        model.islandActiveTab == .agents
+            && (model.tools.module(.agentUsage) as? AgentUsageModule)?.showsLimits == true
+    }
+
     private var openedUsageProviders: [UsageProviderPresentation] {
-        guard model.islandUsageDisplay == .compact else {
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits else {
             return []
         }
 
@@ -2170,7 +2216,7 @@ struct IslandPanelView: View {
 
     /// Per-model weekly caps ("Fable 32% 1d5h") for the header's right lane.
     private var modelWeeklyUsage: [UsageWindowPresentation] {
-        guard model.islandUsageDisplay == .compact,
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits,
               let windows = model.claudeUsageSnapshot?.modelWeekly else { return [] }
         return windows.map {
             UsageWindowPresentation(

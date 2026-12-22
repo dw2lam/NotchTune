@@ -85,7 +85,7 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 .nav-in { height: 100%; display: flex; align-items: center; gap: 28px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
 .brand img { width: 18px; height: 18px; border-radius: 4px; }
-.nav-links { display: flex; gap: 28px; margin-left: auto; }
+.nav-links { display: flex; gap: 24px; margin-left: auto; }
 .nav-links a { font-size: 12.5px; letter-spacing: -0.005em; color: rgba(245, 245, 247, 0.8); text-decoration: none; transition: color 0.2s ease; }
 .nav-links a:hover, .nav-links a[aria-current] { color: #fff; }
 .nav-dl {
@@ -231,9 +231,51 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
   transition: clip-path 0.75s var(--ease) 0.22s, opacity 0.1s linear 0.22s, visibility 0s linear 0.22s;
 }
 /* Settings is a window: it rises onto the desktop instead */
-.layer-settings, .layer-settings.on { clip-path: none; }
+.layer-settings, .layer-settings.on { clip-path: none; border-radius: calc(var(--pt) * 14); }
+.layer-settings { box-shadow: 0 0 0 calc(var(--pt) * 1) rgba(255, 255, 255, 0.14), 0 calc(var(--pt) * 18) calc(var(--pt) * 50) rgba(0, 0, 0, 0.5); }
 .layer-settings { transform: translateX(-50%) translateY(calc(var(--pt) * 24)) scale(0.97); transition: opacity 0.3s ease, transform 0.5s var(--ease), visibility 0s linear 0.5s; }
 .layer-settings.on { transform: translateX(-50%); transition: opacity 0.45s ease 0.15s, transform 0.7s var(--ease) 0.15s, visibility 0s; }
+
+/* ---------- Every feature by name ----------
+   The screen on the left stays put while the names go by. The heading sits
+   over the list, so the first name starts level with the middle of it. */
+
+.features { position: relative; padding: var(--sec) 0; }
+.features-in {
+  --screen-h: min(520px, calc(100svh - var(--nav-h) - 190px));
+  --stage-top: calc(var(--nav-h) + (100svh - var(--nav-h) - var(--screen-h) - 100px) / 2);
+  display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto 1fr;
+  column-gap: clamp(40px, 5vw, 80px);
+}
+.features-stage { grid-column: 1; grid-row: 1 / 3; position: sticky; top: var(--stage-top); align-self: start; }
+.features-head { grid-column: 2; grid-row: 1; padding-bottom: clamp(48px, 6vw, 72px); }
+.features-list { grid-column: 2; grid-row: 2; position: relative; padding-bottom: calc(var(--screen-h) / 2 + 64px); }
+
+.features-screen {
+  position: relative; height: var(--screen-h); overflow: hidden; border-radius: 22px;
+  background: linear-gradient(rgba(4, 8, 12, 0.5), rgba(4, 8, 12, 0.35)), url('/assets/wallpaper-1100.webp') 72% 60% / 190% auto;
+}
+.features-shot {
+  position: absolute; inset: 0; margin: auto; max-width: calc(100% - 56px); max-height: calc(100% - 56px);
+  border-radius: 14px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 50px rgba(0, 0, 0, 0.5);
+  opacity: 0; transform: translateY(12px) scale(0.985);
+  transition: opacity 0.16s linear, transform 0s linear 0.16s;
+}
+.features-shot.on { opacity: 1; transform: none; transition: opacity 0.28s ease 0.05s, transform 0.5s var(--ease) 0.05s; }
+.features-line { margin-top: 22px; min-height: 2.9em; max-width: 34em; font-size: 19px; line-height: 1.42; letter-spacing: -0.014em; color: var(--sub); text-wrap: pretty; }
+.features-line b { font-weight: 600; color: var(--text); }
+
+.features-group + .features-group { margin-top: 44px; }
+.features-group h3 { font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--dim); }
+.features-group ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.features-group li {
+  width: fit-content; padding: 4px 0; cursor: pointer;
+  font-size: clamp(24px, 2.2vw, 30px); line-height: 1.25; font-weight: 600; letter-spacing: -0.018em; color: #6e6e73;
+  transition: color 0.25s ease;
+}
+.features-group li.on { color: var(--text); transition-duration: 0.1s; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- Download, on Apple's grey ---------- */
 
@@ -302,13 +344,27 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
   .layer.on { transition: opacity 0.3s ease, visibility 0s; }
   .layer-settings, .layer-settings.on { transform: translateX(-50%); }
   .caption { transition: opacity 0.3s ease; transform: none; }
-  .btn, .nav-links a { transition: none; }
+  .btn, .nav-links a, .features-group li { transition: none; }
+  .features-shot, .features-shot.on { transform: none; transition: opacity 0.2s ease; }
 }
 
 /* ---------- Responsive ---------- */
 
 @media (max-width: 899px) {
   .caption { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  /* stacked: the screen holds at the top and the names slide under it */
+  .features-in { --screen-h: clamp(200px, 38svh, 400px); --stage-top: var(--nav-h); grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .features-head, .features-stage, .features-list { grid-column: 1; grid-row: auto; }
+  .features-head { padding-bottom: 32px; }
+  .features-stage { z-index: 1; padding: 16px 0 8px; background: #000; }
+  .features-stage::after { content: ""; position: absolute; inset: 100% 0 auto; height: 32px; background: linear-gradient(#000, transparent); }
+  .features-screen { border-radius: 18px; }
+  .features-shot { max-width: calc(100% - 32px); max-height: calc(100% - 32px); }
+  .features-line { margin-top: 14px; font-size: 16px; }
+  .features-list { padding-top: 32px; padding-bottom: 112px; }
+}
+@media (max-width: 380px) {
+  .features-line { min-height: 4.26em; }
 }
 
 /* tall screens: the headline and the MacBook sit together in the middle */
@@ -317,7 +373,7 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
   .story-cam { margin-bottom: auto; padding-bottom: var(--nav-h); }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 940px) {
   .nav-links { display: none; }
   .nav-dl { margin-left: auto; }
 }

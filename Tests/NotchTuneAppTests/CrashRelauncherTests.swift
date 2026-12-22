@@ -57,6 +57,29 @@ struct CrashRelauncherTests {
         #expect(FileManager.default.fileExists(atPath: run.marker.path) == false)
     }
 
+    /// The watcher lives as long as the app, so it may not poll: a `sleep`
+    /// every few seconds is thousands of new processes a day.
+    @Test
+    func watchingStartsNothing() throws {
+        let link = Pipe()
+        let notchTune = try standIn(holding: link, for: "60")
+        let watcher = try startWatcher(
+            of: notchTune, link: link, marker: URL(fileURLWithPath: "/nonexistent/marker"),
+            app: URL(fileURLWithPath: "/nonexistent/NotchTune.app"), opener: "/usr/bin/true"
+        )
+        defer {
+            notchTune.terminate()
+            watcher.waitUntilExit()
+        }
+        for _ in 0..<10 {
+            usleep(30_000)
+            var children = [pid_t](repeating: 0, count: 8)
+            let size = Int32(children.count * MemoryLayout<pid_t>.size)
+            #expect(proc_listchildpids(watcher.processIdentifier, &children, size) == 0)
+        }
+        #expect(watcher.isRunning)
+    }
+
     private struct WatchRun {
         let dir: URL
         let log: URL
@@ -75,17 +98,9 @@ struct CrashRelauncherTests {
         try "#!/bin/sh\necho \"$@\" > \"\(log.path)\"\n".write(to: opener, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: opener.path)
 
-        let notchTune = Process()
-        notchTune.executableURL = URL(fileURLWithPath: "/bin/sleep")
-        notchTune.arguments = ["0.3"]
-        try notchTune.run()
-
-        let watcher = Process()
-        watcher.executableURL = URL(fileURLWithPath: "/bin/sh")
-        watcher.arguments = CrashRelauncher.watcherArguments(
-            pid: notchTune.processIdentifier, marker: marker, app: app, opener: opener.path, poll: "0.1"
-        )
-        try watcher.run()
+        let link = Pipe()
+        let notchTune = try standIn(holding: link, for: "0.3")
+        let watcher = try startWatcher(of: notchTune, link: link, marker: marker, app: app, opener: opener.path)
 
         if cleanExit {
             FileManager.default.createFile(atPath: marker.path, contents: nil)
@@ -93,6 +108,28 @@ struct CrashRelauncherTests {
         notchTune.waitUntilExit()
         watcher.waitUntilExit()
         return WatchRun(dir: dir, log: log, marker: marker, app: app)
+    }
+
+    /// A process that, like NotchTune, holds the watcher's pipe open until it ends.
+    private func standIn(holding link: Pipe, for seconds: String) throws -> Process {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = [seconds]
+        process.standardOutput = link
+        try process.run()
+        try? link.fileHandleForWriting.close()
+        return process
+    }
+
+    private func startWatcher(of notchTune: Process, link: Pipe, marker: URL, app: URL, opener: String) throws -> Process {
+        let watcher = Process()
+        watcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+        watcher.arguments = CrashRelauncher.watcherArguments(
+            pid: notchTune.processIdentifier, marker: marker, app: app, opener: opener, pause: "0.1"
+        )
+        watcher.standardInput = link
+        try watcher.run()
+        return watcher
     }
 
     private func temporaryDirectory() throws -> URL {

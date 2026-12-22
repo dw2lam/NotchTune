@@ -1,0 +1,233 @@
+import SwiftUI
+
+/// Settings › Features: what's on, to turn off or go to, then every area
+/// with how much of it is in use. The features themselves, with their
+/// options, are on the areas' pages (`SettingsTab.featureSections`).
+struct FeaturesSettingsPane: View {
+    var model: AppModel
+    /// On when the page opened: turned off here, a feature keeps its row, so
+    /// it can go straight back on.
+    @State private var listed: [ToolFeatureID] = []
+    @Environment(\.settingsNavigate) private var navigate
+
+    private var host: ToolHost { model.tools }
+    private static let areas = SettingsTab.allCases.filter { !$0.featureSections.isEmpty }
+
+    /// Every feature that's on and works on this Mac, in page order.
+    static func turnedOn(_ host: ToolHost) -> [ToolFeatureID] {
+        areas.flatMap { $0.features(in: host) }
+            .filter { host.store.isEnabled($0) && host.module($0)?.unavailableReason == nil }
+    }
+
+    /// "Window Layout, App Switcher, Dock Preview and 6 more".
+    static func preview(_ features: [ToolFeatureID]) -> String {
+        let shown = features.count > 4 ? 3 : features.count
+        let names = features.prefix(shown).map(\.title)
+        return features.count > shown
+            ? names.joined(separator: ", ") + " and \(features.count - shown) more"
+            : names.formatted(.list(type: .and))
+    }
+
+    var body: some View {
+        SettingsPane(
+            title: SettingsTab.features.label(model.lang),
+            subtitle: "Turn on only what you use. A feature that's off runs nothing and asks for nothing.",
+            systemImage: SettingsTab.features.icon
+        ) {
+            let on = Self.turnedOn(host)
+            let shown = Self.areas.flatMap { $0.features(in: host) }.filter { on.contains($0) || listed.contains($0) }
+            if !shown.isEmpty {
+                SettingsCard(title: "Turned On") {
+                    ForEach(shown) { id in
+                        if id != shown.first { SettingsRowDivider() }
+                        TurnedOnRow(model: model, id: id)
+                    }
+                }
+            }
+            SettingsCard(title: "Browse") {
+                ForEach(Self.areas) { page in
+                    if page != Self.areas.first { SettingsRowDivider() }
+                    let features = page.features(in: host)
+                    SettingsLinkRow(
+                        title: page.label(model.lang), subtitle: Self.preview(features),
+                        detail: "\(features.count(where: on.contains)) of \(features.count) on",
+                        systemImage: page.icon, tint: page.tint
+                    ) { navigate(page, nil) }
+                }
+            }
+        }
+        .onAppear {
+            host.permissions.refresh()
+            listed = Self.turnedOn(host)
+        }
+    }
+}
+
+/// A feature in use: its name goes to its options, its switch turns it off.
+private struct TurnedOnRow: View {
+    var model: AppModel
+    let id: ToolFeatureID
+
+    @Environment(\.settingsNavigate) private var navigate
+    @State private var isHovered = false
+
+    private var host: ToolHost { model.tools }
+
+    var body: some View {
+        let page = id.settingsPage
+        let isOn = host.store.isEnabled(id)
+        let needs = isOn ? ToolFeatureRow.permissionNotes(for: id, status: host.permissions.status).first(where: \.isBlocking) : nil
+        HStack(spacing: 12) {
+            Button { navigate(page, id.rawValue) } label: {
+                HStack(spacing: 12) {
+                    SettingsGlyphTile(systemName: id.info.symbol, size: 24, tint: page.tint)
+                        .saturation(isOn ? 1 : 0)
+                        .opacity(isOn ? 1 : 0.5)
+                    Text(id.title)
+                        .font(SettingsMetrics.rowTitleFont)
+                        .opacity(isOn ? 1 : 0.5)
+                    Spacer(minLength: 8)
+                    if let needs {
+                        Label(needs.text, systemImage: "exclamationmark.circle.fill")
+                            .font(SettingsMetrics.rowSubtitleFont)
+                            .foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
+                    } else {
+                        Text(page.label(model.lang))
+                            .font(SettingsMetrics.rowSubtitleFont)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.paper.opacity(isHovered ? 0.7 : 0.3))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+            .accessibilityLabel("\(id.title) options")
+
+            Toggle(id.title, isOn: Binding(get: { isOn }, set: { host.store.setEnabled(id, $0) }))
+                .labelsHidden()
+                .toggleStyle(SettingsSwitchToggleStyle())
+        }
+    }
+}
+
+struct ToolFeatureRows: View {
+    var host: ToolHost
+    let features: [ToolFeatureID]
+
+    var body: some View {
+        ForEach(features) { id in
+            if id != features.first { SettingsRowDivider() }
+            ToolFeatureRow(host: host, id: id)
+                .id(id.rawValue)
+        }
+    }
+}
+
+/// One feature: switch, missing permissions, and its options once it's on.
+struct ToolFeatureRow: View {
+    var host: ToolHost
+    let id: ToolFeatureID
+    @State private var showsOptions = false
+    @Environment(\.settingsScrollAnchor) private var scrollAnchor
+
+    private var isOn: Bool { host.store.isEnabled(id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            let unavailable = host.module(id)?.unavailableReason
+            SettingsToggleRow(id.title, subtitle: id.info.summary, isOn: Binding(
+                get: { isOn && unavailable == nil },
+                set: { host.store.setEnabled(id, $0) }
+            ))
+            .disabled(unavailable != nil)
+            if let unavailable {
+                Label(unavailable, systemImage: "info.circle")
+                    .font(SettingsMetrics.rowSubtitleFont)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            } else if isOn {
+                ForEach(Self.permissionNotes(for: id, status: host.permissions.status)) { note in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: note.isBlocking ? "exclamationmark.circle.fill" : "info.circle.fill")
+                                .foregroundStyle(
+                                    note.isBlocking ? IslandDesignPalette.Status.waitingAggregate : SettingsTheme.paper.opacity(0.5)
+                                )
+                                .accessibilityHidden(true)
+                            Text(note.text).font(SettingsMetrics.rowSubtitleFont)
+                            Spacer()
+                            Button(note.isForAllApps ? "Allow All…" : "Allow…") { host.permissions.request(note.kind) }
+                                .accessibilityLabel("\(note.isForAllApps ? "Allow all apps for" : "Allow") \(note.kind.title)")
+                        }
+                        if host.permissions.guideShown == note.kind {
+                            PermissionGuideView(permissions: host.permissions, kind: note.kind, isCompact: true)
+                        }
+                    }
+                    .padding(.bottom, 10)
+                }
+                if let options = host.module(id)?.settingsView {
+                    Button {
+                        withAnimation(.smooth(duration: 0.22)) { showsOptions.toggle() }
+                    } label: {
+                        Label("Options", systemImage: showsOptions ? "chevron.down" : "chevron.right")
+                            .font(SettingsMetrics.rowSubtitleFont.weight(.medium))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 12)
+                    if showsOptions {
+                        VStack(alignment: .leading, spacing: 0) { options }
+                            .padding(.leading, 16)
+                            .padding(.bottom, 8)
+                    }
+                }
+            }
+        }
+        .onAppear { if scrollAnchor == id.rawValue { showsOptions = true } }
+        .onDisappear {
+            if let shown = host.permissions.guideShown, id.permissions.contains(shown) || id.optionalPermissions[shown] != nil {
+                host.permissions.guideShown = nil
+            }
+        }
+        .onChange(of: scrollAnchor) { _, anchor in if anchor == id.rawValue { showsOptions = true } }
+    }
+}
+
+extension ToolFeatureRow {
+    /// A line under a feature that's on but can't fully work yet.
+    struct PermissionNote: Identifiable, Equatable {
+        let kind: PermissionKind
+        let text: String
+        /// False when the feature works, but not everywhere or not fully.
+        let isBlocking: Bool
+        /// Allowed for some apps; the button asks for the rest.
+        var isForAllApps = false
+        var id: String { kind.rawValue }
+    }
+
+    nonisolated static func permissionNotes(
+        for id: ToolFeatureID, status: (PermissionKind) -> PermissionStatus
+    ) -> [PermissionNote] {
+        let needed = id.permissions.compactMap { kind -> PermissionNote? in
+            switch status(kind) {
+            case .denied, .notAsked: PermissionNote(kind: kind, text: "Needs \(kind.title)", isBlocking: true)
+            case .limited:
+                PermissionNote(
+                    kind: kind, text: "Works only in the apps you chose in System Settings", isBlocking: false, isForAllApps: true
+                )
+            case .allowed, .whenUsed: nil
+            }
+        }
+        // What it could also do, once what it needs is there.
+        guard !needed.contains(where: \.isBlocking) else { return needed }
+        return needed + PermissionKind.allCases.compactMap { kind in
+            guard let adds = id.optionalPermissions[kind], [.denied, .notAsked].contains(status(kind)) else { return nil }
+            return PermissionNote(kind: kind, text: "\(kind.title) adds \(adds)", isBlocking: false)
+        }
+    }
+}

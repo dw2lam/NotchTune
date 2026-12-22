@@ -2,7 +2,7 @@ import Foundation
 
 /// One-shot migration of a pre-rename "OpenIsland" install to "NotchTune".
 /// Runs before anything else touches the support directory or UserDefaults so
-/// Myspace files, the session registry, hook binaries, and every setting
+/// notes and files, the session registry, hook binaries, and every setting
 /// survive the rebrand.
 public enum LegacyInstallMigration {
     static let defaultsMarkerKey = "notchtune.legacyDefaultsMigrated"

@@ -300,8 +300,8 @@ struct VitalsLayoutTests {
 struct VitalsLayoutStoreTests {
     private func withSuite(_ body: (UserDefaults) throws -> Void) rethrows {
         let name = "VitalsLayoutStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = UserDefaults(suiteName: scratchSuite(name))!
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
         try body(defaults)
     }
 

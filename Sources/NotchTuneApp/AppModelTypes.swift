@@ -236,8 +236,9 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     case music
     case mirror
     case system
-    case myspace
+    case shelf
     case gadgets
+    case tools
 
     var id: String { rawValue }
 
@@ -245,10 +246,11 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .agents: "Agents"
         case .music: "Music"
-        case .myspace: "Myspace"
         case .mirror: "Mirror"
         case .system: "Vitals"
         case .gadgets: "Audio"
+        case .tools: "Tools"
+        case .shelf: "Shelf"
         }
     }
 
@@ -256,22 +258,23 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .agents: "terminal"
         case .music: "music.note"
-        case .myspace: "square.grid.2x2"
         case .mirror: "camera"
         case .system: "waveform.path.ecg"
         case .gadgets: "airpodspro"
+        case .tools: "wrench.and.screwdriver"
+        case .shelf: "tray.full"
         }
     }
 
     /// The saved tab order, made whole: unknown names are dropped, repeats
     /// keep their first place, and a tab added since it was saved goes last.
-    /// Reminders, now part of Myspace, hands Myspace its place if it came
-    /// first.
+    /// The Shelf takes the place Myspace had, or Reminders before that,
+    /// whichever comes first.
     static func order(stored: [String]) -> [IslandTab] {
         // Never rearranged: follow the current default rather than the one
         // that shipped when it was saved.
         if Self.formerDefaultOrders.contains(stored) { return allCases }
-        let names = stored.map { $0 == Self.retiredRemindersName ? IslandTab.myspace.rawValue : $0 }
+        let names = stored.map { Self.shelvedNames.contains($0) ? IslandTab.shelf.rawValue : $0 }
         var order: [IslandTab] = []
         for tab in names.compactMap(IslandTab.init(rawValue:)) where !order.contains(tab) {
             order.append(tab)
@@ -281,16 +284,19 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
 
     /// Earlier defaults, as saved: before the System/Vitals tab, with it
     /// appended last, the Mirror-and-Vitals-first order before Gadgets, and
-    /// that order with Gadgets, before Reminders joined Myspace.
+    /// that order with Gadgets, before Reminders joined Myspace, and before
+    /// the Shelf replaced it.
     static let formerDefaultOrders: [[String]] = [
         ["agents", "music", "myspace", "reminders", "mirror"],
         ["agents", "music", "myspace", "reminders", "mirror", "system"],
         ["agents", "music", "mirror", "system", "myspace", "reminders"],
         ["agents", "music", "mirror", "system", "myspace", "reminders", "gadgets"],
+        ["agents", "music", "mirror", "system", "myspace", "gadgets"],
     ]
 
-    /// The old Reminders tab's saved name. Its reminders live in Myspace now.
-    static let retiredRemindersName = "reminders"
+    /// The saved names of the tabs whose notes and reminders are on the
+    /// Shelf now.
+    static let shelvedNames: Set<String> = ["myspace", "reminders"]
 
     /// `tab` takes `target`'s place, the way a dragged item does.
     static func order(_ order: [IslandTab], moving tab: IslandTab, onto target: IslandTab) -> [IslandTab] {
@@ -312,18 +318,17 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     var canBeTurnedOff: Bool { self != .agents }
 
     /// The saved list of tabs turned off: unknown names are dropped, and so is
-    /// Agents, which can't be turned off.
+    /// Agents, which can't be turned off. Myspace being off means the Shelf
+    /// is: someone who didn't want it doesn't get it back under a new name.
     static func hidden(stored: [String]) -> Set<IslandTab> {
-        Set(stored.compactMap(IslandTab.init(rawValue:)).filter(\.canBeTurnedOff))
+        Set(stored.compactMap { $0 == "myspace" ? .shelf : IslandTab(rawValue: $0) }.filter(\.canBeTurnedOff))
     }
 
-    /// The list saved before Reminders joined Myspace. Myspace now holds the
-    /// reminders too, so it stays off only if both tabs were off.
+    /// The list saved before Reminders joined Myspace, which the Shelf has
+    /// replaced: it's off only if both tabs were.
     static func hidden(legacyStored stored: [String]) -> Set<IslandTab> {
         var hidden = Self.hidden(stored: stored)
-        if !stored.contains(Self.retiredRemindersName) {
-            hidden.remove(.myspace)
-        }
+        if !Self.shelvedNames.isSubset(of: stored) { hidden.remove(.shelf) }
         return hidden
     }
 

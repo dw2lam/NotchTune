@@ -388,6 +388,12 @@ struct SystemPanelRenderTests {
         return image.size.height - 10
     }
 
+    /// For the website's picture of the tab.
+    static func siteSampler() -> SystemMetricsSampler {
+        sampler(battery: true, fans: 2, volumes: 1, offline: false,
+                power: BatteryPower(inputWatts: 62.4, systemWatts: 18.2, batteryWatts: 43.6, celsius: 31.2))
+    }
+
     private static func sampler(
         battery: Bool,
         fans: Int,

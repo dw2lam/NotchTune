@@ -43,6 +43,9 @@ struct IslandLiveActivity: Equatable, Sendable {
     var showsMusicChip: Bool = false
     /// The meeting a `.meeting` activity warns about.
     var meeting: CalendarEventSnapshot? = nil
+    /// A timer or other feature running while the agent works: shown in
+    /// place of the agent's own timer.
+    var toolActivity: ToolClosedActivity? = nil
 
     /// Width the music chip adds to the right wing (art + gap).
     nonisolated static let musicChipWidth: CGFloat = 21
@@ -315,6 +318,9 @@ struct IslandLiveActivity: Equatable, Sendable {
     /// Room reserved on the right wing for the timer / status mark.
     var trailingWidth: CGFloat {
         let chip = showsMusicChip ? Self.musicChipWidth : 0
+        if kind == .working, let toolActivity {
+            return (otherCount > 0 ? 29 : 0) + chip + toolActivity.intrinsicWidth()
+        }
         switch kind {
         case .working, .needsApproval, .needsAnswer:
             return (otherCount > 0 ? 64 : 40) + chip

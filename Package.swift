@@ -59,6 +59,15 @@ let package = Package(
                 .swiftLanguageMode(.v5),
             ]
         ),
+        // The volume mixer's audio-thread code and process tap. C and
+        // Objective-C, so the realtime callback never enters the Swift runtime.
+        .target(
+            name: "NotchTuneAudioTap",
+            linkerSettings: [
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("Foundation"),
+            ]
+        ),
         .executableTarget(
             name: "NotchTuneHooks",
             dependencies: ["NotchTuneCore"]
@@ -67,12 +76,20 @@ let package = Package(
             name: "NotchTuneSetup",
             dependencies: ["NotchTuneCore"]
         ),
+        // IOKit's per-device keyboard and mouse properties, for Super Key and
+        // Pointer Acceleration (headers only).
+        .systemLibrary(
+            name: "HIDEventSystem",
+            path: "Sources/HIDEventSystem"
+        ),
         .executableTarget(
             name: "NotchTuneApp",
             dependencies: [
                 "NotchTuneCore",
                 "NotchTuneFanKit",
                 "NotchTuneHighStereo",
+                "NotchTuneAudioTap",
+                "HIDEventSystem",
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
@@ -93,7 +110,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NotchTuneAppTests",
-            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit", "NotchTuneHighStereo"]
+            dependencies: ["NotchTuneApp", "NotchTuneCore", "NotchTuneFanKit", "NotchTuneHighStereo", "NotchTuneAudioTap"]
         ),
     ]
 )

@@ -25,6 +25,7 @@ enum AgentGridCell: Equatable {
 enum IslandRightSlotContent: Equatable {
     case count(Int)              // "×N" badge
     case agents([AgentGridCell]) // balanced grid, one tile per session
+    case tool(ToolClosedActivity) // a running timer, download, …
 }
 
 // MARK: - Right-slot renderers
@@ -42,6 +43,8 @@ struct V6RightSlotView: View {
                 .foregroundStyle(V6Palette.paper.opacity(0.72))
         case .agents(let cells):
             AgentsGridBody(cells: cells)
+        case .tool(let activity):
+            ToolClosedActivityView(activity: activity)
         }
     }
 
@@ -62,6 +65,8 @@ struct V6RightSlotView: View {
             let maxRow = rows.max() ?? 0
             let geom = cellGeometry(rowCount: rows.count)
             return CGFloat(maxRow) * geom.cell + CGFloat(max(0, maxRow - 1)) * geom.gap
+        case .tool(let activity):
+            return activity.intrinsicWidth()
         }
     }
 
@@ -649,6 +654,9 @@ struct V6ClosedMusicSurface: View {
     var physicalNotchWidth: CGFloat = 0
     var panelContentWidth: CGFloat = .greatestFiniteMagnitude
 
+    /// The line being sung, beside the waveform. `nil` leaves no room for one.
+    var lyric: String? = nil
+
     /// Liquid Glass material for the surface background. `nil` renders solid ink.
     var glass: ResolvedGlass? = nil
 
@@ -664,6 +672,7 @@ struct V6ClosedMusicSurface: View {
             }
         }
         .animation(V6ClosedMusicSurfaceMetrics.morphAnimation, value: phase)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: lyric != nil)
     }
 
     // MARK: MacBook
@@ -682,7 +691,7 @@ struct V6ClosedMusicSurface: View {
             physicalNotchWidth: physicalNotchWidth
         )
         let compactLeftWing = metrics.notchedCompactMusicLeftWingReserve()
-        let compactRightWing = metrics.notchedCompactMusicRightWingReserve()
+        let compactRightWing = metrics.notchedCompactMusicRightWingReserve(showsLyric: lyric != nil)
         let notificationRightWing = metrics.notchedMusicNotificationRightWingReserve()
         let leftWing = isNotification ? notificationLeftWing : compactLeftWing
         let rightWing = isNotification ? notificationRightWing : compactRightWing
@@ -764,6 +773,10 @@ struct V6ClosedMusicSurface: View {
 
             HStack(spacing: 0) {
                 MusicWaveformView(isPlaying: isPlaying && !isNotification, color: track.avgAlbumColor)
+                if let lyric {
+                    LyricsClosedLine(text: lyric)
+                        .padding(.leading, metrics.notchedClosedContentGap)
+                }
                 Spacer(minLength: 0)
                 musicTrailingInset
             }
@@ -824,6 +837,10 @@ struct V6ClosedMusicSurface: View {
                 .frame(width: externalRenderedTextWidth, alignment: .leading)
                 .clipped()
                 .allowsHitTesting(true)
+
+            if let lyric, !isNotification {
+                LyricsClosedLine(text: lyric)
+            }
 
             Spacer(minLength: 0)
 
@@ -924,11 +941,19 @@ struct MusicWaveformView: View {
     let color: Color
 
     @Environment(\.islandChromeMetrics) private var metrics
+    @Environment(\.islandEqualizer) private var equalizer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { index in
-                MusicWaveformBar(index: index, isPlaying: isPlaying, color: color)
+        Group {
+            if !reduceMotion, let live = equalizer?.closedBars(isPlaying: isPlaying, color: NSColor(color)) {
+                live
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { index in
+                        MusicWaveformBar(index: index, isPlaying: isPlaying, color: color)
+                    }
+                }
             }
         }
         .frame(width: metrics.waveformWidth, height: metrics.waveformHeight)
@@ -979,11 +1004,13 @@ private struct MusicWaveformBar: View {
 private enum RightSlotKey: Hashable {
     case count(Int)
     case agents(Int)
+    case tool(ToolFeatureID)
 
     init(_ content: IslandRightSlotContent) {
         switch content {
         case .count(let n):    self = .count(n)
         case .agents(let cs):  self = .agents(cs.count)
+        case .tool(let activity): self = .tool(activity.feature)
         }
     }
 }
@@ -1143,6 +1170,8 @@ private struct LiveActivityTrailingView: View {
             }
 
             switch activity.kind {
+            case .working where activity.toolActivity != nil:
+                if let tool = activity.toolActivity { ToolClosedActivityView(activity: tool) }
             case .finished:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13, weight: .semibold))

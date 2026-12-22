@@ -62,10 +62,8 @@ struct LegacyInstallMigrationTests {
 
     @Test
     func defaultsMigrationCopiesLegacyValuesOnceWithoutOverwriting() throws {
-        // Fixed names, reset on both ends: a UUID per run left one empty
-        // preferences plist behind in ~/Library/Preferences every time.
-        let suiteName = "notchtune-defaults-test"
-        let legacyDomain = "notchtune-legacy-test"
+        let suiteName = scratchSuite("notchtune-defaults-test")
+        let legacyDomain = scratchSuite("notchtune-legacy-test")
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             Issue.record("could not create test defaults suite")
             return

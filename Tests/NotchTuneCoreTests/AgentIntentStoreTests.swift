@@ -132,8 +132,8 @@ struct AgentIntentStoreTests {
 
     private func makeStore() -> (AgentIntentStore, UserDefaults) {
         let suiteName = "open-island-intent-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        let defaults = UserDefaults(suiteName: scratchSuite(suiteName))!
+        defaults.removePersistentDomain(forName: scratchSuite(suiteName))
         return (AgentIntentStore(defaults: defaults), defaults)
     }
 }

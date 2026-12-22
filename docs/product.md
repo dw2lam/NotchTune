@@ -52,7 +52,7 @@ NotchTune also jumps back to Codex.app and to editors with integrated terminals:
 ## Features
 
 - **Notch overlay** — sits in the notch area on notch Macs, falls back to a compact top-center bar on external displays or non-notch Macs
-- **Settings** — General (with version and updates), Setup (hook install/uninstall), Appearance, Display, Sound, Music
+- **Settings** — search over every feature and setting; General (with version and updates); Features (what's on); a page per notch tab with its features; pages for windows, input, capture and app features; then Setup (hook install/uninstall), Appearance, Display, Sound and Permissions
 - **Onboarding** — a setup assistant and guided notch tour on first launch, both reopened from Settings → General
 - **Notification mode** — auto-height panel for permission requests and session events
 - **Notification sounds** — configurable system sounds with mute toggle
@@ -61,7 +61,7 @@ NotchTune also jumps back to Codex.app and to editors with integrated terminals:
 - **Process discovery** — match active agents from the process table (in-process sysctl/libproc, `ps`/`lsof` fallback)
 - **DMG packaging** — stable self-signed builds, released by hand (see `docs/releasing.md`)
 - **Auto-update** — Sparkle background downloads with delta patches, a quiet Update button, and an opt-out
-- **Myspace** — local thoughts, dictated text, copied file/image attachments, and reminders
+- **Shelf** — local notes and reminders, parked files, text and links, and optional clipboard history and downloads
 
 ## Success Criteria
 

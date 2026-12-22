@@ -351,6 +351,7 @@ final class OverlayUICoordinator {
     }
 
     private var closingPresentation: ClosingPresentation?
+    var isClosing: Bool { closingPresentation != nil }
     @ObservationIgnored private var closeMorphGeneration: UInt64 = 0
 
     /// The surface the open panel draws (the live one, except during a close).

@@ -1,10 +1,13 @@
 const LINKS = [
   { label: 'Agents', href: '#agents' },
   { label: 'Music', href: '#music' },
-  { label: 'Myspace', href: '#myspace' },
+  { label: 'Vitals', href: '#vitals' },
+  { label: 'Tools', href: '#tools' },
+  { label: 'Shelf', href: '#shelf' },
   { label: 'Mirror', href: '#mirror' },
   { label: 'Meetings', href: '#meetings' },
   { label: 'Personalize', href: '#personalize' },
+  { label: 'All features', href: '#features' },
 ];
 
 export default function Nav({ section }: { section: string | null }) {

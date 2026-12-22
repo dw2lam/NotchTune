@@ -51,7 +51,6 @@ struct OnboardingView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var step: Step = .welcome
-    @State private var axTrusted = AXIsProcessTrusted()
     @State private var notificationAuthorization = "Checking…"
     @State private var isWindowOnScreen = true
 
@@ -87,7 +86,7 @@ struct OnboardingView: View {
             // happens in System Settings, so poll to reflect it immediately.
             guard step == .permissions else { return }
             while !Task.isCancelled {
-                axTrusted = AXIsProcessTrusted()
+                model.tools.permissions.refresh()
                 await refreshNotificationAuthorization()
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -132,7 +131,7 @@ struct OnboardingView: View {
             OnboardingAgentsStep(model: model)
         case .permissions:
             OnboardingPermissionsStep(
-                axTrusted: $axTrusted,
+                permissions: model.tools.permissions,
                 notificationAuthorization: $notificationAuthorization,
                 requestNotifications: requestNotificationAuthorization
             )

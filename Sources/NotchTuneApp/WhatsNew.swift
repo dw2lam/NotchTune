@@ -65,6 +65,43 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.5.0", pages: [
+            WhatsNewPage(
+                id: "tools",
+                visual: .symbol("wrench.and.screwdriver.fill", .attention),
+                title: "Meet the Tools tab",
+                body: "Timers, Keep Awake and quick toggles, one hover away. Your running countdown stays in the closed notch.",
+                button: .init(title: "Open Tools", action: .openIslandTab(.tools))
+            ),
+            WhatsNewPage(
+                id: "usage",
+                visual: .symbol("gauge.with.dots.needle.50percent", .completed),
+                title: "Know what's left this week",
+                body: "Plan limits, resets, and what your tokens would cost, under your agents. It reads the logs already on your Mac.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "shelf",
+                visual: .symbol("tray.full.fill", .running),
+                title: "Myspace is now the Shelf",
+                body: "Your notes, reminders and files moved in. Clipboard history and downloads can join them when you turn them on.",
+                button: .init(title: "Open the Shelf", action: .openIslandTab(.shelf))
+            ),
+            WhatsNewPage(
+                id: "features",
+                visual: .symbol("puzzlepiece.extension.fill", .answer),
+                title: "Fifty more, all optional",
+                body: "Lyrics, screenshots, window snapping, per-app volume and more. Search Settings to find any of them. One that's off runs nothing.",
+                button: .init(title: "Browse Features", action: .openSettings(.features))
+            ),
+            WhatsNewPage(
+                id: "permissions",
+                visual: .symbol("hand.raised.fill", .completed),
+                title: "Every permission, explained",
+                body: "See what each feature needs and what's allowed. The steps match your macOS, including the new access in 27.3.",
+                button: .init(title: "Open Permissions", action: .openSettings(.permissions))
+            ),
+        ]),
         WhatsNewEntry(version: "2.4.3", pages: [
             WhatsNewPage(
                 id: "privacy",
@@ -102,7 +139,7 @@ enum WhatsNew {
                 visual: .tabs,
                 title: "Arrange your tab bar",
                 body: "Keep your tabs on the left, center them, or stretch them across the notch. Drag them into any order.",
-                button: .init(title: "Open Tab Bar", action: .openSettings(.tabBar, anchor: SettingsAnchor.tabLayout))
+                button: .init(title: "Arrange Tabs", action: .openSettings(.tabBar, anchor: SettingsAnchor.tabLayout))
             ),
         ]),
         WhatsNewEntry(version: "2.4.0", pages: [
@@ -123,9 +160,9 @@ enum WhatsNew {
             WhatsNewPage(
                 id: "reminders",
                 visual: .symbol("bell.fill", .attention),
-                title: "Reminders live in Myspace",
+                title: "Reminders with your notes",
                 body: "Tap the bell as you jot something down to make it a reminder, with a time if you like. What's next stays pinned at the top.",
-                button: .init(title: "Open Myspace", action: .openIslandTab(.myspace))
+                button: .init(title: "Open the Shelf", action: .openIslandTab(.shelf))
             ),
             WhatsNewPage(
                 id: "tabs",

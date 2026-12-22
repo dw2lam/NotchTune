@@ -66,8 +66,8 @@ struct UpdateAutoInstallTests {
 struct UpdateCheckerSettingsTests {
     private func makeDefaults() -> UserDefaults {
         let suite = "UpdateCheckerSettingsTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        defaults.removePersistentDomain(forName: scratchSuite(suite))
         return defaults
     }
 

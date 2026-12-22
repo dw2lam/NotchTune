@@ -27,6 +27,9 @@ enum CrashRelauncher {
     }
 
     private static var watcher: Process?
+    /// Held open for as long as the app runs. macOS closes it when the app
+    /// exits, however that happens, and that's what the watcher waits for.
+    private static var lifeline: Pipe?
     private static var termSource: DispatchSourceSignal?
 
     /// The reopens of the last hour, and whether one more is allowed.
@@ -76,6 +79,7 @@ enum CrashRelauncher {
             markCleanExit()
             watcher?.terminate()
             watcher = nil
+            lifeline = nil
         }
     }
 
@@ -84,23 +88,25 @@ enum CrashRelauncher {
             .appendingPathComponent("notchtune-clean-exit-\(ProcessInfo.processInfo.processIdentifier)")
     }
 
-    /// Polls every 2 s (a sleeping `sh`, nothing more), then reopens the app
-    /// unless the marker says the exit was asked for. Values go in as
-    /// arguments, never spliced into the script.
+    /// Sleeps in one `read` until its input closes with the app, so it costs
+    /// nothing while the app runs. Then it reopens the app, unless the marker
+    /// says the exit was asked for. Values go in as arguments, never spliced
+    /// into the script.
     nonisolated static let watcherScript = """
-    pid="$1"; marker="$2"; app="$3"; opener="$4"; poll="$5"
-    while kill -0 "$pid" 2>/dev/null; do sleep "$poll"; done
+    pid="$1"; marker="$2"; app="$3"; opener="$4"; pause="$5"
+    while read -r _; do :; done
+    while kill -0 "$pid" 2>/dev/null; do sleep "$pause"; done
     if [ -e "$marker" ]; then rm -f "$marker"; exit 0; fi
-    sleep "$poll"
+    sleep "$pause"
     exec "$opener" -g "$app" --args \(relaunchArgument)
     """
 
     /// The watcher's arguments: `/usr/bin/open` reopens the app; tests pass
-    /// a stand-in and a shorter poll.
+    /// a stand-in and a shorter pause.
     nonisolated static func watcherArguments(
-        pid: Int32, marker: URL, app: URL, opener: String = "/usr/bin/open", poll: String = "2"
+        pid: Int32, marker: URL, app: URL, opener: String = "/usr/bin/open", pause: String = "2"
     ) -> [String] {
-        ["-c", watcherScript, "notchtune-watcher", String(pid), marker.path, app.path, opener, poll]
+        ["-c", watcherScript, "notchtune-watcher", String(pid), marker.path, app.path, opener, pause]
     }
 
     private static func spawnWatcher() {
@@ -112,12 +118,16 @@ enum CrashRelauncher {
             marker: markerURL,
             app: Bundle.main.bundleURL
         )
-        process.standardInput = FileHandle.nullDevice
+        let lifeline = Pipe()
+        // Ours alone: a copy inherited by another child would outlive us.
+        _ = fcntl(lifeline.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC)
+        process.standardInput = lifeline
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
             watcher = process
+            self.lifeline = lifeline
         } catch {
             watcher = nil
         }

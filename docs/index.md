@@ -14,6 +14,7 @@ This index is the repository map for humans and coding agents. Read these files 
 - [docs/worktree-workflow.md](./worktree-workflow.md) for the parallel worktree lifecycle
 - [docs/packaging.md](./packaging.md) for how the app bundle, ZIP and DMG are built and signed
 - [docs/releasing.md](./releasing.md) for the manual release flow, step by step
+- [docs/tools-porting.md](./tools-porting.md) for how to build an optional feature
 
 ## Hooks
 

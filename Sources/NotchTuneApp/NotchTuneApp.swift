@@ -29,7 +29,6 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
         // when the binary runs unbundled, e.g. `swift run` in the harness.
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
-            model.myspaceStore.restorePendingReminders()
         }
         model.updateChecker.startIfNeeded()
         CrashRelauncher.start()
@@ -258,6 +257,7 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model.fans.prepareForQuit()
+        model.tools.shutdown()
         // A speed test in flight would keep using bandwidth after we're gone.
         model.systemMetrics.speedTest.cancel()
         // Don't leave AirPods in Stereo HFP after quitting.
@@ -311,21 +311,15 @@ extension NotchTuneAppDelegate: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard response.notification.request.identifier.hasPrefix(
-            MyspaceReminderService.notificationPrefix
-        ) else { return }
-
-        await MainActor.run {
-            // Reminders sit at the top of Myspace; with Myspace turned off,
-            // the tap just opens the notch.
-            model.islandActiveTab = model.isTabVisible(.myspace) ? .myspace : model.fallbackTab
-            model.notchOpen(reason: .click)
-        }
+        let identifier = response.notification.request.identifier
+        // A feature's notification (a timer that ended) opens its home.
+        guard let feature = ToolFeatureID.feature(forNotification: identifier) else { return }
+        await MainActor.run { model.tools.openHome(of: feature) }
     }
 }
 
 /// Entry point wrapper: legacy-install migration must complete before SwiftUI
-/// instantiates the delegate (whose AppModel/MyspaceStore touch the support
+/// instantiates the delegate (whose AppModel touches the support
 /// directory and UserDefaults during init).
 @main
 enum NotchTuneMain {

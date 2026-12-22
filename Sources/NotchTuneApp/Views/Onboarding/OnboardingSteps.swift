@@ -54,10 +54,10 @@ struct OnboardingWelcomeStep: View {
                     detail: "AirPods battery, noise control and better mic audio, plus your other headphones and speakers."
                 )
                 OnboardingFeatureRow(
-                    symbol: "square.grid.2x2.fill",
+                    symbol: "tray.full.fill",
                     tint: .violet,
-                    title: "Myspace",
-                    detail: "Drop files, jot down thoughts and set timed reminders, always one hover away."
+                    title: "Shelf",
+                    detail: "Drop files, jot down notes and set reminders, always one hover away."
                 )
             }
             .frame(maxWidth: 440, alignment: .leading)
@@ -182,7 +182,9 @@ struct OnboardingAgentsStep: View {
 // MARK: - Permissions
 
 struct OnboardingPermissionsStep: View {
-    @Binding var axTrusted: Bool
+    /// Control of other apps is named and granted differently on macOS 26
+    /// and earlier, 27.0–27.2, and 27.3 on; `permissions` knows which.
+    var permissions: PermissionCenter
     @Binding var notificationAuthorization: String
     var requestNotifications: () -> Void
 
@@ -192,23 +194,35 @@ struct OnboardingPermissionsStep: View {
                 symbol: "hand.raised.fill",
                 tint: .indigo,
                 title: "Privacy & Permissions",
-                detail: "NotchTune asks only for what it uses. You can change these any time in System Settings."
+                detail: "NotchTune asks only for what it uses. Optional features ask when you turn them on; see them all in Settings › Permissions."
             )
 
             OnboardingGroup {
+                let control = permissions.status(.accessibility)
                 OnboardingRow(
-                    icon: "accessibility",
+                    icon: permissions.era == .accessibility ? "accessibility" : "macwindow.badge.plus",
                     tint: .sky,
-                    title: "Accessibility",
+                    title: PermissionKind.accessibility.title(era: permissions.era),
                     detail: "Focus the right terminal window and pane when you jump back to a session."
                 ) {
-                    if axTrusted {
+                    switch control {
+                    case .allowed:
                         OnboardingStatusLabel(text: "Allowed")
-                    } else {
-                        Button("Open Settings…") {
-                            openPrivacyPane("Privacy_Accessibility")
+                    case .limited:
+                        // Enough for jumping back to the terminals chosen.
+                        OnboardingStatusLabel(text: "Chosen apps")
+                    case .denied, .notAsked, .whenUsed:
+                        Button("Allow…") {
+                            withAnimation(.smooth(duration: 0.22)) { permissions.request(.accessibility) }
                         }
+                        .accessibilityLabel("Allow \(PermissionKind.accessibility.title(era: permissions.era))")
                     }
+                }
+                if permissions.guideShown == .accessibility, !permissions.isUsable(.accessibility) {
+                    PermissionGuideView(permissions: permissions, kind: .accessibility, isCompact: true)
+                        .padding(.leading, 40)
+                        .padding(.bottom, 10)
+                        .transition(.opacity)
                 }
 
                 OnboardingRowDivider()
@@ -385,7 +399,7 @@ struct OnboardingTabsStep: View {
     var model: AppModel
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 16) {
             OnboardingStepHeader(
                 symbol: "rectangle.topthird.inset.filled",
                 tint: .sky,
@@ -400,7 +414,8 @@ struct OnboardingTabsStep: View {
                         icon: tab.systemImage,
                         tint: SettingsTab(islandTab: tab).tint,
                         title: tab.title,
-                        detail: Self.detail(for: tab)
+                        detail: Self.detail(for: tab),
+                        isCompact: true
                     ) {
                         if tab.canBeTurnedOff {
                             Toggle(tab.title, isOn: NotchTabSettings.showInNotch(tab, model: model))
@@ -420,8 +435,9 @@ struct OnboardingTabsStep: View {
         case .music: "What's playing, with artwork and playback controls."
         case .mirror: "A quick look before a call. The camera turns on only when you open it."
         case .system: "CPU, GPU, memory, network and battery, plus fan control."
-        case .myspace: "Notes, files and reminders, close at hand."
         case .gadgets: "AirPods battery, noise control and better mic audio."
+        case .tools: "Timers, Keep Awake, quick toggles and more."
+        case .shelf: "Notes, reminders and files, with clipboard history if you like."
         }
     }
 }
@@ -652,7 +668,7 @@ struct OnboardingTryLiveStep: View {
                     symbol: "arrow.down.doc.fill",
                     tint: .violet,
                     title: "Drop a File",
-                    detail: "Drag something onto the notch to keep it in Myspace."
+                    detail: "Drag something onto the notch to park it on the Shelf."
                 )
             }
             .frame(maxWidth: 420, alignment: .leading)

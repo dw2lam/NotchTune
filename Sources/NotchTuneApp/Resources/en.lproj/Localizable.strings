@@ -73,7 +73,7 @@
 
 /* Settings - Personalization (v6) */
 "settings.tab.appearance" = "Appearance";
-"settings.tab.tabBar" = "Tab Bar";
+"settings.tab.tabBar" = "Arrange Tabs";
 "settings.appearance.preview" = "Preview";
 "settings.appearance.preview.external" = "External";
 "settings.appearance.preview.macbook" = "MacBook";
@@ -216,8 +216,6 @@
 "setup.usageBridgeReady" = "Installed";
 "setup.usageBridgeDesc" = "Tracks Claude API usage locally";
 "setup.optional" = "Optional";
-"setup.permissionsTitle" = "Accessibility";
-"setup.permissionsDesc" = "NotchTune may need Accessibility permission to detect terminal windows. Grant it in System Settings → Privacy & Security → Accessibility.";
 "setup.installAll" = "Install All";
 "setup.installAll.help" = "Installs hooks for the agents found on this Mac.";
 "setup.banner.noHooks.title" = "Get started with NotchTune";
@@ -395,12 +393,15 @@
 "settings.hero.setup" = "Connect your coding agents and keep their hooks healthy.";
 "settings.hero.display" = "Choose which screen the island lives on.";
 "settings.hero.sound" = "Alerts for agents that need you, and nudges for ones you forgot.";
-"settings.hero.tabBar" = "The row of tabs across the top of the opened notch: how it sits and what order the tabs go in.";
+"settings.hero.tabBar" = "How the tabs sit across the top of the opened notch, and what order they go in.";
 "settings.hero.appearance" = "Make the notch yours. Every change shows up live in the preview.";
 
 /* Settings — sidebar and notch tab pages */
 "settings.sidebar.label" = "Settings pages";
-"settings.sidebar.notchTabs" = "Notch Tabs";
+"settings.sidebar.notch" = "Your Notch";
+"settings.sidebar.arrange" = "Arrange";
+"settings.sidebar.more" = "More Features";
+"settings.sidebar.app" = "App";
 "settings.sidebar.off" = "Off";
 "settings.sidebar.moveUp" = "Move Up";
 "settings.sidebar.moveDown" = "Move Down";
@@ -410,22 +411,19 @@
 "settings.notchTab.showInNotch.note" = "Turn it off to take this tab out of the notch. Its settings stay here.";
 "settings.notchTab.show" = "Show in Notch";
 "settings.notchTab.hide" = "Hide from Notch";
-"settings.notchTab.layout" = "Arrangement";
 "settings.tabBar.layout.title" = "Layout";
 "settings.tabBar.order.title" = "Order";
-"settings.tabBar.order.note" = "Your tab bar as it shows in the notch. Drag a tab to move it.";
-"settings.tabBar.order.footer" = "To turn a tab on or off, or change what it shows, pick it under Tab Bar in the sidebar.";
+"settings.tabBar.order.note" = "Your tabs as they show in the notch. Drag one to move it.";
+"settings.tabBar.order.footer" = "To turn a tab on or off, or change what it shows, pick it under Your Notch in the sidebar.";
 "settings.tabBar.chipHelp" = "Drag to move %@";
-"settings.notchTab.layout.note" = "How the tabs sit across the top of the notch.";
 "settings.notchTab.layout.leading" = "Leading";
 "settings.notchTab.layout.centered" = "Centered";
 "settings.notchTab.layout.fullWidth" = "Full Width";
-"settings.notchTab.order.footer" = "To move this tab, drag it in Tab Bar or in the sidebar, or press and hold it in the notch.";
+"settings.notchTab.order.footer" = "To move this tab, drag it in the sidebar, or press and hold it in the notch.";
 "settings.notchTab.agents.hero" = "Your coding agents' sessions, approvals and questions, and how the list shows them.";
 "settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";
 "settings.notchTab.mirror.hero" = "A quick look at yourself before a call. The camera turns on only when you open the tab.";
 "settings.notchTab.vitals.hero" = "Your Mac at a glance: CPU, GPU, memory, network, storage and battery, plus its fans.";
-"settings.notchTab.myspace.hero" = "Notes, images, files and reminders, close at hand in the notch.";
 "settings.agents.sessionList.footer" = "These choices belong to the display picked above, like the rest of the notch's look.";
 "settings.vitals.fanControl.title" = "Fan control";
 "settings.general.startup" = "Startup";
@@ -897,3 +895,13 @@
 "settings.gadgets.followHead" = "Follow my head";
 "settings.gadgets.followHead.note" = "While Spatial Audio is on, turns the 3D AirPods with your head when the Audio tab is open, using your AirPods' motion sensors. Asks for Motion access the first time.";
 "settings.gadgets.model.footer" = "Battery and noise control are read from macOS on your Mac. Nothing leaves it.";
+
+/* Optional features (their own text lives beside each feature) */
+"settings.tab.features" = "Features";
+"settings.tab.permissions" = "Permissions";
+"settings.tab.windows" = "Windows & Dock";
+"settings.tab.input" = "Mouse & Keyboard";
+"settings.tab.capture" = "Capture & Media";
+"settings.tab.apps" = "Apps & Cleanup";
+"settings.notchTab.tools.hero" = "Timers, Keep Awake, quick toggles, and a launcher for your other tools.";
+"settings.notchTab.shelf.hero" = "Your notes, reminders, files and clipboard, one hover away.";

@@ -165,8 +165,8 @@ struct VitalsFigureStyleStoreTests {
     @Test
     func theChoicePersistsAndEachResetDoesItsOwnPart() {
         let name = "VitalsFigureStyleStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = UserDefaults(suiteName: scratchSuite(name))!
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
 
         let store = VitalsLayoutStore(defaults: defaults)
         #expect(store.layout.figureStyle(for: .memory) == .value)

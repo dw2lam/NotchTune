@@ -7,8 +7,8 @@ import Testing
 struct MirrorCameraTests {
     private func freshDefaults() -> UserDefaults {
         let name = "mirror-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
+        let defaults = UserDefaults(suiteName: scratchSuite(name))!
+        defaults.removePersistentDomain(forName: scratchSuite(name))
         return defaults
     }
 

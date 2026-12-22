@@ -41,7 +41,6 @@ AppModel
 ├── monitoring: ProcessMonitoringCoordinator   // adaptive 2s/5s liveness loop (idle-guarded)
 ├── codexAppServer: CodexAppServerCoordinator  // Codex.app thread events
 ├── playerManager: MusicPlayerManager    // Spotify/Apple Music via ScriptingBridge
-├── myspaceStore: MyspaceStore           // thoughts/attachments/reminders (local JSON)
 ├── updateChecker: UpdateChecker         // Sparkle; wired in AppModel+Updates
 └── bridgeServer/bridgeClient (private)  // socket server + observer stream
 ```
@@ -68,7 +67,7 @@ get `stateAccessor` closures instead of holding state.
 | Overlay windowing | `OverlayPanelController.swift` (panel widths live here), `OverlayUICoordinator.swift`, `OverlayDisplayConfiguration.swift`, `FullscreenDisplayDetection.swift`, `CGSSpacePrivate.swift`, `IslandChromeMetrics.swift`, `IslandSurface.swift` |
 | Island UI | `Views/IslandPanelView.swift` (largest file; panel composition, header lanes, glass wiring, tour coach mount), `Views/V6NotchContent.swift` (closed pill + music surfaces + `IslandPreviewPill`), `Views/UnifiedBars.swift` (glyph; idle 8fps), `Views/LiquidGlass.swift` (settings + `IslandSurfaceBackground`), shapes (`NotchShape.swift` = `GrowingNotchShape`+clip modifier, `OpenedIslandSurfaceShape.swift`, `V6ClosedPillShape.swift` w/ `V6Palette`), `IslandDesignPalette.swift` (status tints) |
 | Music | `Music/MusicPlayerManager.swift` (facade; 1s timer only while panel visible; paused-skip for Apple Events), backends `MusicSpotifyManager/MusicAppleMusicManager/MusicNoneManager` (: `MusicPlayerProtocol`), SB glue `MusicApplication/SpotifyApplication`, `Views/Music/*` panel views |
-| Myspace | `MyspaceStore.swift` (thoughts/reminders/attachments; UserNotifications; soft delete: `pendingDeletion` + `Trash/`, cleared on launch), `Views/MyspacePanelView.swift` (+Reminders, undo bar), `RecoverableJSONFile.swift` (`.bak` + `.corrupt-<date>`, per-element decode; also the music library) |
+| Shelf (replaced Myspace) | `Tools/Shelf/Notes/` (notes + reminders; `NotesFile` imports `Myspace/thoughts.json` once, `MyspaceFolder` hands its files to the file shelf), `Tools/Shelf/Files/` (parked files; drops on the closed notch via `OverlayPanelController.acceptDrop`), `Clipboard/`, `Downloads/`, `Snippets/`, `RecoverableJSONFile.swift` (`.bak` + `.corrupt-<date>`, per-element decode; also the music library) |
 | Failures | `AppNotice.swift` (`AppModel.post`; `AppNoticeDelivery` decides banner / toast / wait), `Views/NoticeBanner.swift`. `lastActionMessage` is only a log line: anything that fails after the user asked for it posts a notice |
 | Onboarding | `OnboardingTourController.swift` (phase machine; demo session id `onboarding-tour-demo`), `Views/Onboarding/` (wizard `OnboardingView`+`OnboardingSteps`, `OnboardingTheme`, `TourCoachView`) |
 | Hooks (app side) | `HookInstallationCoordinator.swift` (install/uninstall + busy flags + usage monitors: Claude 20s / Gemini 60s / Codex 120s, diff-guarded writes) |

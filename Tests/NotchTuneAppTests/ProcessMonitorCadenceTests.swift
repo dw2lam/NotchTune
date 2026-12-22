@@ -280,6 +280,8 @@ struct ProcessMonitorCadenceTests {
             terminalRoundFetcher: { _, _ in counter.fetch() }
         )
         coordinator.syntheticClaudeSessionPrefix = "claude-process:"
+        // Only as old as the tests make it, however long they take.
+        coordinator.terminalRoundMaxAge = .seconds(3_600)
         coordinator.stateAccessor = { box.state }
         coordinator.stateUpdater = { box.state = $0 }
         return (coordinator, box)
@@ -387,7 +389,7 @@ struct ProcessMonitorCadenceTests {
         // With no fast window left, a stable monitor backs off…
         coordinator.fastCadenceWindow = .zero
         await coordinator.runMonitorTick()
-        #expect(await coordinator.runMonitorTick() == ProcessMonitoringCoordinator.idleTickInterval)
+        #expect(await coordinator.runMonitorTick() == coordinator.idleTickInterval)
 
         // …but not while a session waits for the user,
         var waiting = box.state.sessions[0]
@@ -399,7 +401,7 @@ struct ProcessMonitorCadenceTests {
         // nor while initial sessions are still resolving.
         waiting.phase = .running
         box.state = SessionState(sessions: [waiting])
-        #expect(await coordinator.runMonitorTick() == ProcessMonitoringCoordinator.idleTickInterval)
+        #expect(await coordinator.runMonitorTick() == coordinator.idleTickInterval)
         coordinator.isResolvingInitialLiveSessions = true
         #expect(await coordinator.runMonitorTick() == ProcessMonitoringCoordinator.activeTickInterval)
     }
@@ -431,18 +433,18 @@ struct ProcessMonitorCadenceTests {
         box.state = SessionState(sessions: [session(id: "s-1", cwd: Self.firstAgentCWD)])
         coordinator.fastCadenceWindow = .zero
 
-        // Settle so the loop's next wait is the 5 s idle interval.
+        // Settle so the loop's next wait is the idle interval, here longer
+        // than the test waits: only the request can end it.
+        coordinator.idleTickInterval = .seconds(600)
         await coordinator.runMonitorTick()
         await coordinator.runMonitorTick()
         let ticksBefore = processes.psCallCount
 
         coordinator.startMonitoringIfNeeded()
-        try await waitUntil(timeout: .seconds(1)) { processes.psCallCount == ticksBefore + 1 }
+        try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 1 }
 
         coordinator.requestPromptTick()
-        // Next tick no sooner than 2 s after the previous one started, and
-        // well before the 5 s idle interval would have elapsed.
-        let woken = try await waitUntil(timeout: .milliseconds(3_500)) { processes.psCallCount == ticksBefore + 2 }
+        let woken = try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 2 }
         #expect(woken)
     }
 
@@ -471,18 +473,20 @@ struct ProcessMonitorCadenceTests {
         defer { coordinator.stopMonitoring() }
         box.state = SessionState(sessions: [session(id: "s-1", cwd: "/tmp/project-\(agentPID)")])
         coordinator.fastCadenceWindow = .zero
+        // Longer than the test waits, so only the exit can end it.
+        coordinator.idleTickInterval = .seconds(600)
 
         await coordinator.runMonitorTick()
         await coordinator.runMonitorTick()
         let ticksBefore = processes.psCallCount
 
         coordinator.startMonitoringIfNeeded()
-        try await waitUntil(timeout: .seconds(1)) { processes.psCallCount == ticksBefore + 1 }
+        try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 1 }
 
-        // The agent exits during the 5 s idle wait: its exit watcher wakes the
+        // The agent exits during the idle wait: its exit watcher wakes the
         // monitor at the original 2 s cadence.
         agent.terminate()
-        let woken = try await waitUntil(timeout: .milliseconds(3_500)) { processes.psCallCount == ticksBefore + 2 }
+        let woken = try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 2 }
         #expect(woken)
     }
 

@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Settings › Tab Bar, the parent of the notch tabs in the sidebar: the
-/// bar as a whole. Its layout (tiles), and a live copy of the bar in the
-/// user's order and layout, where dragging a tab reorders it. Turning a
-/// tab on or off, and everything else about a tab, is on that tab's own
-/// page (the sidebar rows under Tab Bar), so each control has one home.
+/// Settings › Arrange Tabs, behind the Arrange button on the sidebar's Your
+/// Notch heading: the tab bar as a whole. Its layout (tiles), and a live
+/// copy of it in the user's order and layout, where dragging a tab reorders
+/// it. Turning a tab on or off, and everything else about a tab, is on that
+/// tab's own page, so each control has one home.
 struct TabBarSettingsPane: View {
     var model: AppModel
 
@@ -29,10 +29,7 @@ struct TabBarSettingsPane: View {
 
     private var layoutCard: some View {
         SettingsCard(title: lang.t("settings.tabBar.layout.title")) {
-            SettingsTileRow(
-                title: lang.t("settings.notchTab.layout"),
-                detail: lang.t("settings.notchTab.layout.note")
-            ) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(IslandTabBarLayout.allCases) { layout in
                     SettingsTile(
                         title: lang.t("settings.notchTab.layout.\(layout.rawValue)"),
@@ -46,6 +43,7 @@ struct TabBarSettingsPane: View {
                     }
                 }
             }
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
         }
     }
 

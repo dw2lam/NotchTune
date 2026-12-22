@@ -105,9 +105,9 @@ final class ProcessMonitoringCoordinator {
     static let activeTickInterval: Duration = .seconds(2)
     /// Cadence once processes, sessions and terminals have been stable for
     /// `fastCadenceWindow`.
-    static let idleTickInterval: Duration = .seconds(5)
+    var idleTickInterval: Duration = .seconds(5)
     /// Light ticks reuse terminal snapshots at most this long.
-    static let terminalRoundMaxAge: Duration = .seconds(10)
+    var terminalRoundMaxAge: Duration = .seconds(10)
 
     /// How long the fast cadence is kept after the last observed change
     /// (instance-level so tests can shorten it).
@@ -263,7 +263,7 @@ final class ProcessMonitoringCoordinator {
         let sessionFingerprint = Self.sessionFingerprint(of: liveSessions)
         let sessionsChanged = sessionFingerprint != sessionFingerprintAfterLastTick
         let reusableRound = terminalRound.flatMap { round in
-            round.isReusable && round.createdAt.duration(to: tickStart) < Self.terminalRoundMaxAge ? round : nil
+            round.isReusable && round.createdAt.duration(to: tickStart) < terminalRoundMaxAge ? round : nil
         }
         let wasResolvingInitialSessions = isResolvingInitialLiveSessions
         let mustRefreshTerminals = sessionsChanged || wasResolvingInitialSessions
@@ -354,7 +354,7 @@ final class ProcessMonitoringCoordinator {
             return Self.activeTickInterval
         }
 
-        return Self.idleTickInterval
+        return idleTickInterval
     }
 
     /// Drops the cached terminal snapshots so the next tick queries the

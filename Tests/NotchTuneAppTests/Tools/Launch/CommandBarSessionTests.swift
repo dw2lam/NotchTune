@@ -1,0 +1,410 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import NotchTuneApp
+
+@MainActor
+struct CommandBarSessionTests {
+    @MainActor
+    final class Bar {
+        let recorder = LaunchRecorder()
+        let options: CommandBarOptions
+        private(set) var session: CommandBarSession!
+        var canControl = false
+        var files: [FoundFile] = []
+        var windows: [OpenWindow] = []
+        var closes = 0, fileSearches = 0
+        var ran: [String] = []
+
+        init(_ defaults: UserDefaults) {
+            options = CommandBarOptions(defaults: defaults)
+            options.load()
+            func tile(_ id: String, _ title: String, _ symbol: String, _ feature: ToolFeatureID = .quickToggles) -> ToolTile {
+                ToolTile(id: id, feature: feature, title: title, symbol: symbol) { [weak self] in self?.ran.append(id) }
+            }
+            let tiles = [
+                tile("quickToggles.lock", "Lock Screen", "lock"), tile("quickToggles.emptyTrash", "Empty Trash", "trash"),
+                tile("timers.new", "New Timer", "timer", .timers),
+            ]
+            session = CommandBarSession(options: options, host: CommandBarHost(
+                tiles: { tiles }, runTile: { $0.action() },
+                openTab: { [weak self] in self?.ran.append("tab \($0.rawValue)") },
+                openSettings: { [weak self] in self?.ran.append("settings \($0.rawValue)") },
+                canControl: { [weak self] in self?.canControl ?? false },
+                notice: { [weak self] in self?.recorder.log.append("notice \($0)") },
+                windows: { [weak self] in self?.windows ?? [] },
+                files: { [weak self] _, _, _ in
+                    self?.fileSearches += 1
+                    return self?.files ?? []
+                },
+                cancelFiles: {}
+            ), system: recorder.system)
+            session.onClose = { [weak self] in self?.closes += 1; self?.session.end() }
+            index(["Safari", "Slack", "System Settings", "Notes", "Mail"])
+        }
+
+        func index(_ names: [String]) {
+            session.setInstalled(CommandBarSession.installedEntries(
+                apps: names.map { LaunchableApp(path: "/System/Applications/\($0).app", name: $0) },
+                pages: [.init(bundleID: "com.apple.Displays", name: "Displays", keywords: "resolution")],
+                saved: options.saved, aliases: options.aliases, disabled: options.disabled
+            ))
+        }
+
+        func type(_ text: String) async {
+            session.query = text
+            await session.settle()
+        }
+
+        var titles: [String] { session.rows.map(\.title) }
+    }
+
+    @Test
+    func typingFindsAnAppAndReturnOpensIt() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type("saf")
+            #expect(bar.titles.first == "Safari" && bar.titles.last == "Search Google for “saf”")
+            bar.session.runSelected()
+            #expect(bar.recorder.log == ["open /System/Applications/Safari.app"])
+            #expect(bar.closes == 1 && !bar.session.isOpen && bar.session.rows.isEmpty)
+            bar.session.begin()
+            #expect(bar.titles == ["Safari"], "what was run is offered next time")
+        }
+    }
+
+    @Test
+    func arrowsWrapAndNumbersRun() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type("s")
+            let first = bar.session.selectedID
+            bar.session.move(-1)
+            #expect(bar.session.selected?.source == .web)
+            bar.session.move(1)
+            #expect(bar.session.selectedID == first)
+            let second = bar.session.rows[1]
+            bar.session.run(at: 1)
+            #expect(bar.closes == 1 && !bar.recorder.log.isEmpty || !bar.ran.isEmpty, "\(second.title)")
+            bar.session.run(at: 40)
+        }
+    }
+
+    @Test
+    func losingSomethingTakesTwoReturns() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type("empty trash")
+            bar.session.runSelected()
+            #expect(bar.ran.isEmpty && bar.session.confirmingID == bar.session.selectedID && bar.closes == 0)
+            bar.session.cancel()
+            #expect(bar.session.confirmingID == nil && bar.closes == 0)
+            bar.session.runSelected()
+            bar.session.runSelected()
+            #expect(bar.ran == ["quickToggles.emptyTrash"])
+            bar.session.begin()
+            await bar.type("lock")
+            bar.session.runSelected()
+            #expect(bar.ran.last == "quickToggles.lock")
+        }
+    }
+
+    @Test
+    func answersComeFirstAndAreCopied() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type("12*4")
+            #expect(bar.titles.first == "48")
+            bar.session.runSelected()
+            #expect(bar.recorder.log.first == "copy 48")
+            #expect(bar.options.usage.isEmpty)
+        }
+    }
+
+    @Test
+    func filesArriveWithoutMovingTheSelection() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.files = [FoundFile(path: "/tmp/Notes.txt", type: "public.plain-text")]
+            bar.session.begin()
+            bar.session.query = "not"
+            bar.session.move(1)
+            let chosen = bar.session.selectedID
+            await bar.session.settle()
+            #expect(bar.titles.contains("Notes.txt") && bar.session.selectedID == chosen)
+            // Quick typing asks Spotlight once.
+            let before = bar.fileSearches
+            for text in ["r", "re", "rep", "repo"] { bar.session.query = text }
+            await bar.session.settle()
+            #expect(bar.fileSearches == before + 1)
+        }
+    }
+
+    /// Past the inline limit rows come from another thread; a Return typed
+    /// before they land runs the right one, not what was on screen.
+    @Test
+    func aFastReturnWaitsForItsRows() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.index((0..<2000).map { "Filler \($0)" } + ["Target"])
+            bar.session.begin()
+            bar.session.query = "target"
+            bar.session.runSelected()
+            #expect(bar.recorder.log.isEmpty)
+            await bar.session.settle()
+            #expect(bar.recorder.log == ["open /System/Applications/Target.app"])
+        }
+    }
+
+    @Test
+    func sourcesCanBeTurnedOff() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            for source in [CommandBarSource.web, .calculator, .files, .actions, .notch, .apps, .macSettings] {
+                bar.options.set(source, on: false)
+            }
+            bar.index(["Safari"])
+            bar.session.begin()
+            await bar.type("saf")
+            #expect(bar.session.rows.isEmpty && bar.fileSearches == 0)
+            #expect(bar.session.message == "Nothing matches “saf”")
+            await bar.type("1+1")
+            #expect(bar.session.rows.isEmpty)
+        }
+    }
+
+    @Test
+    func emojiAreTypedOnlyWithPermission() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type(":fire")
+            #expect(bar.session.rows.contains { $0.action == .emoji("🔥") })
+            guard let fire = bar.session.rows.first(where: { $0.action == .emoji("🔥") }) else { return }
+            bar.session.run(fire)
+            #expect(bar.recorder.log.first == "copy 🔥")
+            bar.canControl = true
+            bar.session.begin()
+            await bar.type(":fire")
+            bar.session.run(fire)
+            #expect(bar.recorder.log.last == "type 🔥")
+        }
+    }
+
+    @Test
+    func windowsNeedPermission() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.windows = [OpenWindow(pid: 7, app: "Notes", appPath: "/System/Applications/Notes.app", title: "Groceries", index: 0)]
+            bar.session.begin()
+            await bar.type("grocer")
+            #expect(!bar.titles.contains("Groceries"))
+            bar.session.end()
+            bar.canControl = true
+            bar.session.begin()
+            await bar.type("grocer")
+            bar.session.runSelected()
+            #expect(bar.recorder.log == ["raise 7 Groceries 0"])
+        }
+    }
+
+    @Test
+    func savedShortcutsTakeTextAndScriptsShowTheirOutput() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.options.setSaved([
+                CommandBarSaved(name: "gh", destination: "https://github.com/search?q={query}"),
+                CommandBarSaved(name: "ship", kind: .script, destination: "/bin/ship.sh"),
+            ])
+            bar.index([])
+            bar.session.begin()
+            await bar.type("gh swift ui")
+            bar.session.runSelected()
+            #expect(bar.recorder.log == ["url https://github.com/search?q=swift%20ui"])
+            bar.session.begin()
+            await bar.type("ship")
+            bar.session.runSelected()
+            await bar.session.settle()
+            #expect(bar.session.isOpen && bar.session.output?.result?.output == "Deployed")
+            bar.session.runSelected()
+            #expect(bar.recorder.log.last == "copy Deployed" && !bar.session.isOpen)
+        }
+    }
+
+    @Test
+    func tabCompletes() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.session.begin()
+            await bar.type("saf")
+            bar.session.complete()
+            #expect(bar.session.query == "Safari")
+        }
+    }
+
+    @Test
+    func optionsSurviveAndBadOnesFallBack() async {
+        await withLaunchDefaults { defaults in
+            let options = CommandBarOptions(defaults: defaults)
+            options.load()
+            options.setLimit(12)
+            options.setEngine(.kagi)
+            options.setAlias("ps", for: "app.x")
+            options.recordUse(of: "a", now: 5)
+            options.setFolders(["~", "~", "/tmp"])
+            let again = CommandBarOptions(defaults: defaults)
+            again.load()
+            #expect(again.limit == 12 && again.engine == .kagi && again.aliases == ["app.x": "ps"])
+            #expect(again.usage["a"]?.count == 1 && again.folders.count == 2)
+            for key in ["limit", "engine", "saved", "usage", "skinTone", "suggests"] {
+                defaults.set("junk", forKey: "tools.commandBar.\(key)")
+            }
+            defaults.set(["gone", "files"], forKey: "tools.commandBar.disabledSources")
+            let fallen = CommandBarOptions(defaults: defaults)
+            fallen.load()
+            #expect(fallen.limit == 8 && fallen.engine == .google && fallen.saved.isEmpty && fallen.usage.isEmpty)
+            #expect(fallen.disabled == [.files])
+        }
+    }
+
+    @Test
+    func theBarStaysOnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let small = CommandBarLayout.frame(height: 58, on: screen), tall = CommandBarLayout.frame(height: 460, on: screen)
+        #expect(small.maxY == tall.maxY && small.midX == screen.midX && screen.contains(tall))
+        #expect(CommandBarLayout.height(rows: 20, hasOutput: false, hasMessage: false)
+            == CommandBarLayout.height(rows: 8, hasOutput: false, hasMessage: false))
+    }
+
+    // MARK: Module
+
+    @MainActor
+    final class FakePresenter: CommandBarPresenting {
+        var log: [String] = []
+        func prepare() { log.append("prepare") }
+        func show() { log.append("show") }
+        func fit() { log.append("fit") }
+        func hide() { log.append("hide") }
+        func close() { log.append("close") }
+    }
+
+    @Test
+    func theModuleOpensOnItsShortcutAndLeavesNothingBehind() async {
+        await withLaunchDefaults { defaults in
+            let shortcuts = FakeShortcuts(), presenter = FakePresenter()
+            var watching = 0
+            var changed: (@Sendable () -> Void)?
+            let module = CommandBarModule(launchContext(defaults), environment: .init(
+                shortcuts: shortcuts.center, system: LaunchRecorder().system,
+                scanApps: { [LaunchableApp(path: "/Applications/One.app", name: "One")] }, scanPages: { [] },
+                watchApps: { onChange in
+                    watching += 1
+                    changed = onChange
+                    return { watching -= 1 }
+                },
+                makePresenter: { _ in presenter }, windows: { [] }, files: { _, _, _ in [] }, cancelFiles: {}
+            ))
+            #expect(shortcuts.held.isEmpty && watching == 0)
+            module.start()
+            module.start()
+            await module.settle()
+            #expect(module.apps.map(\.name) == ["One"] && watching == 1 && presenter.log == ["prepare"])
+            shortcuts.press(CommandBarModule.defaultShortcut)
+            #expect(module.session?.isOpen == true && presenter.log.last == "show")
+            module.session?.query = "one"
+            await module.session?.settle()
+            await turns()
+            #expect(presenter.log.last == "fit" && module.session?.rows.first?.title == "One")
+            shortcuts.press(CommandBarModule.defaultShortcut)
+            #expect(module.session?.isOpen == false && presenter.log.last == "hide")
+            changed?()
+            await turns()
+            await module.settle()
+            #expect(module.apps.count == 1)
+            let session = module.session
+            module.stop()
+            #expect(shortcuts.held.isEmpty && watching == 0 && module.session == nil && presenter.log.last == "close")
+            session?.begin()
+            session?.query = "one"
+            #expect(session?.rows.contains { $0.title == "One" } == false, "the index is let go")
+            module.setShortcut(nil)
+            module.start()
+            #expect(shortcuts.held.isEmpty && module.shortcut == nil)
+            module.stop()
+        }
+    }
+
+    /// Everything between the shortcut and the first frame, apart from the
+    /// window server.
+    @Test
+    func openingIsInstant() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.index((0..<600).map { "App \($0)" })
+            for index in 0..<100 { bar.options.recordUse(of: "app./System/Applications/App \(index).app", now: 1) }
+            let clock = ContinuousClock()
+            let time = (0..<5).map { _ in
+                bar.session.end()
+                return clock.measure { bar.session.begin() }
+            }.min()!
+            print("commandBar.open \(time)")
+            #expect(bar.session.rows.count == 8 && time < .milliseconds(100))
+        }
+    }
+
+    // MARK: Looks
+
+    private func draw(_ bar: Bar, _ name: String) throws {
+        let height = bar.session.contentHeight
+        _ = try renderToolView(CommandBarView(session: bar.session).frame(height: height), name: name, width: CommandBarLayout.width)
+    }
+
+    @Test
+    func rendersEveryState() async throws {
+        try await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.files = [
+                FoundFile(path: NSHomeDirectory() + "/Documents/Site plan.pdf", type: "com.adobe.pdf"),
+                FoundFile(path: NSHomeDirectory() + "/Projects/Sketches", type: "public.folder"),
+            ]
+            bar.session.begin()
+            try draw(bar, "commandbar-empty")
+            for app in ["Safari", "Notes", "Mail"] { bar.options.recordUse(of: "app./System/Applications/\(app).app", now: 1) }
+            bar.session.end()
+            bar.session.begin()
+            try draw(bar, "commandbar-suggestions")
+            await bar.type("s")
+            await bar.type("si")
+            await bar.type("s")
+            await bar.type("se")
+            try draw(bar, "commandbar-results")
+            await bar.type("5 ft in cm")
+            try draw(bar, "commandbar-calculator")
+            await bar.type("empty tr")
+            bar.session.runSelected()
+            try draw(bar, "commandbar-confirm")
+            await bar.type(":smile")
+            try draw(bar, "commandbar-emoji")
+            bar.options.set(.web, on: false)
+            await bar.type("qqzzx")
+            try draw(bar, "commandbar-nothing")
+            bar.recorder.scriptResult = LaunchScriptResult(output: "Building site\n42 pages written\nDeployed to preview", succeeded: true)
+            bar.options.setSaved([CommandBarSaved(name: "ship", kind: .script, destination: "~/bin/ship.sh"),
+                                  CommandBarSaved(name: "gh", destination: "https://github.com/search?q={query}")])
+            bar.options.setAlias("sa", for: "app./System/Applications/Safari.app")
+            bar.index(["Safari"])
+            await bar.type("ship")
+            bar.session.runSelected()
+            await bar.session.settle()
+            try draw(bar, "commandbar-script")
+            let module = CommandBarModule(launchContext(defaults))
+            _ = try renderToolView(VStack(spacing: 0) {
+                CommandBarSettingsView(module: module, options: bar.options)
+            }.settingsTheme(), name: "commandbar-settings", width: 560)
+        }
+    }
+}

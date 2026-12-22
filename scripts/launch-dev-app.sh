@@ -97,13 +97,13 @@ cat > "$plist_path" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.4.3</string>
+    <string>2.5.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>NotchTune uses automation to jump back to your agents' terminals and editors, to send them keystrokes through System Events, and to show and control what's playing in Spotify and Music. Nothing is sent anywhere.</string>
+    <string>NotchTune uses automation to jump back to your agents' terminals and editors, to send them keystrokes through System Events, to show and control what's playing in Spotify and Music, and to run Quick Toggles you click, like dark mode or emptying the Trash. Nothing is sent anywhere.</string>
     <key>NSCameraUsageDescription</key>
     <string>NotchTune's Mirror tab shows your camera while it is open. Nothing is recorded or sent anywhere.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
@@ -111,11 +111,13 @@ cat > "$plist_path" <<EOF
     <key>NSCalendarsUsageDescription</key>
     <string>NotchTune reads your calendars on this Mac to give you a heads-up before meetings. Nothing is sent anywhere.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>NotchTune's Gadgets tab shows your Bluetooth devices' batteries and your AirPods' noise control while it is open. Nothing is sent anywhere.</string>
+    <string>NotchTune's Audio tab shows your Bluetooth devices' batteries and your AirPods' noise control while it is open. Nothing is sent anywhere.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Instant Mic keeps your AirPods mic ready with a silent, empty audio stream so it starts right away. Nothing is recorded, stored or sent anywhere.</string>
+    <string>Instant Mic keeps your AirPods mic ready with a silent, empty audio stream so it starts right away. Screen recordings can include your voice when you turn that on. Nothing is sent anywhere.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>NotchTune reads apps' audio to set each app's volume and output, draw the live equalizer, and add sound to screen recordings you start. Nothing is sent anywhere.</string>
     <key>NSMotionUsageDescription</key>
-    <string>NotchTune turns the 3D AirPods in the Gadgets tab with your head, using your AirPods' motion sensors, while the tab is open. Nothing is recorded or sent anywhere.</string>
+    <string>NotchTune turns the 3D AirPods in the Audio tab with your head, using your AirPods' motion sensors, while the tab is open. Nothing is recorded or sent anywhere.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

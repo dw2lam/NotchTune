@@ -285,7 +285,7 @@ struct VitalsWidgetGridInteractionTests {
     }
 
     private static func fans() -> FanController {
-        let defaults = UserDefaults(suiteName: "vitals-interaction-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: scratchSuite("vitals-interaction-\(UUID().uuidString)"))!
         let fans = FanController(
             store: FanSettingsStore(defaults: defaults),
             helper: HandlerBackedHelper(smc: FakeSMC.appleSilicon()),
@@ -352,9 +352,5 @@ struct VitalsWidgetGridInteractionTests {
             pressure: type == .leftMouseUp ? 0 : 1
         ) else { return }
         window.sendEvent(event)
-    }
-
-    private func settle(seconds: TimeInterval) async {
-        try? await Task.sleep(for: .seconds(seconds))
     }
 }

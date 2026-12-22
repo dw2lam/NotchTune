@@ -9,7 +9,7 @@ import NotchTuneCore
 struct HookInstallationCoordinatorTests {
     private func makeCoordinator() -> HookInstallationCoordinator {
         let suite = "notchtune-coordinator-\(UUID().uuidString)"
-        return HookInstallationCoordinator(intentStore: AgentIntentStore(defaults: UserDefaults(suiteName: suite)!))
+        return HookInstallationCoordinator(intentStore: AgentIntentStore(defaults: UserDefaults(suiteName: scratchSuite(suite))!))
     }
 
     @Test

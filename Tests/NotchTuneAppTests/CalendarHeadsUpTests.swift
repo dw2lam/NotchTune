@@ -175,8 +175,8 @@ private final class StubCalendarSource: CalendarEventSource {
 struct CalendarHeadsUpServiceTests {
     private func makeDefaults() -> UserDefaults {
         let suite = "CalendarHeadsUpServiceTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = UserDefaults(suiteName: scratchSuite(suite))!
+        defaults.removePersistentDomain(forName: scratchSuite(suite))
         return defaults
     }
 

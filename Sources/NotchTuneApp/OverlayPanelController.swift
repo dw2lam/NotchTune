@@ -971,14 +971,9 @@ final class OverlayPanelController {
     }
 
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
-        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs,
-              Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return false }
-
-        if model.notchStatus == .opened,
-           model.notchOpenReason != .drag,
-           model.islandActiveTab == .myspace {
-            return true
-        }
+        // The open Shelf takes the drop itself (see `openFileShelf`).
+        if openFileShelf != nil { return true }
+        guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs, fileShelf != nil else { return false }
 
         guard let closedRect = closedSurfaceRect(for: model) else { return false }
 
@@ -1030,6 +1025,21 @@ final class OverlayPanelController {
         }
     }
 
+    /// Where dropped files go. With the Shelf tab or its Files turned off,
+    /// the notch doesn't catch file drags at all: no opening, no hint.
+    var fileShelf: FileShelfModule? {
+        guard let model, model.isTabVisible(.shelf), model.tools.running.contains(.fileShelf) else { return nil }
+        return model.tools.module(.fileShelf) as? FileShelfModule
+    }
+
+    /// The Shelf while the notch is open on it: it takes links and text too,
+    /// and shows where they'll land.
+    fileprivate var openFileShelf: FileShelfModule? {
+        guard let model, model.notchStatus == .opened, model.notchOpenReason != .drag,
+              model.islandActiveTab == .shelf else { return nil }
+        return fileShelf
+    }
+
     fileprivate func fileDragExited() {
         setFileDragHint(false)
         guard isFileDragNearNotch else { return }
@@ -1061,7 +1071,7 @@ final class OverlayPanelController {
     }
 
     func presentFileDragTarget() {
-        guard let model, Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return }
+        guard let model, fileShelf != nil else { return }
         if fileDragPresentationSnapshot == nil {
             fileDragPresentationSnapshot = FileDragPresentationSnapshot(
                 notchStatus: model.notchStatus,
@@ -1088,99 +1098,15 @@ final class OverlayPanelController {
         }
     }
 
-    var canAcceptDroppedFileURLs: Bool {
-        guard let model else { return false }
-        return Self.canAcceptDroppedFiles(
-            isMyspaceVisible: model.isTabVisible(.myspace),
-            openReason: model.notchOpenReason,
-            activeTab: model.islandActiveTab
-        )
-    }
-
-    /// Dropped files are held in Myspace, so with Myspace turned off the
-    /// notch doesn't catch file drags at all: no opening, no hint, no hold.
-    nonisolated static func catchesFileDrops(isMyspaceVisible: Bool) -> Bool {
-        isMyspaceVisible
-    }
-
-    /// A drop lands while the notch is open for the drag, or on Myspace.
-    nonisolated static func canAcceptDroppedFiles(
-        isMyspaceVisible: Bool,
-        openReason: NotchOpenReason?,
-        activeTab: IslandTab
-    ) -> Bool {
-        catchesFileDrops(isMyspaceVisible: isMyspaceVisible)
-            && (openReason == .drag || activeTab == .myspace)
-    }
-
-    fileprivate func acceptDroppedFileURLs(_ urls: [URL]) -> Bool {
-        guard let model, canAcceptDroppedFileURLs, !urls.isEmpty else { return false }
+    /// A drop on the notch that opened for it: the Shelf takes the files,
+    /// promised ones included, and the notch stays open on them.
+    func acceptDrop(_ pasteboard: NSPasteboard) -> Bool {
+        guard let model, model.notchOpenReason == .drag, let shelf = fileShelf, shelf.accept(pasteboard) else { return false }
         acceptedCurrentFileDrop = true
         fileDragEndGeneration &+= 1
         fileDragPresentationSnapshot = nil
-        holdDroppedFiles(urls, in: model)
-        return true
-    }
-
-    /// The panel answers at once; the files land in the list when their copy
-    /// finishes, or a notice says why they didn't.
-    private func holdDroppedFiles(_ urls: [URL], in model: AppModel, removingAfterwards folder: URL? = nil) {
-        model.islandActiveTab = .myspace
+        model.islandActiveTab = .shelf
         model.notchOpen(reason: .click)
-        Task { @MainActor [weak model] in
-            defer {
-                if let folder { try? FileManager.default.removeItem(at: folder) }
-            }
-            guard let model else { return }
-            do {
-                try await model.myspaceStore.holdFiles(urls)
-                model.lastActionMessage = "Held \(urls.count) file\(urls.count == 1 ? "" : "s") in Myspace."
-            } catch {
-                model.lastActionMessage = "Could not hold file: \(error.localizedDescription)"
-                model.post(AppNotice(message: "Couldn't hold that in Myspace: \(error.localizedDescription)"))
-            }
-        }
-    }
-
-    /// Dock/stack drags (and some apps) deliver FILE PROMISES instead of
-    /// concrete URLs — receive them into a scratch directory, then hold the
-    /// received files like any other drop.
-    fileprivate func acceptPromisedFiles(_ receivers: [NSFilePromiseReceiver]) -> Bool {
-        guard model != nil, canAcceptDroppedFileURLs, !receivers.isEmpty else { return false }
-
-        acceptedCurrentFileDrop = true
-        fileDragEndGeneration &+= 1
-        fileDragPresentationSnapshot = nil
-
-        let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NotchTune-promised-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-
-        let group = DispatchGroup()
-        let queue = OperationQueue()
-        nonisolated(unsafe) var received: [URL] = []
-        let lock = NSLock()
-
-        for receiver in receivers {
-            group.enter()
-            receiver.receivePromisedFiles(atDestination: destination, options: [:], operationQueue: queue) { url, error in
-                if error == nil {
-                    lock.lock()
-                    received.append(url)
-                    lock.unlock()
-                }
-                group.leave()
-            }
-        }
-
-        group.notify(queue: .main) { [weak self] in
-            guard let self, let model = self.model, !received.isEmpty else {
-                self?.model?.lastActionMessage = "Could not receive the dropped files."
-                self?.model?.post(AppNotice(message: "Couldn't receive the dropped files."))
-                return
-            }
-            self.holdDroppedFiles(received, in: model, removingAfterwards: destination)
-        }
         return true
     }
 
@@ -1654,15 +1580,7 @@ final class OverlayPanelController {
             // 166 (album art) + 12 (top pad) + 8 (bottom chin) +
             // 42 (tab bar + breathing room) + 8 (spacing) + 8 (margin).
             // Understating this clips the bottom chin off the panel.
-            return 166 + 12 + 8 + 42 + 8 + 8
-        }
-
-        if model.islandActiveTab == .myspace {
-            let tabBarHeight: CGFloat = 36
-            if model.measuredMyspaceContentHeight > 0 {
-                return min(520, model.measuredMyspaceContentHeight + tabBarHeight + 8)
-            }
-            return 250
+            return 166 + 12 + 8 + 42 + 8 + 8 + model.measuredMusicSlotHeight
         }
 
         if model.islandActiveTab == .system {
@@ -1690,6 +1608,12 @@ final class OverlayPanelController {
             return 360
         }
 
+        if model.islandActiveTab == .tools || model.islandActiveTab == .shelf {
+            guard let height = model.measuredToolContentHeights[model.islandActiveTab], height > 0 else { return 300 }
+            let cap = max(520, min(600, screen.visibleFrame.height - 120))
+            return min(cap, height + 36 + 8)
+        }
+
         let now = Date.now
         let visibleSessions = model.islandListSessions
 
@@ -1697,7 +1621,7 @@ final class OverlayPanelController {
             // The meeting banner sits above the empty state: 8pt of padding
             // over it and the stack's 8pt spacing under it.
             let banner = model.calendar.headsUp == nil ? 0 : MeetingHeadsUpBanner.height + 16
-            return Self.openedEmptyStateHeight + banner
+            return Self.openedEmptyStateHeight + banner + model.measuredAgentsSlotHeight
         }
 
         if model.islandActiveTab == .agents, model.measuredAgentsContentHeight > 0 {
@@ -1861,12 +1785,9 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     required init(rootView: Content) {
         super.init(rootView: rootView)
         // Concrete file URLs (Finder/desktop) AND file promises (Dock stacks,
-        // browsers, Photos) — promise drags never carry .fileURL.
-        var dragTypes: [NSPasteboard.PasteboardType] = [.fileURL]
-        dragTypes.append(contentsOf: NSFilePromiseReceiver.readableDraggedTypes.map {
-            NSPasteboard.PasteboardType($0)
-        })
-        registerForDraggedTypes(dragTypes)
+        // browsers, Photos) — promise drags never carry .fileURL. Links and
+        // text too, for the open Shelf; the closed notch takes only files.
+        registerForDraggedTypes(FileShelfModule.droppedTypes)
         configureTransparency()
     }
 
@@ -1898,25 +1819,22 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        notchController?.openFileShelf?.dragEnded()
         notchController?.fileDragExited()
     }
 
     override func draggingEnded(_ sender: any NSDraggingInfo) {
+        notchController?.openFileShelf?.dragEnded()
         notchController?.fileDragEnded()
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        let urls = fileURLs(from: sender)
-        if !urls.isEmpty {
-            return notchController?.acceptDroppedFileURLs(urls) ?? false
-        }
-        let receivers = sender.draggingPasteboard.readObjects(
-            forClasses: [NSFilePromiseReceiver.self]
-        ) as? [NSFilePromiseReceiver] ?? []
-        return notchController?.acceptPromisedFiles(receivers) ?? false
+        if let shelf = notchController?.openFileShelf { return shelf.performDrop(sender) }
+        return notchController?.acceptDrop(sender.draggingPasteboard) ?? false
     }
 
     private func fileDragOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
+        if let shelf = notchController?.openFileShelf { return shelf.dragUpdated(sender) }
         let urls = fileURLs(from: sender)
         let hasPromises = sender.draggingPasteboard.canReadObject(
             forClasses: [NSFilePromiseReceiver.self]
