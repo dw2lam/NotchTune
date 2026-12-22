@@ -97,6 +97,7 @@ final class ProcessMonitoringCoordinator {
         "com.github.wez.wezterm",
         "fun.tw93.kaku",
         "dev.warp.Warp-Stable",
+        RexPaneJump.bundleIdentifier,
         "com.todesktop.230313mzl4w4u92",
     ]
 
@@ -1287,6 +1288,8 @@ final class ProcessMonitoringCoordinator {
             return "Kaku"
         case "wezterm":
             return "WezTerm"
+        case "rex":
+            return "Rex"
         case "zellij":
             return "Zellij"
         // VS Code family

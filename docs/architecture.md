@@ -82,6 +82,7 @@ Terminal focus restoration is implemented per-terminal:
 | cmux | Unix socket API |
 | Kaku | CLI pane targeting |
 | WezTerm | CLI pane targeting |
+| Rex | CLI pane targeting (`REX_BLOCK`, or the programs in the pane) |
 | iTerm2 | AppleScript session/TTY probe |
 | tmux (multiplexer) | switch-client → select-window → select-pane |
 

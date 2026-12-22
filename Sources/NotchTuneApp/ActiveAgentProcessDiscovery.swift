@@ -493,7 +493,7 @@ struct ActiveAgentProcessDiscovery {
                 return nil
             }
 
-            if let terminalApp = recognizedTerminalApp(for: parentCommand) {
+            if let terminalApp = Self.recognizedTerminalApp(for: parentCommand) {
                 return terminalApp
             }
 
@@ -503,7 +503,7 @@ struct ActiveAgentProcessDiscovery {
         return nil
     }
 
-    private func recognizedTerminalApp(for command: String) -> String? {
+    static func recognizedTerminalApp(for command: String) -> String? {
         let lowered = command.lowercased()
 
         if lowered.contains("/codex.app/contents/macos/") {
@@ -538,6 +538,12 @@ struct ActiveAgentProcessDiscovery {
 
         if lowered.contains("/wezterm.app/contents/macos/wezterm-gui") || lowered.hasSuffix("/wezterm-gui") {
             return "WezTerm"
+        }
+
+        // Its shells belong to Rex's server, which lives outside the app.
+        if lowered.contains("/rex server.app/contents/macos/rex") || lowered.contains("/rex server.rex/contents/macos/rex")
+            || lowered.contains("/rex.app/contents/macos/rex") {
+            return "Rex"
         }
 
         if lowered.contains("/warp.app/") || lowered.hasSuffix("/warp") {

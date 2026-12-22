@@ -1195,6 +1195,10 @@ public extension ClaudeHookPayload {
             }
         }
 
+        if payload.terminalApp == RexTerminal.name, payload.terminalSessionID == nil {
+            payload.terminalSessionID = RexTerminal.blockID(environment["REX_BLOCK"])
+        }
+
         // For Zellij, encode pane ID and session name so the jump service
         // can focus the correct pane via the Zellij CLI.
         if isZellijTerminalApp(payload.terminalApp) {
@@ -1255,7 +1259,7 @@ public extension ClaudeHookPayload {
     }
 
     private static let noLocatorTerminalApps: Set<String> = [
-        "cmux", "kaku", "wezterm", "zellij",
+        "cmux", "kaku", "rex", "wezterm", "zellij",
         "vs code", "vs code insiders", "cursor", "windsurf", "trae",
         "intellij idea", "webstorm", "pycharm", "goland", "clion",
         "rubymine", "phpstorm", "rider", "rustrover",
@@ -1373,6 +1377,10 @@ public extension ClaudeHookPayload {
         if environment["CLAUDE_CODE_ENTRYPOINT"] == "claude-desktop"
             || environment["__CFBundleIdentifier"]?.lowercased() == "com.anthropic.claudefordesktop" {
             return "Claude.app"
+        }
+
+        if RexTerminal.isHost(environment) {
+            return RexTerminal.name
         }
 
         // TERM_PROGRAM is the only authoritative terminal signal. Each

@@ -28,7 +28,7 @@ export default function Download() {
             <dt>Agents</dt>
             <dd>Claude Code, Codex, OpenCode, Gemini CLI, Kimi CLI, Cursor, Antigravity, Qoder, Qwen Code, Factory and CodeBuddy. A Setup doctor checks each connection.</dd>
             <dt>Terminals</dt>
-            <dd>Terminal, iTerm2, Ghostty, cmux, Kaku, WezTerm, Warp and tmux.</dd>
+            <dd>Terminal, iTerm2, Ghostty, cmux, Kaku, WezTerm, Warp, Rex and tmux.</dd>
             <dt>Sounds</dt>
             <dd>32 originals, built in.</dd>
             <dt>Updates</dt>

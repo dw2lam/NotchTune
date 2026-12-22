@@ -364,6 +364,10 @@ public extension AntigravityHookPayload {
             payload.terminalApp = inferTerminalApp(from: environment)
         }
 
+        if payload.terminalApp == RexTerminal.name, payload.terminalSessionID == nil {
+            payload.terminalSessionID = RexTerminal.blockID(environment["REX_BLOCK"])
+        }
+
         if payload.terminalTTY == nil {
             payload.terminalTTY = currentTTYProvider()
         }
@@ -405,7 +409,7 @@ public extension AntigravityHookPayload {
     }
 
     private static let noLocatorTerminalApps: Set<String> = [
-        "cmux", "kaku", "wezterm", "zellij",
+        "cmux", "kaku", "rex", "wezterm", "zellij",
         "vs code", "vs code insiders", "cursor", "windsurf", "trae",
         "intellij idea", "webstorm", "pycharm", "goland", "clion",
         "rubymine", "phpstorm", "rider", "rustrover"
@@ -488,6 +492,10 @@ public extension AntigravityHookPayload {
 
         if environment["ZELLIJ"] != nil {
             return "Zellij"
+        }
+
+        if RexTerminal.isHost(environment) {
+            return RexTerminal.name
         }
 
         if environment["GHOSTTY_RESOURCES_DIR"] != nil {

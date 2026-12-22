@@ -74,6 +74,11 @@ struct TerminalJumpService {
             aliases: ["wezterm"]
         ),
         TerminalAppDescriptor(
+            displayName: "Rex",
+            bundleIdentifier: RexPaneJump.bundleIdentifier,
+            aliases: ["rex"]
+        ),
+        TerminalAppDescriptor(
             displayName: "Codex.app",
             bundleIdentifier: "com.openai.codex",
             aliases: ["codex.app"]
@@ -235,6 +240,7 @@ struct TerminalJumpService {
     private let warpTabCountReader: WarpTabCountReader
     private let warpKeystroker: KeystrokeInjector
     private let warpFrontmostChecker: WarpFrontmostChecker
+    private let rexPaneJump: RexPaneJump
 
     init(
         applicationResolver: @escaping ApplicationResolver = { bundleIdentifier in
@@ -255,7 +261,8 @@ struct TerminalJumpService {
             // updated via KVO that can lag the real frontmost transition).
             NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                 == "dev.warp.Warp-Stable"
-        }
+        },
+        rexPaneJump: RexPaneJump = .live
     ) {
         self.applicationResolver = applicationResolver
         self.appRunningChecker = appRunningChecker
@@ -266,6 +273,7 @@ struct TerminalJumpService {
         self.warpTabCountReader = warpTabCountReader
         self.warpKeystroker = warpKeystroker
         self.warpFrontmostChecker = warpFrontmostChecker
+        self.rexPaneJump = rexPaneJump
     }
 
     func jump(to target: JumpTarget) throws -> String {
@@ -323,6 +331,8 @@ struct TerminalJumpService {
                     if scriptedJump(in: "Terminal", onAutomationDenied: onAutomationDenied, { try jumpToTerminalTab(target) }) {
                         return "Focused the matching tmux pane in Terminal."
                     }
+                case RexPaneJump.bundleIdentifier:
+                    return try jumpToRexPane(target)
                 default:
                     break
                 }
@@ -413,6 +423,8 @@ struct TerminalJumpService {
                 }
             case "dev.warp.Warp-Stable":
                 return try jumpToWarpPane(target)
+            case RexPaneJump.bundleIdentifier:
+                return try jumpToRexPane(target)
             case "fun.tw93.kaku", "com.github.wez.wezterm":
                 if let cliPath = weztermFamilyCLIPath(for: descriptor.bundleIdentifier),
                    jumpToWeztermFamilyTerminal(target, cliPath: cliPath, bundleIdentifier: descriptor.bundleIdentifier) {
@@ -1065,6 +1077,15 @@ struct TerminalJumpService {
 
     private func weztermFamilyActivatePane(cliPath: String, paneID: Int) -> Bool {
         Self.commandOutput(cliPath, arguments: ["cli", "activate-pane", "--pane-id", "\(paneID)"]) != nil
+    }
+
+    private func jumpToRexPane(_ target: JumpTarget) throws -> String {
+        let outcome = try rexPaneJump.jump(to: target) { try openAction(["-b", RexPaneJump.bundleIdentifier]) }
+        return switch outcome {
+        case .shown: "Focused the matching Rex pane."
+        case .focused: "Focused the matching Rex pane. Turn on Remote Control in Rex to also switch sessions."
+        case .notFound: "Activated Rex. The matching pane isn't open anymore."
+        }
     }
 
     private func jumpToWarpPane(_ target: JumpTarget) throws -> String {
