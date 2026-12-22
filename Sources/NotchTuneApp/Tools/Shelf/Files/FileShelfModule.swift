@@ -44,7 +44,7 @@ final class FileShelfModule: ToolModule {
     @ObservationIgnored private var isRunning = false
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    private static let indexFile = "shelf.json"
+    private nonisolated static let indexFile = "shelf.json"
 
     /// `discard` gets rid of a file only the shelf had; the Trash unless a
     /// test says otherwise.
@@ -122,7 +122,7 @@ final class FileShelfModule: ToolModule {
     private func save() { if isRunning { store.save(items, as: Self.indexFile) } }
 
     /// Follows files that moved and marks the ones that are gone.
-    func refresh() async {
+    func refresh(now: Date = Date()) async {
         await loading?.value
         let snapshot = items
         let found = await store.perform { _ in
