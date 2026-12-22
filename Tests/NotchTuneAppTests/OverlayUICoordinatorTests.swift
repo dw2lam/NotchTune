@@ -162,6 +162,35 @@ struct OverlayUICoordinatorTests {
         #expect(model.musicNotificationTrack == nil)
     }
 
+    /// Auto-hide closed the notch on a reply still being typed once nothing
+    /// else was going on.
+    @Test
+    func autoHideLeavesTheNotchOpenWhileTheUserTypes() async throws {
+        let model = makeModel()
+        let profile = model.activeAppearanceProfile
+        let saved = model.appearancePreferences(for: profile).autoHideWhenInactive
+        model.updateAppearancePreferences(for: profile) { $0.autoHideWhenInactive = true }
+        defer { model.updateAppearancePreferences(for: profile) { $0.autoHideWhenInactive = saved } }
+
+        let before = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
+        model.notchOpen(reason: .click, surface: .sessionList())
+        let panel = try #require(NSApplication.shared.windows.first {
+            !before.contains(ObjectIdentifier($0)) && $0.contentView is NotchHostingView<IslandPanelView>
+        })
+        #expect(model.shouldAutoHideIsland)
+        #expect(model.shouldAutoCollapseOnMouseLeave)
+
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+        panel.contentView?.addSubview(field)
+        panel.makeFirstResponder(field)
+        #expect(!model.shouldAutoCollapseOnMouseLeave)
+
+        panel.makeFirstResponder(nil)
+        #expect(model.shouldAutoCollapseOnMouseLeave)
+        field.removeFromSuperview()
+        model.notchClose()
+    }
+
     @Test
     func theShortcutLeavesAHiddenNotchClosed() {
         let model = makeModel()

@@ -920,10 +920,6 @@ final class OverlayUICoordinator {
             return false
         }
 
-        if appModel?.shouldAutoHideIsland == true {
-            return true
-        }
-
         if notchOpenReason == .hover && !islandSurface.isNotificationCard {
             return true
         }
@@ -931,6 +927,10 @@ final class OverlayUICoordinator {
         // Closing it would throw away the reply being typed in it.
         if overlayPanelController.isEditingText {
             return false
+        }
+
+        if appModel?.shouldAutoHideIsland == true {
+            return true
         }
 
         return notchOpenReason == .notification
