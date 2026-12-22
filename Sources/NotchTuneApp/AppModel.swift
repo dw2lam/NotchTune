@@ -970,6 +970,9 @@ final class AppModel {
     private var focusHeldSurfaces: [String: IslandSurface] = [:]
     private var focusHeldActivationObserver: NSObjectProtocol?
     private var focusHeldRecheckTask: Task<Void, Never>?
+    @ObservationIgnored private var focusHeldTabCheckAt: ContinuousClock.Instant?
+    /// Each look at a terminal's tab in front costs a script. Tests shorten it.
+    @ObservationIgnored var focusHeldTabCheckInterval: Duration = .seconds(4)
 
     private static func appearanceDefaultsKey(_ profile: IslandAppearanceDisplayProfile, _ name: String) -> String {
         "appearance.island.v8.\(profile.rawValue).\(name)"
@@ -1399,6 +1402,9 @@ final class AppModel {
             self?.synchronizeSelection()
             self?.refreshOverlayPlacementIfVisible()
             self?.reconcileCompactMusicView()
+        }
+        monitoring.onTick = { [weak self] in
+            self?.checkHeldRequestsForTabSwitch()
         }
         monitoring.onPersistenceNeeded = { [weak self] in
             self?.discovery.scheduleCodexSessionPersistence()
@@ -3127,18 +3133,40 @@ final class AppModel {
         stopWatchingFocusIfIdle()
     }
 
+    /// Going to another tab of the same terminal is no switch of apps, and
+    /// nothing reports it. Runs with the process monitor, which ticks while an
+    /// agent waits anyway.
+    func checkHeldRequestsForTabSwitch() {
+        dropAnsweredHeldRequests()
+        guard !focusHeldSurfaces.isEmpty, focusHeldRecheckTask == nil,
+              focusHeldTabCheckAt.map({ ContinuousClock.now - $0 >= focusHeldTabCheckInterval }) ?? true,
+              let frontmost = frontmostBundleIdentifierProvider(),
+              ForegroundTerminalSessionProbe.paneIntrospectableBundleIDs.contains(frontmost) else { return }
+        focusHeldTabCheckAt = .now
+        recheckHeldRequests(sureOfIt: true)
+    }
+
     /// The user switched apps: an approval or question held back while its
     /// agent's window was in front opens the notch now, if it's still
     /// waiting and that window is no longer in front.
     func focusedAppDidChange() {
         guard !focusHeldSurfaces.isEmpty else { return }
+        recheckHeldRequests(sureOfIt: false)
+    }
+
+    /// `sureOfIt` looks twice before letting a request out: a terminal too
+    /// busy to answer looks like one with another tab in front.
+    private func recheckHeldRequests(sureOfIt: Bool) {
         focusHeldRecheckTask?.cancel()
         focusHeldRecheckTask = Task { @MainActor [weak self] in
             guard let self else { return }
             self.dropAnsweredHeldRequests()
             for (sessionID, surface) in self.focusHeldSurfaces.sorted(by: { $0.key < $1.key }) {
                 guard let session = self.state.session(id: sessionID) else { continue }
-                let stillInFront = await self.isOwningTerminalFocused(session)
+                var stillInFront = await self.isOwningTerminalFocused(session)
+                if !stillInFront, sureOfIt {
+                    stillInFront = await self.isOwningTerminalFocused(session)
+                }
                 guard !Task.isCancelled else { return }
                 // Answered while the terminal was being asked: nothing to show.
                 guard !stillInFront, self.focusHeldSurfaces[sessionID] != nil else { continue }
@@ -3148,6 +3176,7 @@ final class AppModel {
                     break
                 }
             }
+            self.focusHeldRecheckTask = nil
             self.stopWatchingFocusIfIdle()
         }
     }

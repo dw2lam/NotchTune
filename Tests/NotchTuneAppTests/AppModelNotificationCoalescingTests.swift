@@ -19,10 +19,13 @@ struct AppModelNotificationCoalescingTests {
         UserDefaults.standard.removeObject(forKey: "app.suppressFrontmostNotifications")
     }
 
-    private func makeModel(frontmost: @escaping @Sendable (AgentSession) async -> Bool = { _ in false }) -> AppModel {
+    private func makeModel(
+        frontmostApp: String? = nil,
+        frontmost: @escaping @Sendable (AgentSession) async -> Bool = { _ in false }
+    ) -> AppModel {
         let model = AppModel(
             isNotificationSessionAlreadyFrontmost: frontmost,
-            frontmostBundleIdentifierProvider: { nil }
+            frontmostBundleIdentifierProvider: { frontmostApp }
         )
         model.isSoundMuted = true
         model.notchStatus = .closed
@@ -314,6 +317,48 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchOpenReason == nil)
     }
 
+    /// Another tab of the same terminal is no switch of apps: the approval
+    /// stayed held until the user left the terminal.
+    @Test
+    func heldApprovalOpensOnceTheUserSwitchesTabs() async throws {
+        let inFront = FocusFlag(true)
+        let looks = Counter()
+        let model = makeModel(frontmostApp: "com.mitchellh.ghostty") {
+            looks.add()
+            return $0.id == "s1" && inFront.value
+        }
+        model.suppressFrontmostNotifications = true
+        start(model, id: "s1")
+        // Nothing held: a tick asks the terminal nothing.
+        model.monitoring.onTick?()
+        try await waitForSettle(model, opened: false)
+        #expect(looks.value == 0)
+
+        approve(model, id: "s1")
+        try await waitForSettle(model, opened: false)
+        #expect(looks.value == 1)
+        model.monitoring.onTick?()
+        try await waitForSettle(model, opened: false)
+        #expect(looks.value == 2)
+        // The next tick is too soon to ask again.
+        inFront.value = false
+        model.monitoring.onTick?()
+        try await waitForSettle(model, opened: false)
+        #expect(looks.value == 2)
+        #expect(model.notchStatus == .closed)
+
+        model.focusHeldTabCheckInterval = .zero
+        model.monitoring.onTick?()
+        try await waitForSettle(model, opened: true)
+        #expect(model.notchStatus == .opened)
+        #expect(model.islandSurface == .sessionList(actionableSessionID: "s1"))
+
+        let asked = looks.value
+        model.monitoring.onTick?()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(looks.value == asked)
+    }
+
     /// The bounce for a new track is neither closed nor open, and the card
     /// that came during it was dropped.
     @Test
@@ -394,6 +439,13 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchOpenReason == .notification)
         #expect(model.islandSurface == .sessionList(actionableSessionID: "s1"))
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
 }
 
 private final class FocusFlag: @unchecked Sendable {
