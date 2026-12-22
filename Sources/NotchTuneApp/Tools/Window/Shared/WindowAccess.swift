@@ -299,6 +299,8 @@ struct LiveWindowAccess: WindowAccess {
         case kAXCloseButtonSubrole: kind = .close
         default: return nil
         }
+        // Greyed out, as the green one of a window with a fixed size.
+        guard element.bool(kAXEnabledAttribute) != false else { return nil }
         guard let window = element.element(kAXWindowAttribute) ?? element.element(kAXParentAttribute),
               let info = describe(window, pid: pid)
         else { return nil }

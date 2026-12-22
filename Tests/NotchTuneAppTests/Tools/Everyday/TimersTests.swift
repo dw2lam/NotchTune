@@ -315,6 +315,7 @@ struct TimersTests {
             rig.store.startFocus()
             rig.clock.advance(600)
             #expect(rig.store.items[0].canStartNext)
+            #expect(rig.store.closedActivity?.text == "Break")
             rig.store.startNext(rig.store.items[0].id)
             #expect(rig.store.items[0].phase == .shortBreak)
             #expect(!rig.store.isRinging)
@@ -323,6 +324,7 @@ struct TimersTests {
             #expect(rig.store.items[0].phase == .focus && rig.store.items[0].isRunning)
             rig.clock.advance(600)
             #expect(rig.store.items[0].isSessionDone)
+            #expect(rig.store.closedActivity?.text == "Done", "no break follows the last round")
         }
     }
 

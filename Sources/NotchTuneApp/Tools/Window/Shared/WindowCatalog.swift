@@ -210,18 +210,42 @@ protocol WindowObservation: AnyObject, Sendable {
 final class LiveWindowObservation: WindowObservation, @unchecked Sendable {
     typealias Handler = @MainActor (_ notification: String, _ window: CGWindowID?) -> Void
 
-    private final class Box: @unchecked Sendable {
-        let handler: Handler
-        init(_ handler: @escaping Handler) { self.handler = handler }
+    /// Hands notifications on in order, each with its window's number. That
+    /// is asked of the app, which may have just stopped answering, so never
+    /// on the main thread.
+    final class Relay: @unchecked Sendable {
+        private let number: @Sendable (AXElement) -> CGWindowID?
+        private let handler: Handler
+        @MainActor private var last: Task<Void, Never>?
+        @MainActor private var isStopped = false
+
+        init(
+            number: @escaping @Sendable (AXElement) -> CGWindowID? = { WindowPrivate.windowID(of: $0.ref) },
+            _ handler: @escaping Handler
+        ) {
+            self.number = number
+            self.handler = handler
+        }
+
+        @MainActor func received(_ notification: String, _ window: AXElement) {
+            last = Task { [last, number] in
+                await last?.value
+                guard !isStopped else { return }
+                let id = await WindowWork.run { number(window) }
+                if !isStopped { handler(notification, id) }
+            }
+        }
+
+        @MainActor func stop() { isStopped = true }
     }
 
     private let observer: AXObserver
-    private let box: Box
+    private let relay: Relay
     private var isStopped = false
 
-    private init(observer: AXObserver, box: Box) {
+    private init(observer: AXObserver, relay: Relay) {
         self.observer = observer
-        self.box = box
+        self.relay = relay
     }
 
     /// Nil when the app has no Accessibility interface yet, as in its first
@@ -229,23 +253,22 @@ final class LiveWindowObservation: WindowObservation, @unchecked Sendable {
     static func start(
         _ pid: pid_t, _ notifications: [String], _ handler: @escaping Handler
     ) async -> LiveWindowObservation? {
-        let box = Box(handler)
+        let relay = Relay(handler)
         let made: LiveWindowObservation? = await WindowWork.run {
             var observer: AXObserver?
             let callback: AXObserverCallback = { _, element, name, context in
                 guard let context else { return }
-                let box = Unmanaged<Box>.fromOpaque(context).takeUnretainedValue()
-                let name = name as String
-                let id = WindowPrivate.windowID(of: element)
-                MainActor.assumeIsolated { box.handler(name, id) }
+                let relay = Unmanaged<Relay>.fromOpaque(context).takeUnretainedValue()
+                let name = name as String, window = AXElement(element)
+                MainActor.assumeIsolated { relay.received(name, window) }
             }
             guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return nil }
             let app = AXElement.app(pid)
-            let context = Unmanaged.passUnretained(box).toOpaque()
+            let context = Unmanaged.passUnretained(relay).toOpaque()
             let added = notifications.filter {
                 AXObserverAddNotification(observer, app.ref, $0 as CFString, context) == .success
             }
-            return added.isEmpty ? nil : LiveWindowObservation(observer: observer, box: box)
+            return added.isEmpty ? nil : LiveWindowObservation(observer: observer, relay: relay)
         }
         guard let made else { return nil }
         await made.attach()
@@ -259,6 +282,7 @@ final class LiveWindowObservation: WindowObservation, @unchecked Sendable {
     @MainActor func stop() {
         guard !isStopped else { return }
         isStopped = true
+        relay.stop()
         CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 }

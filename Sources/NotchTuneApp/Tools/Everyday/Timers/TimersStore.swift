@@ -440,7 +440,7 @@ final class TimersStore {
         if let done = items.last(where: \.isFinished) {
             return ToolClosedActivity(
                 feature: .timers, symbol: "timer",
-                text: done.kind == .focus ? (done.phase == .focus ? "Break" : "Focus") : "Done",
+                text: done.canStartNext ? (done.phase == .focus ? "Break" : "Focus") : "Done",
                 progress: 1, priority: .alert
             )
         }
