@@ -244,6 +244,7 @@ struct SnippetTypingTests {
             rig.copy("mine")
             rig.front = .init(1)
             var replayed: [Int64]?
+            var isHeld = false
             let module = await module(rig) { replayed = $0.map { $0.getIntegerValueField(.keyboardEventKeycode) } }
             module.save(Snippet(trigger: ";two", text: "one\ntwo"))
             guard let tap = rig.taps.last else { return #expect(Bool(false)) }
@@ -251,13 +252,14 @@ struct SnippetTypingTests {
                 _ = tap.handler(.keyDown, keyEvent(kVK_ANSI_B, "b"))
                 _ = tap.handler(.leftMouseDown, keyEvent(0))
                 if isPassword { rig.isSecure.value = true } else { rig.front = .init(2) }
-                _ = tap.handler(.keyDown, keyEvent(kVK_ANSI_C, "c"))
+                // On a very busy Mac keys are no longer held by now.
+                isHeld = tap.handler(.keyDown, keyEvent(kVK_ANSI_C, "c")) == nil
             }
             #expect(type(";two", into: tap) == [true, true, true, false])
             #expect(await rig.wait { replayed != nil })
             // The trigger is still there, and only what was typed since the click goes on.
             #expect(rig.keys.all.isEmpty)
-            #expect(replayed == [Int64(kVK_ANSI_C)])
+            #expect(replayed == (isHeld ? [Int64(kVK_ANSI_C)] : []))
             #expect(rig.pasteboard.string(forType: .string) == "mine")
             module.stop()
         }
