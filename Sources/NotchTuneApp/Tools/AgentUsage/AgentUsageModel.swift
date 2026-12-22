@@ -276,7 +276,9 @@ final class AgentUsageModel {
 
     func addCodexHome(_ url: URL) throws(FolderProblem) {
         let folder = UsageLogRoot.canonical(url)
-        let standard = UsageLogRoot.canonical(home.appendingPathComponent(".codex", isDirectory: true))
+        // Not resolved: when ~/.codex is a link it isn't read, so the folder
+        // it leads to may be added.
+        let standard = UsageLogRoot.canonical(home).appendingPathComponent(".codex", isDirectory: true)
         guard folder.path != standard.path, !options.codexHomes.contains(folder.path) else { throw .known }
         guard options.codexHomes.count < UsageOptions.maximumCodexHomes else { throw .tooMany }
         guard ["sessions", "archived_sessions"].contains(where: {
