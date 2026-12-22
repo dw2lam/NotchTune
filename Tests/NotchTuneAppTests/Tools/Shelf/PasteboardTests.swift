@@ -210,6 +210,24 @@ struct PasteboardTests {
         }
     }
 
+    /// The Mac is locked while a new copy is still being read.
+    @Test
+    func pausingWhileACopyIsReadStaysPaused() async {
+        await withShelfRig { rig in
+            let watcher = PasteboardWatcher(board: rig.board, frontmost: { nil })
+            watcher.listen(.clipboardHistory, order: .record) { $0 }
+            rig.copy("a")
+            watcher.check()
+            watcher.pause("lock")
+            await watcher.checkAndWait()
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(!watcher.isWatching)
+            watcher.resume("lock")
+            #expect(watcher.isWatching)
+            watcher.stopListening(.clipboardHistory)
+        }
+    }
+
     // MARK: Private files
 
     /// What was copied is passing through; what someone wrote or parked may
