@@ -900,6 +900,7 @@ final class ProcessMonitoringCoordinator {
         let baseSessions = existingSessions.filter { !isSyntheticClaudeSession($0) }
         let syntheticSessions = syntheticClaudeSessions(
             existingSessions: baseSessions,
+            listed: existingSessions.filter(isSyntheticClaudeSession),
             activeProcesses: activeProcesses,
             now: now
         )
@@ -909,6 +910,7 @@ final class ProcessMonitoringCoordinator {
 
     private func syntheticClaudeSessions(
         existingSessions: [AgentSession],
+        listed: [AgentSession],
         activeProcesses: [ActiveProcessSnapshot],
         now: Date
     ) -> [AgentSession] {
@@ -927,7 +929,21 @@ final class ProcessMonitoringCoordinator {
         return activeClaudeProcesses
             .filter { !representedProcessKeys.contains(processIdentityKey($0)) }
             .sorted { processIdentityKey($0) < processIdentityKey($1) }
-            .map { syntheticClaudeSession(for: $0, now: now) }
+            .map { process in
+                // Built anew it would carry a new time, so every tick counted
+                // as a change: a redraw, a save, and never the slow cadence.
+                let id = syntheticClaudeSessionID(for: process)
+                guard var session = listed.first(where: { $0.id == id }) else {
+                    return syntheticClaudeSession(for: process, now: now)
+                }
+                session.isProcessAlive = true
+                session.processNotSeenCount = 0
+                return session
+            }
+    }
+
+    private func syntheticClaudeSessionID(for process: ActiveProcessSnapshot) -> String {
+        "\(syntheticClaudeSessionPrefix)\(processIdentityKey(process))"
     }
 
     private func syntheticClaudeSession(
@@ -937,10 +953,9 @@ final class ProcessMonitoringCoordinator {
         let workingDirectory = process.workingDirectory
         let workspaceName = workingDirectory.map { WorkspaceNameResolver.workspaceName(for: $0) } ?? "Workspace"
         let terminalApp = supportedTerminalApp(for: process.terminalApp) ?? "Unknown"
-        let identity = processIdentityKey(process)
 
         var session = AgentSession(
-            id: "\(syntheticClaudeSessionPrefix)\(identity)",
+            id: syntheticClaudeSessionID(for: process),
             title: "Claude · \(workspaceName)",
             tool: .claudeCode,
             origin: .live,

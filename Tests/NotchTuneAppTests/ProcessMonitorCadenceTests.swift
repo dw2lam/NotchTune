@@ -408,6 +408,35 @@ struct ProcessMonitorCadenceTests {
         #expect(await coordinator.runMonitorTick() == ProcessMonitoringCoordinator.activeTickInterval)
     }
 
+    /// A `claude` no hook reported gets a stand-in session. It used to be
+    /// rebuilt with the current time on every tick, which counted as a change.
+    @Test
+    func anUntrackedAgentDoesntKeepTheMonitorBusy() async throws {
+        let processes = FakeProcesses()
+        processes.set(Self.oneAgent)
+        let counter = FetchCounter()
+        let (coordinator, box) = makeCoordinator(processes: processes, counter: counter)
+        defer { coordinator.stopMonitoring() }
+        coordinator.fastCadenceWindow = .zero
+
+        await coordinator.runMonitorTick()
+        await coordinator.runMonitorTick()
+        let settled = try #require(box.state.sessions.first)
+        #expect(settled.id.hasPrefix("claude-process:"))
+
+        var writes = 0
+        coordinator.stateUpdater = { box.state = $0; writes += 1 }
+        for _ in 0..<3 {
+            #expect(await coordinator.runMonitorTick() == coordinator.idleTickInterval)
+        }
+        #expect(writes == 0)
+        #expect(box.state.sessions == [settled])
+
+        processes.set("  900 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty")
+        await coordinator.runMonitorTick()
+        #expect(box.state.sessions.isEmpty)
+    }
+
     @Test
     func codexAppIsLookedForWhenAnAppComesOrGoesNotOnEveryTick() async {
         let processes = FakeProcesses()
