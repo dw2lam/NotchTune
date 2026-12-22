@@ -121,6 +121,50 @@ struct FanControlRenderTests {
         }
     }
 
+    @MainActor
+    @Observable
+    final class Seen {
+        var isOnScreen = true
+    }
+
+    private struct FanSection: View {
+        let fans: FanController
+        let seen: Seen
+
+        var body: some View {
+            Color.clear
+                .readsFansWhileSeen(fans)
+                .environment(\.settingsWindowIsOnScreen, seen.isOnScreen)
+        }
+    }
+
+    /// Settings minimized or covered: its fan section is still there, but the
+    /// sensors rest until it can be seen again.
+    @Test
+    func sensorsAreReadOnlyWhileTheSectionCanBeSeen() async {
+        let fans = controller(.ready)
+        let seen = Seen()
+        let window = NSWindow(
+            contentRect: NSRect(x: HarnessHeadless.offscreenOffsetX, y: 0, width: 100, height: 100),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: FanSection(fans: fans, seen: seen))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        await settle(seconds: 0.2)
+        #expect(fans.wantsLoop)
+        seen.isOnScreen = false
+        await settle(seconds: 0.1)
+        #expect(!fans.wantsLoop)
+        seen.isOnScreen = true
+        await settle(seconds: 0.1)
+        #expect(fans.wantsLoop)
+        window.contentView = nil
+        await settle(seconds: 0.1)
+        #expect(!fans.wantsLoop)
+    }
+
     // MARK: Rig
 
     private func controller(_ state: FanController.HelperState) -> FanController {
