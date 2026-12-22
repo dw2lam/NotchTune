@@ -34,7 +34,7 @@ final class MockBluetoothAudioHardware: BluetoothAudioHardwareProviding, @unchec
     func isRunningSomewhere(_ deviceID: AudioDeviceID) -> Bool { lock.withLock { running } }
     func transportType(_ deviceID: AudioDeviceID) -> UInt32? { kAudioDeviceTransportTypeBluetooth }
     func deviceName(_ deviceID: AudioDeviceID) -> String? { "Mock AirPods Pro" }
-    func deviceUID(_ deviceID: AudioDeviceID) -> String? { "AA-BB-CC:output" }
+    func deviceUID(_ deviceID: AudioDeviceID) -> String? { "AA-BB-CC-\(deviceID):output" }
     func nominalSampleRate(_ deviceID: AudioDeviceID) -> Double { 48_000 }
     func streamCount(_ deviceID: AudioDeviceID, scope: AudioObjectPropertyScope) -> Int { 1 }
     func relatedDevices(_ deviceID: AudioDeviceID) -> [AudioDeviceID] { [101] }
@@ -379,6 +379,36 @@ final class StereoHFPVolumeTests: XCTestCase {
             XCTAssertEqual(writes[pair].1, writes[pair + 1].1, "L/R written differently: \(writes)")
         }
         XCTAssertLessThanOrEqual(writes.map(\.1).max() ?? 0, 0.451, "restore overshot: \(writes)")
+    }
+
+    func testAnotherHeadsetNeverGetsTheLastOnesVolume() {
+        let mock = MockBluetoothAudioHardware()
+        mock.running = false
+        mock.channelVolumes = [1: 0.8, 2: 0.8]
+        mock.virtualMainVolume = 0.8
+        let controller = StereoHFPVolumeController(hardware: mock, config: Self.idleEntryConfig)
+
+        // The first headset, at 80%, goes in and out.
+        controller.prepareForEntry(outputDeviceID: 100)
+        mock.simulateBluetoothdLoudHFPVolumeSpike(left: 0.8, right: 0.8)
+        waitUntil("first headset settles") { !controller.isIdleEntryRestorePending }
+        let plan = controller.fadeOutForRelease(outputDeviceID: 100)
+        mock.lock.withLock {
+            mock.currentProfile = BluetoothAudioProfile.a2dp.rawValue
+            // The second headset, turned all the way down.
+            mock.channelVolumes = [1: 0.01, 2: 0.01]
+            mock.virtualMainVolume = 0.01
+        }
+        controller.completeRelease(outputDeviceID: 100, plan: plan)
+
+        controller.prepareForEntry(outputDeviceID: 200)
+        XCTAssertFalse(controller.isIdleEntryRestorePending)
+        mock.simulateBluetoothdLoudHFPVolumeSpike(left: 0.01, right: 0.01)
+        controller.applySavedVolumeForIdleEntry(outputDeviceID: 200)
+        Thread.sleep(forTimeInterval: 0.15)
+
+        XCTAssertEqual(mock.levels().left, 0.01, accuracy: 0.001)
+        XCTAssertEqual(mock.levels().right, 0.01, accuracy: 0.001)
     }
 
     func testIdleEntryRestoreCentersLopsidedBluetoothdPush() {
