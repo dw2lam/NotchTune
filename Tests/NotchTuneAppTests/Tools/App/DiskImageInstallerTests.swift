@@ -134,6 +134,38 @@ struct DiskImageInstallerTests {
         await waitUntil("opened") { if case .packages = model.phase { true } else { false } }
         #expect(lab.events("reveal") == [lab.root + "/volume/Setup.pkg"])
         #expect(lab.commands.allSatisfy { $0.executable == "/usr/bin/hdiutil" })
+        #expect(hdiutil(lab) == ["info", "attach"])
+        model.rest()
+        await waitUntil("ejected") { self.hdiutil(lab).last == "detach" }
+    }
+
+    /// Closed while one image opens, then given another.
+    @Test func onlyTheLastImageIsShown() async throws {
+        let lab = try lab()
+        let first = lab.home + "/Downloads/Tool.dmg", second = try lab.file("home/Downloads/Other.dmg")
+        try lab.app("volume2/Other.app", id: "com.maker.Other")
+        let respond = lab.respond, volume = lab.root + "/volume2"
+        lab.respond = { command in
+            guard command.arguments.first == "attach", command.arguments.contains(second) else { return respond(command) }
+            let plist: [String: Any] = ["system-entities": [["mount-point": volume]]]
+            return AppToolOutput(status: 0, output: try! PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0))
+        }
+        let gates = [first: AppToolGate(), second: AppToolGate()]
+        lab.hold = { command in
+            guard command.arguments.first == "attach" else { return }
+            for (image, gate) in gates where command.arguments.contains(image) { await gate.pass() }
+        }
+        let model = model(lab)
+        model.receive([first])
+        await waitUntil("attaching") { self.hdiutil(lab).last == "attach" }
+        model.rest()
+        model.receive([second])
+        await gates[first]?.open()
+        await waitUntil("the first is done with") { self.hdiutil(lab).contains("detach") || model.phase == .choosing }
+        await gates[second]?.open()
+        await waitUntil("opened") { model.phase == .choosing }
+        #expect(model.image?.path == second && model.found.map(\.app.name) == ["Other"])
+        #expect(lab.commands.filter { $0.arguments.first == "detach" }.allSatisfy { $0.arguments.contains(lab.root + "/volume") })
     }
 
     @Test func offersOnlyWhenAskedTo() async throws {
