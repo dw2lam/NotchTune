@@ -51,6 +51,9 @@ final class CommandBarOptions {
     /// Row id to the name the user gave it.
     private(set) var aliases: [String: String] = [:]
     private(set) var usage: [String: CommandBarUse] = [:]
+    /// Counts the indexes built, so Settings lists the apps once they're
+    /// found. Not saved.
+    var indexes = 0
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let prefix = ToolFeatureID.commandBar.defaultsPrefix
