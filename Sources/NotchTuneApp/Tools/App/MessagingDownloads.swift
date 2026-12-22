@@ -44,8 +44,9 @@ struct ChatFile: Identifiable, Equatable, Sendable {
     let identity: FileIdentity
     var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
-    /// Stays the same when the file is renamed.
-    var keepKey: String { "\(identity.device):\(identity.inode)" }
+    /// Stays the same when the file is renamed. Without the disk's number,
+    /// which can be another after a restart; they're all on one disk.
+    var keepKey: String { "\(identity.inode)" }
 }
 
 enum ChatFiles {
@@ -275,7 +276,8 @@ final class MessagingDownloadsModel {
         kinds = options.defaults.stringArray(forKey: options.key("kinds")).map { Set($0.compactMap(ChatFile.Kind.init)) } ?? [.image, .video, .audio]
         layout = options.choice("layout", .flat)
         trashesDuplicates = options.bool("trashesDuplicates", true)
-        kept = Set(options.strings("kept"))
+        // They used to be saved as "disk:file".
+        kept = Set(options.strings("kept").compactMap { $0.split(separator: ":").last.map(String.init) })
     }
 
     var selectedFiles: [ChatFile] { files.filter { selected.contains($0.id) } }
