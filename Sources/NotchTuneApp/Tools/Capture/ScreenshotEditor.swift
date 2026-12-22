@@ -83,7 +83,17 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
         )
     }
 
-    func close() { window?.close() }
+    func close() {
+        guard let window else { onClose?(); return }
+        window.close()
+    }
+
+    /// For when the feature is turned off: annotations that went nowhere stay
+    /// until the user saves or discards them.
+    func closeUnlessEdited() {
+        model.commitText()
+        if !model.hasChanges { close() }
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         model.commitText()

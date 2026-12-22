@@ -445,6 +445,22 @@ struct ScreenshotTests {
     }
 
     @Test
+    func turningItOffKeepsUnsavedAnnotations() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        for _ in 0..<2 { module.annotate(CaptureImage(image: Drawn.plain(40, 30), scale: 1)) }
+        let edited = try #require(module.editors.last)
+        edited.model.addText("Mine", at: .zero)
+        module.stop()
+        #expect(module.editors.count == 1 && module.editors.first === edited)
+        // They can still be saved.
+        #expect(await edited.actions.save())
+        #expect(rig.files().count == 1)
+        edited.actions.close()
+        #expect(module.editors.isEmpty)
+    }
+
+    @Test
     func hitsFollowTheShape() {
         let box = ScreenshotAnnotation(kind: .box, points: [.zero, CGPoint(x: 100, y: 100)], width: 4)
         #expect(box.isHit(CGPoint(x: 0, y: 50), slack: 3))
