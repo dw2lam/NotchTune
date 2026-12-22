@@ -220,10 +220,10 @@ final class InputRig {
 
     /// Lets queued work and what it sends back to the main thread finish.
     func settle() async {
-        for _ in 0..<3 {
-            hub.superKeyKeeper.waitUntilIdle()
-            hub.pointerKeeper.waitUntilIdle()
+        for _ in 0..<4 {
+            hub.waitUntilIdle()
             try? await Task.sleep(for: .milliseconds(5))
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         }
     }
 }

@@ -71,16 +71,16 @@ struct SuperKeyOptions: View {
             InputNote(problem)
             SettingsRowDivider()
         }
-        SettingsPickerRow("Key", subtitle: "Every keyboard's, while this is on.", selection: $hub.settings.superKey.source,
+        SettingsPickerRow("Key", subtitle: "On every keyboard, while this is on.", selection: $hub.settings.superKey.source,
                           segments: SuperKey.Source.allCases.map { SettingsSegment($0, $0.title) })
         SettingsRowDivider()
-        SettingsRow("Held, it is", subtitle: "Shift needs one of the others with it.") {
+        SettingsRow("Hold for", subtitle: "⇧ needs one of the others with it.") {
             HStack(spacing: 6) {
                 ForEach([HoldKey.control, .option, .shift, .command], id: \.self) { ModifierChip(key: $0, modifiers: $hub.settings.superKey.modifiers) }
             }
         }
         SettingsRowDivider()
-        SettingsPickerRow("Tapped, it is", subtitle: "A quick press with nothing else.",
+        SettingsPickerRow("Tap for", subtitle: "A quick press, with no other key.",
                           selection: $hub.settings.superKey.tapAction,
                           segments: SuperKey.TapAction.allCases.map { SettingsSegment($0, $0.title) })
         SettingsRowDivider()

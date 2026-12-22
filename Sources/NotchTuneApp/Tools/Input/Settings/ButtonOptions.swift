@@ -71,7 +71,7 @@ struct MiddleClickOptions: View {
             InputNote("Three-finger drag is on in macOS, so press with four fingers.", isWarning: false)
             SettingsRowDivider()
         }
-        SettingsPickerRow("Also with a tap",
+        SettingsPickerRow("Also click with a tap",
                           subtitle: "If macOS looks words up with a three-finger tap, choose four fingers.",
                           selection: $hub.settings.tapFingers, style: .segmented, segments: [
                               SettingsSegment(0, "Off"), SettingsSegment(3, "Three"), SettingsSegment(4, "Four"),
@@ -86,7 +86,7 @@ struct ClickFilterOptions: View {
 
     var body: some View {
         InputSliderRow(title: "Ignore clicks within",
-                       subtitle: "Of the last release. Raise it until the extra clicks stop; too high eats real double clicks.",
+                       subtitle: "Counted from the last release. Raise it until the extra clicks stop. Too high loses real double clicks.",
                        value: $hub.settings.clickWindow, range: InputSettings.clickWindowRange, step: 5) { "\($0) ms" }
         SettingsRowDivider()
         MouseAppsRow(hub: hub)

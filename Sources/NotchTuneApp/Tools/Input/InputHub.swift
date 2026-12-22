@@ -187,6 +187,13 @@ final class InputHub {
 
     var activeTaps: Set<Tap> { Set(taps.keys) }
 
+    /// For tests.
+    func waitUntilIdle() {
+        superKeyKeeper.waitUntilIdle()
+        pointerKeeper.waitUntilIdle()
+        output.sync {}
+    }
+
     /// As last read: only a grant for every app will do.
     private var isAllowed: Bool { permissions.status(.accessibility) == .allowed }
 
