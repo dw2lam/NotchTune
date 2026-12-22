@@ -273,6 +273,39 @@ struct ClipboardModuleTests {
     }
 
     @Test
+    func anAppLeftAWhileAgoDoesntCount() async {
+        await withShelfRig { rig in
+            @MainActor final class Desk { var app = "com.apple.Passwords", now = Date() }
+            let desk = Desk()
+            let watcher = PasteboardWatcher(board: rig.board, frontmost: { desk.app }, now: { desk.now })
+            var sources: [[String]] = []
+            watcher.listen(.clipboardHistory, order: .record) {
+                sources.append($0.sources)
+                return $0
+            }
+            // Only looked at; nothing was copied there.
+            desk.app = "com.apple.TextEdit"
+            await watcher.checkAndWait()
+            desk.now += 60
+            await watcher.checkAndWait()
+            rig.copy("x")
+            await watcher.checkAndWait()
+            // Copied just after leaving: some apps take a moment.
+            desk.app = "com.apple.Passwords"
+            await watcher.checkAndWait()
+            desk.app = "com.apple.TextEdit"
+            await watcher.checkAndWait()
+            desk.now += 1
+            await watcher.checkAndWait()
+            rig.copy("y")
+            await watcher.checkAndWait()
+            #expect(sources.first == ["com.apple.TextEdit"])
+            #expect(sources.last?.contains("com.apple.Passwords") == true)
+            watcher.stopListening(.clipboardHistory)
+        }
+    }
+
+    @Test
     func nothingIsWrittenWhenItIsNotToOutliveQuitting() async {
         await withShelfRig { rig in
             let module = await module(rig)
