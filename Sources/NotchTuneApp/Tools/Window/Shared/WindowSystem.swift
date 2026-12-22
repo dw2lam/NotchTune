@@ -37,7 +37,10 @@ struct RunningApp: Equatable, Sendable, Identifiable {
 struct WindowSystem: Sendable {
     var access: any WindowAccess
     var dock: any DockAccess
-    var isTrusted: @Sendable () -> Bool
+    /// May NotchTune control other apps? The last known answer; asked again
+    /// while it isn't a plain yes, or when `recheck` is true. Never prompts.
+    /// Even a yes can leave out single apps, whose calls then just fail.
+    var accessStatus: @MainActor (_ recheck: Bool) -> PermissionStatus
     var canCapture: @Sendable () -> Bool
     var makeTap: @MainActor (WindowTapChannel, [CGEventType], @escaping ToolEventTap.Handler) -> any WindowTap
     /// Front to back.
@@ -75,10 +78,21 @@ struct WindowSystem: Sendable {
         return (list ?? []).compactMap(ServerWindow.init)
     }
 
-    static let live = WindowSystem(
+    /// Turned off altogether, rather than for some apps.
+    @MainActor
+    func isAccessOff() -> Bool {
+        let status = accessStatus(false)
+        return status == .denied || status == .notAsked
+    }
+
+    @MainActor
+    static func live(_ permissions: PermissionCenter) -> WindowSystem { WindowSystem(
         access: LiveWindowAccess(),
         dock: LiveDockAccess(),
-        isTrusted: { AXIsProcessTrusted() },
+        accessStatus: { recheck in
+            if recheck || permissions.status(.accessibility) != .allowed { permissions.refresh() }
+            return permissions.status(.accessibility)
+        },
         canCapture: { CGPreflightScreenCaptureAccess() },
         makeTap: { channel, events, handler in
             ToolEventTap(events: events, options: channel == .moves ? .listenOnly : .defaultTap, handler: handler)
@@ -142,7 +156,13 @@ struct WindowSystem: Sendable {
         capture: WindowCapture.live,
         workspace: NSWorkspace.shared.notificationCenter,
         ownPID: getpid()
-    )
+    ) }
+}
+
+extension Notification.Name {
+    /// macOS says this to every process when an app's permission to control
+    /// others changes.
+    static let accessPermissionChanged = Notification.Name("com.apple.accessibility.api")
 }
 
 // MARK: - Event taps
@@ -166,8 +186,8 @@ protocol WindowTap: AnyObject {
 extension ToolEventTap: WindowTap {}
 
 /// Hands each event to the features that asked for it, in order; the first
-/// that swallows it wins. Waits quietly for Accessibility and starts when
-/// it's granted.
+/// that swallows it wins. A tap that isn't allowed waits quietly, and is
+/// tried again when permissions or the front app change.
 @MainActor
 final class WindowTapHub {
     /// Who sees an event first.
@@ -209,6 +229,7 @@ final class WindowTapHub {
     private let system: WindowSystem
     private var channels: [WindowTapChannel: Channel] = [:]
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var lastTry = ContinuousClock.now
 
     init(system: WindowSystem) {
         self.system = system
@@ -244,7 +265,7 @@ final class WindowTapHub {
             channel.tap?.stop()
             channel.tap = nil
             channel.events = events
-            if !events.isEmpty, system.isTrusted() {
+            if !events.isEmpty {
                 let router = channel.router
                 let tap = system.makeTap(name, events.sorted().compactMap(CGEventType.init(rawValue:))) {
                     router.route($0, $1)
@@ -256,13 +277,14 @@ final class WindowTapHub {
         watchForPermission()
     }
 
-    /// Tries again whatever is still waiting for Accessibility.
+    /// Tries again whatever isn't allowed yet.
     func retry() {
+        lastTry = .now
         for (name, channel) in channels where channel.tap?.isRunning != true { update(name) }
     }
 
-    /// Accessibility can be granted at any time in System Settings. macOS
-    /// says so with a distributed notification; NotchTune or any other app
+    /// Permission can be given at any time in System Settings. macOS says so
+    /// with a distributed notification; NotchTune or any other app
     /// coming forward is a second chance.
     private func watchForPermission() {
         let isWaiting = channels.values.contains { $0.tap?.isRunning != true }
@@ -273,10 +295,14 @@ final class WindowTapHub {
         let centers: [(NotificationCenter, Notification.Name)] = [
             (.default, NSApplication.didBecomeActiveNotification),
             (system.workspace, NSWorkspace.didActivateApplicationNotification),
-            (DistributedNotificationCenter.default(), Notification.Name("com.apple.accessibility.api")),
+            (DistributedNotificationCenter.default(), .accessPermissionChanged),
         ]
         observers = centers.map { center, name in
             (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // App switches are frequent and rarely the answer.
+                let isSwitch = name == NSWorkspace.didActivateApplicationNotification
+                guard !isSwitch || MainActor.assumeIsolated({ self.map { $0.lastTry.duration(to: .now) > .seconds(15) } ?? false })
+                else { return }
                 // The answer changes a moment after the notification.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { self?.retry() } }
             })
@@ -293,7 +319,7 @@ final class WindowHub {
     let activator: WindowActivator
     let thumbnails: WindowThumbnails
 
-    init(system: WindowSystem = .live, shortcuts: ToolShortcutCenter = .shared) {
+    init(system: WindowSystem, shortcuts: ToolShortcutCenter = .shared) {
         self.system = system
         self.shortcuts = shortcuts
         taps = WindowTapHub(system: system)

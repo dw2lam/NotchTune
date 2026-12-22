@@ -5,9 +5,11 @@ import Foundation
 enum WindowTools {
     @MainActor
     static func modules(_ context: ToolContext) -> [any ToolModule] {
-        let hub = WindowHub()
+        let hub = WindowHub(system: .live(context.permissions))
         return [
             WindowLayoutModule(context: context, hub: hub),
+            AppSwitcherModule(context: context, hub: hub),
+            DockPreviewModule(context: context, hub: hub),
             DockClicksModule(context: context, hub: hub),
             MaximizeModule(context: context, hub: hub),
             SpacesOrderModule(context: context),

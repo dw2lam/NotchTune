@@ -201,9 +201,7 @@ final class QuitPromptPanel: QuitPromptPresenting {
     func show(_ prompt: QuitPrompt) {
         let panel = panel ?? WindowPanel(ignoresMouse: true)
         self.panel = panel
-        let hosting = NSHostingView(rootView: QuitPromptView(prompt: prompt))
-        let size = hosting.fittingSize
-        panel.contentView = hosting
+        let size = panel.setView(QuitPromptView(prompt: prompt))
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let area = screen?.visibleFrame else { return }
         panel.setFrame(
@@ -229,25 +227,27 @@ struct QuitPromptView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 9) {
-            Text(prompt.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(V6Palette.paper)
-                .lineLimit(1)
-                .fixedSize()
-            if prompt.rule.method != .extraModifier {
-                if let progress {
-                    bar(progress)
-                } else {
-                    TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : nil)) { timeline in
-                        bar(timeline.date.timeIntervalSince(prompt.startedAt) / prompt.duration)
+        Text(prompt.title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(V6Palette.paper)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: 180)
+            .padding(.bottom, prompt.rule.method == .extraModifier ? 0 : 12)
+            // As an overlay, so the bar is as wide as the text.
+            .overlay(alignment: .bottom) {
+                if prompt.rule.method != .extraModifier {
+                    if let progress {
+                        bar(progress)
+                    } else {
+                        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : nil)) { timeline in
+                            bar(timeline.date.timeIntervalSince(prompt.startedAt) / prompt.duration)
+                        }
                     }
                 }
             }
-        }
         .padding(.horizontal, 20)
         .padding(.vertical, 13)
-        .frame(minWidth: 220)
         .background(WindowPanelSurface(radius: 16))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(prompt.title)
@@ -266,7 +266,7 @@ struct QuitPromptView: View {
                         .frame(width: geometry.size.width * amount)
                 }
             }
-            .frame(width: 180, height: 3)
+            .frame(height: 3)
             .clipShape(Capsule())
     }
 }
@@ -281,7 +281,7 @@ struct QuitProtectionSettings: View {
         SettingsRowDivider()
         QuitGuardRuleRows(title: "Protect ⌘W", rule: $options.value.close)
         SettingsRowDivider()
-        SettingsPickerRow("In", selection: $options.value.scope, segments: [
+        SettingsPickerRow("Applies to", selection: $options.value.scope, segments: [
             SettingsSegment(.all, "Every app"), SettingsSegment(.only, "Only these apps"),
             SettingsSegment(.except, "Every app except these"),
         ])

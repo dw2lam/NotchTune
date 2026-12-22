@@ -37,7 +37,7 @@ struct WindowTapHubTests {
         desktop.isTrusted = false
         let hub = WindowTapHub(system: desktop.system())
         hub.add(.focus, to: .moves, events: [.mouseMoved]) { _, event in event }
-        #expect(desktop.taps.isEmpty)
+        #expect(desktop.runningTaps.isEmpty)
         desktop.isTrusted = true
         hub.retry()
         #expect(desktop.runningTaps.count == 1)
@@ -304,6 +304,29 @@ struct QuitOnCloseTests {
             #expect(desktop.log.filter { $0.hasPrefix("quit") } == ["quit 20"])
             module.stop()
             #expect(desktop.observedApps.isEmpty && module.watchedApps.isEmpty)
+        }
+    }
+
+    @Test
+    func anAppThatIsNotAllowedIsLeftAloneUntilPermissionsChange() async {
+        await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Notes")
+            desktop.addWindow(1, of: 20)
+            desktop.silent = [20]
+            let module = QuitOnCloseModule(context: context, hub: desktop.hub())
+            module.attachWaits = [0, 0.01]
+            module.start()
+            module.options.value.apps = ["test.notes"]
+            await eventually { module.unreachable == [20] }
+            #expect(desktop.log == ["refused 20", "refused 20"])
+            for _ in 0..<5 { desktop.workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil) }
+            try? await Task.sleep(for: .milliseconds(60))
+            #expect(desktop.log.count == 2 && module.watchedApps.isEmpty)
+            desktop.silent = []
+            module.permissionChanged()
+            await eventually { desktop.observedApps == [20] }
+            module.stop()
+            #expect(desktop.observedApps.isEmpty && module.unreachable.isEmpty)
         }
     }
 

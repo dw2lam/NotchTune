@@ -287,15 +287,21 @@ struct WindowLayoutModuleTests {
     }
 
     /// Drags as a user would: the window follows because its app moves it.
+    /// Each step waits until the window has been looked at, however long a
+    /// busy machine takes.
     private func drag(_ desktop: FakeDesktop, from start: CGPoint, to end: CGPoint, moving: Bool = true, flags: CGEventFlags = []) async {
         let origin = desktop.windows[0].info.frame
         desktop.send(.leftMouseDown, at: start)
-        for step in 1...6 {
-            let part = CGFloat(step) / 6
-            let point = CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
-            if moving { desktop.windows[0].info.frame = origin.offsetBy(dx: point.x - start.x, dy: point.y - start.y) }
-            #expect(!desktop.send(.leftMouseDragged, at: point, flags: flags))
-            try? await Task.sleep(for: .milliseconds(40))
+        for part in [1.0 / 6, 1] {
+            let by = CGPoint(x: (end.x - start.x) * part, y: (end.y - start.y) * part)
+            if moving { desktop.windows[0].info.frame = origin.offsetBy(dx: by.x, dy: by.y) }
+            let reads = desktop.frameReads
+            #expect(!desktop.send(.leftMouseDragged, at: CGPoint(x: start.x + by.x, y: start.y + by.y), flags: flags))
+            if moving {
+                await eventually("looks at the window") { desktop.frameReads > reads }
+            } else {
+                try? await Task.sleep(for: .milliseconds(80))
+            }
         }
     }
 
@@ -347,7 +353,6 @@ struct WindowLayoutModuleTests {
             #expect(!desktop.send(.leftMouseUp, at: CGPoint(x: 400, y: 300)))
 
             #expect(desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 300), flags: hold))
-            try? await Task.sleep(for: .milliseconds(60))
             #expect(desktop.send(.leftMouseDragged, at: CGPoint(x: 450, y: 320), flags: hold))
             await eventually { desktop.frame(1) == original.offsetBy(dx: 50, dy: 20) }
             #expect(desktop.send(.leftMouseUp, at: CGPoint(x: 460, y: 330), flags: hold))
@@ -355,7 +360,6 @@ struct WindowLayoutModuleTests {
 
             // The right button resizes the corner it's nearest to.
             #expect(desktop.send(.rightMouseDown, at: CGPoint(x: 940, y: 710), flags: hold))
-            try? await Task.sleep(for: .milliseconds(60))
             #expect(desktop.send(.rightMouseDragged, at: CGPoint(x: 990, y: 740), flags: hold))
             #expect(desktop.send(.rightMouseUp, at: CGPoint(x: 990, y: 740), flags: hold))
             await eventually { desktop.frame(1) == CGRect(x: 160, y: 130, width: 850, height: 630) }

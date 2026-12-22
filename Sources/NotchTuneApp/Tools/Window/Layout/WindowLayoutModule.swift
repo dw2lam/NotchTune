@@ -145,7 +145,7 @@ final class WindowLayoutModule: ToolModule {
     private func register(_ name: String) {
         hub.shortcuts.set("\(id.rawValue).\(name)", shortcuts[name]) { [weak self] in
             guard let self else { return }
-            if let action = LayoutAction(rawValue: name) { Task { await self.engine.perform(action) } } else { self.showPicker() }
+            if let action = LayoutAction(rawValue: name) { Task { await self.engine.perform(action) } } else { self.showPicker(isClick: false) }
         }
     }
 
@@ -170,8 +170,14 @@ final class WindowLayoutModule: ToolModule {
 
     // MARK: Picker
 
-    func showPicker() {
-        guard context.ensurePermissions(for: id) else { return }
+    /// Only a click may ask for permission; the shortcut just says what's missing.
+    func showPicker(isClick: Bool = true) {
+        if isClick {
+            guard context.ensurePermissions(for: id) else { return }
+        } else if hub.system.isAccessOff() {
+            context.notice("Window Layout needs \(PermissionKind.accessibility.title). Allow it in Settings.")
+            return
+        }
         Task {
             guard let front = await engine.frontWindow() else {
                 context.notice("No window to arrange.")

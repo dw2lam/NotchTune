@@ -21,7 +21,7 @@ final class WindowThumbnails {
 
     /// Takes new pictures of `windows`, again every `interval` until the
     /// task is cancelled. Never asks for Screen Recording.
-    func keepFresh(_ windows: [AppWindow], maxPixels: CGFloat, every interval: Duration = .milliseconds(1500)) -> Task<Void, Never>? {
+    func keepFresh(_ windows: [AppWindow], maxPixels: CGFloat, every interval: Duration = .seconds(2)) -> Task<Void, Never>? {
         let targets = windows.filter { !$0.isMinimized && !$0.isHidden }
             .compactMap { window in window.windowID.map { WindowCaptureTarget(id: $0, size: window.frame.size) } }
         guard !targets.isEmpty, system.canCapture() else { return nil }

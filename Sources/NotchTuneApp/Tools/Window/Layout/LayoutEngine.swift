@@ -314,6 +314,8 @@ final class WindowDragger {
     private let activator: WindowActivator
     private let shared = Locked(Shared())
     private var target: Target?
+    /// Finds the pressed window; a quick drag can end before it answers.
+    private var lookup: Task<Target?, Never>?
     private var raisedPress = 0
     var allows: (RunningApp) -> Bool = { _ in true }
     var snaps = true
@@ -414,6 +416,8 @@ final class WindowDragger {
         taps.remove(.gesture)
         shared.withLock { $0 = Shared(presses: $0.presses) }
         target = nil
+        lookup?.cancel()
+        lookup = nil
         snapper.cancel()
     }
 
@@ -431,7 +435,7 @@ final class WindowDragger {
 
     private func begin(_ press: Press) {
         target = nil
-        Task { [weak self, system] in
+        lookup = Task { [weak self, system] in
             let found: (app: RunningApp, window: WindowInfo)? = await WindowWork.run {
                 guard let window = system.windows(true).appWindow(at: press.location, ignoring: system.ownPID),
                       window.pid != system.ownPID, let app = system.app(window.pid),
@@ -439,13 +443,22 @@ final class WindowDragger {
                 else { return nil }
                 return (app, info)
             }
-            guard let self, let found, self.allows(found.app), self.shared.value.presses == press.number else { return }
-            self.target = Target(
+            guard let self, let found, self.allows(found.app) else { return nil }
+            let target = Target(
                 press: press.number, app: found.app, window: found.window,
                 gesture: press.resizes ? .resize(at: press.location, in: found.window.frame) : .move
             )
+            guard self.shared.value.presses == press.number else { return target }
+            self.target = target
             if self.shared.value.press?.isDragging == true { self.step() }
+            return target
         }
+    }
+
+    private func raise(_ target: Target) {
+        guard raises, raisedPress != target.press else { return }
+        raisedPress = target.press
+        activator.activate(AppWindow(app: target.app, handle: target.window.handle, frame: target.window.frame))
     }
 
     private func frame(_ target: Target, from start: CGPoint, to point: CGPoint) -> CGRect {
@@ -460,10 +473,7 @@ final class WindowDragger {
             return
         }
         // Not before it really is a drag: a modifier-click must change nothing.
-        if raises, raisedPress != press.number {
-            raisedPress = press.number
-            activator.activate(AppWindow(app: target.app, handle: target.window.handle, frame: target.window.frame))
-        }
+        raise(target)
         let point = shared.value.point
         let frame = frame(target, from: press.location, to: point), resizing = target.gesture != .move
         if !resizing, snaps { snapper.move(to: point, allowed: true) }
@@ -480,11 +490,12 @@ final class WindowDragger {
     }
 
     private func finish(_ press: Press) {
-        guard let target, target.press == press.number else { return snapper.cancel() }
-        self.target = nil
         let point = shared.value.point
-        let frame = frame(target, from: press.location, to: point), resizing = target.gesture != .move
-        Task { [snapper, snaps, system] in
+        target = nil
+        Task { [lookup, snapper, snaps, system] in
+            guard let target = await lookup?.value, target.press == press.number else { return snapper.cancel() }
+            raise(target)
+            let frame = frame(target, from: press.location, to: point), resizing = target.gesture != .move
             await WindowWork.inOrder { system.access.nudge(target.window.handle, to: frame, resizing: resizing) }
             guard !resizing, snaps else { return }
             await snapper.finish(target.window.handle, start: target.window.frame, at: point)

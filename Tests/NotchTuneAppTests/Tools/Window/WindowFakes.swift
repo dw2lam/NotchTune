@@ -30,6 +30,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     private var _isTrusted = true
     private var _canCapture = false
     private var _hasMenu = false
+    private var _flagReads = 0
+    private var _frameReads = 0
+    private var _pointer = CGPoint.zero
+    private var _registered: [ToolShortcut: UInt32] = [:]
     private var _observers: [(pid: pid_t, handler: LiveWindowObservation.Handler)] = []
 
     /// Front to back.
@@ -47,6 +51,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     var isTrusted: Bool { get { lock.withLock { _isTrusted } } set { lock.withLock { _isTrusted = newValue } } }
     var canCapture: Bool { get { lock.withLock { _canCapture } } set { lock.withLock { _canCapture = newValue } } }
     var hasMenu: Bool { get { lock.withLock { _hasMenu } } set { lock.withLock { _hasMenu = newValue } } }
+
+    var flagReads: Int { lock.withLock { _flagReads } }
+    var frameReads: Int { lock.withLock { _frameReads } }
+    var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
 
     @MainActor var taps: [FakeTap] = []
     let workspace = NotificationCenter()
@@ -185,14 +193,17 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func system() -> WindowSystem {
         WindowSystem(
             access: self, dock: self,
-            isTrusted: { self.isTrusted }, canCapture: { self.canCapture },
+            accessStatus: { _ in self.isTrusted ? .allowed : .denied }, canCapture: { self.canCapture },
             makeTap: { channel, events, handler in
-                let tap = FakeTap(channel: channel, events: events, handler: handler)
+                let tap = FakeTap(channel: channel, events: events, handler: handler, isAllowed: { self.isTrusted })
                 self.taps.append(tap)
                 return tap
             },
             windows: { self.serverWindows($0) },
-            frame: { id in self.windows.first { $0.info.handle.id == id }?.info.frame },
+            frame: { id in
+                self.lock.withLock { self._frameReads += 1 }
+                return self.windows.first { $0.info.handle.id == id }?.info.frame
+            },
             screens: { self.screens }, apps: { self.apps },
             app: { pid in self.apps.first { $0.pid == pid } },
             frontApp: { self.apps.first { $0.pid == self.front } },
@@ -209,8 +220,9 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             spaces: { id in self.windows.first { $0.info.handle.id == id }?.spaces },
             visibleSpaces: { [1] },
             post: { self.posted.append($0) },
-            flags: { self.flags }, isMouseDown: { self.isMouseDown }, pointer: { .zero },
+            flags: { self.lock.withLock { self._flagReads += 1 }; return self.flags }, isMouseDown: { self.isMouseDown }, pointer: { self.pointer },
             observe: { pid, _, handler in
+                guard !self.silent.contains(pid) else { self.log.append("refused \(pid)"); return nil }
                 self.lock.withLock { self._observers.append((pid, handler)) }
                 return Observation { self.lock.withLock { self._observers.removeAll { $0.pid == pid } } }
             },
@@ -224,8 +236,22 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     @MainActor
     func hub() -> WindowHub {
         WindowHub(system: system(), shortcuts: ToolShortcutCenter(registrar: .init(
-            register: { _, number in OpaquePointer(bitPattern: Int(number)) }, unregister: { _ in }
+            register: { shortcut, number in
+                self.lock.withLock { self._registered[shortcut] = number }
+                return OpaquePointer(bitPattern: Int(number))
+            },
+            unregister: { _ in }
         )))
+    }
+
+    /// Presses a feature's global shortcut.
+    @MainActor
+    func press(_ hub: WindowHub, _ name: String) {
+        guard let shortcut = hub.shortcuts.shortcut(name), let number = lock.withLock({ _registered[shortcut] }) else {
+            Issue.record("\(name) has no shortcut")
+            return
+        }
+        hub.shortcuts.fire(number: number)
     }
 
     /// Sends an event through whichever running tap wants it. True when a
@@ -277,15 +303,17 @@ final class FakeTap: WindowTap {
     let channel: WindowTapChannel
     let events: [CGEventType]
     let handler: ToolEventTap.Handler
+    let isAllowed: @Sendable () -> Bool
     nonisolated(unsafe) private(set) var isRunning = false
 
-    init(channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler) {
+    init(channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler, isAllowed: @escaping @Sendable () -> Bool) {
+        self.isAllowed = isAllowed
         self.channel = channel
         self.events = events
         self.handler = handler
     }
 
-    nonisolated func start() -> Bool { isRunning = true; return true }
+    nonisolated func start() -> Bool { isRunning = isAllowed(); return isRunning }
     nonisolated func stop() { isRunning = false }
 }
 
@@ -306,10 +334,10 @@ func withFakeDesktop(_ body: @MainActor (FakeDesktop, ToolContext) async throws 
     try await body(FakeDesktop(), makeContext(defaults))
 }
 
-/// Waits for work that finishes on another queue.
+/// Waits for work that finishes on another queue. Counts looks rather than
+/// seconds, so a busy machine only makes it slower.
 @MainActor
-func eventually(_ what: Comment? = nil, within seconds: Double = 5, _ condition: () -> Bool) async {
-    let deadline = Date().addingTimeInterval(seconds)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+func eventually(_ what: Comment? = nil, _ condition: () -> Bool) async {
+    for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
     #expect(condition(), what)
 }

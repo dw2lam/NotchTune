@@ -57,15 +57,13 @@ final class LayoutPickerPanel: LayoutPickerPresenting {
     func show(app: RunningApp, hasDisplays: Bool, canRestore: Bool, choose: @escaping @MainActor (LayoutAction) -> Void) {
         hide()
         let panel = WindowPanel(level: .statusBar, takesKeys: true)
-        let hosting = NSHostingView(rootView: LayoutPickerView(
+        let size = panel.setView(LayoutPickerView(
             appName: app.name, icon: NSRunningApplication(processIdentifier: app.pid)?.icon,
             hasDisplays: hasDisplays, canRestore: canRestore
         ) { [weak self] action in
             self?.hide()
             choose(action)
         })
-        let size = hosting.fittingSize
-        panel.contentView = hosting
         panel.onCancel = { [weak self] in self?.hide() }
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         guard let area = screen?.visibleFrame else { return }
@@ -167,7 +165,7 @@ final class SnapPreviewPanel: SnapPreviewPresenting {
         let target = frame.flipped(top: top)
         let panel = panel ?? WindowPanel(level: .floating, ignoresMouse: true, hasShadow: false)
         if self.panel == nil {
-            panel.contentView = NSHostingView(rootView: SnapPreviewView())
+            panel.setView(SnapPreviewView())
             self.panel = panel
         }
         let animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

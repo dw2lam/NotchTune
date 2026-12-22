@@ -1,0 +1,555 @@
+import AppKit
+import ApplicationServices
+import Testing
+@testable import NotchTuneApp
+
+private func window(
+    _ id: CGWindowID, _ name: String = "App", pid: pid_t = 20, _ title: String = "", isMinimized: Bool = false,
+    isHidden: Bool = false, isElsewhere: Bool = false, frame: CGRect = CGRect(x: 10, y: 10, width: 500, height: 400)
+) -> AppWindow {
+    AppWindow(
+        app: RunningApp(pid: pid, bundleID: "test.\(name.lowercased())", name: name, isHidden: isHidden),
+        handle: id == 0 ? nil : WindowHandle(pid: pid, id: id), title: title, frame: frame, isMinimized: isMinimized,
+        isElsewhere: isElsewhere
+    )
+}
+
+struct WindowCatalogTests {
+    private let app = RunningApp(pid: 20, bundleID: "test.notes", name: "Notes")
+
+    private func build(
+        _ server: [ServerWindow], _ listed: [pid_t: [WindowInfo]], titlesAreKnown: Bool = true, spaces: [CGWindowID: [UInt64]] = [:]
+    ) -> [AppWindow] {
+        WindowCatalog.build(
+            apps: [app], server: server, listed: listed, visibleSpaces: [1], titlesAreKnown: titlesAreKnown, spaces: { spaces[$0] }
+        )
+    }
+
+    private func info(_ id: CGWindowID, _ title: String = "", isStandard: Bool = true, isMinimized: Bool = false) -> WindowInfo {
+        WindowInfo(
+            handle: WindowHandle(pid: 20, id: id), title: title, frame: CGRect(x: 0, y: 0, width: 600, height: 400),
+            isMinimized: isMinimized, isStandard: isStandard
+        )
+    }
+
+    private func server(_ id: CGWindowID, _ title: String = "", isOnScreen: Bool = true) -> ServerWindow {
+        ServerWindow(id: id, pid: 20, frame: CGRect(x: 0, y: 0, width: 600, height: 400), title: title, isOnScreen: isOnScreen)
+    }
+
+    @Test
+    func listsFrontToBackAndLeavesOutPalettes() {
+        let windows = build([server(2), server(1), server(3)], [20: [info(1), info(2), info(3, isStandard: false)]])
+        #expect(windows.map(\.id) == ["w2", "w1"])
+    }
+
+    @Test
+    func findsWindowsOnOtherSpacesButNotLeftovers() {
+        let windows = build(
+            [server(1), server(4, "Far", isOnScreen: false), server(5, "Leftover", isOnScreen: false), server(6, isOnScreen: false)],
+            [20: [info(1)]], spaces: [1: [1], 4: [2], 5: [], 6: [2]]
+        )
+        #expect(windows.map(\.id) == ["w1", "w4"])
+        #expect(windows[1].isElsewhere && windows[1].title == "Far")
+        // Without Screen Recording no title is known, so none is required.
+        #expect(build([server(6, isOnScreen: false)], [20: [info(1)]], titlesAreKnown: false, spaces: [6: [2]]).count == 2)
+    }
+
+    @Test
+    func anAppThatDoesNotAnswerStillShowsWhatIsOnScreen() {
+        #expect(build([server(1, "A"), server(2, "B", isOnScreen: false)], [:]).map(\.id) == ["w1"])
+        let empty = build([], [20: []])
+        #expect(empty.count == 1 && empty[0].handle == nil && empty[0].id == "a20")
+    }
+
+    @Test
+    func lastUsedComesFirst() {
+        let windows = [window(1), window(2), window(3), window(0, pid: 21)]
+        #expect(WindowCatalog.byUse(windows, uses: [3: 5, 2: 9], appUses: [21: 7]).map(\.id) == ["w2", "a21", "w3", "w1"])
+    }
+
+    @Test
+    func saysWhyAWindowIsNotInView() {
+        #expect(window(1, "Notes", "Shopping", isMinimized: true).spokenLabel == "Shopping, Notes, minimized")
+        #expect(window(0, "Notes").spokenLabel == "Notes, no open window")
+    }
+}
+
+struct SwitcherSessionTests {
+    private let windows = [window(1, "Mail", pid: 1, "Inbox"), window(2, "Notes", pid: 2, "Café list"), window(3, "Maps", pid: 3, "Toronto")]
+    private let screens = [
+        WindowScreen(id: 1, frame: CGRect(x: 0, y: 0, width: 1000, height: 800), visibleFrame: CGRect(x: 0, y: 30, width: 1000, height: 700)),
+        WindowScreen(id: 2, frame: CGRect(x: 1000, y: 0, width: 1000, height: 800), visibleFrame: CGRect(x: 1000, y: 0, width: 1000, height: 800)),
+    ]
+
+    @Test
+    func theFirstPressSkipsTheWindowInFront() {
+        #expect(SwitcherSession(windows, current: 1, steps: 1).selected == "w2")
+        #expect(SwitcherSession(windows, current: 1, steps: 2).selected == "w3")
+        #expect(SwitcherSession(windows, current: 1, steps: -1).selected == "w3")
+        // The front app has no window in the list: the first is already another.
+        #expect(SwitcherSession(windows, current: 99, steps: 1).selected == "w1")
+        #expect(SwitcherSession([windows[0]], current: 1, steps: 1).selected == "w1")
+        #expect(SwitcherSession([], current: 1, steps: 1).selection == nil)
+    }
+
+    @Test
+    func movingGoesAroundUnlessTheKeyIsHeld() {
+        var session = SwitcherSession(windows, current: 1, steps: 2)
+        session.move(1, wraps: false)
+        #expect(session.selected == "w3")
+        session.move(1)
+        #expect(session.selected == "w1")
+        session.move(-1)
+        #expect(session.selected == "w3")
+    }
+
+    @Test
+    func rowsMoveUpAndDown() {
+        var session = SwitcherSession((1...5).map { window($0) }, current: nil, steps: 1)
+        session.moveRow(-1, columns: 3)
+        #expect(session.selected == "w1")
+        session.moveRow(1, columns: 3)
+        #expect(session.selected == "w4")
+        session.select("w3")
+        session.moveRow(1, columns: 3)
+        #expect(session.selected == "w5")
+        session.moveRow(1, columns: 3)
+        #expect(session.selected == "w5")
+    }
+
+    @Test
+    func searchingFindsTitlesAndAppsWithoutAccents() {
+        var session = SwitcherSession(windows, current: 1, steps: 1)
+        session.type("x")
+        #expect(session.query.isEmpty)
+        session.startSearch()
+        for letter in "cafe" { session.type(String(letter)) }
+        #expect(session.items.map(\.id) == ["w2"] && session.selected == "w2")
+        session.type(" maps")
+        #expect(session.items.isEmpty && session.selection == nil)
+        session.move(1)
+        for _ in 0..<9 { session.deleteBackward() }
+        #expect(session.query.isEmpty && session.items.count == 3)
+        // Names that start with the text come first.
+        #expect(SwitcherFilter.search([window(1, "Mail", "Trip to"), window(2, "Tot", "x")], "to").map(\.id) == ["w2", "w1"])
+    }
+
+    @Test
+    func aClosedWindowPassesTheSelectionToItsNeighbor() {
+        var session = SwitcherSession(windows, current: 1, steps: 1)
+        session.refresh([windows[2], windows[0]])
+        #expect(session.items.map(\.id) == ["w1", "w3"] && session.selected == "w3")
+        session.refresh([windows[0]])
+        #expect(session.selected == "w1")
+        session.refresh([])
+        #expect(session.selection == nil)
+    }
+
+    private func filter(_ windows: [AppWindow], scope: SwitcherScope = .everything, _ change: (inout SwitcherOptions) -> Void) -> [String] {
+        var options = SwitcherOptions()
+        change(&options)
+        return SwitcherFilter.apply(windows, options: options, scope: scope, screens: screens, display: screens[0]).map(\.id)
+    }
+
+    @Test
+    func filtersLeaveOutOrMoveToTheEnd() {
+        let list = [
+            window(1, isMinimized: true), window(2, "Hid", pid: 21, isHidden: true), window(3, "Far", pid: 22, isElsewhere: true),
+            window(0, "Empty", pid: 23), window(4, "Side", pid: 24, frame: CGRect(x: 1200, y: 0, width: 300, height: 300)),
+        ]
+        #expect(filter(list) { _ in } == ["w3", "w4", "w1", "w2"])
+        #expect(filter(list) { $0.minimized = .inOrder; $0.hidden = .hide } == ["w1", "w3", "w4"])
+        #expect(filter(list) { $0.showsEmptyApps = true; $0.minimized = .hide; $0.hidden = .inOrder } == ["w2", "w3", "w4", "a23"])
+        #expect(filter(list) { $0.onlyThisSpace = true; $0.onlyThisDisplay = true; $0.excluded = ["test.hid"] } == ["w1"])
+        // The front app's own list ignores filters meant for the whole one.
+        #expect(filter(list, scope: .app(20)) { $0.minimized = .hide } == ["w1"])
+    }
+
+    @Test
+    func oneEntryPerAppPrefersAWindowInView() {
+        let list = [window(1, isMinimized: true), window(2, "Mail", pid: 21, "Inbox"), window(3), window(4, "Mail", pid: 21, "Sent")]
+        #expect(filter(list) { $0.entries = .apps } == ["w2", "w3"])
+    }
+
+    @Test
+    func theListFitsItsDisplay() {
+        let area = CGSize(width: 1440, height: 860)
+        for look in SwitcherLook.allCases {
+            for size in PreviewSize.allCases {
+                for count in [0, 1, 3, 7, 16, 60] {
+                    let layout = SwitcherLayout(look: look, size: size, count: count, on: area)
+                    #expect(layout.size.width <= area.width && layout.size.height <= area.height)
+                    #expect(layout.columns >= 1)
+                }
+            }
+        }
+        let few = SwitcherLayout(look: .pictures, size: .medium, count: 4, on: area)
+        #expect(few.columns == 4 && !few.scrolls && few.picture == PreviewSize.medium.width)
+        #expect(SwitcherLayout(look: .pictures, size: .medium, count: 8, on: area).columns == 4)
+        // More windows: smaller pictures first, then scrolling.
+        #expect(SwitcherLayout(look: .pictures, size: .large, count: 16, on: area).picture < PreviewSize.large.width)
+        #expect(SwitcherLayout(look: .pictures, size: .large, count: 60, on: area).scrolls)
+    }
+
+    @Test
+    func keysMeanTypingOnlyWhileSearching() {
+        func read(_ code: UInt16, _ name: String, searching: Bool = false, keys: Bool = true, shift: Bool = false) -> SwitcherKey {
+            SwitcherKey.read(code, name: name, isShifted: shift, trigger: 50, isSearching: searching, hasKeys: keys)
+        }
+        #expect(read(48, "⇥") == .move(1) && read(48, "⇥", shift: true) == .move(-1))
+        #expect(read(50, "`") == .move(1) && read(50, "`", searching: true) == .type("`"))
+        #expect(read(13, "W") == .close && read(13, "W", searching: true) == .type("w"))
+        #expect(read(13, "W", keys: false) == .ignore)
+        // By letter, not by place: on a French keyboard Q is where A was.
+        #expect(read(0, "Q") == .quit)
+        #expect(read(49, "Space") == .search && read(49, "Space", searching: true) == .type(" "))
+        #expect(read(122, "F1", searching: true) == .ignore)
+    }
+}
+
+final class FakeSystemShortcuts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _on: Set<Int32> = [1, 2, 27]
+    var canChange = true
+    var refuses = false
+    var on: Set<Int32> { get { lock.withLock { _on } } set { lock.withLock { _on = newValue } } }
+
+    var shortcuts: SystemShortcuts {
+        SystemShortcuts(canChange: { self.canChange }, isOn: { self.on.contains($0) }, set: { id, isOn in
+            if self.refuses, !isOn { return false }
+            if isOn { self.on.insert(id) } else { self.on.remove(id) }
+            return true
+        })
+    }
+}
+
+@MainActor
+final class FakeSwitcherPanel: SwitcherPresenting {
+    var model: SwitcherModel?
+    var actions = SwitcherActions()
+    var frame = CGRect.zero
+    var shows = 0
+    func show(_ model: SwitcherModel, frame: CGRect, actions: SwitcherActions) {
+        self.model = model
+        self.frame = frame
+        self.actions = actions
+        shows += 1
+    }
+    func hide() { model = nil }
+    func announce(_ text: String) {}
+}
+
+@MainActor
+struct AppSwitcherModuleTests {
+    private static let names: [UInt16: String] = [0: "A", 12: "Q", 13: "W", 2: "D", 46: "M", 4: "H", 17: "T"]
+    private let option = CGEventFlags.maskAlternate
+
+    private func run(
+        change: (ToolContext) -> Void = { _ in },
+        _ body: (FakeDesktop, AppSwitcherModule, WindowHub, FakeSwitcherPanel, FakeSystemShortcuts) async throws -> Void
+    ) async rethrows {
+        try await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Notes")
+            desktop.addApp(21, "Mail")
+            desktop.addApp(22, "Maps")
+            desktop.addWindow(1, of: 20, "Shopping")
+            desktop.addWindow(2, of: 21, "Inbox")
+            desktop.addWindow(3, of: 22, "Toronto")
+            desktop.addWindow(4, of: 20, "Recipes")
+            change(context)
+            let hub = desktop.hub(), panel = FakeSwitcherPanel(), system = FakeSystemShortcuts()
+            let module = AppSwitcherModule(
+                context: context, hub: hub, presenter: panel, system: system.shortcuts, keyName: { Self.names[$0] ?? "?" }
+            )
+            #expect(desktop.taps.isEmpty)
+            module.start()
+            module.start()
+            // Nothing listens to the keyboard until the shortcut is pressed.
+            #expect(desktop.runningTaps.isEmpty)
+            await eventually { desktop.observedApps == [20] }
+            try await body(desktop, module, hub, panel, system)
+            module.stop()
+            #expect(desktop.runningTaps.isEmpty && desktop.observedApps.isEmpty)
+            #expect(panel.model == nil && hub.shortcuts.shortcut("appSwitcher.open") == nil)
+            #expect(system.on == [1, 2, 27])
+        }
+    }
+
+    @Test
+    func holdingAndLettingGoSwitchesToTheLastWindow() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            #expect(panel.model?.session.items.map(\.id) == ["w1", "w2", "w3", "w4"])
+            #expect(panel.model?.session.selected == "w2")
+            #expect(desktop.send(.keyDown, flags: option, key: 48))
+            await eventually { panel.model?.session.selected == "w3" }
+            #expect(desktop.send(.keyUp, flags: option, key: 48))
+            desktop.flags = []
+            #expect(!desktop.send(.flagsChanged, key: 58))
+            await eventually { desktop.log.contains("forward 3") }
+            #expect(panel.model == nil && desktop.runningTaps.isEmpty)
+        }
+    }
+
+    @Test
+    func aQuickTapSwitchesWithoutShowingAnything() async {
+        await run { desktop, module, hub, panel, _ in
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { desktop.log.contains("forward 2") }
+            #expect(panel.shows == 0 && !module.isOpen)
+        }
+    }
+
+    @Test
+    func aPressSeenTwiceCountsOnce() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            desktop.press(hub, "appSwitcher.open")
+            desktop.send(.keyDown, flags: option, key: 48)
+            // The arrow is taken after the key before it.
+            desktop.send(.keyDown, flags: option, key: 124)
+            await eventually { panel.model?.session.selected == "w4" }
+            // The other way around, and going back.
+            desktop.send(.keyDown, flags: [option, .maskShift], key: 48)
+            await eventually { panel.model?.session.selected == "w3" }
+            desktop.press(hub, "appSwitcher.open.reverse")
+            #expect(panel.model?.session.selected == "w3")
+            desktop.press(hub, "appSwitcher.open.reverse")
+            #expect(panel.model?.session.selected == "w2")
+        }
+    }
+
+    @Test
+    func escapeAndClicksOutsideCancel() async {
+        await run { desktop, module, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            #expect(desktop.send(.keyDown, flags: option, key: 53))
+            await eventually { !module.isOpen }
+            // Still held, it doesn't reach the app underneath.
+            #expect(desktop.send(.keyDown, flags: option, key: 53, isRepeat: true))
+            #expect(desktop.send(.keyUp, flags: option, key: 53))
+            await eventually { desktop.runningTaps.isEmpty }
+
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            #expect(!desktop.send(.leftMouseDown, at: panel.frame.center))
+            try? await Task.sleep(for: .milliseconds(30))
+            #expect(module.isOpen)
+            #expect(!desktop.send(.leftMouseDown, at: CGPoint(x: 5, y: 990)))
+            await eventually { !module.isOpen }
+            #expect(!desktop.log.contains { $0.hasPrefix("forward") })
+        }
+    }
+
+    @Test
+    func searchKeepsTheListOpenAndReturnChooses() async {
+        await run { desktop, module, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            desktop.send(.keyDown, flags: option, key: 49)
+            await eventually { panel.model?.session.isSearching == true }
+            desktop.flags = []
+            desktop.send(.flagsChanged, key: 58)
+            desktop.send(.keyDown, key: 17)
+            await eventually { panel.model?.session.query == "t" }
+            #expect(panel.model?.session.selected == "w3")
+            #expect(module.isOpen)
+            desktop.send(.keyDown, key: 36)
+            desktop.send(.keyUp, key: 36)
+            await eventually { desktop.log.contains("forward 3") }
+        }
+    }
+
+    @Test
+    func theSecondShortcutShowsOnlyTheFrontAppsWindows() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.appWindows")
+            await eventually { panel.model != nil }
+            #expect(panel.model?.session.items.map(\.id) == ["w1", "w4"] && panel.model?.session.selected == "w4")
+        }
+    }
+
+    @Test
+    func keysActOnTheSelectedWindow() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            desktop.send(.keyDown, flags: option, key: 13)
+            await eventually { desktop.log.contains("close 2") }
+            await eventually { panel.model?.session.items.map(\.id) == ["w1", "w3", "w4"] }
+            #expect(panel.model?.session.selected == "w3")
+            desktop.send(.keyDown, flags: option, key: 46)
+            await eventually { desktop.log.contains("minimize 3") }
+            await eventually { panel.model?.session.items.first { $0.id == "w3" }?.isMinimized == true }
+            desktop.send(.keyDown, flags: option, key: 12)
+            await eventually { desktop.log.contains("quit 22") }
+        }
+    }
+
+    @Test
+    func thePointerSelectsOnlyOnceItMoves() async throws {
+        try await run { desktop, _, hub, panel, _ in
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            let last = try #require(panel.model?.session.items.last)
+            panel.actions.point(last)
+            #expect(panel.model?.session.selected == "w2")
+            desktop.pointer = CGPoint(x: 300, y: 300)
+            panel.actions.point(last)
+            #expect(panel.model?.session.selected == "w4")
+            panel.actions.choose(last)
+            await eventually { desktop.log.contains("forward 4") }
+        }
+    }
+
+    /// "Only chosen apps" in System Settings: the rest answer nothing.
+    @Test
+    func anAppThatIsNotAllowedStillShowsWhatIsOnScreen() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.silent = [21]
+            desktop.flags = option
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            #expect(panel.model?.session.items.map(\.id).sorted() == ["w1", "w2", "w3", "w4"])
+            desktop.flags = []
+            await eventually { desktop.log.contains("forward 2") }
+        }
+    }
+
+    @Test
+    func stayingOpenWatchesNoKeys() async {
+        await run { desktop, module, hub, panel, _ in
+            module.options.value.staysOpen = true
+            desktop.press(hub, "appSwitcher.open")
+            await eventually { panel.model != nil }
+            let reads = desktop.flagReads
+            try? await Task.sleep(for: .milliseconds(200))
+            #expect(desktop.flagReads == reads && module.isOpen)
+        }
+    }
+
+    @Test
+    func withoutPermissionTheShortcutOpensNothing() async {
+        await run { desktop, module, hub, _, _ in
+            desktop.isTrusted = false
+            desktop.press(hub, "appSwitcher.open")
+            #expect(!module.isOpen && desktop.runningTaps.isEmpty)
+        }
+    }
+
+    @Test
+    func commandTabIsTakenAndAlwaysGivenBack() async {
+        await run { desktop, module, hub, panel, system in
+            #expect(system.on == [1, 2, 27])
+            module.options.value.takesCommandTab = true
+            #expect(system.on == [27])
+            #expect(hub.shortcuts.shortcut("appSwitcher.commandTab") != nil)
+            desktop.flags = .maskCommand
+            desktop.press(hub, "appSwitcher.commandTab")
+            await eventually { panel.model != nil }
+            module.cancel()
+
+            // Without Accessibility the switcher can't answer ⌘Tab.
+            desktop.isTrusted = false
+            desktop.workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            #expect(system.on == [1, 2, 27] && hub.shortcuts.shortcut("appSwitcher.commandTab") == nil)
+            desktop.isTrusted = true
+            desktop.workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            #expect(system.on == [27])
+            module.prepareForQuit()
+            #expect(system.on == [1, 2, 27])
+        }
+    }
+
+    @Test
+    func aCrashWithCommandTabTakenIsRepaired() async {
+        await withFakeDesktop { _, context in
+            let system = FakeSystemShortcuts()
+            // The user had turned ⇧⌘Tab off themselves.
+            system.on = [1, 27]
+            let crashed = CommandTabTakeover(system.shortcuts) { context.defaults }
+            #expect(crashed.take() && system.on == [27])
+            let next = CommandTabTakeover(system.shortcuts) { context.defaults }
+            next.giveBack()
+            #expect(system.on == [1, 27])
+            next.giveBack()
+            #expect(system.on == [1, 27])
+
+            system.refuses = true
+            #expect(!next.take() && system.on == [1, 27])
+            system.canChange = false
+            #expect(!next.take() && !next.isAvailable)
+        }
+    }
+
+    @Test
+    func optionsSurviveARoundTripAndBadValuesFallBack() async {
+        await withFakeDesktop { _, context in
+            let store = OptionStore(.appSwitcher, in: context.defaults)
+            var options = SwitcherOptions()
+            options.look = .list
+            options.size = .large
+            options.entries = .apps
+            options.takesCommandTab = true
+            options.staysOpen = true
+            options.hasKeys = false
+            options.followsPointer = false
+            options.onlyThisSpace = true
+            options.onlyThisDisplay = true
+            options.minimized = .hide
+            options.hidden = .inOrder
+            options.showsEmptyApps = true
+            options.excluded = ["a", "b"]
+            options.save(to: store)
+            #expect(SwitcherOptions(from: store) == options)
+            store.set("look", 7)
+            store.set("minimized", "nowhere")
+            #expect(SwitcherOptions(from: store).look == .pictures && SwitcherOptions(from: store).minimized == .last)
+        }
+    }
+}
+
+@MainActor
+struct WindowActivatorTests {
+    @Test
+    func restoresAndUnhidesBeforeBringingForward() async {
+        await withFakeDesktop { desktop, _ in
+            desktop.addApp(20, "Notes", isHidden: true)
+            desktop.addWindow(1, of: 20, "One", isMinimized: true)
+            let activator = WindowActivator(system: desktop.system())
+            activator.activate(AppWindow(app: desktop.apps[0], handle: WindowHandle(pid: 20, id: 1), isMinimized: true))
+            await eventually { desktop.log.contains("raise 1") }
+            #expect(desktop.log.prefix(4) == ["unhide 20", "restore 1", "forward 1", "raise 1"])
+            desktop.log = []
+            activator.activate(AppWindow(app: desktop.apps[0], handle: nil))
+            #expect(desktop.log.last == "activate 20")
+        }
+    }
+
+    @Test
+    func theTrackerFollowsFocusAndForgetsWhenStopped() async {
+        await withFakeDesktop { desktop, _ in
+            desktop.addApp(20, "Notes")
+            desktop.addWindow(1, of: 20)
+            desktop.addWindow(2, of: 20)
+            let tracker = WindowUseTracker(system: desktop.system())
+            tracker.start()
+            await eventually { desktop.observedApps == [20] }
+            #expect(tracker.uses[1] != nil)
+            await desktop.fire(kAXFocusedWindowChangedNotification, 20, 2)
+            #expect(tracker.uses[2]! > tracker.uses[1]!)
+            tracker.stop()
+            #expect(tracker.uses.isEmpty && desktop.observedApps.isEmpty)
+        }
+    }
+}

@@ -63,8 +63,12 @@ final class QuitOnCloseModule: ToolModule {
     let id = ToolFeatureID.quitOnClose
     private let hub: WindowHub
     let options: OptionBox<QuitOnCloseOptions>
-    private var tokens: [NSObjectProtocol] = []
+    private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
     private var watches: [pid_t: Watch] = [:]
+    /// Running apps NotchTune can't watch, so they aren't tried over and over.
+    private(set) var unreachable: Set<pid_t> = []
+    /// Seconds between tries: an app answers only some way into its launch.
+    var attachWaits: [Double] = [0, 1, 2, 4, 8]
 
     @MainActor
     private final class Watch {
@@ -94,29 +98,40 @@ final class QuitOnCloseModule: ToolModule {
         guard tokens.isEmpty else { return }
         options.load()
         // Activation catches the first launches where the app is still
-        // `.prohibited`, and Accessibility being granted later.
+        // `.prohibited`.
         for name in [
             NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
             NSWorkspace.didActivateApplicationNotification,
         ] {
-            tokens.append(hub.system.workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let center = hub.system.workspace
+            tokens.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateWatches() }
-            })
+            }))
         }
+        let center = DistributedNotificationCenter.default()
+        tokens.append((center, center.addObserver(forName: .accessPermissionChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.permissionChanged() }
+        }))
         updateWatches()
     }
 
     func stop() {
-        tokens.forEach(hub.system.workspace.removeObserver)
+        for (center, token) in tokens { center.removeObserver(token) }
         tokens = []
+        unreachable = []
         watches.values.forEach { $0.stop() }
         watches = [:]
+    }
+
+    func permissionChanged() {
+        unreachable = []
+        updateWatches()
     }
 
     private func updateWatches() {
         guard !tokens.isEmpty else { return }
         let picked = Set(options.value.apps)
-        let wanted: [RunningApp] = picked.isEmpty || !hub.system.isTrusted() ? [] : hub.system.apps().filter {
+        let wanted: [RunningApp] = picked.isEmpty ? [] : hub.system.apps().filter {
             $0.isRegular && $0.pid != hub.system.ownPID && picked.contains($0.bundleID ?? "")
         }
         let pids = Set(wanted.map(\.pid))
@@ -124,15 +139,15 @@ final class QuitOnCloseModule: ToolModule {
             watch.stop()
             watches[pid] = nil
         }
-        for app in wanted where watches[app.pid] == nil { attach(app.pid) }
+        unreachable.formIntersection(pids)
+        for app in wanted where watches[app.pid] == nil && !unreachable.contains(app.pid) { attach(app.pid) }
     }
 
     private func attach(_ pid: pid_t) {
         let watch = Watch()
         watches[pid] = watch
         watch.attach = Task { [weak self, system = hub.system] in
-            // An app answers Accessibility only some way into its launch.
-            for wait in [0.0, 1, 2, 4, 8] {
+            for wait in self?.attachWaits ?? [] {
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { return }
                 let names = [
@@ -148,9 +163,11 @@ final class QuitOnCloseModule: ToolModule {
                     return
                 }
             }
-            // Never answered: look again when apps next change.
+            // Never answered, or NotchTune isn't allowed to ask it: left alone
+            // until that changes or it's opened again.
             guard let self, self.watches[pid] === watch else { return }
             self.watches[pid] = nil
+            self.unreachable.insert(pid)
         }
     }
 

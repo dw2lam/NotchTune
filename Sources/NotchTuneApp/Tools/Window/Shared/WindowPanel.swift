@@ -27,10 +27,13 @@ final class WindowPanel: NSPanel {
     override var canBecomeKey: Bool { takesKeys }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
-    func setView(_ view: some View) {
-        let hosting = NSHostingView(rootView: view)
+    /// Fills the panel with `view` and returns the size it wants.
+    @discardableResult
+    func setView(_ view: some View, maximum: CGSize = CGSize(width: 4000, height: 4000)) -> CGSize {
+        let hosting = FirstClickHostingView(rootView: view)
         hosting.sizingOptions = []
         contentView = hosting
+        return NSHostingController(rootView: view).sizeThatFits(in: maximum)
     }
 
     /// `frame` in the window server's top-left coordinates.
@@ -38,6 +41,11 @@ final class WindowPanel: NSPanel {
         guard let top = NSScreen.screens.first?.frame.maxY else { return }
         setFrame(frame.flipped(top: top), display: true)
     }
+}
+
+/// Takes the first click even though its panel is never in front.
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The dark, slightly see-through surface the window features' panels share.
