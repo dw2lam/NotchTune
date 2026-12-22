@@ -216,6 +216,8 @@ extension ToolFeatureRow {
         let needed = id.permissions.compactMap { kind -> PermissionNote? in
             switch status(kind) {
             case .denied, .notAsked: PermissionNote(kind: kind, text: "Needs \(kind.title)", isBlocking: true)
+            case .limited where id.needsAllApps:
+                PermissionNote(kind: kind, text: "Needs \(kind.title) for all apps", isBlocking: true, isForAllApps: true)
             case .limited:
                 PermissionNote(
                     kind: kind, text: "Works only in the apps you chose in System Settings", isBlocking: false, isForAllApps: true

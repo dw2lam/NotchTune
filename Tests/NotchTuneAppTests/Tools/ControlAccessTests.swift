@@ -193,6 +193,35 @@ struct ControlAccessTests {
         #expect(notes.first?.isForAllApps == true && blocking.first?.isForAllApps == false)
     }
 
+    /// The ones that refuse to run with chosen apps only say so, rather than
+    /// claim to work there.
+    @Test
+    func chosenAppsIsNotEnoughForWhatFiltersEveryApp() async {
+        let needing = Set(ToolFeatureID.allCases.filter(\.needsAllApps))
+        #expect(needing == Set(InputTools.features).subtracting([.pointerAcceleration]).union([.cleaningMode, .musicBlocker]))
+        for id in needing {
+            #expect(id.permissions == [.accessibility], "\(id)")
+            let note = ToolFeatureRow.permissionNotes(for: id) { _ in .limited }.first
+            #expect(note?.isBlocking == true && note?.isForAllApps == true, "\(id)")
+            #expect(note?.text == "Needs \(PermissionKind.accessibility.title) for all apps", "\(id)")
+            #expect(ToolFeatureRow.permissionNotes(for: id) { _ in .denied }.first?.isForAllApps == false)
+            #expect(ToolFeatureRow.permissionNotes(for: id) { _ in .allowed }.isEmpty)
+        }
+
+        // What the mouse and keyboard features really do with it.
+        let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let rig = InputRig(defaults)
+        rig.permission.value = .limited
+        rig.hub.settings.assign(ToolShortcut(keyCode: 0, modifiers: .command), to: 3)
+        for id in needing.intersection(InputTools.features) { rig.hub.start(id) }
+        await rig.settle()
+        #expect(rig.hub.activeTaps.isEmpty)
+        for id in needing.intersection(InputTools.features) { rig.hub.stop(id) }
+        await rig.settle()
+    }
+
     /// Pictures in the switcher are a bonus: without Screen Recording it
     /// still runs, and says so only once it has what it needs.
     @Test
