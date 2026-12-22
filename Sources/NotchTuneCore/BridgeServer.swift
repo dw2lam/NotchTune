@@ -300,21 +300,22 @@ public final class BridgeServer: @unchecked Sendable {
     }
 
     private func readAvailableData(from clientID: UUID) {
-        guard var client = clients[clientID] else {
+        guard let fileDescriptor = clients[clientID]?.fileDescriptor else {
             return
         }
 
         var localBuffer = [UInt8](repeating: 0, count: 8_192)
 
-        while true {
-            let bytesRead = read(client.fileDescriptor, &localBuffer, localBuffer.count)
+        // A command can change this client's entry or remove it.
+        while var buffer = clients[clientID]?.buffer {
+            let bytesRead = read(fileDescriptor, &localBuffer, localBuffer.count)
 
             if bytesRead > 0 {
-                client.buffer.append(localBuffer, count: bytesRead)
+                buffer.append(localBuffer, count: bytesRead)
 
                 do {
-                    let envelopes = try BridgeCodec.decodeLines(from: &client.buffer)
-                    clients[clientID] = client
+                    let envelopes = try BridgeCodec.decodeLines(from: &buffer)
+                    clients[clientID]?.buffer = buffer
 
                     for envelope in envelopes {
                         if case let .command(command) = envelope {
@@ -335,7 +336,6 @@ public final class BridgeServer: @unchecked Sendable {
             }
 
             if errno == EAGAIN || errno == EWOULDBLOCK {
-                clients[clientID] = client
                 return
             }
 
@@ -3398,8 +3398,10 @@ public final class BridgeServer: @unchecked Sendable {
         }
     }
 
+    /// Events go to the app, not to hooks. One waiting for the user takes the
+    /// first line it gets as its answer, or is stopped and never reads any.
     private func broadcast(_ envelopes: [BridgeEnvelope]) {
-        let clientIDs = Array(clients.keys)
+        let clientIDs = clients.values.filter { $0.role == .observer }.map(\.id)
 
         for clientID in clientIDs {
             for envelope in envelopes {

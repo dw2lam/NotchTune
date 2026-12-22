@@ -1,0 +1,129 @@
+import Darwin
+import Dispatch
+import Foundation
+import Testing
+@testable import NotchTuneCore
+
+/// What the bridge does with clients that don't behave: ones that never read,
+/// ones it stopped waiting for, and ones that send a lot. No hook may be held
+/// up by another.
+struct BridgeServerClientTests {
+    /// A hook process seen from the socket. It reads only when asked to.
+    private final class RawClient {
+        let fileDescriptor: Int32
+        private var isOpen = true
+
+        init(socketURL: URL) throws {
+            fileDescriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+            try disableSocketSigPipe(fileDescriptor)
+            try withUnixSocketAddress(path: socketURL.path) { address, length in
+                guard Darwin.connect(fileDescriptor, address, length) != -1 else {
+                    throw BridgeTransportError.systemCallFailed("connect", errno)
+                }
+            }
+        }
+
+        func send(_ command: BridgeCommand) throws {
+            try writeAll(try BridgeCodec.encodeLine(.command(command)), to: fileDescriptor)
+        }
+
+        /// Every envelope that arrives until the line goes quiet.
+        func envelopes(quietFor seconds: Int = 1) throws -> [BridgeEnvelope] {
+            var timeout = timeval(tv_sec: seconds, tv_usec: 0)
+            setsockopt(fileDescriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            var buffer = Data()
+            var chunk = [UInt8](repeating: 0, count: 65_536)
+            while true {
+                let count = read(fileDescriptor, &chunk, chunk.count)
+                guard count > 0 else { break }
+                buffer.append(chunk, count: count)
+            }
+            return try BridgeCodec.decodeLines(from: &buffer)
+        }
+
+        func close() {
+            guard isOpen else { return }
+            isOpen = false
+            Darwin.close(fileDescriptor)
+        }
+    }
+
+    private func startServer() throws -> (server: BridgeServer, socketURL: URL) {
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        let server = BridgeServer(socketURL: socketURL)
+        try server.start()
+        return (server, socketURL)
+    }
+
+    private func openCodePermission(_ command: String) -> OpenCodeHookPayload {
+        OpenCodeHookPayload(
+            hookEventName: .permissionRequest,
+            sessionID: "opencode-1",
+            cwd: "/tmp/worktree",
+            toolName: "Bash",
+            toolInput: command
+        )
+    }
+
+    private func codexPermission(_ command: String) -> CodexHookPayload {
+        CodexHookPayload(
+            cwd: "/tmp/worktree",
+            hookEventName: .permissionRequest,
+            sessionID: "codex-1",
+            transcriptPath: "/tmp/worktree/rollout.jsonl",
+            toolName: "Bash",
+            toolInput: .init(command: command)
+        )
+    }
+
+    private func toolFinished(_ output: String = "ok", sessionID: String = "claude-1") -> ClaudeHookPayload {
+        ClaudeHookPayload(
+            cwd: "/tmp/worktree",
+            hookEventName: .postToolUse,
+            sessionID: sessionID,
+            toolName: "Bash",
+            toolInput: .object(["command": .string("ls")]),
+            toolResponse: .string(output)
+        )
+    }
+
+    /// The OpenCode plugin takes the line after the hello as its answer, so
+    /// an event in between cost the user the approval they gave.
+    @Test
+    func aWaitingClientReceivesNothingBeforeItsAnswer() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+
+        let plugin = try RawClient(socketURL: socketURL)
+        defer { plugin.close() }
+        try plugin.send(.processOpenCodeHook(openCodePermission("rm -rf build")))
+        usleep(200_000)
+
+        _ = try BridgeCommandClient(socketURL: socketURL)
+            .send(.resolvePermission(sessionID: "opencode-1", resolution: .allowOnce()), timeout: 3)
+
+        let received = try plugin.envelopes()
+        #expect(received.count == 2)
+        guard case .hello? = received.first,
+              case .response(.openCodeHookDirective(.allow))? = received.dropFirst().first else {
+            Issue.record("expected hello then the answer, got \(received)")
+            return
+        }
+    }
+
+    /// Ctrl-Z on an agent also stops the hook it's waiting for.
+    @Test
+    func aStoppedHookDoesNotHoldUpTheOthers() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let stopped = try RawClient(socketURL: socketURL)
+        defer { stopped.close() }
+        try stopped.send(.processCodexHook(codexPermission("sleep 100")))
+
+        let client = BridgeCommandClient(socketURL: socketURL)
+        for _ in 0..<60 {
+            let response = try client.send(.processClaudeHook(toolFinished(String(repeating: "x", count: 400))), timeout: 3)
+            #expect(response == .acknowledged)
+        }
+    }
+}
