@@ -1,0 +1,264 @@
+// Ported from Vorssaint (Services/Switcher/WindowEnumerator.swift, Services/Switcher/SwitcherModels.swift,
+// Services/Switcher/WindowUseOrder.swift), GPL-3.0-or-later.
+// Copyright (C) 2026 Vorssaint. Modified for NotchTune.
+
+import AppKit
+import ApplicationServices
+
+/// A window to switch to, or an app that has none.
+struct AppWindow: Identifiable, Equatable, Sendable {
+    var app: RunningApp
+    /// Nil stands for the app itself.
+    var handle: WindowHandle?
+    var title = ""
+    var frame = CGRect.zero
+    var isMinimized = false
+    var isFullscreen = false
+    /// On a Space that isn't showing.
+    var isElsewhere = false
+    var isOnScreen = true
+
+    var id: String { handle.map { "w\($0.id)" } ?? "a\(app.pid)" }
+    var windowID: CGWindowID? { handle?.id }
+    var isHidden: Bool { app.isHidden }
+
+    var name: String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? app.name : title
+    }
+
+    /// What VoiceOver says: the window, its app, and why it isn't in view.
+    var spokenLabel: String {
+        var parts = [name]
+        if name.caseInsensitiveCompare(app.name) != .orderedSame { parts.append(app.name) }
+        if handle == nil { parts.append("no open window") }
+        if isHidden { parts.append("hidden") }
+        if isMinimized { parts.append("minimized") }
+        if isElsewhere { parts.append("on another desktop") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+enum WindowCatalog {
+    /// Every app's switchable windows, on-screen ones front to back.
+    @MainActor
+    static func list(_ system: WindowSystem, only pid: pid_t? = nil, budget: TimeInterval = 0.45) async -> [AppWindow] {
+        let apps = system.apps().filter { $0.isRegular && $0.pid != system.ownPID && (pid == nil || $0.pid == pid) }
+        async let server = WindowWork.run { system.windows(false) }
+        async let answers = WindowWork.ask(apps.map(\.pid), budget: budget) { system.access.windows(of: $0) }
+        let (windows, listed) = await (server, answers)
+        return await WindowWork.run {
+            build(
+                apps: apps, server: windows, listed: listed, visibleSpaces: system.visibleSpaces(),
+                titlesAreKnown: system.canCapture(), spaces: system.spaces
+            )
+        }
+    }
+
+    /// Accessibility knows an app's real windows, but leaves out the ones on
+    /// other Spaces; the window server knows those, but can't tell a window
+    /// from a leftover surface. A leftover belongs to no Space.
+    static func build(
+        apps: [RunningApp], server: [ServerWindow], listed: [pid_t: [WindowInfo]], visibleSpaces: Set<UInt64>?,
+        titlesAreKnown: Bool, spaces: (CGWindowID) -> [UInt64]?
+    ) -> [AppWindow] {
+        let order = Dictionary(server.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
+        let onServer = Dictionary(server.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owned = Dictionary(grouping: server, by: \.pid)
+
+        func isElsewhere(_ id: CGWindowID) -> Bool {
+            guard let visibleSpaces, let spaces = spaces(id), !spaces.isEmpty else { return false }
+            return visibleSpaces.isDisjoint(with: spaces)
+        }
+
+        var windows: [AppWindow] = []
+        for app in apps {
+            guard let answer = listed[app.pid] else {
+                // It didn't answer: show what's plainly on screen.
+                windows += (owned[app.pid] ?? []).filter { $0.isOnScreen && $0.looksLikeWindow }.map {
+                    AppWindow(app: app, handle: WindowHandle(pid: app.pid, id: $0.id), title: $0.title, frame: $0.frame)
+                }
+                continue
+            }
+            var mine: [AppWindow] = []
+            for info in answer where info.isStandard && info.handle.id != 0 {
+                let isOnScreen = onServer[info.handle.id]?.isOnScreen ?? false
+                mine.append(AppWindow(
+                    app: app, handle: info.handle, title: info.title, frame: info.frame,
+                    isMinimized: info.isMinimized, isFullscreen: info.isFullscreen,
+                    isElsewhere: !isOnScreen && !info.isMinimized && !app.isHidden && isElsewhere(info.handle.id),
+                    isOnScreen: isOnScreen
+                ))
+            }
+            let known = Set(answer.map(\.handle.id))
+            for window in owned[app.pid] ?? [] where !window.isOnScreen && !known.contains(window.id) {
+                guard window.looksLikeWindow, window.frame.width >= 200, window.frame.height >= 120,
+                      !titlesAreKnown || !window.title.isEmpty, isElsewhere(window.id)
+                else { continue }
+                mine.append(AppWindow(
+                    app: app, handle: WindowHandle(pid: app.pid, id: window.id), title: window.title,
+                    frame: window.frame, isElsewhere: true, isOnScreen: false
+                ))
+            }
+            windows += mine.isEmpty ? [AppWindow(app: app, handle: nil, isOnScreen: false)] : mine
+        }
+        return windows.enumerated().sorted { a, b in
+            func rank(_ window: AppWindow) -> Int {
+                guard window.isOnScreen, let id = window.windowID else { return .max }
+                return order[id] ?? .max
+            }
+            let (left, right) = (rank(a.element), rank(b.element))
+            return left == right ? a.offset < b.offset : left < right
+        }.map(\.element)
+    }
+
+    /// Last used first. Windows with no recorded use follow in the order
+    /// they came, which for the ones on screen is front to back.
+    static func byUse(_ windows: [AppWindow], uses: [CGWindowID: UInt64], appUses: [pid_t: UInt64]) -> [AppWindow] {
+        func stamp(_ window: AppWindow) -> UInt64 {
+            if let id = window.windowID { return uses[id] ?? 0 }
+            return appUses[window.app.pid] ?? 0
+        }
+        return windows.enumerated().sorted { a, b in
+            let (left, right) = (stamp(a.element), stamp(b.element))
+            return left == right ? a.offset < b.offset : left > right
+        }.map(\.element)
+    }
+}
+
+/// Remembers which window was used last, from app switches and from focus
+/// changes inside the front app. Watches nothing while stopped.
+@MainActor
+final class WindowUseTracker {
+    private let system: WindowSystem
+    private(set) var uses: [CGWindowID: UInt64] = [:]
+    private(set) var appUses: [pid_t: UInt64] = [:]
+    private var clock: UInt64 = 0
+    private var token: NSObjectProtocol?
+    private var watched: (any WindowObservation)?
+    private var task: Task<Void, Never>?
+
+    init(system: WindowSystem) {
+        self.system = system
+    }
+
+    var isRunning: Bool { token != nil }
+
+    func start() {
+        guard token == nil else { return }
+        token = system.workspace.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let pid = app?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.follow(pid) }
+        }
+        if let front = system.frontApp() { follow(front.pid) }
+    }
+
+    func stop() {
+        if let token { system.workspace.removeObserver(token) }
+        token = nil
+        task?.cancel()
+        task = nil
+        watched?.stop()
+        watched = nil
+        uses = [:]
+        appUses = [:]
+    }
+
+    func note(window: CGWindowID?, pid: pid_t) {
+        clock += 1
+        appUses[pid] = clock
+        guard let window, window != 0 else { return }
+        uses[window] = clock
+        // Closed windows pile up slowly; the oldest go first.
+        if uses.count > 400 {
+            for (id, _) in uses.sorted(by: { $0.value < $1.value }).prefix(200) { uses[id] = nil }
+        }
+    }
+
+    private func follow(_ pid: pid_t) {
+        guard pid != system.ownPID else { return }
+        note(window: nil, pid: pid)
+        task?.cancel()
+        watched?.stop()
+        watched = nil
+        task = Task { [weak self, system] in
+            // Skips apps merely passed through on the way to another.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let focused = await WindowWork.run { system.access.focusedWindow(of: pid)?.handle.id }
+            guard !Task.isCancelled else { return }
+            self?.note(window: focused, pid: pid)
+            let watch = await system.observe(pid, [kAXFocusedWindowChangedNotification]) { [weak self] _, id in
+                self?.note(window: id, pid: pid)
+            }
+            guard !Task.isCancelled, let self, self.isRunning else { watch?.stop(); return }
+            self.watched = watch
+        }
+    }
+}
+
+// MARK: - Watching an app's windows
+
+protocol WindowObservation: AnyObject, Sendable {
+    @MainActor func stop()
+}
+
+/// Accessibility notifications from one app, delivered on the main thread.
+final class LiveWindowObservation: WindowObservation, @unchecked Sendable {
+    typealias Handler = @MainActor (_ notification: String, _ window: CGWindowID?) -> Void
+
+    private final class Box: @unchecked Sendable {
+        let handler: Handler
+        init(_ handler: @escaping Handler) { self.handler = handler }
+    }
+
+    private let observer: AXObserver
+    private let box: Box
+    private var isStopped = false
+
+    private init(observer: AXObserver, box: Box) {
+        self.observer = observer
+        self.box = box
+    }
+
+    /// Nil when the app has no Accessibility interface yet, as in its first
+    /// moments after launch.
+    static func start(
+        _ pid: pid_t, _ notifications: [String], _ handler: @escaping Handler
+    ) async -> LiveWindowObservation? {
+        let box = Box(handler)
+        let made: LiveWindowObservation? = await WindowWork.run {
+            var observer: AXObserver?
+            let callback: AXObserverCallback = { _, element, name, context in
+                guard let context else { return }
+                let box = Unmanaged<Box>.fromOpaque(context).takeUnretainedValue()
+                let name = name as String
+                let id = WindowPrivate.windowID(of: element)
+                MainActor.assumeIsolated { box.handler(name, id) }
+            }
+            guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return nil }
+            let app = AXElement.app(pid)
+            let context = Unmanaged.passUnretained(box).toOpaque()
+            let added = notifications.filter {
+                AXObserverAddNotification(observer, app.ref, $0 as CFString, context) == .success
+            }
+            return added.isEmpty ? nil : LiveWindowObservation(observer: observer, box: box)
+        }
+        guard let made else { return nil }
+        await made.attach()
+        return made
+    }
+
+    @MainActor private func attach() {
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+
+    @MainActor func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+}
