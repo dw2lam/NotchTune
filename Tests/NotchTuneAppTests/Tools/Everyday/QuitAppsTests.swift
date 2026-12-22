@@ -26,6 +26,7 @@ struct QuitAppsTests {
         /// These show a question instead of closing.
         var stubborn: Set<Int32> = []
         var changed: (@MainActor () -> Void)?
+        var icon: @MainActor (Int32) -> NSImage? = { _ in nil }
         private(set) var store: QuitAppsStore!
 
         init(_ defaults: UserDefaults) {
@@ -40,7 +41,7 @@ struct QuitAppsTests {
         /// Holds on to the rig: a wait for an app can outlast its test.
         var system: QuitAppsSystem {
             QuitAppsSystem(
-                ownBundleID: own, apps: { [self] in apps }, icon: { _ in nil },
+                ownBundleID: own, apps: { [self] in apps }, icon: { [self] in icon($0) },
                 frontPID: { [self] in front },
                 memory: { apps in apps.mapValues { UInt64($0.count) * 9_000_000 } },
                 quit: { [self] pid in
@@ -61,7 +62,7 @@ struct QuitAppsTests {
         }
     }
 
-    private func withRig(_ body: @MainActor (Rig, UserDefaults) async throws -> Void) async throws {
+    func withRig(_ body: @MainActor (Rig, UserDefaults) async throws -> Void) async throws {
         let name = "notchtune.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: scratchSuite(name))!
         defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }

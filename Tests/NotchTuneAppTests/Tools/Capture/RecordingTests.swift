@@ -85,13 +85,13 @@ struct RecordingTests {
 
     // MARK: The module
 
-    private final class Room {
+    final class Room {
         var free: Int64? = 50_000_000_000
         var targetExists = true
         var awake = 0
     }
 
-    private func module(
+    func module(
         _ rig: CaptureRig, _ room: Room = Room(), source: FakeRecordingSource = FakeRecordingSource(), countdown: Int = 0
     ) -> RecordingModule {
         let module = RecordingModule(

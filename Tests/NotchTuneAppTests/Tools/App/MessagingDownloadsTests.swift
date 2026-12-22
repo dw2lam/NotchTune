@@ -10,7 +10,7 @@ struct MessagingDownloadsTests {
     }
 
     @discardableResult
-    private func chatFile(_ lab: AppToolLab, _ name: String, app: String = "WhatsApp", daysAgo: Double = 20, text: String? = nil) throws -> String {
+    func chatFile(_ lab: AppToolLab, _ name: String, app: String = "WhatsApp", daysAgo: Double = 20, text: String? = nil) throws -> String {
         let path = try lab.file("home/Downloads/" + name, text: text ?? name)
         lab.quarantine(path, mark(app, daysAgo: daysAgo))
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: path)

@@ -8,12 +8,17 @@ import NotchTuneCore
 /// data, so nothing of the Mac taking them shows. Run with
 /// `NOTCHTUNE_SITE_RENDER_DIR=<folder> NOTCHTUNE_HARNESS_SCENARIO=sessionList
 /// NOTCHTUNE_HARNESS_SHOWCASE=1 swift test --filter SiteCaptureTests`, plus
-/// `NOTCHTUNE_HARNESS_MUSIC_STATE=playing`, `_MUSIC_ART`, `_MIRROR_STILL`
-/// and `_MYSPACE_FILES` for the pictures shown inside.
+/// `NOTCHTUNE_HARNESS_MUSIC_STATE=playing`, `_MUSIC_ART` and `_MIRROR_STILL`
+/// for the pictures shown inside.
 @MainActor
 @Suite(.serialized, .enabled(if: SiteCapture.folder != nil))
 struct SiteCaptureTests {
     private let timeZone = NSTimeZone.default
+
+    func tomorrow(_ hour: Int) -> Date {
+        let day = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        return Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day)!
+    }
 
     /// Moves this process to where it's now this time of day, so the meeting
     /// agrees with the clock in the site's menu bar.
@@ -56,7 +61,11 @@ struct SiteCaptureTests {
         try await withShelfRig { rig in
             let history = ClipboardHistoryModule(context: rig.context, services: rig.services)
             let files = FileShelfModule(context: rig.context, services: rig.services, thumbnailer: { _ in nil }, discard: { _ in })
-            let downloads = DownloadsModule(context: rig.context, feed: .init(subscribe: { _, _ in nil }, unsubscribe: { _ in }))
+            let notes = NotesModule(context: rig.context, services: rig.services, alerts: NoteAlerts(schedule: { _ in }, cancel: { _ in }))
+            notes.start()
+            await notes.waitUntilLoaded()
+            notes.add("Checkout feels fast now. Try lazy images next.", now: Date(timeIntervalSinceNow: -2400))
+            notes.add("Check the staging deploy before standup", isReminder: true, at: tomorrow(10))
             history.start()
             files.start()
             await history.waitUntilLoaded()
@@ -66,28 +75,14 @@ struct SiteCaptureTests {
                     kind: kind, text: text, paths: paths, byteCount: 10, copiedAt: Date(timeIntervalSinceNow: -age), source: source
                 )))
             }
-            copied(.text, "npm run build -- --watch", 7200, "com.apple.Terminal")
             copied(.color, "#5E8BFF", 2400, "com.apple.TextEdit")
             copied(.link, "https://developer.apple.com/documentation/swiftui", 660, "com.apple.Safari")
             copied(.text, "Thanks for the notes!\nI’ll have a new version for you by Thursday,\nwith the changes we talked about.", 20, "com.apple.mail")
             files.add(urls: [try rig.file("Contract.pdf"), try rig.file("Photo.png"), try rig.file("Notes.md")])
             files.add(urls: [try rig.file("Launch plan.key")])
             files.add([.link("https://www.example.com/article")])
-            files.add([.text("Pick up the parcel before six, and ask about the second one.")])
-            downloads.start()
-            let folder = rig.folder.appendingPathComponent("Downloads", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            downloads.follow(folder)
-            @MainActor func item(_ name: String, _ bytes: Int64, _ total: Int64?, _ age: TimeInterval) -> DownloadItem {
-                DownloadItem(url: URL(fileURLWithPath: "/tmp/Downloads/\(name)"), name: name, bytes: bytes, totalBytes: total,
-                             date: Date(timeIntervalSinceNow: -age), fileNumber: 0)
-            }
-            let done = [item("invoice-december.pdf", 184_000, nil, 700)]
-            for id in [ToolFeatureID.clipboardHistory, .fileShelf, .downloads] { rig.context.store.setEnabled(id, true) }
-            try await capture("shelf", tab: .shelf, [history, files, downloads], rig.defaults) { _ in
-                downloads.apply(.init(active: [item("footage.zip", 1_200_000_000, 1_900_000_000, 2)], finished: done), now: Date(timeIntervalSinceNow: -2))
-                downloads.apply(.init(active: [item("footage.zip", 1_240_000_000, 1_900_000_000, 0)], finished: done), now: Date())
-            }
+            for id in [ToolFeatureID.notes, .clipboardHistory, .fileShelf] { rig.context.store.setEnabled(id, true) }
+            try await capture("shelf", tab: .shelf, [notes, history, files], rig.defaults)
         }
     }
 
@@ -125,6 +120,7 @@ struct SiteCaptureTests {
             usage.refresh()
             await usage.finishRefresh()
             usage.isExpanded = true
+            try card(AgentUsageCard(usage: usage, isLive: false), "agentUsage")
             try await capture("usage", tab: .agents, [Shown(.agentUsage, AgentUsageCard(usage: usage, isLive: false))], defaults, sessions: 2)
         }
     }
@@ -163,6 +159,12 @@ struct SiteCaptureTests {
             player.showsClosedPill = true
             lyrics.start()
             let equalizer = EqualizerModule(context: context, player: player, screen: isolatedMusicToolsScreen())
+            lyrics.setTabShowing(true)
+            await musicToolsSettle()
+            await lyrics.search?.value
+            await musicToolsSettle()
+            try card(LyricsSection(module: lyrics, isLive: true), "lyrics")
+            lyrics.setTabShowing(false)
             let pose = (0..<48).map { Float(max(0.06, (0.55 + 0.45 * sin(Double($0) * 1.7)) * (1 - 0.6 * Double($0) / 48))) }
             let bars = EqualizerBars(module: equalizer, isActive: false, count: 48, color: equalizer.barColor, pose: pose)
                 .frame(height: EqualizerSection.height)
@@ -171,11 +173,10 @@ struct SiteCaptureTests {
         }
     }
 
-    /// Agents, Myspace, Mirror and a meeting: what the harness makes up.
+    /// Agents, Mirror and a meeting: what the harness makes up.
     @Test func everyday() async throws {
         try await withScratchDefaults { defaults in
             try await capture("agents", tab: .agents, Self.otherTabs, defaults)
-            try await capture("myspace", tab: .myspace, Self.otherTabs, defaults)
             try await capture("mirror", tab: .mirror, Self.otherTabs, defaults)
             setenv("NOTCHTUNE_HARNESS_CALENDAR_EVENT", "Design review|4|https://meet.google.com/abc-defg-hij", 1)
             defer { unsetenv("NOTCHTUNE_HARNESS_CALENDAR_EVENT") }
@@ -279,7 +280,7 @@ struct SiteCaptureTests {
     }
 
     /// A view on its own, on nothing.
-    private func still(_ content: some View, _ name: String) throws {
+    func still(_ content: some View, _ name: String) throws {
         let hosting = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
         let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 400, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

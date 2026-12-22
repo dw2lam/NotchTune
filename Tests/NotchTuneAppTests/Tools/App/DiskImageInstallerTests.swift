@@ -7,7 +7,7 @@ import Testing
 struct DiskImageInstallerTests {
     /// A pretend image whose volume is a folder; hdiutil, codesign and ditto
     /// are played by the lab.
-    private func lab(_ prepare: (AppToolLab) throws -> Void = { try $0.app("volume/Tool.app", id: "com.maker.Tool", version: "2.0") }) throws -> AppToolLab {
+    func lab(_ prepare: (AppToolLab) throws -> Void = { try $0.app("volume/Tool.app", id: "com.maker.Tool", version: "2.0") }) throws -> AppToolLab {
         let lab = try AppToolLab()
         try lab.file("home/Downloads/Tool.dmg")
         lab.quarantine(lab.home + "/Downloads/Tool.dmg", "0083;65a1b2c3;Safari;1")

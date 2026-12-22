@@ -9,7 +9,7 @@ struct PortManagerTests {
     p501
     cnode
     u501
-    Ldavid
+    Lsam
     f20
     n*:3000
     f21
@@ -17,7 +17,7 @@ struct PortManagerTests {
     p502
     cPostgres\\x20App
     u501
-    Ldavid
+    Lsam
     f8
     n127.0.0.1:5432
     p1
@@ -29,7 +29,7 @@ struct PortManagerTests {
     p503
     crapportd
     u501
-    Ldavid
+    Lsam
     f4
     n*:49152
     f5

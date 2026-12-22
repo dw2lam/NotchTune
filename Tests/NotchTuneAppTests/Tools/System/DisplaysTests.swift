@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import NotchTuneApp
 
-private final class FakeDisplays: DisplayHardware, @unchecked Sendable {
+final class FakeDisplays: DisplayHardware, @unchecked Sendable {
     private let lock = NSLock()
     private var _readings: [DisplayReading]
     private var _log: [String] = []
@@ -111,12 +111,12 @@ struct DisplayDDCTests {
 
 @MainActor
 struct DisplaysModuleTests {
-    private let panel = DisplayReading(id: 1, name: "Built-in Retina Display", isBuiltIn: true, method: .system, level: 0.5)
-    private let monitor = DisplayReading(id: 2, name: "DELL U2723QE", method: .ddc, level: 0.8, volume: 0.3)
+    static let panel = DisplayReading(id: 1, name: "Built-in Retina Display", isBuiltIn: true, method: .system, level: 0.5)
+    static let monitor = DisplayReading(id: 2, name: "DELL U2723QE", method: .ddc, level: 0.8, volume: 0.3)
     private let television = DisplayReading(id: 3, name: "LG TV", method: .unsupported)
 
     @MainActor
-    private final class World {
+    final class World {
         let hardware: FakeDisplays
         let changed = FakeSignal(), woke = FakeSignal()
         var pointer: UInt32? = 1
@@ -129,7 +129,7 @@ struct DisplaysModuleTests {
         init(_ readings: [DisplayReading]) { hardware = FakeDisplays(readings) }
     }
 
-    private func make(_ context: ToolContext, _ world: World) -> DisplaysModule {
+    func make(_ context: ToolContext, _ world: World) -> DisplaysModule {
         DisplaysModule(context, system: .init(
             hardware: world.hardware, names: { world.names }, pointerDisplay: { world.pointer }, mainDisplay: { 1 },
             displaysChanged: world.changed.signal, didWake: world.woke.signal, shortcuts: { world.shortcuts }, uptime: { world.uptime }
@@ -139,7 +139,7 @@ struct DisplaysModuleTests {
     @Test
     func nothingIsReadUntilTheCardShows() async {
         await withSystemContext { context in
-            let world = World([panel, monitor, television])
+            let world = World([Self.panel, Self.monitor, television])
             let module = make(context, world)
             await module.setLive(true)
             #expect(world.hardware.log.isEmpty && world.changed.count == 0)
@@ -158,7 +158,7 @@ struct DisplaysModuleTests {
     @Test
     func aSliderMovesOneDisplayOrAll() async {
         await withSystemContext { context in
-            let world = World([panel, monitor, television])
+            let world = World([Self.panel, Self.monitor, television])
             let module = make(context, world)
             module.start()
             await module.setLive(true)
@@ -183,7 +183,7 @@ struct DisplaysModuleTests {
     @Test
     func stepsAddUpAndAskOnlyWhenStale() async {
         await withSystemContext { context in
-            let world = World([panel, monitor])
+            let world = World([Self.panel, Self.monitor])
             let module = make(context, world)
             module.step = 10
             module.start()
@@ -240,12 +240,12 @@ struct DisplaysModuleTests {
     @Test
     func aNewMonitorIsLookedForOnlyWhileShown() async {
         await withSystemContext { context in
-            let world = World([panel])
+            let world = World([Self.panel])
             world.names = [1: "a"]
             let module = make(context, world)
             module.start()
             await module.setLive(true)
-            world.hardware.readings.append(monitor)
+            world.hardware.readings.append(Self.monitor)
             world.names = [1: "a", 2: "b"]
             for _ in 0..<50 { world.changed.fire() }
             await waitUntilTrue { module.displays.count == 2 }
@@ -287,12 +287,12 @@ struct DisplaysModuleTests {
     @Test
     func renders() async throws {
         try await withSystemContext { context in
-            var silent = monitor
+            var silent = Self.monitor
             silent.name = "Studio Reference Monitor With A Long Name"
             silent.level = nil
             silent.volume = nil
             silent = DisplayReading(id: 4, name: silent.name, method: .ddc)
-            let world = World([panel, monitor, silent, television])
+            let world = World([Self.panel, Self.monitor, silent, television])
             let module = make(context, world)
             module.start()
             try renderToolView(module.notchSection(isLive: false)!, name: "displays-loading")

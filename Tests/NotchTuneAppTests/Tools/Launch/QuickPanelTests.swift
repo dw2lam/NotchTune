@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct QuickPanelTests {
-    private func module(
+    func module(
         _ defaults: UserDefaults, _ recorder: LaunchRecorder = LaunchRecorder(), _ shortcuts: FakeShortcuts = FakeShortcuts(),
         exists: @escaping (String) -> Bool = { _ in true }, watch: @escaping (@escaping @MainActor (String) -> Void) -> () -> Void = { _ in {} }
     ) -> QuickPanelModule {

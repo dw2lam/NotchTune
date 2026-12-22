@@ -7,7 +7,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct MediaToolsTests {
-    private func photo(_ rig: CaptureRig, name: String = "Photo", orientation: Int = 1) throws -> URL {
+    func photo(_ rig: CaptureRig, name: String = "Photo", orientation: Int = 1) throws -> URL {
         let url = rig.folder.appendingPathComponent("\(name).jpg")
         let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, Drawn.document(1200, 600), [
