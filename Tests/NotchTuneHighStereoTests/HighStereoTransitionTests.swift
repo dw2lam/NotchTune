@@ -461,6 +461,19 @@ final class HighStereoTransitionTests: XCTestCase {
         waitUntil("engaged") { controller.state == .activeHighStereo }
     }
 
+    func testChoosingNeverEndsAnIdlePause() {
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engaged") { controller.state == .activeHighStereo }
+        controller.idleTimeout = .fiveMinutes
+        controller.checkUserIdle(idleSeconds: 600)
+        waitUntil("paused") { controller.state == .paused(.idle) }
+
+        controller.idleTimeout = .never
+        waitUntil("engaged again") { controller.state == .activeHighStereo }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1])
+    }
+
     func testLandingInLowStereoRecoversOnceWhenOutputIsIdle() {
         hardware.forcedLowStereoEngages = 1
         let controller = makeController()

@@ -166,6 +166,11 @@ public final class HighStereoController {
     public var idleTimeout: HighStereoIdleTimeout {
         didSet {
             defaults.set(idleTimeout.rawValue, forKey: Keys.idleTimeout)
+            if idleTimeout == .never, isIdlePaused {
+                // The timer that would end this pause is about to stop.
+                isIdlePaused = false
+                refreshDevices()
+            }
             updateIdleTimer()
         }
     }
@@ -965,7 +970,8 @@ public final class HighStereoController {
         if needed, idleTimer == nil {
             let timer = Timer(timeInterval: 15.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    self?.checkUserIdle()
+                    guard let self else { return }
+                    self.checkUserIdle(idleSeconds: self.currentUserIdleSeconds())
                 }
             }
             timer.tolerance = 5
@@ -977,7 +983,7 @@ public final class HighStereoController {
         }
     }
 
-    private func checkUserIdle() {
+    func checkUserIdle(idleSeconds: TimeInterval) {
         guard isEnabled, idleTimeout != .never else {
             if isIdlePaused {
                 isIdlePaused = false
@@ -986,7 +992,6 @@ public final class HighStereoController {
             return
         }
 
-        let idleSeconds = currentUserIdleSeconds()
         let limitSeconds = Double(idleTimeout.rawValue * 60)
 
         if idleSeconds >= limitSeconds {
