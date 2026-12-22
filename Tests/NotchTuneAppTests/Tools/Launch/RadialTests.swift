@@ -248,6 +248,22 @@ struct RadialTests {
     }
 
     @Test
+    func aMouseButtonAsksOnlyForWhatIsMissing() async {
+        await withLaunchDefaults { defaults in
+            for (status, asks) in [(PermissionStatus.allowed, 0), (.limited, 0), (.denied, 1)] {
+                let context = launchContext(defaults, control: status)
+                var asked = 0
+                context.permissions.requester = .init(
+                    control: { _, _ in asked += 1 }, screenRecording: {}, inputMonitoring: {}, open: { _ in }
+                )
+                RadialMenuModule(context).askForPermission()
+                #expect(asked == asks, "\(status)")
+                #expect((context.permissions.guideShown == .accessibility) == (asks == 1))
+            }
+        }
+    }
+
+    @Test
     func aToolThatsOffLeavesNoSlice() async {
         await withLaunchDefaults { defaults in
             let module = RadialMenuModule(launchContext(defaults))

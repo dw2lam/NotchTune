@@ -279,7 +279,9 @@ final class RadialMenuModule: ToolModule {
         (context.model?.tools.tiles ?? []).filter { $0.feature != .radialMenu }
     }
 
-    func askForPermission() { context.ask(for: .accessibility) }
+    func askForPermission() {
+        if !context.canControlApps { context.ask(for: .accessibility) }
+    }
 
     var settingsView: AnyView? { AnyView(RadialSettingsView(module: self, options: options)) }
 }
