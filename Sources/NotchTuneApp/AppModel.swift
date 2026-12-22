@@ -2402,7 +2402,13 @@ final class AppModel {
     }
     func notePointerInsideIslandSurface() { overlay.notePointerInsideIslandSurface() }
     func handlePointerExitedIslandSurface() { overlay.handlePointerExitedIslandSurface() }
-    private func presentNotificationSurface(_ surface: IslandSurface) { overlay.presentNotificationSurface(surface) }
+    private func presentNotificationSurface(_ surface: IslandSurface) {
+        if let sessionID = surface.sessionID, focusHeldSurfaces[sessionID] != nil {
+            focusHeldSurfaces[sessionID] = nil
+            stopWatchingFocusIfIdle()
+        }
+        overlay.presentNotificationSurface(surface)
+    }
     private func reconcileIslandSurfaceAfterStateChange() { overlay.reconcileIslandSurfaceAfterStateChange() }
     private func dismissNotificationSurfaceIfPresent(for sessionID: String) { overlay.dismissNotificationSurfaceIfPresent(for: sessionID) }
     private func dismissOverlayForJump() { overlay.dismissOverlayForJump() }
@@ -2833,6 +2839,7 @@ final class AppModel {
             restartCardRevealIfContentReplaced(sessionID: sessionID, by: event)
         }
         reconcileIslandSurfaceAfterStateChange()
+        dropAnsweredHeldRequests()
 
         switch event {
         case let .permissionRequested(p): anchorAttentionStart(for: p.sessionID)
@@ -3111,6 +3118,15 @@ final class AppModel {
         }
     }
 
+    /// The request was answered, in the agent's own window or here. The
+    /// session may go on to finish, or ask something else: that's news of
+    /// its own.
+    private func dropAnsweredHeldRequests() {
+        guard !focusHeldSurfaces.isEmpty else { return }
+        focusHeldSurfaces = focusHeldSurfaces.filter { state.session(id: $0.key)?.hasPendingRequest == true }
+        stopWatchingFocusIfIdle()
+    }
+
     /// The user switched apps: an approval or question held back while its
     /// agent's window was in front opens the notch now, if it's still
     /// waiting and that window is no longer in front.
@@ -3119,16 +3135,13 @@ final class AppModel {
         focusHeldRecheckTask?.cancel()
         focusHeldRecheckTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            self.dropAnsweredHeldRequests()
             for (sessionID, surface) in self.focusHeldSurfaces.sorted(by: { $0.key < $1.key }) {
-                guard let session = self.state.session(id: sessionID),
-                      surface.matchesCurrentState(of: session) else {
-                    // Answered (in the agent's own window, or here) or replaced.
-                    self.focusHeldSurfaces[sessionID] = nil
-                    continue
-                }
+                guard let session = self.state.session(id: sessionID) else { continue }
                 let stillInFront = await self.isOwningTerminalFocused(session)
                 guard !Task.isCancelled else { return }
-                guard !stillInFront else { continue }
+                // Answered while the terminal was being asked: nothing to show.
+                guard !stillInFront, self.focusHeldSurfaces[sessionID] != nil else { continue }
                 self.focusHeldSurfaces[sessionID] = nil
                 if self.notificationSurfaceIsEligibleForPresentation(surface, ingress: .bridge) {
                     self.presentNotificationSurface(surface)

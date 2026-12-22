@@ -287,6 +287,33 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchStatus == .closed)
     }
 
+    /// The held card was only told by its session: once the agent had been
+    /// answered and had finished, it came up as a completion.
+    @Test
+    func heldApprovalAnsweredInTheAgentDoesNotComeBackAsACompletion() async throws {
+        let inFront = FocusFlag(true)
+        let model = makeModel(frontmost: { $0.id == "s1" && inFront.value })
+        model.suppressFrontmostNotifications = true
+        start(model, id: "s1")
+        approve(model, id: "s1")
+        try await waitForSettle(model, opened: false)
+
+        model.applyTrackedEvent(
+            .actionableStateResolved(ActionableStateResolved(
+                sessionID: "s1", summary: "Editing", timestamp: now.addingTimeInterval(2)
+            )),
+            updateLastActionMessage: false,
+            ingress: .bridge
+        )
+        complete(model, id: "s1")
+        try await waitForSettle(model, opened: false)
+        inFront.value = false
+        model.focusedAppDidChange()
+        try await waitForSettle(model, opened: false)
+        #expect(model.notchStatus == .closed)
+        #expect(model.notchOpenReason == nil)
+    }
+
     /// The bounce for a new track is neither closed nor open, and the card
     /// that came during it was dropped.
     @Test
