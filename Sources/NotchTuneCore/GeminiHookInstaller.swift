@@ -57,7 +57,7 @@ public enum GeminiHookInstaller {
 
         for spec in eventSpecs {
             var groups = hooksObject[spec.name] as? [[String: Any]] ?? []
-            groups = groups.filter { !isManagedGroup($0, managedCommand: hookCommand) }
+            groups = groups.compactMap { withoutManagedHooks($0, managedCommand: hookCommand) }
             groups.append(managedGroup(matcher: spec.matcher, hookCommand: hookCommand))
             hooksObject[spec.name] = groups
         }
@@ -85,8 +85,8 @@ public enum GeminiHookInstaller {
 
         for spec in eventSpecs {
             let groups = hooksObject[spec.name] as? [[String: Any]] ?? []
-            let filtered = groups.filter { !isManagedGroup($0, managedCommand: managedCommand) }
-            if filtered.count != groups.count {
+            let filtered = groups.compactMap { withoutManagedHooks($0, managedCommand: managedCommand) }
+            if groups.contains(where: { isManagedGroup($0, managedCommand: managedCommand) }) {
                 mutated = true
             }
 
@@ -149,13 +149,29 @@ public enum GeminiHookInstaller {
             return false
         }
 
-        return hooks.contains { hook in
-            guard let command = hook["command"] as? String else { return false }
-            if let managedCommand, command == managedCommand {
-                return true
-            }
-            return isNotchTuneGeminiHookCommand(command)
+        return hooks.contains { isManagedHook($0, managedCommand: managedCommand) }
+    }
+
+    private static func isManagedHook(_ hook: [String: Any], managedCommand: String?) -> Bool {
+        guard let command = hook["command"] as? String else { return false }
+        if let managedCommand, command == managedCommand {
+            return true
         }
+        return isNotchTuneGeminiHookCommand(command)
+    }
+
+    /// Nil when the group held nothing but our hooks. Others in it are the user's.
+    private static func withoutManagedHooks(_ group: [String: Any], managedCommand: String?) -> [String: Any]? {
+        guard isManagedGroup(group, managedCommand: managedCommand),
+              let hooks = group["hooks"] as? [[String: Any]] else {
+            return group
+        }
+
+        let others = hooks.filter { !isManagedHook($0, managedCommand: managedCommand) }
+        guard !others.isEmpty else { return nil }
+        var remaining = group
+        remaining["hooks"] = others
+        return remaining
     }
 
     private static func isNotchTuneGeminiHookCommand(_ command: String) -> Bool {

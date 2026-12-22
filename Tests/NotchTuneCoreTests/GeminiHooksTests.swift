@@ -313,6 +313,26 @@ struct GeminiHooksTests {
         #expect(completion?.components(separatedBy: "- Updated the snippets for Python 3.10+.").count == 2)
     }
 
+    @Test
+    func aHookTheUserAddedToOurGroupStays() throws {
+        let command = GeminiHookInstaller.hookCommand(for: "/opt/NotchTuneHooks")
+        let settings = Data("""
+        {"hooks":{"AfterAgent":[{"matcher":"*","hooks":[
+          {"type":"command","command":"\(command)"},
+          {"type":"command","command":"say done"}
+        ]}]}}
+        """.utf8)
+
+        let installed = try GeminiHookInstaller.installSettingsJSON(existingData: settings, hookCommand: command)
+        #expect(String(decoding: try #require(installed.contents), as: UTF8.self).contains("say done"))
+
+        let removed = try GeminiHookInstaller.uninstallSettingsJSON(existingData: installed.contents, managedCommand: command)
+        let left = String(decoding: try #require(removed.contents), as: UTF8.self)
+        #expect(removed.managedHooksPresent)
+        #expect(left.contains("say done"))
+        #expect(!left.contains("NotchTuneHooks"))
+    }
+
     /// Cards read this text while drawing, so a long answer that repeats
     /// nothing must not cost more than a short one can.
     @Test
