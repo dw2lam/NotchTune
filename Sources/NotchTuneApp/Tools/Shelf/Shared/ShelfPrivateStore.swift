@@ -1,0 +1,113 @@
+import Foundation
+
+/// A feature's private files: a 0700 folder in the app's Application
+/// Support, every file 0600 and left out of backups. Work happens in order
+/// on one background queue.
+final class ShelfPrivateStore: @unchecked Sendable {
+    enum Loaded<Value: Sendable>: Sendable {
+        case value(Value)
+        case missing
+        /// Unreadable. The file was set aside next to it, not deleted.
+        case damaged
+    }
+
+    /// `~/Library/Application Support/NotchTune/Shelf`
+    static var defaultRoot: URL {
+        (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support"))
+            .appendingPathComponent("NotchTune/Shelf", isDirectory: true)
+    }
+
+    let folder: URL
+    private let queue: DispatchQueue
+
+    init(folder: URL) {
+        self.folder = folder
+        queue = DispatchQueue(label: "app.notchtune.shelf.store.\(folder.lastPathComponent)", qos: .utility)
+    }
+
+    func url(_ name: String) -> URL { folder.appendingPathComponent(name) }
+
+    func load<Value: Decodable & Sendable>(_ type: Value.Type, from name: String) async -> Loaded<Value> {
+        await perform { store in
+            let url = store.url(name)
+            guard let data = try? Data(contentsOf: url) else { return .missing }
+            if let value = try? JSONDecoder().decode(type, from: data) { return .value(value) }
+            let aside = url.appendingPathExtension("damaged")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.moveItem(at: url, to: aside)
+            return .damaged
+        }
+    }
+
+    func save<Value: Encodable & Sendable>(_ value: Value, as name: String) {
+        queue.async {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(value) else { return }
+            self.write(data, as: name)
+        }
+    }
+
+    func save(_ data: Data, as name: String) {
+        queue.async { self.write(data, as: name) }
+    }
+
+    func data(_ name: String) async -> Data? {
+        await perform { try? Data(contentsOf: $0.url(name)) }
+    }
+
+    func remove(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        queue.async { for name in names { try? FileManager.default.removeItem(at: self.url(name)) } }
+    }
+
+    /// Removes files in the folder whose names `keep` doesn't list.
+    func prune(prefix: String, keep: Set<String>) {
+        queue.async {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: self.folder.path)) ?? []
+            where name.hasPrefix(prefix) && !keep.contains(name) {
+                try? FileManager.default.removeItem(at: self.url(name))
+            }
+        }
+    }
+
+    /// Everything this feature saved is gone.
+    func removeAll() {
+        queue.async { try? FileManager.default.removeItem(at: self.folder) }
+    }
+
+    /// Waits for pending writes. Quick: they're already under way.
+    func flush() { queue.sync {} }
+
+    func perform<T: Sendable>(_ work: @escaping @Sendable (ShelfPrivateStore) -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: work(self)) }
+        }
+    }
+
+    private func write(_ data: Data, as name: String) {
+        let files = FileManager.default
+        do {
+            if !files.fileExists(atPath: folder.path) {
+                try files.createDirectory(
+                    at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+                )
+                var folder = folder
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? folder.setResourceValues(values)
+            }
+            // Private from its first byte, then swapped in whole.
+            let temporary = folder.appendingPathComponent(".\(UUID().uuidString)")
+            guard files.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
+            else { return }
+            guard rename(temporary.path, url(name).path) == 0 else {
+                try? files.removeItem(at: temporary)
+                return
+            }
+        } catch {
+            return
+        }
+    }
+}
