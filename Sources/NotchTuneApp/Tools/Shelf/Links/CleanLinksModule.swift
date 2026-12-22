@@ -12,7 +12,11 @@ final class CleanLinksModule: ToolModule {
     let id = ToolFeatureID.cleanURL
 
     var isAutomatic = true {
-        didSet { if isAutomatic != oldValue { options.set(isAutomatic, "automatic") } }
+        didSet {
+            guard isAutomatic != oldValue else { return }
+            options.set(isAutomatic, "automatic")
+            listen()
+        }
     }
     var rules = LinkCleaning.Rules() {
         didSet {
@@ -43,6 +47,12 @@ final class CleanLinksModule: ToolModule {
         rules = LinkCleaning.Rules(added: options.string("addedNames"), disabled: options.string("disabledNames"))
         shortcut = ToolShortcutCenter.saved(id, "clean", in: context.defaults)
         registerShortcut()
+        listen()
+    }
+
+    /// With only the shortcut there's nothing to watch the clipboard for.
+    private func listen() {
+        guard isRunning, isAutomatic else { return services.watcher.stopListening(id) }
         services.watcher.listen(id, order: .clean) { [weak self] change in
             await self?.cleanAutomatically(change) ?? change
         }

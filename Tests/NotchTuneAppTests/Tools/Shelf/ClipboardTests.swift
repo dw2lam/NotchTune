@@ -226,8 +226,15 @@ struct ClipboardModuleTests {
         await withShelfRig { rig in
             let module = await module(rig)
             module.options.isPaused = true
-            await copy(rig, "paused")
+            #expect(!rig.services.watcher.isWatching)
+            // Something else still watches, and hasn't looked yet when
+            // recording resumes.
+            rig.services.watcher.listen(.clipboardAutoClear, order: .expire) { $0 }
+            rig.copy("paused")
             module.options.isPaused = false
+            await rig.services.watcher.checkAndWait()
+            rig.services.watcher.stopListening(.clipboardAutoClear)
+            #expect(rig.services.watcher.isWatching)
             #expect(module.list.entries.isEmpty)
             // The app says where the copy came from.
             rig.pasteboard.clearContents()
@@ -528,6 +535,7 @@ struct ClipboardHelperTests {
             await put("<a href=\"\(link)\">Example</a>")
             #expect(rig.pasteboard.string(forType: .html) == "<a href=\"https://example.com/\">Example</a>")
             links.isAutomatic = false
+            #expect(!rig.services.watcher.isWatching)
             rig.copy(link)
             await rig.services.watcher.checkAndWait()
             #expect(rig.pasteboard.string(forType: .string) == link)

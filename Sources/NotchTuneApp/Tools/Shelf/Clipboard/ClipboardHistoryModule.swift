@@ -111,10 +111,7 @@ final class ClipboardHistoryModule: ToolModule {
             await self?.load()
             self?.loading = nil
         }
-        services.watcher.listen(id, order: .record) { [weak self] change in
-            await self?.record(change)
-            return change
-        }
+        listen()
         // Age limits apply while nothing is copied too.
         let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.trim() }
@@ -122,6 +119,15 @@ final class ClipboardHistoryModule: ToolModule {
         timer.tolerance = 600
         RunLoop.main.add(timer, forMode: .common)
         trimTimer = timer
+    }
+
+    /// Paused, it doesn't watch the clipboard at all.
+    private func listen() {
+        guard isRunning, !options.isPaused else { return services.watcher.stopListening(id) }
+        services.watcher.listen(id, order: .record) { [weak self] change in
+            await self?.record(change)
+            return change
+        }
     }
 
     func stop() {
@@ -181,6 +187,7 @@ final class ClipboardHistoryModule: ToolModule {
             }
         }
         if options.limits != old.limits { trim() }
+        if options.isPaused != old.isPaused { listen() }
     }
 
     /// Off the disk at once; what's listed stays until NotchTune quits.

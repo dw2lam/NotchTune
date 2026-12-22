@@ -40,6 +40,8 @@ final class PasteboardWatcher {
     private struct Listener {
         let order: Order
         let handler: Handler
+        /// The count when it began: that copy came before it.
+        let since: Int
     }
 
     private let board: ShelfPasteboard
@@ -72,7 +74,7 @@ final class PasteboardWatcher {
     /// What's already on the clipboard isn't reported: only new copies are.
     func listen(_ feature: ToolFeatureID, order: Order, _ handler: @escaping Handler) {
         let wasIdle = listeners.isEmpty
-        listeners[feature] = Listener(order: order, handler: handler)
+        listeners[feature] = Listener(order: order, handler: handler, since: board.changeCount)
         if wasIdle { begin() }
     }
 
@@ -192,7 +194,7 @@ final class PasteboardWatcher {
         sources = sources.suffix(1)
         noteFrontmost()
         for feature in listeners.sorted(by: { $0.value.order.rawValue < $1.value.order.rawValue }).map(\.key) {
-            guard !Task.isCancelled, let listener = listeners[feature] else { continue }
+            guard !Task.isCancelled, let listener = listeners[feature], listener.since != count else { continue }
             change = await listener.handler(change)
         }
         guard !Task.isCancelled else { return }
