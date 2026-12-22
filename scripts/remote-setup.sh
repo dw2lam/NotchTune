@@ -81,10 +81,11 @@ if 'hooks' not in existing:
     existing['hooks'] = {}
 for event, entries in new_hooks['hooks'].items():
     cur = existing['hooks'].get(event, [])
-    # Avoid duplicating the same command
-    existing_cmds = {e.get('command') for e in cur if isinstance(e, dict)}
+    # Avoid duplicating the same command, which sits inside each matcher's hooks
+    existing_cmds = {h.get('command') for e in cur if isinstance(e, dict)
+                     for h in [e] + (e.get('hooks') or []) if isinstance(h, dict)}
     for entry in entries:
-        if entry.get('command') not in existing_cmds:
+        if any(h['command'] not in existing_cmds for h in entry['hooks']):
             cur.append(entry)
     existing['hooks'][event] = cur
 

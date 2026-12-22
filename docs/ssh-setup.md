@@ -20,6 +20,8 @@ macOS (local)                         Remote server
 
 SSH's `RemoteForward` tunnels the Unix socket from your Mac to the remote server. The Python hook client (`notchtune-hooks.py`) connects to the forwarded socket, and the bridge protocol works identically to the local case.
 
+> **Only forward to servers you trust.** The tunnel carries NotchTune's whole bridge. While you're connected, any program running as your user on that server (or as its administrator) can see what your agents on this Mac are doing and answer their approval requests.
+
 ## Prerequisites
 
 - NotchTune running on your Mac
