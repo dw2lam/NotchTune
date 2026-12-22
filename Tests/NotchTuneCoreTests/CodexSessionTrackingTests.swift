@@ -735,6 +735,41 @@ struct CodexSessionTrackingTests {
         #expect(events.contains(where: { $0.trackedSessionCompletion?.summary == "Finished the rollout tracking slice." }))
     }
 
+    /// The app calls this on the main thread for every event it applies.
+    @Test
+    func startingToWatchALongLogDoesNotHoldUpTheCaller() async throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchtune-rollout-long-\(UUID().uuidString)", isDirectory: true)
+        let rolloutURL = rootURL.appendingPathComponent("rollout.jsonl")
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+
+        let filler = rolloutLine(timestamp: "2026-04-02T04:03:45.200Z", type: "response_item", payload: [
+            "type": "function_call_output", "output": String(repeating: "x", count: 400),
+        ]) + "\n"
+        let prompt = rolloutLine(timestamp: "2026-04-02T04:03:44.894Z", type: "event_msg", payload: [
+            "type": "user_message", "message": "Inspect the README.",
+        ]) + "\n"
+        try Data((prompt + String(repeating: filler, count: 10_000)).utf8).write(to: rolloutURL)
+
+        let recorder = EventRecorder()
+        let watcher = CodexRolloutWatcher(pollInterval: 60)
+        watcher.eventHandler = { event in Task { await recorder.append(event) } }
+        let elapsed = ContinuousClock().measure {
+            for _ in 0..<5 {
+                watcher.sync(targets: [CodexRolloutWatchTarget(sessionID: "long", transcriptPath: rolloutURL.path)])
+            }
+        }
+        #expect(elapsed < .milliseconds(50))
+
+        for _ in 0..<200 {
+            if await !recorder.snapshot().isEmpty { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        watcher.stop()
+        #expect(await !recorder.snapshot().isEmpty)
+    }
+
     @Test
     func codexRolloutWatcherBootstrapsPromptMetadataFromHeadWhenTailMissesIt() async throws {
         let rootURL = FileManager.default.temporaryDirectory
