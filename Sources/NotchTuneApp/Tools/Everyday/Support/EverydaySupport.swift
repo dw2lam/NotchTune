@@ -48,16 +48,76 @@ struct EverydayDefaults {
 
 /// Calls made at a set moment.
 enum EverydayClock {
-    /// Runs `action` once at `date` (at once if it has passed). A run loop
-    /// timer, so one that came due while the Mac slept runs on waking.
+    /// Runs `action` once at `date` (at once if it has passed). What came
+    /// due while the Mac slept runs on waking.
     @MainActor
     static func at(_ date: Date, _ action: @escaping @MainActor () -> Void) -> EverydayCancel {
-        let timer = Timer(fire: date, interval: 0, repeats: false) { _ in
-            MainActor.assumeIsolated(action)
+        call(at: date, now: { Date() }, workspace: NSWorkspace.shared.notificationCenter, local: .default, action)
+    }
+
+    @MainActor
+    static func call(
+        at date: Date, now: @escaping @MainActor () -> Date, workspace: NotificationCenter, local: NotificationCenter,
+        _ action: @escaping @MainActor () -> Void
+    ) -> EverydayCancel {
+        let call = Call(date, now, action)
+        call.start(workspace, local)
+        return { call.cancel() }
+    }
+
+    /// A run loop timer counts only the time the Mac is awake, and doesn't
+    /// notice the clock being set, so it's aimed again after either.
+    @MainActor
+    private final class Call {
+        private let date: Date
+        private let now: @MainActor () -> Date
+        private let action: @MainActor () -> Void
+        private var timer: Timer?
+        private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+        init(_ date: Date, _ now: @escaping @MainActor () -> Date, _ action: @escaping @MainActor () -> Void) {
+            self.date = date
+            self.now = now
+            self.action = action
         }
-        timer.tolerance = 0.05
-        RunLoop.main.add(timer, forMode: .common)
-        return { timer.invalidate() }
+
+        func start(_ workspace: NotificationCenter, _ local: NotificationCenter) {
+            for (center, name) in [(workspace, NSWorkspace.didWakeNotification), (local, .NSSystemClockDidChange)] {
+                observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { self.lookAgain() }
+                }))
+            }
+            aim()
+        }
+
+        private func aim() {
+            timer?.invalidate()
+            let timer = Timer(timeInterval: max(0, date.timeIntervalSince(now())), repeats: false) { _ in
+                MainActor.assumeIsolated { self.run() }
+            }
+            timer.tolerance = 0.05
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        }
+
+        private func lookAgain() {
+            guard timer != nil else { return }
+            if now() >= date { run() } else { aim() }
+        }
+
+        private func run() {
+            guard timer != nil else { return }
+            cancel()
+            action()
+        }
+
+        /// Also lets go of itself: the timer and the observers hold it.
+        func cancel() {
+            timer?.invalidate()
+            timer = nil
+            for (center, token) in observers { center.removeObserver(token) }
+            observers = []
+        }
     }
 }
 
