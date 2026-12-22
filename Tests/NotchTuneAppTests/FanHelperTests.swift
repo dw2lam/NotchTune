@@ -300,6 +300,33 @@ struct FanCommandHandlerTests {
         #expect(!handler.watchdogCheck())
     }
 
+    /// The app relaunched: its new self takes the fans while the old
+    /// connection is still handing them back.
+    @Test
+    func theWatchdogHearsOfChangesInTheOrderTheyHappened() {
+        let handler = handler(.appleSilicon(), clock: FakeClock())
+        let oldApp = UUID(), newApp = UUID()
+        let changes = ChangeLog()
+        let taken = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
+        _ = handler.setTarget(from: oldApp, fan: 0, rpm: 3000)
+        handler.onManualChange = { manual in
+            if !manual {
+                DispatchQueue.global().async {
+                    _ = handler.setTarget(from: newApp, fan: 0, rpm: 3500)
+                    done.signal()
+                }
+                _ = taken.wait(timeout: .now() + 0.2)
+            }
+            changes.append(manual)
+            if manual { taken.signal() }
+        }
+        handler.clientDisconnected(oldApp)
+        #expect(done.wait(timeout: .now() + 5) == .success)
+        #expect(handler.isManual)
+        #expect(changes.values == [false, true])
+        handler.onManualChange = nil
+    }
+
     @Test
     func readingDoesntTakeOwnershipButCommandingDoes() {
         let smc = FakeSMC.appleSilicon()
