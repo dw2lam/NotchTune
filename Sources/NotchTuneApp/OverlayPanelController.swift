@@ -866,6 +866,7 @@ final class OverlayPanelController {
                 // is "content readable AND changeCount moved past the
                 // mouseDown baseline". Finder writes concrete file URLs; Dock
                 // stacks / browsers write file promises.
+                guard pasteboard.changeCount != baseline else { continue }
                 let canReadURLs = pasteboard.canReadObject(
                     forClasses: [NSURL.self],
                     options: [.urlReadingFileURLsOnly: true]
@@ -873,8 +874,7 @@ final class OverlayPanelController {
                 let canReadPromises = pasteboard.canReadObject(
                     forClasses: [NSFilePromiseReceiver.self]
                 )
-                let hasFileURLs = (canReadURLs || canReadPromises) && pasteboard.changeCount != baseline
-                guard hasFileURLs else { continue }
+                guard canReadURLs || canReadPromises else { continue }
                 _ = self.updateFileDrag(screenLocation: NSEvent.mouseLocation, hasFileURLs: true)
             }
         }
