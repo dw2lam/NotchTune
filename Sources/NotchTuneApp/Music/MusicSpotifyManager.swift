@@ -88,7 +88,5 @@ class MusicSpotifyManager: MusicPlayerProtocol {
     func seekTrack(seekerPosition: CGFloat) { app.setPlayerPosition?(Double(seekerPosition)) }
     func setVolume(volume: Int) { app.setSoundVolume?(volume) }
 
-    func isRunning() -> Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleId }
-    }
+    func isRunning() -> Bool { MusicRunningPlayers.shared.contains(.spotify) }
 }

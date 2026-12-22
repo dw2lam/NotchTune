@@ -102,9 +102,7 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
     func seekTrack(seekerPosition: CGFloat) { app.setPlayerPosition?(seekerPosition) }
     func setVolume(volume: Int) { app.setSoundVolume?(volume) }
 
-    func isRunning() -> Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleId }
-    }
+    func isRunning() -> Bool { MusicRunningPlayers.shared.contains(.appleMusic) }
 
     private func getIsLoved() -> Bool {
         if let loved = app.currentTrack?.loved { return loved }
