@@ -62,7 +62,7 @@ struct AppToolServices: Sendable {
         fetch: { await AppToolFeedLoader.load($0) },
         signal: { Darwin.kill($0, $1) == 0 ? 0 : errno },
         runningApps: {
-            NSWorkspace.shared.runningApplications.map {
+            NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.map {
                 AppToolRunningApp(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier, path: $0.bundleURL?.path)
             }
         },
