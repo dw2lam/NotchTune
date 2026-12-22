@@ -6,42 +6,56 @@ struct VitalsTunePanel: View {
     let widget: VitalsWidget
     var store: VitalsLayoutStore
     var lang: LanguageManager
+    /// This Mac hasn't got what it shows (fans, a battery), so none of its
+    /// options would change anything.
+    var isBare = false
     var back: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            VStack(spacing: 8) {
-                if widget.hasFigureChoice {
-                    row(lang.t("vitals.figures.title"), dial(
-                        VitalsFigureStyle.allCases.map { ($0, lang.t("vitals.figures.\($0.rawValue)")) },
-                        Binding(
-                            get: { store.layout.figureStyle(for: widget) },
-                            set: { style in store.update { $0.setFigureStyle(style, for: widget) } }
-                        ), title: lang.t("vitals.figures.title")
-                    ))
-                }
-                if widget == .storage {
-                    row(lang.t("vitals.widgets.storage.volumes"), dial(
-                        [(.all, "All"), (.hideEjectable, "No removable"), (.startupOnly, "Startup")],
-                        binding(\.storageVolumes), title: lang.t("vitals.widgets.storage.volumes")
-                    ))
-                }
-                if widget.showsTemperature {
-                    row(lang.t("vitals.widgets.temperature"), note: "Every widget", dial(
-                        VitalsTemperatureUnit.allCases.map { ($0, lang.t("vitals.widgets.temperature.\($0.rawValue)")) },
-                        binding(\.temperatureUnit), title: lang.t("vitals.widgets.temperature")
-                    ))
-                }
-                if widget.hasGraph {
-                    row(lang.t("vitals.widgets.graphs"), note: "Every widget", dial(
-                        [(false, "Off"), (true, "On")], binding(\.showsGraphs), title: lang.t("vitals.widgets.graphs")
-                    ))
-                }
-                if widget == .network { lines }
+            if isBare {
+                Text("There's nothing to change here on this Mac.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            } else {
+                options
             }
         }
         .padding(.top, 2)
+    }
+
+    private var options: some View {
+        VStack(spacing: 8) {
+            if widget.hasFigureChoice {
+                row(lang.t("vitals.figures.title"), dial(
+                    VitalsFigureStyle.allCases.map { ($0, lang.t("vitals.figures.\($0.rawValue)")) },
+                    Binding(
+                        get: { store.layout.figureStyle(for: widget) },
+                        set: { style in store.update { $0.setFigureStyle(style, for: widget) } }
+                    ), title: lang.t("vitals.figures.title")
+                ))
+            }
+            if widget == .storage {
+                row(lang.t("vitals.widgets.storage.volumes"), dial(
+                    [(.all, "All"), (.hideEjectable, "Fixed"), (.startupOnly, "Startup")],
+                    binding(\.storageVolumes), title: lang.t("vitals.widgets.storage.volumes")
+                ))
+            }
+            if widget.showsTemperature {
+                row(lang.t("vitals.widgets.temperature"), note: "Every widget", dial(
+                    VitalsTemperatureUnit.allCases.map { ($0, lang.t("vitals.widgets.temperature.\($0.rawValue)")) },
+                    binding(\.temperatureUnit), title: lang.t("vitals.widgets.temperature")
+                ))
+            }
+            if widget.hasGraph {
+                row(lang.t("vitals.widgets.graphs"), note: "Every widget", dial(
+                    [(false, "Off"), (true, "On")], binding(\.showsGraphs), title: lang.t("vitals.widgets.graphs")
+                ))
+            }
+            if widget == .network { lines }
+        }
     }
 
     private var header: some View {

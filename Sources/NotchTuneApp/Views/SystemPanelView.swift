@@ -70,7 +70,7 @@ struct SystemPanelView: View {
 
     private var tab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, onClick: click) { widget in
+            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, isBare: isBare, onClick: click) { widget in
                 widgetView(widget)
             }
         }
@@ -163,6 +163,16 @@ struct SystemPanelView: View {
         }
         guard let focus else { return }
         withAnimation(.easeInOut(duration: 0.18)) { sampler.vitalsDetail.toggle(focus) }
+    }
+
+    /// Its tile stands in for what this Mac hasn't got: no fans, or no
+    /// battery (known once it's been looked for).
+    private func isBare(_ widget: VitalsWidget) -> Bool {
+        switch widget {
+        case .fans: sampler.thermal?.fans.isEmpty == true
+        case .battery: sampler.hasReadSlowMetrics && sampler.battery == nil
+        default: false
+        }
     }
 
     @ViewBuilder

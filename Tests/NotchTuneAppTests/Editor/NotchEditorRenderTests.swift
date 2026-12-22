@@ -45,6 +45,23 @@ struct NotchEditorRenderTests {
         }
     }
 
+    /// On a Mac without fans or a battery those two have nothing to set, so
+    /// the panel is shorter by their rows.
+    @Test
+    func aWidgetThisMacHasNothingForOffersNoOptions() async throws {
+        try await withModel(on: .system) { model in
+            func height(_ widget: VitalsWidget) async throws -> CGFloat {
+                try await PanelFitTests().open(model, on: .system, name: "bare-\(widget.rawValue)", steps: [
+                    { model.beginEditingNotch() }, { model.overlay.editorPage = .tune(widget) },
+                ]).size.height
+            }
+            let fans = try await height(.fans), battery = try await height(.battery), memory = try await height(.memory)
+            let sampler = model.systemMetrics
+            #expect(sampler.thermal?.fans.isEmpty == true && sampler.battery == nil, "what the pictures' Mac has")
+            #expect(fans < memory && battery < memory, "\(fans), \(battery), \(memory)")
+        }
+    }
+
     @Test
     func theLibrary() async throws {
         try await withModel(on: .system) { model in

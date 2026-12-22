@@ -28,6 +28,8 @@ struct VitalsWidgetGrid<Widget: View>: View {
     var store: VitalsLayoutStore
     var arrange: VitalsArrangeControl?
     var lang: LanguageManager = .shared
+    /// Widgets for something this Mac hasn't got.
+    var isBare: (VitalsWidget) -> Bool = { _ in false }
     var onClick: (VitalsWidget) -> Void = { _ in }
     @ViewBuilder var widget: (VitalsWidget) -> Widget
 
@@ -57,7 +59,7 @@ struct VitalsWidgetGrid<Widget: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             grid
             if let tuned {
-                VitalsTunePanel(widget: tuned, store: store, lang: lang) {
+                VitalsTunePanel(widget: tuned, store: store, lang: lang, isBare: isBare(tuned)) {
                     withAnimation(.smooth(duration: 0.3)) { arrange?.tune(nil) }
                 }
                 .transition(.opacity)
