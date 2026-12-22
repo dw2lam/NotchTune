@@ -199,6 +199,29 @@ struct MaximizeTests {
         }
     }
 
+    /// It stops short of the screen's edges, and still counts as filled.
+    @Test
+    func anAppWithALargestSizeGoesBackToo() async {
+        await withFakeDesktop { _, context in
+            let desktop = desktop()
+            desktop.windows[0].maximum = CGSize(width: 1000, height: 700)
+            let module = MaximizeModule(context: context, hub: desktop.hub())
+            module.start()
+            for _ in 0..<2 {
+                desktop.windows[0].zoomButton = CGRect(x: 152, y: 108, width: 14, height: 14)
+                desktop.send(.leftMouseDown, at: CGPoint(x: 158, y: 114))
+                desktop.send(.leftMouseUp, at: CGPoint(x: 158, y: 114))
+                await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1000, height: 700) }
+
+                desktop.windows[0].zoomButton = CGRect(x: 52, y: 38, width: 14, height: 14)
+                desktop.send(.leftMouseDown, at: CGPoint(x: 58, y: 44))
+                desktop.send(.leftMouseUp, at: CGPoint(x: 58, y: 44))
+                await eventually { desktop.frame(1) == CGRect(x: 100, y: 100, width: 800, height: 600) }
+            }
+            module.stop()
+        }
+    }
+
     @Test
     func leavesOtherClicksAlone() async {
         await withFakeDesktop { _, context in

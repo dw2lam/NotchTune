@@ -11,6 +11,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         var spaces: [UInt64] = [1]
         /// Smallest size the "app" accepts.
         var minimum = CGSize.zero
+        /// Largest size the "app" accepts.
+        var maximum = CGSize(width: 100_000, height: 100_000)
         /// Left out of the app's own list, as on another Space.
         var isListed = true
         var zoomButton: CGRect?
@@ -112,7 +114,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func setFrame(_ frame: CGRect, anchor: WindowAnchor, of window: WindowHandle) -> CGRect? {
         var ended: CGRect?
         change(window, "frame \(window.id)") {
-            let size = CGSize(width: max(frame.width, $0.minimum.width), height: max(frame.height, $0.minimum.height))
+            let size = CGSize(
+                width: min(max(frame.width, $0.minimum.width), $0.maximum.width),
+                height: min(max(frame.height, $0.minimum.height), $0.maximum.height)
+            )
             $0.info.frame = anchor.frame(for: size, in: frame)
             ended = $0.info.frame
         }
