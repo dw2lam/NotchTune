@@ -74,6 +74,9 @@ final class FanController {
     /// Speeds sent but not yet seen in the fans' own reading. An M5 Pro takes
     /// about 190 ms to show one, and the helper answers well before that.
     @ObservationIgnored private var unconfirmed: [Int: Double] = [:]
+    /// Each fan's last good range. A fan the SMC won't read for a moment still
+    /// gets its commands, the safety override above all.
+    @ObservationIgnored private var ranges: [Int: FanRange] = [:]
     /// Something was asked of the fans since they were last handed back,
     /// whether or not it worked.
     @ObservationIgnored private var mayHoldFans = false
@@ -429,9 +432,9 @@ final class FanController {
 
         guard await ensureHelperReady() else { return }
 
-        let ranges = reading.fans
-            .filter { $0.maxRPM > $0.minRPM && $0.minRPM > 0 }
-            .map { FanRange(index: $0.index, minRPM: $0.minRPM, maxRPM: $0.maxRPM) }
+        for fan in reading.fans where fan.maxRPM > fan.minRPM && fan.minRPM > 0 {
+            ranges[fan.index] = FanRange(index: fan.index, minRPM: fan.minRPM, maxRPM: fan.maxRPM)
+        }
         let curveCelsius = reading.cpuCelsius.map { follower.temperature(for: $0) }
         let plan = FanPlanner.plan(
             selection: settings.selection,
@@ -439,7 +442,7 @@ final class FanController {
             isBoosting: boost != nil,
             isSafetyEngaged: isSafetyEngaged,
             curveCelsius: curveCelsius,
-            fans: ranges
+            fans: Array(ranges.values)
         )
 
         var failure: String?

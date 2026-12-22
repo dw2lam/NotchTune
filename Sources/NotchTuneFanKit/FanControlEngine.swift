@@ -157,6 +157,9 @@ public final class FanControlEngine {
     private var isUnlocked = false
     /// Floor-only Macs: each fan's minimum before it was raised.
     private var originalFloors: [Int: Double]
+    /// Each fan's last good range. It doesn't change, and a fan held at a low
+    /// speed has to be able to go faster when a read fails.
+    private var knownRanges: [Int: (min: Double, max: Double)] = [:]
 
     public init(
         smc: SMCTransport,
@@ -260,7 +263,10 @@ public final class FanControlEngine {
     /// before it was raised.
     private func range(_ fan: Int) -> (min: Double, max: Double) {
         let minimum = originalFloors[fan] ?? smc.value("F\(fan)Mn") ?? 0
-        return (minimum, smc.value("F\(fan)Mx") ?? 0)
+        let maximum = smc.value("F\(fan)Mx") ?? 0
+        guard minimum > 0, maximum > minimum else { return knownRanges[fan] ?? (minimum, maximum) }
+        knownRanges[fan] = (minimum, maximum)
+        return (minimum, maximum)
     }
 
     // MARK: Writing

@@ -545,6 +545,29 @@ struct FanControllerTests {
         #expect(rig.smc.value("F0Tg") == 2317)
     }
 
+    /// Held at a low speed when the SMC stops answering, for the app, the
+    /// helper or both.
+    @Test(arguments: [["F0Ac"], ["F0Mn", "F0Mx"], ["FNum"]])
+    func aFanThatCantBeReadStillGetsTheSafetyOverride(unreadable: [String]) async {
+        let rig = rig(celsius: 70)
+        let quiet = rig.controller.addPreset(name: "Quiet", kind: .fixed(level: 0))
+        rig.controller.select(.preset(quiet.id))
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0Tg") == 2317)
+
+        rig.smc.failRead = { unreadable.contains($0) ? .io(-1) : nil }
+        if unreadable == ["FNum"] {
+            rig.thermal.reading.fans = []
+        } else {
+            rig.thermal.reading.fans[0].maxRPM = 0
+        }
+        rig.thermal.reading.cpuCelsius = FanThermalSafety.engageCelsius + 1
+        await rig.controller.tick()
+        #expect(rig.smc.value("F0Tg") == 7826)
+        #expect(rig.smc.value("F1Tg") == 7826)
+        #expect(rig.controller.lastError == nil)
+    }
+
     @Test
     func aFanTheSystemTookBackIsReappliedAfterWake() async {
         let rig = rig()
