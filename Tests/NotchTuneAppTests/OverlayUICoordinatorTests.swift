@@ -59,4 +59,24 @@ struct OverlayUICoordinatorTests {
         #expect(automatic.interval < one.interval)
         #expect(one.tolerance > .zero && automatic.tolerance > .zero)
     }
+
+    // MARK: - Displays
+
+    @Test
+    func anUnpluggedDisplayStaysTheUsersChoice() {
+        let key = "overlay.display.preference"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+
+        let overlay = OverlayUICoordinator()
+        overlay.overlayDisplaySelectionID = "display-4000000001"
+        overlay.refreshOverlayDisplayConfiguration()
+        #expect(overlay.overlayDisplaySelectionID == "display-4000000001")
+        #expect(UserDefaults.standard.string(forKey: key) == "display-4000000001")
+        // Settings has no tile for it, so Automatic is what shows.
+        #expect(overlay.shownDisplaySelectionID == OverlayDisplayOption.automaticID)
+
+        overlay.overlayDisplayOptions.append(OverlayDisplayOption(id: "display-4000000001", title: "Studio Display", subtitle: ""))
+        #expect(overlay.shownDisplaySelectionID == "display-4000000001")
+    }
 }

@@ -369,7 +369,7 @@ struct GeneralSettingsPane: View {
                 SettingsPickerRow(
                     lang.t("settings.general.monitor"),
                     selection: Binding(
-                        get: { model.overlayDisplaySelectionID },
+                        get: { model.overlay.shownDisplaySelectionID },
                         set: { model.overlayDisplaySelectionID = $0 }
                     ),
                     segments: [SettingsSegment(OverlayDisplayOption.automaticID, lang.t("settings.general.automatic"))]
@@ -555,7 +555,7 @@ struct DisplaySettingsPane: View {
     /// One display choice: a big symbol on a neutral tile, the display's
     /// name and kind underneath.
     private func displayTile(id: String, title: String, subtitle: String?, systemImage: String) -> some View {
-        let isSelected = model.overlayDisplaySelectionID == id
+        let isSelected = model.overlay.shownDisplaySelectionID == id
         return SettingsTile(
             title: title,
             subtitle: subtitle,

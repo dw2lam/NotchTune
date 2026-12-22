@@ -796,15 +796,21 @@ final class OverlayUICoordinator {
     // MARK: - Display configuration
 
     func refreshOverlayDisplayConfiguration() {
+        // A chosen display that is unplugged stays chosen: the panel goes to
+        // the main one meanwhile, and back once it returns.
         overlayDisplayOptions = overlayPanelController.availableDisplayOptions()
-
-        let validSelectionIDs = Set(overlayDisplayOptions.map(\.id))
-        if overlayDisplaySelectionID != OverlayDisplayOption.automaticID && !validSelectionIDs.contains(overlayDisplaySelectionID) {
-            overlayDisplaySelectionID = OverlayDisplayOption.automaticID
-            return
-        }
-
         refreshOverlayPlacementIfVisible()
+        // Drawn again even if the placement is the same: it doesn't hold the
+        // width of the display's notch.
+        withMutation(keyPath: \.overlayPlacementDiagnostics) {}
+    }
+
+    /// The choice to show in Settings: a display that isn't connected can't
+    /// be picked out of the list, so the notch is on Automatic until it is.
+    var shownDisplaySelectionID: String {
+        overlayDisplayOptions.contains { $0.id == overlayDisplaySelectionID }
+            ? overlayDisplaySelectionID
+            : OverlayDisplayOption.automaticID
     }
 
     func refreshOverlayPlacement() {
