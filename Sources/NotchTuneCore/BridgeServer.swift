@@ -3135,7 +3135,7 @@ public final class BridgeServer: @unchecked Sendable {
                 if case let .object(taskObj) = obj["task"],
                    let idVal = taskObj["id"] ?? taskObj["taskId"] {
                     if case let .string(s) = idVal { return s }
-                    if case let .number(n) = idVal { return String(Int(n)) }
+                    if case let .number(n) = idVal { return Int(exactly: n).map(String.init) }
                 }
                 // Fallback: top-level "taskId", "task_id", "id"
                 return (obj["taskId"] ?? obj["task_id"] ?? obj["id"]).flatMap {

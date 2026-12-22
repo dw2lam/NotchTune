@@ -198,6 +198,28 @@ struct BridgeServerClientTests {
         #expect(Date.now.timeIntervalSince(started) < 3, "\(Date.now.timeIntervalSince(started)) s")
     }
 
+    @Test
+    func aTaskNumberThatFitsNowhereIsIgnored() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let client = BridgeCommandClient(socketURL: socketURL)
+        for (event, response) in [
+            (ClaudeHookEventName.preToolUse, nil),
+            (.postToolUse, ClaudeHookJSONValue.object(["task": .object(["id": .number(1e300)])])),
+        ] {
+            let payload = ClaudeHookPayload(
+                cwd: "/tmp/worktree",
+                hookEventName: event,
+                sessionID: "claude-1",
+                toolName: "TaskCreate",
+                toolInput: .object(["subject": .string("Write it")]),
+                toolUseID: "use-1",
+                toolResponse: response
+            )
+            #expect(try client.send(.processClaudeHook(payload), timeout: 3) == .acknowledged)
+        }
+    }
+
     /// One card per session: the request it replaced goes back to the terminal.
     @Test
     func aReplacedRequestIsReleased() throws {
