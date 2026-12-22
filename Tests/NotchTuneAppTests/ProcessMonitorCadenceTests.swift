@@ -334,6 +334,33 @@ struct ProcessMonitorCadenceTests {
         #expect(counter.value == 5)
     }
 
+    /// Every hook event names the pane its own way ("Claude 1a2b3c4d"), which
+    /// sent AppleScript to every terminal every 2 s while an agent worked.
+    @Test
+    func aHooksOwnWordingOfTheTabTitleDoesntAskTheTerminalsAgain() async throws {
+        let processes = FakeProcesses()
+        processes.set(Self.oneAgent)
+        let counter = FetchCounter()
+        let (coordinator, box) = makeCoordinator(processes: processes, counter: counter)
+        defer { coordinator.stopMonitoring() }
+        box.state = SessionState(sessions: [session(id: "s-1", cwd: Self.firstAgentCWD)])
+        await coordinator.runMonitorTick()
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 1)
+
+        var target = try #require(box.state.session(id: "s-1")?.jumpTarget)
+        target.paneTitle = "Claude s-1"
+        _ = box.state.reconcileJumpTargets(["s-1": target])
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 1)
+
+        // Another tab is another matter.
+        target.terminalSessionID = "moved"
+        _ = box.state.reconcileJumpTargets(["s-1": target])
+        await coordinator.runMonitorTick()
+        #expect(counter.value == 2)
+    }
+
     @Test
     func aDeniedTerminalIsHeldBackInsteadOfQueriedOnEveryTick() async {
         let processes = FakeProcesses()

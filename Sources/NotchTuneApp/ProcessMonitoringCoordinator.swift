@@ -123,7 +123,9 @@ final class ProcessMonitoringCoordinator {
         var id: String
         var attachmentState: SessionAttachmentState
         var isProcessAlive: Bool
-        var jumpTarget: JumpTarget?
+        /// Where it runs, not the tab's title or folder: each hook event puts
+        /// its own wording of those back, and the next tick corrects it.
+        var place: [String?]
     }
 
     private struct TickOutcome: Sendable {
@@ -394,7 +396,10 @@ final class ProcessMonitoringCoordinator {
                     id: $0.id,
                     attachmentState: $0.attachmentState,
                     isProcessAlive: $0.isProcessAlive,
-                    jumpTarget: $0.jumpTarget
+                    place: [
+                        $0.jumpTarget?.terminalApp, $0.jumpTarget?.terminalSessionID,
+                        $0.jumpTarget?.terminalTTY, $0.jumpTarget?.tmuxTarget,
+                    ]
                 )
             }
             .sorted { $0.id < $1.id }
