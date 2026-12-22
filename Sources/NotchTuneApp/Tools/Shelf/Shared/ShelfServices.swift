@@ -60,19 +60,45 @@ final class ShelfServices {
         return await Task.detached(priority: .userInitiated) { keyboard.canReach(process) }.value
     }
 
+    /// Where a paste is meant to go.
+    struct Target: Equatable {
+        var process: pid_t?
+        /// It was a password field from the start.
+        var isSecure: Bool
+    }
+
+    func target() async -> Target {
+        let own = ProcessInfo.processInfo.processIdentifier
+        // One of NotchTune's own windows just closed: the app behind it is next.
+        for _ in 0..<10 where frontmost()?.processIdentifier == own && NSApp?.keyWindow == nil {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return Target(process: frontmost()?.processIdentifier, isSecure: keyboard.isSecureInput())
+    }
+
+    /// Keys go to whatever is in front when they're pressed, so this is
+    /// asked right before.
+    func isStillIn(_ target: Target) -> Bool {
+        frontmost()?.processIdentifier == target.process && (target.isSecure || !keyboard.isSecureInput())
+    }
+
     static let pasteItYourself = "Copied. NotchTune isn’t allowed to paste there, so press ⌘V."
 
     /// The user's app is still in front while the notch is used, but the
-    /// notch may have the keyboard: waits for it to be handed back. False
-    /// when NotchTune itself is in front, so there's nowhere to paste.
-    func returnKeyboardToFrontApp(_ context: ToolContext) async -> Bool {
-        guard let app = frontmost(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return false }
+    /// notch may have the keyboard: waits for it to be handed back. Nil
+    /// when NotchTune itself is in front, so there's nowhere to paste, or
+    /// the user has left the app they were in at the `start`.
+    func returnKeyboardToFrontApp(_ context: ToolContext, from start: Target) async -> Target? {
+        guard let app = frontmost(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              app.processIdentifier == start.process else { return nil }
         context.closeNotch()
         for _ in 0..<40 where NSApp?.keyWindow != nil {
             try? await Task.sleep(for: .milliseconds(20))
         }
         try? await Task.sleep(for: .milliseconds(90))
-        return NSApp?.keyWindow == nil && frontmost()?.processIdentifier == app.processIdentifier
+        guard NSApp?.keyWindow == nil, frontmost()?.processIdentifier == app.processIdentifier else { return nil }
+        // Its password field, if that's where the user was, only now counts as one again.
+        return Target(process: app.processIdentifier, isSecure: keyboard.isSecureInput())
     }
 }
 

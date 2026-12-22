@@ -19,6 +19,7 @@ final class AppToolLab: @unchecked Sendable {
     var signalResult: Int32 = 0
     var running: [AppToolRunningApp] = []
     var known: [String: String] = [:]
+    var copies: [String] = []
     var refusesTrash: Set<String> = []
     var now = Date()
     let defaults: UserDefaults
@@ -66,6 +67,7 @@ final class AppToolLab: @unchecked Sendable {
             runningApps: { [self] in running },
             quitApp: { [self] pid in note("quit \(pid)"); running.removeAll { $0.pid == pid } },
             appPath: { [self] in known[$0] },
+            appPaths: { [self] _ in copies },
             open: { [self] in note("open " + $0.absoluteString) },
             reveal: { [self] in note("reveal " + $0.joined(separator: ",")) },
             copy: { [self] in note("copy " + $0) },

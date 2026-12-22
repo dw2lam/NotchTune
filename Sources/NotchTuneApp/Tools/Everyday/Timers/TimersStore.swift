@@ -381,6 +381,9 @@ final class TimersStore {
         notifyAll()
     }
 
+    /// They say whether the next round waits.
+    func startsNextRoundChanged() { notifyAll() }
+
     private func notifyAll() {
         for item in items { notify(item.id) }
     }
@@ -424,6 +427,11 @@ final class TimersStore {
         guard let ringUntil, next < ringUntil else { return stopRinging() }
         isRinging = true
         cancelRing = system.schedule(next) { [weak self] in self?.ringNow() }
+    }
+
+    /// Set to Never or Once, it doesn't go on ringing.
+    func soundModeChanged() {
+        if options.soundMode != .untilDismissed { stopRinging() }
     }
 
     func stopRinging() {

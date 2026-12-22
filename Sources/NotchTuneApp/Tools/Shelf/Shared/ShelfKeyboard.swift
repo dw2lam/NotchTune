@@ -15,6 +15,8 @@ struct ShelfKeyboard: Sendable {
     var press: @Sendable (_ keyCode: CGKeyCode, _ flags: CGEventFlags) -> Void
     /// Types a few characters, whatever the keyboard layout.
     var type: @Sendable (_ text: String) -> Void
+    /// A password field has the keyboard.
+    var isSecureInput: @Sendable () -> Bool = { IsSecureEventInputEnabled() }
 
     static let system = ShelfKeyboard(
         canReach: { process in
@@ -122,6 +124,8 @@ final class TransientPaster {
         case notAllowed
         /// Something else was copied meanwhile; it was left alone.
         case interrupted
+        /// The user went somewhere else before the text could go in.
+        case leftApp
         /// Too much on the clipboard to set aside.
         case tooLarge
     }
@@ -156,7 +160,8 @@ final class TransientPaster {
 
     var isHoldingContents: Bool { pending != nil }
 
-    func paste(_ text: String) async -> Outcome {
+    /// `isStillThere` is asked last, right before ⌘V.
+    func paste(_ text: String, ifStill isStillThere: @MainActor () async -> Bool = { true }) async -> Outcome {
         guard await isAllowed() else { return .notAllowed }
         await beforePaste()
         // Two pastes in a row share the first one's originals.
@@ -187,8 +192,17 @@ final class TransientPaster {
         await Self.waitForModifiers(keyboard)
         try? await Task.sleep(for: settleTime)
         guard board.changeCount == count else {
-            pending = nil
+            forget(count)
             return .interrupted
+        }
+        let isThere = await isStillThere()
+        guard board.changeCount == count else {
+            forget(count)
+            return isThere ? .interrupted : .leftApp
+        }
+        guard isThere else {
+            await restore()
+            return .leftApp
         }
         keyboard.press(ShelfKeyboard.keyCode(typing: "v", fallback: kVK_ANSI_V), .maskCommand)
         pending?.task = Task { [weak self, holdTime] in
@@ -197,6 +211,11 @@ final class TransientPaster {
             await self?.restore()
         }
         return .pasted
+    }
+
+    /// Unless another paste has taken over the originals.
+    private func forget(_ count: Int) {
+        if pending?.count == count { pending = nil }
     }
 
     /// Puts the originals back now, for tests and for turning a feature off.

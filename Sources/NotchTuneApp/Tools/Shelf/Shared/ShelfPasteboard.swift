@@ -149,6 +149,9 @@ extension NSPasteboard {
     /// answers is left out: nobody could paste it either. Nil when it's
     /// more than `limit` bytes.
     func snapshot(limit: Int = 512 * 1024 * 1024) -> PasteboardSnapshot? {
+        // Counted first: something copied while this reads has a later count,
+        // and must never be taken for what was read.
+        let count = changeCount
         var total = 0
         var items: [[PasteboardSnapshot.Entry]] = []
         for item in pasteboardItems ?? [] {
@@ -161,7 +164,7 @@ extension NSPasteboard {
             }
             items.append(entries)
         }
-        return PasteboardSnapshot(changeCount: changeCount, items: items)
+        return PasteboardSnapshot(changeCount: count, items: items)
     }
 
     /// Call on an emptied pasteboard.

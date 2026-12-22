@@ -79,6 +79,33 @@ struct PasteboardTests {
         }
     }
 
+    /// Copies something else while its own contents are being read.
+    private final class SlowCopy: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            item.setString("old", forType: type)
+            guard let pasteboard else { return }
+            pasteboard.clearContents()
+            pasteboard.setString("new", forType: .string)
+        }
+    }
+
+    @Test
+    func aCopyMadeWhileTheOldOneIsReadIsNeverOverwritten() async {
+        await withShelfRig { rig in
+            let slow = SlowCopy()
+            let item = NSPasteboardItem()
+            item.setDataProvider(slow, forTypes: [.string])
+            rig.pasteboard.clearContents()
+            rig.pasteboard.writeObjects([item])
+            let paster = TransientPaster(
+                board: rig.board, keyboard: rig.services.keyboard, holdTime: .seconds(20), settleTime: .zero
+            )
+            #expect(await paster.paste("plain") == .interrupted)
+            #expect(rig.keys.all.isEmpty)
+            #expect(rig.pasteboard.string(forType: .string) == "new")
+        }
+    }
+
     @Test
     func quittingDuringAPastePutsTheOriginalsBack() async {
         await withShelfRig { rig in

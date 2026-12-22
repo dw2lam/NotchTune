@@ -73,6 +73,27 @@ struct UninstallerTests {
         #expect(plan.hasOtherCopy && plan.leftovers.isEmpty)
     }
 
+    @Test func aSecondCopyOutsideTheUsualFoldersKeepsTheFilesToo() throws {
+        let lab = try AppToolLab()
+        let app = try app(lab)
+        try lab.file("home/Library/Caches/com.maker.Sketchy/data")
+        let uninstaller = Uninstaller(services: lab.services)
+        // macOS also lists the app itself, ones that are gone, thrown away or built by Xcode.
+        lab.copies = [app.path, lab.home + "/Gone/Sketchy.app",
+                      try lab.app("home/.Trash/Sketchy.app", id: app.bundleID),
+                      try lab.app("home/Library/Developer/Xcode/DerivedData/Sketchy/Sketchy.app", id: app.bundleID)]
+        let plan = try #require(uninstaller.plan(for: app))
+        #expect(!plan.hasOtherCopy && plan.leftovers.count == 1)
+
+        lab.copies.append(try lab.app("home/Developer/Apps/Sketchy.app", id: app.bundleID))
+        let second = try #require(uninstaller.plan(for: app))
+        #expect(second.hasOtherCopy && second.leftovers.isEmpty)
+        // Found only after the first plan was made.
+        let outcome = uninstaller.remove(plan, leftovers: plan.leftovers)
+        #expect(outcome.moved == 1 && outcome.kept == plan.leftovers)
+        #expect(lab.exists("home/Library/Caches/com.maker.Sketchy"))
+    }
+
     @Test func linksInTheLibraryArentFollowed() throws {
         let lab = try AppToolLab()
         let app = try app(lab)

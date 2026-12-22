@@ -127,13 +127,16 @@ enum DownloadFiles {
 
     /// Downloads that were in progress and now have a finished file: the
     /// same file renamed, or a new one with its name. The rest were
-    /// cancelled.
-    static func completed(from old: [DownloadItem], in scan: DownloadScan) -> [DownloadItem] {
+    /// cancelled. `earlier` is the file that had a download's name before it
+    /// began, by the download's id: still there unchanged, it isn't a new one.
+    static func completed(
+        from old: [DownloadItem], in scan: DownloadScan, earlier: [String: DownloadItem] = [:]
+    ) -> [DownloadItem] {
         let active = Set(scan.active.map(\.id))
         return old.filter { !active.contains($0.id) }.compactMap { item in
             scan.finished.first {
                 ($0.fileNumber == item.fileNumber && item.fileNumber != 0)
-                    || ($0.name == item.name && $0.bytes >= item.bytes && $0.date >= item.date.addingTimeInterval(-86400))
+                    || ($0.name == item.name && $0 != earlier[item.id] && $0.bytes >= item.bytes && $0.date >= item.date.addingTimeInterval(-86400))
             }
         }
     }

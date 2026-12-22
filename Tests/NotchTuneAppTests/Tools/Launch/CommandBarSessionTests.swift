@@ -161,6 +161,32 @@ struct CommandBarSessionTests {
         }
     }
 
+    /// The same for ⌘1 to ⌘9, with an earlier search still on screen.
+    @Test
+    func aFastNumberWaitsForItsRowsToo() async {
+        await withLaunchDefaults { defaults in
+            let bar = Bar(defaults)
+            bar.index((0..<2000).map { "Filler \($0)" } + ["Mail", "Target"])
+            bar.session.begin()
+            bar.session.query = "mail"
+            await bar.session.settle()
+            #expect(bar.session.rows.first?.title == "Mail")
+            bar.session.query = "target"
+            bar.session.run(at: 0)
+            #expect(bar.recorder.log.isEmpty)
+            await bar.session.settle()
+            #expect(bar.recorder.log == ["open /System/Applications/Target.app"])
+            // Typing on takes it back.
+            bar.session.end()
+            bar.session.begin()
+            bar.session.query = "target"
+            bar.session.run(at: 0)
+            bar.session.query = "mail"
+            await bar.session.settle()
+            #expect(bar.recorder.log.count == 1)
+        }
+    }
+
     @Test
     func sourcesCanBeTurnedOff() async {
         await withLaunchDefaults { defaults in

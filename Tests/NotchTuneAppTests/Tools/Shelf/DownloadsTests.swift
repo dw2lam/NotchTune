@@ -128,6 +128,32 @@ struct DownloadsTests {
         }
     }
 
+    /// Firefox puts its part beside the last file of that name.
+    @Test
+    func aCancelledDownloadIsntTheFileThatWasThere() async {
+        await withShelfRig { rig in
+            let module = module(rig)
+            let now = Date()
+            let there = item("report.pdf", bytes: 100, number: 1, at: now.addingTimeInterval(-3600))
+            let part = item("report.pdf.part", bytes: 20, number: 2, at: now)
+            for isFirstLook in [false, true] {
+                if !isFirstLook { module.apply(DownloadScan(finished: [there]), now: now) }
+                module.apply(DownloadScan(active: [part], finished: [there]), now: now)
+                module.apply(DownloadScan(active: [part], finished: [there]), now: now)
+                module.apply(DownloadScan(finished: [there]), now: now)
+                #expect(module.justFinished == nil)
+                module.stop()
+            }
+            // Finished, it takes that file's place.
+            let new = item("report.pdf", bytes: 150, number: 3, at: now)
+            module.apply(DownloadScan(finished: [there]), now: now)
+            module.apply(DownloadScan(active: [part], finished: [there]), now: now)
+            module.apply(DownloadScan(finished: [new]), now: now)
+            #expect(module.justFinished == new)
+            module.stop()
+        }
+    }
+
     /// On a disk plugged in after NotchTune started, or ejected and back.
     @Test
     func aFolderOnAnotherDiskIsFollowedOnceItsBack() async throws {

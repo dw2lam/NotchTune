@@ -449,6 +449,39 @@ struct KeepAwakeTests {
         }
     }
 
+    /// The password was for the 15 minutes, not for as long as a rule holds.
+    @Test
+    func theLidSleepsAgainWhenTheRulesTakeOver() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.apps = ["com.example.app"]
+            rig.controller.options.apps = ["com.example.app"]
+            rig.controller.options.pausesWhenLocked = true
+            rig.controller.start(minutes: 15)
+            rig.controller.options.rules = [.apps]
+            await rig.controller.lid.turnOn()
+            rig.clock.advance(2)
+            #expect(rig.controller.lid.state == .on)
+            // Closing it locks the screen, which this session ignores.
+            rig.isLidClosed = true
+            rig.isLocked = true
+            rig.changed(.lock)
+            #expect(rig.controller.isAwake)
+            rig.clock.advance(898)
+            #expect(rig.controller.session?.rules == [.apps])
+            #expect(rig.controller.lid.state == .restoring && rig.stopFiles == [LidGuardScript.sleepWord])
+            #expect(rig.controller.session?.isPaused == true && rig.held.isEmpty)
+            rig.isSleepDisabled = false
+            rig.clock.advance(2)
+            #expect(rig.controller.lid.state == .off)
+            // Opened and unlocked, the rule carries on.
+            rig.isLidClosed = false
+            rig.isLocked = false
+            rig.changed(.lock)
+            #expect(rig.controller.isAwake && !rig.held.isEmpty)
+        }
+    }
+
     @Test
     func aLockedScreenPausesIt() {
         withScratchDefaults { defaults in

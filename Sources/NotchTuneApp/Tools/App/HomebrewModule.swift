@@ -133,6 +133,10 @@ struct HomebrewView: View {
                     BrewRow(model: model, package: package, isBusy: isBusy)
                 }
             }
+        } else if model.query.isEmpty, model.filter == .updates, !model.hasCheckedUpdates {
+            let isChecking = model.isLoading || model.isCheckingUpdates
+            AppToolPlaceholder(symbol: "arrow.clockwise", title: isChecking ? "Checking for updates…" : "Updates haven't been checked",
+                               text: isChecking ? "" : "Use the refresh button above to look for newer versions.", isBusy: isChecking) {}
         } else if model.query.isEmpty {
             AppToolPlaceholder(symbol: "checkmark.circle", title: model.filter == .updates ? "Everything is up to date" : "Nothing here",
                                text: model.filter == .updates ? "Homebrew has no newer versions." : "Search above to find something to install.") {}

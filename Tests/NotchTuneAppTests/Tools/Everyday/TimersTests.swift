@@ -176,6 +176,26 @@ struct TimersTests {
     }
 
     @Test
+    func turningTheRingOffSilencesOneThatRings() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            for mode in [TimerSoundMode.off, .once] {
+                rig.store.options.soundMode = .untilDismissed
+                rig.store.startCountdown(60)
+                rig.clock.advance(60)
+                #expect(rig.store.isRinging)
+                let sounds = rig.sounds
+                rig.store.options.soundMode = mode
+                rig.store.soundModeChanged()
+                #expect(!rig.store.isRinging)
+                rig.clock.advance(60)
+                #expect(rig.sounds == sounds)
+                rig.store.items.forEach { rig.store.remove($0.id) }
+            }
+        }
+    }
+
+    @Test
     func anIgnoredTimerStopsRingingAndLetsTheNotchClose() {
         withScratchDefaults { defaults in
             let rig = Rig(defaults)
@@ -304,6 +324,19 @@ struct TimersTests {
             #expect(defaults.object(forKey: "tools.timers.items") == nil)
             rig.store.startCountdown(60)
             #expect(rig.store.items.isEmpty, "off is off")
+        }
+    }
+
+    @Test
+    func aRoundsNotificationSaysWhetherTheNextOneWaits() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.store.startFocus()
+            let id = rig.store.items[0].id
+            #expect(rig.notifications[id]?.body == "Next: break for 5 min.")
+            rig.store.options.startsNextRound = true
+            rig.store.startsNextRoundChanged()
+            #expect(rig.notifications[id]?.body == "Break for 5 min, starting now.")
         }
     }
 
