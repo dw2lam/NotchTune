@@ -93,7 +93,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Apps and cleanup',
     features: [
-      { id: 'appUpdates', name: 'App Updates', line: 'Every app with an update waiting, in one list.' },
+      { id: 'appUpdates', name: 'App Updates', line: 'Check your apps for updates, all in one list.' },
       { id: 'cleaner', name: 'Cleaner', line: 'Look through caches, logs and leftovers, then move them to the Trash.' },
       { id: 'uninstaller', name: 'Uninstaller', line: 'Remove an app along with the files it left behind.' },
       { id: 'homebrew', name: 'Homebrew', line: 'Search, install and remove packages without a terminal.' },
@@ -105,7 +105,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'System and displays',
     features: [
-      { id: 'displays', name: 'Displays', line: 'Brightness and volume for every monitor.' },
+      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors.' },
       { id: 'bluetoothSleep', name: 'Bluetooth on Sleep', line: 'Bluetooth goes off while your Mac sleeps and back on when it wakes.' },
       { id: 'systemAlerts', name: 'System Alerts', line: 'Hear about high CPU, heat, or a disk or battery running low.' },
       { id: 'menuBarReadouts', name: 'Menu Bar Readouts', line: 'Put the readings you choose in the menu bar.' },
