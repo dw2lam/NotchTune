@@ -65,6 +65,43 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.5.0", pages: [
+            WhatsNewPage(
+                id: "tools",
+                visual: .symbol("wrench.and.screwdriver.fill", .attention),
+                title: "Meet the Tools tab",
+                body: "Timers, Keep Awake and quick toggles, one hover away. Your running countdown stays in the closed notch.",
+                button: .init(title: "Open Tools", action: .openIslandTab(.tools))
+            ),
+            WhatsNewPage(
+                id: "usage",
+                visual: .symbol("gauge.with.dots.needle.50percent", .completed),
+                title: "Know what's left this week",
+                body: "Plan limits, resets, and what your tokens would cost, under your agents. It reads the logs already on your Mac.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "shelf",
+                visual: .symbol("tray.full.fill", .running),
+                title: "A shelf for right now",
+                body: "Clipboard history, parked files and downloads, together in one tab. Turn on the ones you'd use.",
+                button: .init(title: "Set Up the Shelf", action: .openSettings(.shelf))
+            ),
+            WhatsNewPage(
+                id: "features",
+                visual: .symbol("puzzlepiece.extension.fill", .answer),
+                title: "Fifty more, all optional",
+                body: "Lyrics, a command bar, screenshots, window snapping, per-app volume and more. One that's off runs nothing.",
+                button: .init(title: "Browse Features", action: .openSettings(.features))
+            ),
+            WhatsNewPage(
+                id: "permissions",
+                visual: .symbol("hand.raised.fill", .completed),
+                title: "Every permission, explained",
+                body: "See what each feature needs and what's allowed. The steps match your macOS, including the new access in 27.3.",
+                button: .init(title: "Open Permissions", action: .openSettings(.permissions))
+            ),
+        ]),
         WhatsNewEntry(version: "2.4.3", pages: [
             WhatsNewPage(
                 id: "privacy",
