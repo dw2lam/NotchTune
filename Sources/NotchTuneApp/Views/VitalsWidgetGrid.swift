@@ -8,11 +8,13 @@ import SwiftUI
 /// (fan chips, copy buttons, volumes) keep their clicks. Pressing and
 /// holding a widget (`holdDuration`) arranges them, like the tab bar and the
 /// iOS home screen: they jiggle (an outline only, with Reduce Motion), drag
-/// one to reorder, a minus badge hides a widget. Hidden widgets wait under
-/// the grid as dimmed chips with a plus badge, beside Done: as chips rather
-/// than full-size dimmed tiles so arrange mode never outgrows the panel's
-/// height cap. Done, Esc / Return, a click on empty space or the notch
-/// closing leave it. Every edit saves to the same layout Settings edits.
+/// one to reorder, a minus badge hides a widget, a click opens its options
+/// (`VitalsTunePanel`) with the widget alone above them. Hidden widgets wait
+/// under the grid as dimmed chips with a plus badge, over the way into the
+/// library: as chips rather than full-size dimmed tiles so arrange mode
+/// never outgrows the panel's height cap. Done (on the tab bar), Esc, a
+/// click on empty space or the notch closing leave it. Every edit saves to
+/// the same layout Settings edits.
 ///
 /// One press gesture per widget tells the three apart:
 /// - released before the hold fires → a click (if released over the widget);
@@ -56,12 +58,19 @@ struct VitalsWidgetGrid<Widget: View>: View {
         var pointer: CGPoint
     }
 
-    private var isArranging: Bool { arrange?.isArranging == true }
+    private var tuned: VitalsWidget? { arrange?.tuned }
+    /// Every widget is out to be moved (not one with its options open).
+    private var isArranging: Bool { arrange?.isArranging == true && tuned == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             grid
-            if isArranging {
+            if let tuned {
+                VitalsTunePanel(widget: tuned, store: store, lang: lang) {
+                    withAnimation(.smooth(duration: 0.3)) { arrange?.tune(nil) }
+                }
+                .transition(.opacity)
+            } else if isArranging {
                 arrangeFooter(store.layout)
                     .transition(.opacity)
             }
@@ -71,12 +80,15 @@ struct VitalsWidgetGrid<Widget: View>: View {
     private var grid: some View {
         let layout = store.layout
         let arranging = isArranging
-        let widgets = layout.shown
+        // The widget being changed has the tab to itself; as the grid's one
+        // cell it grows from its place to the full width.
+        let widgets = tuned.map { [$0] } ?? layout.shown
 
         return VitalsGridLayout(spacing: Self.spacing, lifted: lifted(in: widgets)) {
             ForEach(widgets) { item in
                 cell(item, layout: layout, arranging: arranging)
                     .layoutValue(key: VitalsSpanKey.self, value: item.isFullWidth ? .full : .half)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
         .coordinateSpace(.named(Self.space))
@@ -121,7 +133,7 @@ struct VitalsWidgetGrid<Widget: View>: View {
             .overlay {
                 // In arrange mode the widget is something to pick up, not to
                 // use: this sheet takes the clicks its controls would get.
-                if arranging {
+                if arranging || tuned != nil {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
                         .background(Color.white.opacity(isLifted ? 0.04 : 0.001), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -167,6 +179,7 @@ struct VitalsWidgetGrid<Widget: View>: View {
                     if layout.canHide(item) {
                         Button(lang.t("vitals.widgets.hide")) { edit { $0.hide(item) } }
                     }
+                    Button("Options") { tune(item) }
                     Button(lang.t("vitals.widgets.done")) { setArranging(false) }
                 } else if arrange != nil {
                     Button(lang.t("vitals.widgets.arrange")) { setArranging(true) }
@@ -185,21 +198,19 @@ struct VitalsWidgetGrid<Widget: View>: View {
         }
     }
 
-    // MARK: - Hidden widgets and Done
+    // MARK: - Hidden widgets and the library
 
-    /// The hidden widgets as dimmed chips (a click or the plus brings one
-    /// back, at the end of the grid), or a hint when none are hidden; Done
-    /// on the right.
+    /// What a click does, the hidden widgets as dimmed chips (a click or the
+    /// plus brings one back, at the end of the grid) and the way into the
+    /// library.
     private func arrangeFooter(_ layout: VitalsLayout) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            if layout.off.isEmpty {
-                Text(lang.t("vitals.widgets.arrangeHint"))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.42))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(minHeight: 24)
-            } else {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(lang.t("vitals.widgets.arrangeHint"))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.42))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+            if !layout.off.isEmpty {
                 ChipFlowLayout(spacing: 8) {
                     ForEach(layout.off) { item in
                         hiddenChip(item)
@@ -208,10 +219,8 @@ struct VitalsWidgetGrid<Widget: View>: View {
                 .padding(.top, 4)
                 .padding(.leading, 4)
             }
-            Spacer(minLength: 0)
-            VitalsDonePill(title: lang.t("vitals.widgets.done"), usesGlass: arrange?.usesGlass ?? false) {
-                NotchHaptics.play(.confirm)
-                setArranging(false)
+            AddCardSlot(title: "Add to the notch") {
+                withAnimation(.smooth(duration: 0.3)) { arrange?.openLibrary() }
             }
         }
     }
@@ -266,7 +275,7 @@ struct VitalsWidgetGrid<Widget: View>: View {
         if press?.widget != item {
             press?.hold?.cancel()
             var newPress = Press(widget: item)
-            if !isArranging, arrange != nil {
+            if !isArranging, tuned == nil, arrange != nil {
                 let hold = DispatchWorkItem { holdFired(item) }
                 newPress.hold = hold
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuration, execute: hold)
@@ -314,11 +323,17 @@ struct VitalsWidgetGrid<Widget: View>: View {
         let isOver = frames[item].map { $0.insetBy(dx: -2, dy: -2).contains(value.location) } ?? true
         guard isOver else { return }
 
-        // In arrange mode a click on a widget does nothing (it's being
-        // arranged, not used).
-        if !isArranging {
+        // While it's edited, a click opens the widget's options.
+        if isArranging {
+            tune(item)
+        } else if tuned == nil {
             onClick(item)
         }
+    }
+
+    private func tune(_ item: VitalsWidget) {
+        NotchHaptics.play(.switches)
+        withAnimation(.smooth(duration: 0.35, extraBounce: 0.08)) { arrange?.tune(item) }
     }
 
     private func holdFired(_ item: VitalsWidget) {

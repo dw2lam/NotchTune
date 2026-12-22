@@ -7,8 +7,8 @@ struct ToolHomeContentHeightKey: PreferenceKey {
     }
 }
 
-/// The Tools and Shelf tabs: each feature that lives there and is on, in
-/// catalog order, then (Tools) the launcher grid.
+/// The Tools and Shelf tabs: each feature that lives there and is on, in the
+/// order they were arranged, then (Tools) the launcher grid.
 struct ToolHomePanelView: View {
     var host: ToolHost
     let home: ToolHome
@@ -16,19 +16,24 @@ struct ToolHomePanelView: View {
     var isLive: Bool
     var horizontalPadding: CGFloat = 16
 
+    @Environment(\.toolCardEditing) private var editing
+
     private var tiles: [ToolTile] { home == .tools ? host.tiles : [] }
 
     var body: some View {
         let modules = host.enabledModules(in: home)
         VStack(alignment: .leading, spacing: 10) {
-            ToolSections(modules: modules, isLive: isLive)
+            EditableToolCards(host: host, modules: modules, isLive: isLive)
             if !tiles.isEmpty {
                 ToolTileGrid(tiles: tiles) { tile in
                     if tile.closesNotch { host.context.closeNotch() }
                     tile.action()
                 }
+                .stepsBackWhileEditing()
             }
-            if modules.isEmpty && tiles.isEmpty {
+            if editing?.isActive == true {
+                AddToTabSlot(home: home)
+            } else if modules.isEmpty && tiles.isEmpty {
                 ToolHomeEmptyState(host: host, home: home)
             } else if home == .shelf {
                 ShelfSuggestions(host: host)
@@ -38,23 +43,10 @@ struct ToolHomePanelView: View {
         .padding(.top, 2)
         .padding(.bottom, 10)
         .fixedSize(horizontal: false, vertical: true)
+        .clickEndsEditing()
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: ToolHomeContentHeightKey.self, value: geometry.size.height)
-            }
-        }
-    }
-}
-
-/// The sections features add to a tab, stacked.
-struct ToolSections: View {
-    let modules: [any ToolModule]
-    var isLive: Bool
-
-    var body: some View {
-        ForEach(modules.map(\.id)) { id in
-            if let section = modules.first(where: { $0.id == id })?.notchSection(isLive: isLive) {
-                section
             }
         }
     }
@@ -67,11 +59,15 @@ struct ToolSlot: View {
     let home: ToolHome
     var isLive: Bool
 
+    @Environment(\.toolCardEditing) private var editing
+
     var body: some View {
         let modules = host.enabledModules(in: home)
-        if !modules.isEmpty {
+        let isEditing = editing?.isActive == true
+        if !modules.isEmpty || isEditing {
             VStack(alignment: .leading, spacing: 10) {
-                ToolSections(modules: modules, isLive: isLive)
+                EditableToolCards(host: host, modules: modules, isLive: isLive)
+                if isEditing { AddToTabSlot(home: home) }
             }
         }
     }

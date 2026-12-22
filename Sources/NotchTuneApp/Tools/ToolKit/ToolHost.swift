@@ -76,8 +76,9 @@ final class ToolHost {
         available.filter(store.isEnabled).compactMap { modules[$0] }.filter { $0.unavailableReason == nil }
     }
 
+    /// A tab's features, in the order their cards were arranged.
     func enabledModules(in home: ToolHome) -> [any ToolModule] {
-        usableModules.filter { $0.id.home == home }
+        store.arranged(usableModules.map(\.id).filter { $0.home == home }).compactMap { modules[$0] }
     }
 
     var tiles: [ToolTile] { usableModules.flatMap(\.tiles) }

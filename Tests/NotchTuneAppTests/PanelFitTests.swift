@@ -21,7 +21,7 @@ struct PanelFitTests {
         }
     }
 
-    private struct Panel {
+    struct Panel {
         let size: CGSize
         /// The tab's scroll view, if it has one.
         let scroll: NSScrollView?
@@ -31,7 +31,7 @@ struct PanelFitTests {
     }
 
     /// Opens it on `tab`, takes each of `steps`, and looks.
-    private func open(
+    func open(
         _ model: AppModel, on tab: IslandTab, name: String, steps: [@MainActor () -> Void] = []
     ) async throws -> Panel {
         let screen = try #require(NSScreen.screens.first)
@@ -64,7 +64,8 @@ struct PanelFitTests {
         window.setContentSize(controller.openedPanelSizeForTests(on: screen))
         await settle(seconds: 0.6)
         let size = controller.openedPanelSizeForTests(on: screen)
-        #expect(size == hosting.frame.size, "the size settled")
+        // The window rounds to whole points.
+        #expect(abs(size.height - hosting.frame.height) < 1 && size.width == hosting.frame.width, "the size settled")
 
         if let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_PANEL_RENDER_DIR"],
            let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {

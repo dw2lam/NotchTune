@@ -19,65 +19,61 @@ final class OverlayUICoordinator {
     private static let pointerExitCollapseDelay: Duration = .milliseconds(160)
 
     var notchStatus: NotchStatus = .closed {
-        didSet { endArrangingTabsIfBarGone() }
+        didSet { endEditingIfBarGone() }
     }
     var notchOpenReason: NotchOpenReason? {
-        didSet { endArrangingTabsIfBarGone() }
+        didSet { endEditingIfBarGone() }
     }
     var islandSurface: IslandSurface = .sessionList() {
-        didSet { endArrangingTabsIfBarGone() }
+        didSet { endEditingIfBarGone() }
     }
 
-    /// The open notch's tab bar is in arrange mode (press and hold a tab):
-    /// tabs jiggle, drag to reorder, badges turn them off and on. While it
-    /// lasts the notch never collapses on mouse-leave and the window keeps
-    /// its height (`OverlayPanelController.panelSize`).
-    var isArrangingTabs = false {
+    /// The open notch is being edited (`AppModel+NotchEditing`): tabs and
+    /// cards jiggle, drag to move them, badges take them away. While it
+    /// lasts the notch never collapses on mouse-leave and the window doesn't
+    /// shrink under a drag (`OverlayPanelController.panelSize`).
+    var isEditing = false {
         didSet {
-            guard isArrangingTabs != oldValue else { return }
-            if isArrangingTabs {
-                isArrangingVitals = false
+            guard isEditing != oldValue else { return }
+            if isEditing {
                 cancelPendingPointerExitCollapse()
             } else {
-                // Let go of the held height: the tab on screen may have
-                // changed while arranging.
-                DispatchQueue.main.async { [weak self] in
-                    self?.refreshOverlayPlacementIfVisible()
-                }
+                editorPage = .cards
+                replaceAfterEditing()
             }
         }
     }
 
-    /// The Vitals tab's widgets are in arrange mode (press and hold a
-    /// widget). Same rules as the tab bar's: no collapse on mouse-leave,
-    /// and the window holds its height (`OverlayPanelController.panelSize`).
-    var isArrangingVitals = false {
+    /// What the editor shows under the tab bar; back at `.cards` whenever
+    /// editing ends.
+    var editorPage: NotchEditorPage = .cards {
         didSet {
-            guard isArrangingVitals != oldValue else { return }
-            if isArrangingVitals {
-                isArrangingTabs = false
-                cancelPendingPointerExitCollapse()
-            } else {
-                DispatchQueue.main.async { [weak self] in
-                    self?.refreshOverlayPlacementIfVisible()
-                }
-            }
+            guard editorPage != oldValue else { return }
+            if editorPage != .library { library = nil }
+            replaceAfterEditing()
         }
     }
 
-    /// Arrange mode lives on the tab bar (or the Vitals tab under it), so it
-    /// ends whenever the bar goes: the notch closing, or turning into a
-    /// notification card, notice or file-drop target.
-    private func endArrangingTabsIfBarGone() {
-        guard isArrangingTabs || isArrangingVitals else { return }
+    /// The library, while it's open.
+    var library: NotchLibrary?
+
+    /// The panel takes the size of what the editor shows now.
+    private func replaceAfterEditing() {
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshOverlayPlacementIfVisible()
+        }
+    }
+
+    /// The editor lives in the open notch, so it ends whenever the tab bar
+    /// goes: the notch closing, or turning into a notification card, notice
+    /// or file-drop target.
+    private func endEditingIfBarGone() {
+        guard isEditing else { return }
         let barGone = notchStatus != .opened
             || notchOpenReason == .notification
             || notchOpenReason == .drag
             || islandSurface == .notice
-        if barGone {
-            isArrangingTabs = false
-            isArrangingVitals = false
-        }
+        if barGone { isEditing = false }
     }
     var isOverlayVisible: Bool { notchStatus != .closed }
 
@@ -889,9 +885,8 @@ final class OverlayUICoordinator {
             return false
         }
 
-        // Arranging the tabs or widgets: a drag may wander past the edge of
-        // the notch.
-        if isArrangingTabs || isArrangingVitals {
+        // Editing the notch: a drag may wander past its edge.
+        if isEditing {
             return false
         }
 

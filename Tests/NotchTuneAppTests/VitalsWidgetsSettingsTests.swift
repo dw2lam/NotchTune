@@ -42,40 +42,22 @@ struct VitalsWidgetsSettingsTests {
     }
 
     @Test
-    func arrangeModeNeedsTheOpenVitalsTabAndEndsWithTheNotch() {
-        let model = AppModel()
-        model.islandActiveTab = .system
-        model.beginArrangingVitals()
-        #expect(!model.isArrangingVitals)
-
-        model.notchStatus = .opened
-        model.notchOpenReason = .click
-        model.beginArrangingVitals()
-        #expect(model.isArrangingVitals)
-        #expect(!model.overlay.shouldAutoCollapseOnMouseLeave)
-
-        // One arrange mode at a time.
-        model.beginArrangingIslandTabs()
-        #expect(model.isArrangingIslandTabs)
-        #expect(!model.isArrangingVitals)
-        model.endArrangingIslandTabs()
-
-        model.beginArrangingVitals()
-        #expect(model.isArrangingVitals)
-        model.notchStatus = .closed
-        #expect(!model.isArrangingVitals)
-    }
-
-    @Test
-    func theArrangeControlDrivesTheOverlay() {
+    func theArrangeControlDrivesTheEditor() {
         let model = AppModel()
         model.islandActiveTab = .system
         model.notchStatus = .opened
         model.notchOpenReason = .click
         model.vitalsArrangeControl.setArranging(true)
-        #expect(model.vitalsArrangeControl.isArranging)
+        #expect(model.isEditingNotch && model.vitalsArrangeControl.isArranging)
+        model.vitalsArrangeControl.tune(.cpu)
+        #expect(model.vitalsArrangeControl.tuned == .cpu)
+        model.vitalsArrangeControl.tune(nil)
+        #expect(model.vitalsArrangeControl.tuned == nil && model.isArrangingNotch)
         model.vitalsArrangeControl.setArranging(false)
-        #expect(!model.isArrangingVitals)
+        #expect(!model.isEditingNotch)
+        // A click on a widget outside the editor isn't an edit.
+        model.vitalsArrangeControl.tune(.cpu)
+        #expect(model.overlay.editorPage == .cards)
         model.notchStatus = .closed
     }
 

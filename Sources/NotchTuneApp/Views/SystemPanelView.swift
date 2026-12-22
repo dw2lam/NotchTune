@@ -24,6 +24,9 @@ struct SystemPanelView: View {
     var lang: LanguageManager = .shared
     /// Arrange mode; nil where widgets can't be arranged (renders).
     var arrange: VitalsArrangeControl? = nil
+    /// Draws just this widget, to look at: it reads nothing itself (the
+    /// library's cards).
+    var preview: VitalsWidget? = nil
 
     /// This view's claim on the sampler (see `SystemMetricsSampler.start(owner:)`).
     @State private var samplerOwner = UUID()
@@ -58,6 +61,14 @@ struct SystemPanelView: View {
     }
 
     var body: some View {
+        if let preview {
+            widgetView(preview)
+        } else {
+            tab
+        }
+    }
+
+    private var tab: some View {
         VStack(alignment: .leading, spacing: 10) {
             VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, onClick: click) { widget in
                 widgetView(widget)
@@ -129,8 +140,6 @@ struct SystemPanelView: View {
             sampler.stop(owner: samplerOwner)
             sampler.speedTest.viewWentAway()
             ejectFailureReset?.cancel()
-            // Arrange mode belongs to the tab on screen.
-            setArranging(false)
         }
     }
 

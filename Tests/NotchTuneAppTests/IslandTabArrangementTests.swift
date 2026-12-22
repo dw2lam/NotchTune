@@ -173,22 +173,22 @@ struct IslandTabArrangementTests {
         withTabDefaults {
             let model = AppModel()
             model.notchStatus = .closed
-            model.beginArrangingIslandTabs()
-            #expect(!model.isArrangingIslandTabs)
+            model.beginEditingNotch()
+            #expect(!model.isArrangingNotch)
 
             model.notchStatus = .opened
             model.notchOpenReason = .click
-            model.beginArrangingIslandTabs()
-            #expect(model.isArrangingIslandTabs)
+            model.beginEditingNotch()
+            #expect(model.isArrangingNotch)
 
             // Turning into a notification card takes the tab bar away.
             model.notchOpenReason = .notification
-            #expect(!model.isArrangingIslandTabs)
+            #expect(!model.isArrangingNotch)
 
             model.notchOpenReason = .click
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             model.notchStatus = .closed
-            #expect(!model.isArrangingIslandTabs)
+            #expect(!model.isArrangingNotch)
         }
     }
 
@@ -199,9 +199,9 @@ struct IslandTabArrangementTests {
             model.notchStatus = .opened
             model.notchOpenReason = .hover
             let collapsesNormally = model.overlay.shouldAutoCollapseOnMouseLeave
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             #expect(!model.overlay.shouldAutoCollapseOnMouseLeave)
-            model.endArrangingIslandTabs()
+            model.endEditingNotch()
             #expect(collapsesNormally)
             #expect(model.overlay.shouldAutoCollapseOnMouseLeave == collapsesNormally)
             model.notchStatus = .closed
@@ -220,16 +220,22 @@ struct IslandTabArrangementTests {
             model.islandActiveTab = .music
             let musicHeight = controller.openedPanelSizeForTests(on: screen).height
 
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             #expect(controller.openedPanelSizeForTests(on: screen).height == musicHeight)
-            // Hiding Music falls back to Agents, a different height, but the
-            // window holds still until arrange mode ends.
+            // A card more grows it; that card taken away again doesn't
+            // shrink it from under the pointer.
+            let slot = model.measuredMusicSlotHeight
+            model.measuredMusicSlotHeight = slot + 60
+            #expect(controller.openedPanelSizeForTests(on: screen).height == musicHeight + 60)
+            model.measuredMusicSlotHeight = slot
+            #expect(controller.openedPanelSizeForTests(on: screen).height == musicHeight + 60)
+            // Hiding Music falls back to Agents: another tab, its own height.
             model.arrangeIslandTabs { $0.hide(.music) }
             #expect(model.islandActiveTab == .agents)
-            #expect(controller.openedPanelSizeForTests(on: screen).height == musicHeight)
-
-            model.endArrangingIslandTabs()
             let agentsHeight = controller.openedPanelSizeForTests(on: screen).height
+
+            model.endEditingNotch()
+            #expect(controller.openedPanelSizeForTests(on: screen).height == agentsHeight)
             model.arrangeIslandTabs { $0.show(.music) }
             model.islandActiveTab = .music
             #expect(controller.openedPanelSizeForTests(on: screen).height == musicHeight)

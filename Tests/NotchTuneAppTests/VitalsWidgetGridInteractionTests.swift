@@ -145,7 +145,7 @@ struct VitalsWidgetGridInteractionTests {
     }
 
     @Test
-    func minusHidesPlusShowsAndDoneLeaves() async throws {
+    func minusHidesPlusShowsAndTheSlotOpensTheLibrary() async throws {
         try await withHostedTab { rig in
             rig.state.isArranging = true
             await settle(seconds: 0.3)
@@ -159,15 +159,58 @@ struct VitalsWidgetGridInteractionTests {
             // GPU now waits as a chip under the grid; a click brings it back
             // at the end.
             let gridBottom = rig.state.frames.values.map(\.maxY).max() ?? 0
-            await click(rig, at: rig.point(x: 50, y: gridBottom + 10 + 15))
+            await click(rig, at: rig.point(x: 50, y: gridBottom + 10 + 12 + 10 + 4 + 13))
             #expect(rig.store.layout.hidden.isEmpty)
             #expect(rig.store.layout.shown.last == .gpu)
             await settle(seconds: 0.3)
 
-            // Done sits at the right end of the line under the grid.
+            // Under the grid and its hint: the way into the library.
             let bottom = rig.state.frames.values.map(\.maxY).max() ?? 0
-            await click(rig, at: rig.point(x: Self.size.width - 2 * Self.inset.x - 30, y: bottom + 10 + 12))
-            #expect(!rig.state.isArranging)
+            await click(rig, at: rig.point(x: 100, y: bottom + 10 + 12 + 10 + 20))
+            #expect(rig.state.openedLibrary)
+            #expect(rig.state.isArranging)
+        }
+    }
+
+    /// A click on a widget being edited opens its options, with it alone
+    /// above them; rolling a dial changes it there and then.
+    @Test
+    func aClickTunesAWidgetAndItsDialChangesIt() async throws {
+        try await withHostedTab { rig in
+            rig.state.isArranging = true
+            await settle(seconds: 0.3)
+            await click(rig, at: try rig.center(.memory))
+            #expect(rig.state.tuned == .memory)
+            #expect(rig.sampler.vitalsDetail.focus == nil, "it isn't opened as well")
+            await settle(seconds: 0.5)
+            #expect(Set(rig.state.frames.keys) == [.memory])
+            let tile = try rig.frame(.memory)
+            #expect(tile.width > 500, "alone, it takes the full width")
+
+            // The first dial (what to show) sits at the right, under the
+            // back button's line; its next option is on its right.
+            #expect(rig.store.layout.figureStyle(for: .memory) == .value)
+            let dial = CGPoint(x: Self.size.width - 2 * Self.inset.x - RollDial<Int>.size.width / 2, y: tile.maxY + 10 + 2 + 26 + 10 + 16)
+            await click(rig, at: rig.point(x: dial.x + 75, y: dial.y))
+            await settle(seconds: 0.6)
+            #expect(rig.store.layout.figureStyle(for: .memory) == .percent)
+
+            // Dragged back.
+            var point = rig.point(x: dial.x, y: dial.y)
+            send(.leftMouseDown, at: point, in: rig.window)
+            for _ in 0..<8 {
+                point.x += 9
+                send(.leftMouseDragged, at: point, in: rig.window)
+                await settle(seconds: 0.015)
+            }
+            await settle(seconds: 0.15)
+            send(.leftMouseUp, at: point, in: rig.window)
+            await settle(seconds: 0.6)
+            #expect(rig.store.layout.figureStyle(for: .memory) == .value)
+
+            // Back to all of them.
+            await click(rig, at: rig.point(x: 30, y: tile.maxY + 10 + 2 + 13))
+            #expect(rig.state.tuned == nil && rig.state.isArranging)
         }
     }
 
@@ -221,6 +264,8 @@ struct VitalsWidgetGridInteractionTests {
     @Observable
     final class HostState {
         var isArranging = false
+        var tuned: VitalsWidget?
+        var openedLibrary = false
         var frames: [VitalsWidget: CGRect] = [:]
     }
 
@@ -261,7 +306,10 @@ struct VitalsWidgetGridInteractionTests {
                 sampler: sampler,
                 layoutStore: store,
                 isLive: false,
-                arrange: VitalsArrangeControl(isArranging: state.isArranging) { state.isArranging = $0 }
+                arrange: VitalsArrangeControl(
+                    isArranging: state.isArranging, setArranging: { state.isArranging = $0 },
+                    tuned: state.tuned, tune: { state.tuned = $0 }, openLibrary: { state.openedLibrary = true }
+                )
             )
             .environment(fans)
             .onPreferenceChange(VitalsWidgetFramesKey.self) { frames in

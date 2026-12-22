@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// How the Vitals tab hands its arrange mode to whoever owns it (the
-/// overlay, through `AppModel.beginArrangingVitals`). Nil where widgets
-/// can't be arranged (renders, previews).
+/// How the Vitals tab hands its part of the notch editor to whoever owns it
+/// (`AppModel.vitalsArrangeControl`). Nil where widgets can't be arranged
+/// (renders, previews).
 struct VitalsArrangeControl {
     var isArranging: Bool
     var usesGlass: Bool = false
     var setArranging: (Bool) -> Void
+    /// The widget whose options are open, alone on the tab.
+    var tuned: VitalsWidget? = nil
+    /// Opens a widget's options, or goes back to all of them (nil).
+    var tune: (VitalsWidget?) -> Void = { _ in }
+    var openLibrary: () -> Void = {}
 }
 
 /// Each widget's span, read by `VitalsGridLayout`.
@@ -127,44 +132,8 @@ struct VitalsArrangeBadge: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .offset(x: -7, y: -7)
+        // Overhangs the corner, but not past the 2pt over the first row.
+        .offset(x: -7, y: -5)
         .accessibilityHidden(true)
-    }
-}
-
-/// Done: a glass capsule on a glass panel, else a soft white one (the tab
-/// bar's Done pill).
-struct VitalsDonePill: View {
-    var title: String
-    var usesGlass: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 24)
-                .modifier(Background(usesGlass: usesGlass))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.defaultAction)
-        .accessibilityIdentifier("vitals-arrange-done")
-    }
-
-    private struct Background: ViewModifier {
-        var usesGlass: Bool
-
-        func body(content: Content) -> some View {
-            if usesGlass, LiquidGlass.isSupported {
-                content.islandGlass(in: Capsule(), tint: .white.opacity(0.1))
-            } else {
-                content
-                    .background(Color.white.opacity(0.16), in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75) }
-            }
-        }
     }
 }
