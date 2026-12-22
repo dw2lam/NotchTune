@@ -3651,6 +3651,7 @@ struct StructuredQuestionPromptView: View {
     var keyboardSessionID: String?
     let onAnswer: (QuestionPromptResponse) -> Void
 
+    /// By `questionKey`: an agent can ask the same thing twice in one prompt.
     @State private var selections: [String: Set<String>] = [:]
     @State private var freeformTexts: [String: String] = [:]
     @State private var typedReply: String = ""
@@ -3672,8 +3673,8 @@ struct StructuredQuestionPromptView: View {
                 freeformAnswerBody
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(structuredQuestions.enumerated()), id: \.offset) { _, question in
-                        questionRow(question)
+                    ForEach(Array(structuredQuestions.enumerated()), id: \.offset) { index, question in
+                        questionRow(question, at: index)
                     }
                 }
 
@@ -3723,7 +3724,7 @@ struct StructuredQuestionPromptView: View {
             let question = questions[questionIndex]
             guard question.options.indices.contains(optionIndex) else { return }
             withAnimation(.easeInOut(duration: 0.12)) {
-                toggle(option: question.options[optionIndex].label, for: question)
+                toggle(option: question.options[optionIndex].label, for: question, at: questionIndex)
             }
             keyboardQuestionIndex = questionIndex
         case .submit:
@@ -3743,7 +3744,7 @@ struct StructuredQuestionPromptView: View {
         if let last, questions[last].multiSelect {
             return last
         }
-        if let firstUnanswered = questions.firstIndex(where: { selectedLabels(for: $0).isEmpty }) {
+        if let firstUnanswered = questions.indices.first(where: { selectedLabels(for: questions[$0], at: $0).isEmpty }) {
             return firstUnanswered
         }
         return last ?? 0
@@ -3753,7 +3754,7 @@ struct StructuredQuestionPromptView: View {
 
     /// Renders a single question with its header, text, and vertical option list.
     @ViewBuilder
-    private func questionRow(_ question: QuestionPromptItem) -> some View {
+    private func questionRow(_ question: QuestionPromptItem, at questionIndex: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if structuredQuestions.count > 1 {
                 Text(question.header)
@@ -3768,7 +3769,7 @@ struct StructuredQuestionPromptView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(question.options.enumerated()), id: \.element.id) { index, option in
-                    optionRow(option, optionIndex: index, question: question)
+                    optionRow(option, optionIndex: index, question: question, questionIndex: questionIndex)
                 }
             }
         }
@@ -3780,15 +3781,16 @@ struct StructuredQuestionPromptView: View {
     private func optionRow(
         _ option: QuestionOption,
         optionIndex: Int,
-        question: QuestionPromptItem
+        question: QuestionPromptItem,
+        questionIndex: Int
     ) -> some View {
-        let isSelected = selectedLabels(for: question).contains(option.label)
-        let key = optionKey(for: question, option: option)
+        let isSelected = selectedLabels(for: question, at: questionIndex).contains(option.label)
+        let key = optionKey(for: question, at: questionIndex, option: option)
         let isHovered = hoveredOptionKey == key
         let showsFreeform = option.allowsFreeform && isSelected
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                toggle(option: option.label, for: question)
+                toggle(option: option.label, for: question, at: questionIndex)
             } label: {
                 HStack(spacing: 10) {
                     Text("\(optionIndex + 1)")
@@ -3834,7 +3836,7 @@ struct StructuredQuestionPromptView: View {
             if showsFreeform {
                 Divider()
                     .overlay(Color.white.opacity(0.08))
-                freeformField(for: option, question: question)
+                freeformField(for: option, question: question, questionIndex: questionIndex)
             }
         }
         .background {
@@ -3859,8 +3861,8 @@ struct StructuredQuestionPromptView: View {
     }
 
     @ViewBuilder
-    private func freeformField(for option: QuestionOption, question: QuestionPromptItem) -> some View {
-        let key = freeformKey(for: question, option: option)
+    private func freeformField(for option: QuestionOption, question: QuestionPromptItem, questionIndex: Int) -> some View {
+        let key = optionKey(for: question, at: questionIndex, option: option)
         ReplyTextField(
             placeholder: lang.t("question.otherPlaceholder"),
             text: Binding(
@@ -3958,22 +3960,29 @@ struct StructuredQuestionPromptView: View {
     }
 
     private var answerMap: [String: String] {
-        Self.answerMap(for: structuredQuestions, answers: resolvedAnswers)
+        let questions = structuredQuestions
+        return Self.answerMap(for: questions) { resolvedAnswers(for: questions[$0], at: $0) }
     }
 
     /// Answers go back keyed by question text, and nothing stops an agent
-    /// asking the same thing twice in one prompt.
+    /// asking the same thing twice in one prompt. Two different answers to
+    /// the same text go back together, each after its question's header.
     static func answerMap(
         for questions: [QuestionPromptItem],
-        answers: (QuestionPromptItem) -> [String]
+        answers: (Int) -> [String]
     ) -> [String: String] {
-        Dictionary(questions.compactMap { question in
-            let values = answers(question)
-            guard !values.isEmpty else {
-                return nil
-            }
-            return (question.question, values.joined(separator: ", "))
-        }, uniquingKeysWith: { first, _ in first })
+        var given: [String: [(header: String, answer: String)]] = [:]
+        for (index, question) in questions.enumerated() {
+            let values = answers(index)
+            guard !values.isEmpty else { continue }
+            given[question.question, default: []].append((question.header, values.joined(separator: ", ")))
+        }
+        return given.mapValues { given in
+            guard Set(given.map(\.answer)).count > 1 else { return given[0].answer }
+            return given
+                .map { $0.header.isEmpty ? $0.answer : "\($0.header): \($0.answer)" }
+                .joined(separator: "; ")
+        }
     }
 
     private var trimmedReply: String {
@@ -3992,7 +4001,7 @@ struct StructuredQuestionPromptView: View {
             return nil
         }
 
-        let values = resolvedAnswers(for: question)
+        let values = resolvedAnswers(for: question, at: 0)
         guard !values.isEmpty else {
             return nil
         }
@@ -4031,14 +4040,14 @@ struct StructuredQuestionPromptView: View {
     }
 
     private var hasCompleteSelection: Bool {
-        structuredQuestions.allSatisfy { question in
-            let selected = selectedLabels(for: question)
+        structuredQuestions.enumerated().allSatisfy { index, question in
+            let selected = selectedLabels(for: question, at: index)
             guard !selected.isEmpty else {
                 return false
             }
             // When a freeform option is selected, require non-empty text.
             for option in question.options where option.allowsFreeform && selected.contains(option.label) {
-                if trimmedFreeform(for: question, option: option).isEmpty {
+                if trimmedFreeform(for: question, at: index, option: option).isEmpty {
                     return false
                 }
             }
@@ -4046,19 +4055,19 @@ struct StructuredQuestionPromptView: View {
         }
     }
 
-    private func selectedLabels(for question: QuestionPromptItem) -> Set<String> {
-        selections[question.question] ?? []
+    private func selectedLabels(for question: QuestionPromptItem, at index: Int) -> Set<String> {
+        selections[questionKey(for: question, at: index)] ?? []
     }
 
-    private func resolvedAnswers(for question: QuestionPromptItem) -> [String] {
-        let selected = selectedLabels(for: question)
+    private func resolvedAnswers(for question: QuestionPromptItem, at index: Int) -> [String] {
+        let selected = selectedLabels(for: question, at: index)
         guard !selected.isEmpty else { return [] }
 
         let optionOrder = question.options
         var answers: [String] = []
         for option in optionOrder where selected.contains(option.label) {
             if option.allowsFreeform {
-                let text = trimmedFreeform(for: question, option: option)
+                let text = trimmedFreeform(for: question, at: index, option: option)
                 answers.append(text.isEmpty ? option.label : text)
             } else {
                 answers.append(option.label)
@@ -4067,12 +4076,14 @@ struct StructuredQuestionPromptView: View {
         return answers
     }
 
-    private func freeformKey(for question: QuestionPromptItem, option: QuestionOption) -> String {
-        "\(question.question)|\(option.label)"
+    /// With the text, not just the place: the next prompt can reuse this view
+    /// and mustn't start with this one's picks.
+    private func questionKey(for question: QuestionPromptItem, at index: Int) -> String {
+        "\(index)|\(question.question)"
     }
 
-    private func optionKey(for question: QuestionPromptItem, option: QuestionOption) -> String {
-        "\(question.question)|\(option.label)"
+    private func optionKey(for question: QuestionPromptItem, at index: Int, option: QuestionOption) -> String {
+        "\(questionKey(for: question, at: index))|\(option.label)"
     }
 
     private func optionFillColor(isSelected: Bool, isHovered: Bool) -> Color {
@@ -4095,13 +4106,13 @@ struct StructuredQuestionPromptView: View {
         return .white.opacity(0.045)
     }
 
-    private func trimmedFreeform(for question: QuestionPromptItem, option: QuestionOption) -> String {
-        (freeformTexts[freeformKey(for: question, option: option)] ?? "")
+    private func trimmedFreeform(for question: QuestionPromptItem, at index: Int, option: QuestionOption) -> String {
+        (freeformTexts[optionKey(for: question, at: index, option: option)] ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func toggle(option: String, for question: QuestionPromptItem) {
-        var selected = selections[question.question] ?? []
+    private func toggle(option: String, for question: QuestionPromptItem, at index: Int) {
+        var selected = selectedLabels(for: question, at: index)
 
         if question.multiSelect {
             if selected.contains(option) {
@@ -4118,7 +4129,7 @@ struct StructuredQuestionPromptView: View {
         }
 
         typedReply = ""
-        selections[question.question] = selected
+        selections[questionKey(for: question, at: index)] = selected
     }
 }
 
