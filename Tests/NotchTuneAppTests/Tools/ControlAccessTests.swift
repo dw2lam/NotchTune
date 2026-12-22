@@ -131,6 +131,32 @@ struct ControlAccessTests {
         }
     }
 
+    /// System Settings lists NotchTune for these only once it has asked.
+    @Test(arguments: [PermissionKind.calendars, .bluetooth])
+    func calendarsAndBluetoothAreAskedForBeforeSettingsOpens(kind: PermissionKind) async {
+        let answer = LockedBox(PermissionStatus.notAsked)
+        let center = PermissionCenter(probe: PermissionProbe(
+            status: { _ in answer.withLock { $0 } }, notifications: { .allowed }
+        ))
+        var asked: [PermissionKind] = []
+        var opened: [URL] = []
+        center.requester = .init(control: { _, _ in }, screenRecording: {}, inputMonitoring: {}, open: { opened.append($0) })
+        center.requester.calendars = { asked.append(.calendars); answer.withLock { $0 = .denied } }
+        center.requester.bluetooth = { asked.append(.bluetooth); answer.withLock { $0 = .denied } }
+        center.refresh()
+        #expect(asked.isEmpty)
+
+        center.request(kind)
+        for _ in 0..<200 where center.status(kind) != .denied { await Task.yield() }
+        #expect(asked == [kind] && opened.isEmpty)
+        #expect(center.status(kind) == .denied, "the answer shows at once")
+
+        // Refused: only System Settings can change that.
+        center.request(kind)
+        await Task.yield()
+        #expect(asked == [kind] && opened == [kind.settingsURL])
+    }
+
     @Test
     func aFeatureThatWorksEverywhereAsksForAllApps() {
         let (terminalsOnly, askedTerminals) = center(.protectionOverride, needsAllApps: false)
