@@ -512,6 +512,30 @@ struct ProcessMonitorCadenceTests {
     }
 
     @Test
+    func anEventForASessionAlreadyAttachedAndAliveRewritesNothing() {
+        let (coordinator, box) = makeCoordinator(processes: FakeProcesses(), counter: FetchCounter())
+        var stale = session(id: "s-1", cwd: Self.firstAgentCWD)
+        stale.attachmentState = .stale
+        stale.processNotSeenCount = 1
+        box.state = SessionState(sessions: [stale])
+        var writes = 0
+        coordinator.stateUpdater = { box.state = $0; writes += 1 }
+        let event = AgentEvent.activityUpdated(SessionActivityUpdated(
+            sessionID: "s-1", summary: "Working", phase: .running, timestamp: .now
+        ))
+
+        coordinator.markSessionAttached(for: event)
+        coordinator.markSessionProcessAlive(for: event)
+        #expect(writes == 2)
+        #expect(box.state.session(id: "s-1")?.attachmentState == .attached)
+        #expect(box.state.session(id: "s-1")?.processNotSeenCount == 0)
+
+        coordinator.markSessionAttached(for: event)
+        coordinator.markSessionProcessAlive(for: event)
+        #expect(writes == 2)
+    }
+
+    @Test
     func cadenceStaysFastForAWhileAfterAChange() async {
         let processes = FakeProcesses()
         processes.set(Self.oneAgent)

@@ -571,7 +571,9 @@ final class ProcessMonitoringCoordinator {
     // MARK: - Event helpers
 
     func markSessionAttached(for event: AgentEvent) {
-        guard let sessionID = sessionID(for: event) else {
+        // Writing `state` costs a redraw's worth of work even when it's equal.
+        guard let sessionID = sessionID(for: event),
+              let session = state.session(id: sessionID), session.attachmentState != .attached else {
             return
         }
 
@@ -579,7 +581,9 @@ final class ProcessMonitoringCoordinator {
     }
 
     func markSessionProcessAlive(for event: AgentEvent) {
-        guard let sessionID = sessionID(for: event) else {
+        guard let sessionID = sessionID(for: event),
+              let session = state.session(id: sessionID),
+              !session.isProcessAlive || session.processNotSeenCount != 0 else {
             return
         }
 
