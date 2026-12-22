@@ -606,6 +606,10 @@ extension MyspaceStore {
         func at(day: Int = 0, _ hour: Int, _ minute: Int) -> Date {
             calendar.date(byAdding: DateComponents(day: day, hour: hour, minute: minute), to: today) ?? now
         }
+        /// Today, or tomorrow once that's past: nothing shows as overdue.
+        func next(_ hour: Int, _ minute: Int) -> Date {
+            at(hour, minute) > now ? at(hour, minute) : at(day: 1, hour, minute)
+        }
         func thought(_ text: String, _ createdAt: Date, remindAt: Date? = nil, done: Bool = false) -> MyspaceThought {
             MyspaceThought(
                 id: UUID(), text: text, createdAt: createdAt,
@@ -624,9 +628,7 @@ extension MyspaceStore {
         }
         seeded += [
             thought("Checkout feels fast now. Try lazy images on the product grid too.", at(10, 24)),
-            thought("Check the staging deploy before standup", at(8, 50), remindAt: at(10, 0)),
-            thought("Send the 2.1.5 notes to the beta testers", at(9, 5), remindAt: at(15, 30)),
-            thought("Book the onboarding design review", at(day: -1, 16, 40), remindAt: at(day: 1, 9, 30)),
+            thought("Check the staging deploy before standup", at(8, 50), remindAt: next(10, 0)),
             thought("Rotate the staging API key", at(day: -1, 11, 20), remindAt: at(day: -1, 14, 0), done: true),
         ]
         thoughts = seeded.sorted { $0.createdAt > $1.createdAt }
