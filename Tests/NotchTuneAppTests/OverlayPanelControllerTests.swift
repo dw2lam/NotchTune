@@ -23,6 +23,23 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func oneListOfSpacesAnswersBothFullscreenAndDesktops() {
+        let displays: CGSSpaceQuery.DisplaySpaces = [
+            ["Display Identifier": "A", "Current Space": ["type": 4], "Spaces": [["ManagedSpaceID": 1], ["ManagedSpaceID": 7]]],
+            ["Display Identifier": "B", "Current Space": ["type": 0], "Spaces": [["ManagedSpaceID": 3]]],
+        ]
+        #expect(CGSSpaceQuery.currentSpaceType(on: "A", in: displays)?.isFullscreen == true)
+        #expect(CGSSpaceQuery.currentSpaceType(on: "B", in: displays)?.isFullscreen == false)
+        #expect(CGSSpaceQuery.spaceIDs(on: "A", in: displays) == [1, 7])
+        #expect(CGSSpaceQuery.spaceIDs(on: "B", in: displays) == [3])
+        // An unknown display among several, or no answer at all.
+        #expect(CGSSpaceQuery.currentSpaceType(on: "C", in: displays) == nil)
+        #expect(CGSSpaceQuery.spaceIDs(on: "C", in: displays).isEmpty)
+        #expect(CGSSpaceQuery.currentSpaceType(on: "A", in: nil) == nil)
+        #expect(CGSSpaceQuery.spaceIDs(on: "A", in: nil).isEmpty)
+    }
+
+    @Test
     func aDisplayThatIsGoneHasNoUUIDInsteadOfCrashing() {
         // Crashed 2.3.3 on a display change (keepPanelOffDesktops).
         #expect(FullscreenDisplayDetection.displayUUID(displayID: 0xDEAD_BEEF) == nil)

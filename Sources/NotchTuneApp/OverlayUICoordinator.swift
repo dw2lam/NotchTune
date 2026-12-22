@@ -698,10 +698,11 @@ final class OverlayUICoordinator {
         // The notch sits above the lock screen's desktop layer
         // (`NotchWindowLayer`), so it hides while locked, like for a
         // fullscreen app: agent sessions must never show there.
+        lazy var displays = CGSSpaceQuery.displaySpaces()
         let fullscreen = fullscreenForTests ?? (!appModel.disablesOverlayEventMonitoringDuringHarness
             && !HarnessHeadless.isRunningTests
             && (isScreenLocked || FullscreenDisplayDetection.isOverlayScreenInFullscreen(
-                preferredScreenID: preferredOverlayScreenID
+                preferredScreenID: preferredOverlayScreenID, displays: displays
             )))
         // Only write when it actually changed — assigning an @Observable
         // property re-notifies SwiftUI every time, even with the same value.
@@ -716,7 +717,7 @@ final class OverlayUICoordinator {
             deliverWhatsNew()
         }
         // Runs on every desktop switch and its deferred re-checks.
-        overlayPanelController.keepPanelOffDesktops()
+        overlayPanelController.keepPanelOffDesktops(displays: displays)
         // Automatic: the pill moves to the display the user went to work on.
         // A close still settling places the panel itself.
         if !fullscreen, notchStatus == .closed, !isClosing,

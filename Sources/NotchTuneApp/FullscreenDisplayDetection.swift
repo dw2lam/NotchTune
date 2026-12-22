@@ -8,17 +8,19 @@ enum FullscreenDisplayDetection {
     private static let minimumScreenCoverage: CGFloat = 0.92
     private static let ourProcessID = ProcessInfo.processInfo.processIdentifier
 
-    static func isOverlayScreenInFullscreen(preferredScreenID: String?) -> Bool {
+    static func isOverlayScreenInFullscreen(
+        preferredScreenID: String?, displays: CGSSpaceQuery.DisplaySpaces?
+    ) -> Bool {
         guard let screen = resolveScreen(preferredScreenID: preferredScreenID) else {
             return false
         }
-        return isScreenDisplayingFullscreenContent(screen)
+        return isScreenDisplayingFullscreenContent(screen, displays: displays)
     }
 
-    static func isScreenDisplayingFullscreenContent(_ screen: NSScreen) -> Bool {
+    static func isScreenDisplayingFullscreenContent(_ screen: NSScreen, displays: CGSSpaceQuery.DisplaySpaces?) -> Bool {
         // Managed space type is authoritative: maximized apps (e.g. Chrome at
         // full display height) are not native fullscreen and must not trigger hide.
-        if let type = CGSSpaceQuery.currentSpaceType(on: displayUUID(for: screen)) {
+        if let type = CGSSpaceQuery.currentSpaceType(on: displayUUID(for: screen), in: displays) {
             return type.isFullscreen
         }
 

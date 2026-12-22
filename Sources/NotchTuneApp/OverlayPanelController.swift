@@ -212,7 +212,7 @@ final class OverlayPanelController {
     /// the panel lives above every desktop instead (off by default: it takes
     /// the desktop-swipe gesture, #10). Runs on every desktop switch; a
     /// no-op when nothing changed or the panel is ordered out.
-    func keepPanelOffDesktops() {
+    func keepPanelOffDesktops(displays: @autoclosure () -> CGSSpaceQuery.DisplaySpaces?) {
         guard let panel, panel.isVisible, !HarnessHeadless.isActive else { return }
         if NotchWindowLayer.isEnabled {
             // Back on a desktop (macOS re-adds it on some transitions).
@@ -224,7 +224,7 @@ final class OverlayPanelController {
         guard let screen = panel.screen ?? NSScreen.main else { return }
         let missing = CGSSpaceQuery.missingSpaces(
             windowSpaces: CGSSpaceQuery.spaceIDs(forWindow: panel.windowNumber),
-            displaySpaces: CGSSpaceQuery.spaceIDs(on: FullscreenDisplayDetection.displayUUID(for: screen))
+            displaySpaces: CGSSpaceQuery.spaceIDs(on: FullscreenDisplayDetection.displayUUID(for: screen), in: displays())
         )
         guard !missing.isEmpty else { return }
         CGSSpaceQuery.addWindow(panel.windowNumber, toSpaces: missing)
