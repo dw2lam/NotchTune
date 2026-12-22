@@ -10,17 +10,8 @@ import NotchTuneCore
 /// jump-target resolution from the attachment state machine.
 struct TerminalJumpTargetResolver {
     typealias ActiveProcessSnapshot = ActiveAgentProcessDiscovery.ProcessSnapshot
-
-    struct GhosttyTerminalSnapshot: Sendable {
-        var sessionID: String
-        var workingDirectory: String
-        var title: String
-    }
-
-    struct TerminalTabSnapshot: Sendable {
-        var tty: String
-        var customTitle: String
-    }
+    typealias GhosttyTerminalSnapshot = TerminalSessionAttachmentProbe.GhosttyTerminalSnapshot
+    typealias TerminalTabSnapshot = TerminalSessionAttachmentProbe.TerminalTabSnapshot
 
     struct WeztermFamilySnapshot: Sendable {
         var paneID: Int
@@ -36,8 +27,8 @@ struct TerminalJumpTargetResolver {
     }
 
     static let appleScriptTimeout: TimeInterval = 3
-    private static let fieldSeparator = "\u{1F}"
-    private static let recordSeparator = "\u{1E}"
+    /// Asks Ghostty and Terminal.app the same things, for its own purpose.
+    private let probe = TerminalSessionAttachmentProbe()
 
     /// Where the resolver gets terminal state from. Each source is only
     /// called when some session needs it; `nil` means "unavailable" and the
@@ -54,8 +45,8 @@ struct TerminalJumpTargetResolver {
     /// Sources that query the terminals directly (AppleScript / CLIs).
     var liveSources: SnapshotSources {
         SnapshotSources(
-            ghostty: { fetchGhosttySnapshots() },
-            terminal: { fetchTerminalSnapshots() },
+            ghostty: { TerminalSnapshotRound.resolverSnapshots(probe.fetchGhosttySnapshots(timeout: Self.appleScriptTimeout)) },
+            terminal: { TerminalSnapshotRound.resolverSnapshots(probe.fetchTerminalSnapshots(timeout: Self.appleScriptTimeout)) },
             tmux: { fetchTmuxSnapshots() },
             weztermFamily: { bundleID in fetchWeztermFamilySnapshots(bundleIdentifier: bundleID) }
         )
@@ -123,7 +114,7 @@ struct TerminalJumpTargetResolver {
                 let matched = matchGhosttySnapshots(snapshots, to: allGhosttyCandidates, activeProcesses: activeProcesses)
                 for (sessionID, snapshot) in matched {
                     if let session = sessions.first(where: { $0.id == sessionID }),
-                       let corrected = correctedGhosttyJumpTarget(for: session, snapshot: snapshot) {
+                       let corrected = probe.correctedGhosttyJumpTarget(for: session, snapshot: snapshot) {
                         jumpTargetUpdates[sessionID] = corrected
                     }
                 }
@@ -155,7 +146,7 @@ struct TerminalJumpTargetResolver {
                 let matched = matchTerminalSnapshots(snapshots, to: terminalSessions)
                 for (sessionID, snapshot) in matched {
                     if let session = sessions.first(where: { $0.id == sessionID }),
-                       let corrected = correctedTerminalJumpTarget(for: session, snapshot: snapshot) {
+                       let corrected = probe.correctedTerminalJumpTarget(for: session, snapshot: snapshot) {
                         jumpTargetUpdates[sessionID] = corrected
                     }
                 }
@@ -217,50 +208,6 @@ struct TerminalJumpTargetResolver {
         }
 
         return assignments
-    }
-
-    private func correctedGhosttyJumpTarget(
-        for session: AgentSession,
-        snapshot: GhosttyTerminalSnapshot
-    ) -> JumpTarget? {
-        let hadExistingJumpTarget = session.jumpTarget != nil
-        var jumpTarget = session.jumpTarget ?? JumpTarget(
-            terminalApp: "Ghostty",
-            workspaceName: URL(fileURLWithPath: snapshot.workingDirectory).lastPathComponent,
-            paneTitle: snapshot.title,
-            workingDirectory: snapshot.workingDirectory,
-            terminalSessionID: snapshot.sessionID
-        )
-
-        var changed = !hadExistingJumpTarget
-
-        if normalizedTerminalName(for: jumpTarget.terminalApp) != "ghostty" {
-            jumpTarget.terminalApp = "Ghostty"
-            changed = true
-        }
-
-        if nonEmptyValue(jumpTarget.terminalSessionID) != snapshot.sessionID {
-            jumpTarget.terminalSessionID = snapshot.sessionID
-            changed = true
-        }
-
-        if nonEmptyValue(jumpTarget.workingDirectory) != snapshot.workingDirectory {
-            jumpTarget.workingDirectory = snapshot.workingDirectory
-            changed = true
-        }
-
-        if let title = nonEmptyValue(snapshot.title), title != jumpTarget.paneTitle {
-            jumpTarget.paneTitle = title
-            changed = true
-        }
-
-        let workspaceName = URL(fileURLWithPath: snapshot.workingDirectory).lastPathComponent
-        if !workspaceName.isEmpty, workspaceName != jumpTarget.workspaceName {
-            jumpTarget.workspaceName = workspaceName
-            changed = true
-        }
-
-        return changed ? jumpTarget : nil
     }
 
     // MARK: - Tmux matching
@@ -471,35 +418,6 @@ struct TerminalJumpTargetResolver {
         }
 
         return assignments
-    }
-
-    private func correctedTerminalJumpTarget(
-        for session: AgentSession,
-        snapshot: TerminalTabSnapshot
-    ) -> JumpTarget? {
-        guard var jumpTarget = session.jumpTarget else {
-            return nil
-        }
-
-        var changed = false
-
-        if normalizedTerminalName(for: jumpTarget.terminalApp) != "terminal" {
-            jumpTarget.terminalApp = "Terminal"
-            changed = true
-        }
-
-        if nonEmptyValue(jumpTarget.terminalTTY) != snapshot.tty {
-            jumpTarget.terminalTTY = snapshot.tty
-            changed = true
-        }
-
-        if let title = nonEmptyValue(snapshot.customTitle),
-           title != jumpTarget.paneTitle {
-            jumpTarget.paneTitle = title
-            changed = true
-        }
-
-        return changed ? jumpTarget : nil
     }
 
     // MARK: - WezTerm-family matching
@@ -721,105 +639,6 @@ struct TerminalJumpTargetResolver {
 
     // MARK: - AppleScript fetching
 
-    private func fetchGhosttySnapshots() -> [GhosttyTerminalSnapshot]? {
-        guard isRunning(bundleIdentifier: "com.mitchellh.ghostty") else {
-            return []
-        }
-
-        let script = """
-        set fieldSeparator to ASCII character 31
-        set recordSeparator to ASCII character 30
-        tell application "Ghostty"
-            if not (it is running) then return ""
-            set outputLines to {}
-            repeat with aTerminal in terminals
-                set terminalID to ""
-                set terminalDirectory to ""
-                set terminalTitle to ""
-                try
-                    set terminalID to (id of aTerminal as text)
-                end try
-                try
-                    set terminalDirectory to (working directory of aTerminal as text)
-                end try
-                try
-                    set terminalTitle to (name of aTerminal as text)
-                end try
-                set end of outputLines to terminalID & fieldSeparator & terminalDirectory & fieldSeparator & terminalTitle
-            end repeat
-            set AppleScript's text item delimiters to recordSeparator
-            set joinedOutput to outputLines as string
-            set AppleScript's text item delimiters to ""
-            return joinedOutput
-        end tell
-        """
-
-        guard let output = try? runAppleScript(script) else {
-            return nil
-        }
-
-        return output
-            .split(separator: Character(Self.recordSeparator), omittingEmptySubsequences: true)
-            .map(String.init)
-            .compactMap { line in
-                let values = line.components(separatedBy: Self.fieldSeparator)
-                guard values.count == 3 else { return nil }
-                return GhosttyTerminalSnapshot(
-                    sessionID: values[0],
-                    workingDirectory: values[1],
-                    title: values[2]
-                )
-            }
-    }
-
-    private func fetchTerminalSnapshots() -> [TerminalTabSnapshot]? {
-        guard isRunning(bundleIdentifier: "com.apple.Terminal") else {
-            return []
-        }
-
-        let script = """
-        set fieldSeparator to ASCII character 31
-        set recordSeparator to ASCII character 30
-        tell application "Terminal"
-            if not (it is running) then return ""
-            set outputLines to {}
-            repeat with aWindow in windows
-                repeat with aTab in tabs of aWindow
-                    set tabTTY to ""
-                    set tabTitle to ""
-                    try
-                        set tabTTY to (tty of aTab as text)
-                    end try
-                    try
-                        set tabTitle to (custom title of aTab as text)
-                    end try
-                    set end of outputLines to tabTTY & fieldSeparator & tabTitle
-                end repeat
-            end repeat
-            set AppleScript's text item delimiters to recordSeparator
-            set joinedOutput to outputLines as string
-            set AppleScript's text item delimiters to ""
-            return joinedOutput
-        end tell
-        """
-
-        guard let output = try? runAppleScript(script) else {
-            return nil
-        }
-
-        return output
-            .split(separator: Character(Self.recordSeparator), omittingEmptySubsequences: true)
-            .map(String.init)
-            .compactMap { line in
-                let values = line.components(separatedBy: Self.fieldSeparator)
-                guard values.count == 2 else { return nil }
-                return TerminalTabSnapshot(
-                    tty: values[0],
-                    customTitle: values[1]
-                )
-            }
-    }
-
     /// Strip `file://` scheme and percent-encoding from a WezTerm/Kaku cwd URL.
     private static func weztermFamilyNormalizeCWD(_ cwd: String) -> String {
         if cwd.hasPrefix("file://"), let url = URL(string: cwd) {
@@ -852,46 +671,5 @@ struct TerminalJumpTargetResolver {
 
     private func isRunning(bundleIdentifier: String) -> Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty == false
-    }
-
-    private func runAppleScript(_ script: String) throws -> String {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        task.arguments = ["-e", script]
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        task.standardOutput = outputPipe
-        task.standardError = errorPipe
-        let completionGroup = DispatchGroup()
-        completionGroup.enter()
-        task.terminationHandler = { _ in
-            completionGroup.leave()
-        }
-
-        try task.run()
-        MonitorInstrumentation.recordSpawn(executablePath: "/usr/bin/osascript")
-        MonitorInstrumentation.recordAppleScript(target: TerminalSessionAttachmentProbe.appleScriptTarget(of: script))
-        let waitResult = completionGroup.wait(timeout: .now() + Self.appleScriptTimeout)
-        if waitResult == .timedOut {
-            task.terminate()
-            _ = completionGroup.wait(timeout: .now() + 0.2)
-            throw NSError(domain: "TerminalJumpTargetResolver", code: 408, userInfo: [
-                NSLocalizedDescriptionKey: "AppleScript probe timed out.",
-            ])
-        }
-
-        let output = String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        guard task.terminationStatus == 0 else {
-            let stderr = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw NSError(domain: "TerminalJumpTargetResolver", code: Int(task.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: stderr.isEmpty ? "AppleScript probe failed." : stderr,
-            ])
-        }
-
-        return output
     }
 }

@@ -718,7 +718,7 @@ struct TerminalSessionAttachmentProbe {
         }
     }
 
-    private func correctedGhosttyJumpTarget(
+    func correctedGhosttyJumpTarget(
         for session: AgentSession,
         snapshot: GhosttyTerminalSnapshot
     ) -> JumpTarget? {
@@ -769,7 +769,7 @@ struct TerminalSessionAttachmentProbe {
         return changed ? jumpTarget : nil
     }
 
-    private func correctedTerminalJumpTarget(
+    func correctedTerminalJumpTarget(
         for session: AgentSession,
         snapshot: TerminalTabSnapshot
     ) -> JumpTarget? {
@@ -1331,7 +1331,7 @@ struct TerminalSessionAttachmentProbe {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty == false
     }
 
-    static func appleScriptTarget(of script: String) -> String {
+    private static func appleScriptTarget(of script: String) -> String {
         guard let range = script.range(of: "tell application \"") else {
             return "unknown"
         }

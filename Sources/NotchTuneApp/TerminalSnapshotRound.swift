@@ -170,24 +170,8 @@ final class TerminalSnapshotRound: Sendable {
         let lazySources = lazySources
 
         return TerminalJumpTargetResolver.SnapshotSources(
-            ghostty: {
-                Self.resolverSnapshots(ghostty).map { snapshots in
-                    snapshots.map {
-                        TerminalJumpTargetResolver.GhosttyTerminalSnapshot(
-                            sessionID: $0.sessionID,
-                            workingDirectory: $0.workingDirectory,
-                            title: $0.title
-                        )
-                    }
-                }
-            },
-            terminal: {
-                Self.resolverSnapshots(terminal).map { snapshots in
-                    snapshots.map {
-                        TerminalJumpTargetResolver.TerminalTabSnapshot(tty: $0.tty, customTitle: $0.customTitle)
-                    }
-                }
-            },
+            ghostty: { Self.resolverSnapshots(ghostty) },
+            terminal: { Self.resolverSnapshots(terminal) },
             tmux: {
                 if isTmuxRunning == false {
                     return nil
@@ -213,7 +197,7 @@ final class TerminalSnapshotRound: Sendable {
         )
     }
 
-    private static func resolverSnapshots<Snapshot>(_ fetch: Fetch<[Snapshot]>) -> [Snapshot]? {
+    static func resolverSnapshots<Snapshot>(_ fetch: Fetch<[Snapshot]>) -> [Snapshot]? {
         switch fetch {
         case .notRunning:
             return []
