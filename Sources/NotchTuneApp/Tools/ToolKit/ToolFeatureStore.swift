@@ -50,6 +50,8 @@ final class ToolFeatureStore {
 
     /// The features that are on and use `permission`.
     func users(of permission: PermissionKind) -> [ToolFeatureID] {
-        ToolFeatureID.allCases.filter { enabled.contains($0) && $0.permissions.contains(permission) }
+        ToolFeatureID.allCases.filter {
+            enabled.contains($0) && ($0.permissions.contains(permission) || $0.optionalPermissions[permission] != nil)
+        }
     }
 }

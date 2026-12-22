@@ -104,6 +104,8 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
         let group: ToolGroup
         let home: ToolHome
         var permissions: [PermissionKind] = []
+        /// Ones it works without, and what each adds ("window pictures").
+        var optionalPermissions: [PermissionKind: String] = [:]
         var defaultOn = false
     }
 
@@ -114,6 +116,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
     var group: ToolGroup { info.group }
     var home: ToolHome { info.home }
     var permissions: [PermissionKind] { info.permissions }
+    var optionalPermissions: [PermissionKind: String] { info.optionalPermissions }
 
     var info: Info {
         switch self {
@@ -196,11 +199,11 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
         case .appSwitcher:
             Info(title: "App Switcher", summary: "Switch between windows, with previews and search.",
                  symbol: "rectangle.on.rectangle", group: .windows, home: .background,
-                 permissions: [.accessibility, .screenRecording])
+                 permissions: [.accessibility], optionalPermissions: [.screenRecording: "window pictures"])
         case .dockPreview:
             Info(title: "Dock Preview", summary: "Hover a Dock icon to see and pick its windows.",
                  symbol: "dock.rectangle", group: .windows, home: .background,
-                 permissions: [.accessibility, .screenRecording])
+                 permissions: [.accessibility], optionalPermissions: [.screenRecording: "window pictures"])
         case .dockClicks:
             Info(title: "Dock Clicks", summary: "Click an active app's Dock icon to minimize, hide or cycle windows.",
                  symbol: "cursorarrow.click", group: .windows, home: .background, permissions: [.accessibility])
@@ -255,8 +258,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "keyboard", group: .input, home: .background, permissions: [.accessibility])
         case .superKey:
             Info(title: "Super Key", summary: "Turn Caps Lock into a shortcut key, with its own tap action.",
-                 symbol: "capslock", group: .input, home: .background,
-                 permissions: [.accessibility, .inputMonitoring])
+                 symbol: "capslock", group: .input, home: .background, permissions: [.accessibility])
 
         case .screenshot:
             Info(title: "Screenshot", summary: "Capture an area, window or screen, then annotate, redact and share.",
@@ -308,7 +310,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "moon.zzz", group: .system, home: .background, permissions: [.bluetooth])
         case .systemAlerts:
             Info(title: "System Alerts", summary: "Hear about high CPU, heat, memory pressure, low disk or battery.",
-                 symbol: "exclamationmark.triangle", group: .system, home: .background, permissions: [.notifications])
+                 symbol: "exclamationmark.triangle", group: .system, home: .background)
         case .menuBarReadouts:
             Info(title: "Menu Bar Readouts", summary: "Put the readings you choose in the menu bar.",
                  symbol: "menubar.rectangle", group: .system, home: .background)

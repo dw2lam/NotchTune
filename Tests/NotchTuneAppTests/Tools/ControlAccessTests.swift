@@ -164,6 +164,25 @@ struct ControlAccessTests {
 
         let (allowed, _) = self.center(.protectionOverride, control: .allowed)
         #expect(ToolFeatureRow.permissionNotes(for: .windowLayout) { allowed.status($0) }.isEmpty)
+        #expect(notes.first?.isForAllApps == true && blocking.first?.isForAllApps == false)
+    }
+
+    /// Pictures in the switcher are a bonus: without Screen Recording it
+    /// still runs, and says so only once it has what it needs.
+    @Test
+    func anOptionalPermissionNeverBlocks() {
+        #expect(ToolFeatureID.appSwitcher.permissions == [.accessibility])
+        let ready = ToolFeatureRow.permissionNotes(for: .appSwitcher) { $0 == .accessibility ? .allowed : .denied }
+        #expect(ready.map(\.kind) == [.screenRecording] && ready.allSatisfy { !$0.isBlocking && !$0.isForAllApps })
+        #expect(ready.first?.text.hasSuffix("adds window pictures") == true)
+        let missing = ToolFeatureRow.permissionNotes(for: .appSwitcher) { _ in .denied }
+        #expect(missing.map(\.kind) == [.accessibility], "one thing at a time")
+        #expect(ToolFeatureRow.permissionNotes(for: .appSwitcher) { _ in .allowed }.isEmpty)
+        withScratchDefaults { defaults in
+            let store = ToolFeatureStore(defaults: defaults)
+            store.setEnabled(.appSwitcher, true)
+            #expect(store.users(of: .screenRecording) == [.appSwitcher], "Permissions still lists it")
+        }
     }
 
     @Test

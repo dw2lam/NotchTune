@@ -180,7 +180,7 @@ private struct ToolHomeEmptyState: View {
     let home: ToolHome
 
     var body: some View {
-        let choices = host.available.filter { $0.home == home }
+        let choices = host.available.filter { $0.home == home && host.module($0)?.unavailableReason == nil }
         ToolCard(home == .shelf ? "Your Shelf" : "Your Tools", symbol: home == .shelf ? "tray.full" : "wrench.and.screwdriver") {
             Text(choices.isEmpty ? "Turn on features in Settings." : "Turn on what you'd like here.")
                 .font(.system(size: 12))

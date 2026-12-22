@@ -971,6 +971,8 @@ final class OverlayPanelController {
     }
 
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
+        // The open Shelf takes the drop itself (see `openFileShelf`).
+        if openFileShelf != nil { return true }
         guard let model, !model.isOverlayDisplayFullscreen, hasFileURLs,
               Self.catchesFileDrops(isMyspaceVisible: model.isTabVisible(.myspace)) else { return false }
 
@@ -1028,6 +1030,15 @@ final class OverlayPanelController {
         if active {
             model.nudgeTrigger = UUID()
         }
+    }
+
+    /// The Files section of the Shelf, while the notch is open on it: what's
+    /// dropped goes there, not to Myspace. A notch that opened for the drag
+    /// is Myspace's.
+    fileprivate var openFileShelf: FileShelfModule? {
+        guard let model, model.notchStatus == .opened, model.notchOpenReason != .drag,
+              model.islandActiveTab == .shelf, model.tools.running.contains(.fileShelf) else { return nil }
+        return model.tools.module(.fileShelf) as? FileShelfModule
     }
 
     fileprivate func fileDragExited() {
@@ -1867,12 +1878,9 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     required init(rootView: Content) {
         super.init(rootView: rootView)
         // Concrete file URLs (Finder/desktop) AND file promises (Dock stacks,
-        // browsers, Photos) — promise drags never carry .fileURL.
-        var dragTypes: [NSPasteboard.PasteboardType] = [.fileURL]
-        dragTypes.append(contentsOf: NSFilePromiseReceiver.readableDraggedTypes.map {
-            NSPasteboard.PasteboardType($0)
-        })
-        registerForDraggedTypes(dragTypes)
+        // browsers, Photos) — promise drags never carry .fileURL. Links and
+        // text too, for the Shelf; Myspace refuses those below.
+        registerForDraggedTypes(FileShelfModule.droppedTypes)
         configureTransparency()
     }
 
@@ -1904,14 +1912,17 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        notchController?.openFileShelf?.dragEnded()
         notchController?.fileDragExited()
     }
 
     override func draggingEnded(_ sender: any NSDraggingInfo) {
+        notchController?.openFileShelf?.dragEnded()
         notchController?.fileDragEnded()
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let shelf = notchController?.openFileShelf { return shelf.performDrop(sender) }
         let urls = fileURLs(from: sender)
         if !urls.isEmpty {
             return notchController?.acceptDroppedFileURLs(urls) ?? false
@@ -1923,6 +1934,7 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     }
 
     private func fileDragOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
+        if let shelf = notchController?.openFileShelf { return shelf.dragUpdated(sender) }
         let urls = fileURLs(from: sender)
         let hasPromises = sender.draggingPasteboard.canReadObject(
             forClasses: [NSFilePromiseReceiver.self]

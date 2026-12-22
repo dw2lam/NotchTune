@@ -86,8 +86,8 @@ struct ToolFeatureRow: View {
                                 .accessibilityHidden(true)
                             Text(note.text).font(SettingsMetrics.rowSubtitleFont)
                             Spacer()
-                            Button(note.isBlocking ? "Allow…" : "Allow All…") { host.permissions.request(note.kind) }
-                                .accessibilityLabel("\(note.isBlocking ? "Allow" : "Allow all apps for") \(note.kind.title)")
+                            Button(note.isForAllApps ? "Allow All…" : "Allow…") { host.permissions.request(note.kind) }
+                                .accessibilityLabel("\(note.isForAllApps ? "Allow all apps for" : "Allow") \(note.kind.title)")
                         }
                         if host.permissions.guideShown == note.kind {
                             PermissionGuideView(permissions: host.permissions, kind: note.kind, isCompact: true)
@@ -115,7 +115,11 @@ struct ToolFeatureRow: View {
             }
         }
         .onAppear { if scrollAnchor == id.rawValue { showsOptions = true } }
-        .onDisappear { if id.permissions.contains(where: { host.permissions.guideShown == $0 }) { host.permissions.guideShown = nil } }
+        .onDisappear {
+            if let shown = host.permissions.guideShown, id.permissions.contains(shown) || id.optionalPermissions[shown] != nil {
+                host.permissions.guideShown = nil
+            }
+        }
         .onChange(of: scrollAnchor) { _, anchor in if anchor == id.rawValue { showsOptions = true } }
     }
 }
@@ -125,20 +129,31 @@ extension ToolFeatureRow {
     struct PermissionNote: Identifiable, Equatable {
         let kind: PermissionKind
         let text: String
-        /// False when the feature works, but only in the apps the user chose.
+        /// False when the feature works, but not everywhere or not fully.
         let isBlocking: Bool
+        /// Allowed for some apps; the button asks for the rest.
+        var isForAllApps = false
         var id: String { kind.rawValue }
     }
 
     nonisolated static func permissionNotes(
         for id: ToolFeatureID, status: (PermissionKind) -> PermissionStatus
     ) -> [PermissionNote] {
-        id.permissions.compactMap { kind in
+        let needed = id.permissions.compactMap { kind -> PermissionNote? in
             switch status(kind) {
             case .denied, .notAsked: PermissionNote(kind: kind, text: "Needs \(kind.title)", isBlocking: true)
-            case .limited: PermissionNote(kind: kind, text: "Works only in the apps you chose in System Settings", isBlocking: false)
+            case .limited:
+                PermissionNote(
+                    kind: kind, text: "Works only in the apps you chose in System Settings", isBlocking: false, isForAllApps: true
+                )
             case .allowed, .whenUsed: nil
             }
+        }
+        // What it could also do, once what it needs is there.
+        guard !needed.contains(where: \.isBlocking) else { return needed }
+        return needed + PermissionKind.allCases.compactMap { kind in
+            guard let adds = id.optionalPermissions[kind], [.denied, .notAsked].contains(status(kind)) else { return nil }
+            return PermissionNote(kind: kind, text: "\(kind.title) adds \(adds)", isBlocking: false)
         }
     }
 }
