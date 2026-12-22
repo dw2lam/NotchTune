@@ -217,6 +217,31 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchOpenReason == nil)
     }
 
+    /// One check of what's in front ran at a time: an agent asking in the
+    /// window in front dropped the approval that was still being checked.
+    @Test
+    func anApprovalStillOpensWhenTheAgentInFrontAsksMeanwhile() async throws {
+        let answer = FocusFlag(false)
+        let model = makeModel(frontmost: { session in
+            guard session.id == "s1" else { return true }
+            while !answer.value, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            return false
+        })
+        model.suppressFrontmostNotifications = true
+        start(model, id: "s1", cwd: "/tmp/one")
+        start(model, id: "s2", cwd: "/tmp/two")
+
+        approve(model, id: "s1")
+        try await Task.sleep(for: .milliseconds(50))
+        approve(model, id: "s2")
+        try await waitForSettle(model, opened: false)
+        answer.value = true
+        try await waitForSettle(model, opened: true)
+
+        #expect(model.notchStatus == .opened)
+        #expect(model.islandSurface == .sessionList(actionableSessionID: "s1"))
+    }
+
     @Test
     func heldApprovalOpensOnceTheUserSwitchesAway() async throws {
         let inFront = FocusFlag(true)

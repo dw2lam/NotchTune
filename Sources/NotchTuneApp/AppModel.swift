@@ -961,7 +961,7 @@ final class AppModel {
     private var jumpTask: Task<Void, Never>?
 
     @ObservationIgnored
-    private var notificationPresentationTask: Task<Void, Never>?
+    private var notificationPresentationTasks: [String: Task<Void, Never>] = [:]
     /// Approvals and questions smart suppression held back because their
     /// agent's window was in front, by session. One opens the notch once the
     /// user switches away while it's still waiting.
@@ -3065,8 +3065,10 @@ final class AppModel {
             return
         }
 
-        notificationPresentationTask?.cancel()
-        notificationPresentationTask = Task { @MainActor [weak self] in
+        // One per session: another agent asking meanwhile must not drop the
+        // request that's still being checked.
+        notificationPresentationTasks[sessionID]?.cancel()
+        notificationPresentationTasks[sessionID] = Task { @MainActor [weak self] in
             guard let self else {
                 return
             }
@@ -3074,10 +3076,9 @@ final class AppModel {
             // Tab-precise for Ghostty / Terminal / iTerm, app-level for Warp,
             // IDEs and anything else the probe can't see into.
             let isFrontmost = await self.isOwningTerminalFocused(session)
-            guard !Task.isCancelled,
-                  self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else {
-                return
-            }
+            guard !Task.isCancelled else { return }
+            self.notificationPresentationTasks[sessionID] = nil
+            guard self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else { return }
 
             guard isFrontmost else {
                 self.presentNotificationSurface(surface)
