@@ -66,6 +66,36 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func theLastPointerMoveIsAlwaysPassedOn() {
+        var now: TimeInterval = 100
+        var waiting: [(delay: TimeInterval, action: @MainActor () -> Void)] = []
+        var delivered: [TimeInterval] = []
+        let throttle = PointerMoveThrottle(
+            now: { now },
+            after: { waiting.append(($0, $1)) },
+            deliver: { delivered.append(now) }
+        )
+
+        throttle.pointerMoved()
+        #expect(delivered == [100])
+        // On the pill at 100.00, already past it at 100.01 and still there.
+        now = 100.01
+        throttle.pointerMoved()
+        now = 100.02
+        throttle.pointerMoved()
+        #expect(delivered == [100])
+        #expect(waiting.count == 1)
+        now = 100 + waiting[0].delay + 0.01
+        waiting.removeFirst().action()
+        #expect(delivered.count == 2)
+        #expect(waiting.isEmpty)
+
+        now += PointerMoveThrottle.interval
+        throttle.pointerMoved()
+        #expect(delivered.count == 3)
+    }
+
+    @Test
     func aNotchOpenedByHandStaysOnItsDisplay() {
         for reason in [NotchOpenReason.hover, .click, .drag] {
             #expect(OverlayPanelController.staysOnItsDisplay(openedBy: reason))

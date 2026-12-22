@@ -794,6 +794,7 @@ final class OverlayPanelController {
         localScrollMonitor = nil
         fileDragWatchTask?.cancel()
         fileDragWatchTask = nil
+        cancelHoverOpenImmediately()
     }
 
     private func handleMouseMoved(_ screenLocation: NSPoint) {
@@ -1948,7 +1949,7 @@ final class NotchEventMonitors {
     private var localDragMonitor: Any?
     private var globalDragEndMonitor: Any?
     private var localDragEndMonitor: Any?
-    private var lastMoveTime: TimeInterval = 0
+    private var moveThrottle: PointerMoveThrottle?
 
     var isActive: Bool { globalMoveMonitor != nil }
 
@@ -1958,25 +1959,20 @@ final class NotchEventMonitors {
         fileDragHandler: @MainActor @escaping @Sendable (NSPoint, Int, Int, Bool) -> Void,
         fileDragEndedHandler: @MainActor @escaping @Sendable () -> Void
     ) {
-        let throttleInterval: TimeInterval = 0.05
-
-        nonisolated(unsafe) var sharedLastMove: TimeInterval = 0
-        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-
-        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { event in
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - sharedLastMove >= throttleInterval else { return }
-            sharedLastMove = now
+        let throttle = PointerMoveThrottle {
             let location = NSEvent.mouseLocation
             Task { @MainActor in mouseMoveHandler(location) }
         }
+        moveThrottle = throttle
+        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
 
-        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - sharedLastMove >= throttleInterval else { return event }
-            sharedLastMove = now
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in mouseMoveHandler(location) }
+        // Monitors run on the main thread.
+        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak throttle] _ in
+            MainActor.assumeIsolated { throttle?.pointerMoved() }
+        }
+
+        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak throttle] event in
+            MainActor.assumeIsolated { throttle?.pointerMoved() }
             return event
         }
 
@@ -2048,12 +2044,58 @@ final class NotchEventMonitors {
         if let m = localDragEndMonitor { NSEvent.removeMonitor(m) }
         globalMoveMonitor = nil
         localMoveMonitor = nil
+        moveThrottle = nil
         globalClickMonitor = nil
         localClickMonitor = nil
         globalDragMonitor = nil
         localDragMonitor = nil
         globalDragEndMonitor = nil
         localDragEndMonitor = nil
+    }
+}
+
+/// Passes on at most one pointer move every 50 ms, and always the last one:
+/// a pointer that shot across the pill and stopped just past it was last seen
+/// on it, so the notch opened (or stayed open) with nobody there.
+@MainActor
+final class PointerMoveThrottle {
+    static let interval: TimeInterval = 0.05
+
+    private let now: () -> TimeInterval
+    private let after: (TimeInterval, @escaping @MainActor () -> Void) -> Void
+    private let deliver: @MainActor () -> Void
+    private var lastDelivery = -TimeInterval.infinity
+    private var isLastMoveWaiting = false
+
+    init(
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(action) }
+        },
+        deliver: @escaping @MainActor () -> Void
+    ) {
+        self.now = now
+        self.after = after
+        self.deliver = deliver
+    }
+
+    func pointerMoved() {
+        guard !isLastMoveWaiting else { return }
+        let wait = lastDelivery + Self.interval - now()
+        guard wait > 0 else {
+            pass()
+            return
+        }
+        isLastMoveWaiting = true
+        after(wait) { [weak self] in
+            self?.isLastMoveWaiting = false
+            self?.pass()
+        }
+    }
+
+    private func pass() {
+        lastDelivery = now()
+        deliver()
     }
 }
 
