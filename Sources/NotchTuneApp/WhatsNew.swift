@@ -65,6 +65,35 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.0", pages: [
+            WhatsNewPage(
+                id: "editor",
+                visual: .tabs,
+                title: "Edit the notch in the notch",
+                body: "Press and hold any tab or card. Drag to move, use the minus to remove, or click a Vitals widget for its options.",
+                button: .init(title: "Open Vitals", action: .openIslandTab(.system))
+            ),
+            WhatsNewPage(
+                id: "library",
+                visual: .symbol("plus.circle.fill", .completed),
+                title: "Find something to add",
+                body: "The + beside Done opens everything the notch can have. Roll through it, or type what you're looking for."
+            ),
+            WhatsNewPage(
+                id: "gauge",
+                visual: .symbol("sun.max.fill", .attention),
+                title: "Brightness, in the notch",
+                body: "Turn on Displays and your brightness and volume keys show a gauge in the notch. They work on many external monitors too.",
+                button: .init(title: "Open Displays", action: .openSettings(.tools, anchor: ToolFeatureID.displays.rawValue))
+            ),
+            WhatsNewPage(
+                id: "rectangle",
+                visual: .symbol("rectangle.split.2x1.fill", .running),
+                title: "Coming from Rectangle?",
+                body: "Window Layout snaps the same way. One click copies your shortcuts and snap areas, and you can go back.",
+                button: .init(title: "Open Window Layout", action: .openSettings(.windows, anchor: ToolFeatureID.windowLayout.rawValue))
+            ),
+        ]),
         WhatsNewEntry(version: "2.5.3", pages: [
             WhatsNewPage(
                 id: "lighter",
