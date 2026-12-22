@@ -117,4 +117,56 @@ struct CodexAppServerCoordinatorDedupeTests {
         #expect(!coordinator.isConnected)
         #expect(kill(pid, 0) != 0)
     }
+
+    /// The server died while Codex.app ran on: the app stayed "connected" to
+    /// nothing until Codex was quit and opened again.
+    @Test
+    func aServerThatEndsIsStartedAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // The first run answers and ends at once, the second one stays.
+        let tool = folder.appendingPathComponent("codex")
+        try """
+        #!/bin/sh
+        read -r _
+        echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+        if [ -e "\(folder.path)/first" ]; then touch "\(folder.path)/second"; exec cat > /dev/null; fi
+        touch "\(folder.path)/first"
+        """.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let (coordinator, _) = makeCoordinator()
+        coordinator.codexToolPath = { tool.path }
+        coordinator.retryDelay = .milliseconds(50)
+        coordinator.ensureConnected()
+        let second = folder.appendingPathComponent("second").path
+        for _ in 0..<1_000 where !(coordinator.isConnected && FileManager.default.fileExists(atPath: second)) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: second))
+        #expect(coordinator.isConnected)
+        coordinator.disconnect()
+        #expect(!coordinator.isConnected)
+    }
+
+    @Test
+    func aServerThatNeverStartsIsGivenUpOn() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tool = folder.appendingPathComponent("codex")
+        let log = folder.appendingPathComponent("runs")
+        try "#!/bin/sh\necho run >> \"\(log.path)\"\n".write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let (coordinator, _) = makeCoordinator()
+        coordinator.codexToolPath = { tool.path }
+        coordinator.retryDelay = .milliseconds(1)
+        coordinator.ensureConnected()
+        try await Task.sleep(for: .seconds(3))
+        let runs = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").count
+        #expect(runs == 7)
+        #expect(!coordinator.isConnected)
+    }
 }

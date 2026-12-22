@@ -33,6 +33,16 @@ final class CodexAppServerCoordinator {
 
     private(set) var isConnected = false
 
+    private static let maxRetries = 6
+    @ObservationIgnored
+    var retryDelay: Duration = .seconds(5)
+    @ObservationIgnored
+    private var retries = 0
+    @ObservationIgnored
+    private var retryTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var connectedAt: ContinuousClock.Instant?
+
     /// The `codex` tool inside Codex.app (injectable for tests).
     @ObservationIgnored
     var codexToolPath: () -> String? = {
@@ -68,13 +78,22 @@ final class CodexAppServerCoordinator {
                         self?.handleNotification(notification)
                     }
                 }
+                newClient.onClose = { [weak self, weak newClient] in
+                    Task { @MainActor [weak self, weak newClient] in
+                        guard let self, let newClient, self.client === newClient else { return }
+                        self.serverDidClose()
+                    }
+                }
                 try await newClient.start()
                 // Codex quit meanwhile: `disconnect()` had no client to stop.
                 try Task.checkCancellation()
+                // It can end before there's a client here for `onClose` to match.
+                guard !newClient.isClosed else { throw CodexAppServerError.disconnected }
 
                 self.client = newClient
                 self.isConnected = true
                 self.connectTask = nil
+                self.connectedAt = .now
 
                 self.onStatusMessage?("Connected to Codex app-server.")
 
@@ -85,12 +104,42 @@ final class CodexAppServerCoordinator {
                 guard !Task.isCancelled else { return }
                 self.connectTask = nil
                 self.onStatusMessage?("Failed to connect to Codex app-server: \(error.localizedDescription)")
+                self.scheduleRetry()
             }
+        }
+    }
+
+    /// The server crashed or was replaced by an update while Codex.app runs on.
+    private func serverDidClose() {
+        client?.stop()
+        client = nil
+        isConnected = false
+        lastEmittedWaitingPhaseByThread.removeAll()
+        if let connectedAt, ContinuousClock.now - connectedAt > .seconds(60) { retries = 0 }
+        connectedAt = nil
+        scheduleRetry()
+    }
+
+    /// Waits twice as long each time, and gives up on a server that never
+    /// stays up. `disconnect()`, when Codex.app quits, starts the count over.
+    private func scheduleRetry() {
+        guard retries < Self.maxRetries else { return }
+        let delay = retryDelay * (1 << retries)
+        retries += 1
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.ensureConnected()
         }
     }
 
     /// Disconnect and clean up.  Called when Codex.app is no longer running.
     func disconnect() {
+        retryTask?.cancel()
+        retryTask = nil
+        retries = 0
+        connectedAt = nil
         connectTask?.cancel()
         connectTask = nil
         client?.stop()

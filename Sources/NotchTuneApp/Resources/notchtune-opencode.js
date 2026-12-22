@@ -1,4 +1,4 @@
-// notchtune-plugin-revision: 3
+// notchtune-plugin-revision: 4
 // NotchTune plugin for OpenCode
 // Bridges OpenCode events to the NotchTune app via Unix socket.
 // Install: copy to ~/.config/opencode/plugins/open-island.js
@@ -46,30 +46,29 @@ function sendToSocket(json) {
   });
 }
 
-function sendAndWaitResponse(json, timeoutMs = 300000) {
+// The bridge says hello first and answers when the user has, which can be
+// hours later. An answer can arrive in pieces, so only whole lines count.
+function sendAndWaitResponse(json, timeoutMs = 24 * 60 * 60 * 1000) {
   return new Promise((resolve) => {
     try {
       const sock = connect({ path: SOCKET_PATH }, () => {
         sock.write(encodeEnvelope(json));
       });
+      sock.setEncoding("utf8");
       let buf = "";
       sock.on("data", (chunk) => {
-        buf += chunk.toString();
-        // BridgeServer sends hello first, then response after processing
-        const lines = buf.split("\n").filter(Boolean);
-        if (lines.length >= 2) {
+        const lines = (buf + chunk).split("\n");
+        buf = lines.pop();
+        for (const line of lines) {
+          let message;
+          try { message = JSON.parse(line); } catch { continue; }
+          if (message?.type !== "response") continue;
           sock.destroy();
-          try { resolve(JSON.parse(lines[1])); } catch { resolve(null); }
+          resolve(message);
+          return;
         }
       });
-      sock.on("end", () => {
-        const lines = buf.split("\n").filter(Boolean);
-        if (lines.length >= 2) {
-          try { resolve(JSON.parse(lines[1])); } catch { resolve(null); }
-        } else {
-          resolve(null);
-        }
-      });
+      sock.on("end", () => resolve(null));
       sock.on("error", () => resolve(null));
       sock.setTimeout(timeoutMs, () => { sock.destroy(); resolve(null); });
     } catch { resolve(null); }
@@ -216,18 +215,20 @@ async function serverV1({ client, serverUrl }) {
 
     // session.deleted
     if (t === "session.deleted" && p.info) {
+      const cwd = sessionCwd.get(p.info.id);
       sessions.delete(p.info.id);
       sessionCwd.delete(p.info.id);
-      return makePayload("SessionEnd", p.info.id, sessionCwd.get(p.info.id));
+      return makePayload("SessionEnd", p.info.id, cwd);
     }
 
     // session.updated (archived)
     if (t === "session.updated" && p.info) {
       if (p.info.directory) sessionCwd.set(p.info.id, p.info.directory);
       if (p.info.time?.archived) {
+        const cwd = sessionCwd.get(p.info.id);
         sessions.delete(p.info.id);
         sessionCwd.delete(p.info.id);
-        return makePayload("SessionEnd", p.info.id, sessionCwd.get(p.info.id));
+        return makePayload("SessionEnd", p.info.id, cwd);
       }
       return null;
     }

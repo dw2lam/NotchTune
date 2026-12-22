@@ -109,6 +109,12 @@ public final class CodexAppServerClient: @unchecked Sendable {
     private let lock = NSLock()
 
     public var onNotification: (@Sendable (CodexAppServerNotification) -> Void)?
+    /// The server ended by itself. Not called after `stop()`.
+    public var onClose: (@Sendable () -> Void)?
+    private var closed = false
+
+    /// True once the server has ended, before `onClose` is called.
+    public var isClosed: Bool { lock.withLock { closed } }
 
     public init(codexPath: String = "/Applications/Codex.app/Contents/Resources/codex") {
         self.codexPath = codexPath
@@ -143,7 +149,7 @@ public final class CodexAppServerClient: @unchecked Sendable {
             let data = handle.availableData
             guard !data.isEmpty else {
                 handle.readabilityHandler = nil
-                self?.failPendingRequests()
+                self?.serverDidClose()
                 return
             }
             self?.handleIncomingData(data)
@@ -180,6 +186,12 @@ public final class CodexAppServerClient: @unchecked Sendable {
         readers.forEach { $0.readabilityHandler = nil }
         readers = []
         failPendingRequests()
+    }
+
+    private func serverDidClose() {
+        lock.withLock { closed = true }
+        failPendingRequests()
+        onClose?()
     }
 
     private func failPendingRequests() {
