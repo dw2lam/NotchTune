@@ -113,6 +113,8 @@ final class ToolShortcutCenter {
     private var refused: [Refusal] = []
     /// Names whose shortcut another app or feature already has.
     var conflicts: Set<String> { Set(refused.map(\.name)) }
+    /// Told when recording ends and a shortcut held before can't be had again.
+    @ObservationIgnored var onLoss: (() -> Void)?
     /// The row that's recording. This app's own shortcuts rest meanwhile, so
     /// their keys reach it instead of running a feature.
     private(set) var recording: String?
@@ -259,14 +261,17 @@ final class ToolShortcutCenter {
         keyMonitor = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        var hasLost = false
         for (name, entry) in entries.sorted(by: { $0.value.number < $1.value.number }) {
             if let reference = register(entry.shortcut, entry.number) {
                 entries[name]?.reference = reference
             } else {
                 entries[name] = nil
                 refused.append(Refusal(name: name, shortcut: entry.shortcut, action: entry.action))
+                hasLost = true
             }
         }
+        if hasLost { onLoss?() }
     }
 
     func recordKey(_ shortcut: ToolShortcut) {

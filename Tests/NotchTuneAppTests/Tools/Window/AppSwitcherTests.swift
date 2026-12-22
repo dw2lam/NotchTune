@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import Testing
 @testable import NotchTuneApp
 
@@ -489,6 +490,33 @@ struct AppSwitcherModuleTests {
             #expect(system.on == [27])
             module.prepareForQuit()
             #expect(system.on == [1, 2, 27])
+        }
+    }
+
+    /// Neither switcher answered ⌘Tab then.
+    @Test
+    func commandTabStaysWithMacOSWhenItCantBeHad() async {
+        let commandTab = ToolShortcut(keyCode: UInt16(kVK_Tab), modifiers: .command)
+        for taken in [commandTab, ToolShortcut(keyCode: UInt16(kVK_Tab), modifiers: [.command, .shift])] {
+            await run { desktop, module, hub, _, system in
+                desktop.takenShortcuts = [taken]
+                module.options.value.takesCommandTab = true
+                #expect(system.on == [1, 2, 27])
+                #expect(hub.shortcuts.shortcut("appSwitcher.commandTab") == nil && hub.shortcuts.conflicts.isEmpty)
+                desktop.workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+                #expect(system.on == [1, 2, 27])
+
+                desktop.takenShortcuts = []
+                module.options.value.takesCommandTab = false
+                module.options.value.takesCommandTab = true
+                #expect(system.on == [27])
+                // Something takes it while a shortcut is being recorded.
+                hub.shortcuts.record("tests.row") { _ in }
+                desktop.takenShortcuts = [taken]
+                #expect(system.on == [27])
+                hub.shortcuts.stopRecording()
+                #expect(system.on == [1, 2, 27])
+            }
         }
     }
 
