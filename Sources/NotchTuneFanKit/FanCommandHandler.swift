@@ -152,6 +152,8 @@ public final class FanCommandHandler: @unchecked Sendable {
             } catch {
                 failure = error
             }
+            // An unlock that didn't drop when the last fan went back.
+            engine.relockIfIdle()
             let isManual = engine.holdsFans
             // The last client to command the fans owns them (an app that
             // relaunched before the old connection died takes over).

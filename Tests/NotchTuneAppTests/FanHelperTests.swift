@@ -171,6 +171,96 @@ struct FanCommandHandlerTests {
         }
     }
 
+    /// 0x87 and a plain success both leave open whether the write landed.
+    @Test(arguments: ["disconnect", "reset", "automatic"], [true, false])
+    func aHandBackThatDidntLandIsTriedAgain(way: String, isReported: Bool) {
+        let macs: [(smc: FakeSMC, key: String, original: Double)] = [
+            (.appleSilicon(), "F0md", 0), (.intel(), "FS! ", 0), (.intelFloorOnly(), "F0Mn", 1500),
+        ]
+        for (smc, key, original) in macs {
+            let handler = handler(smc, clock: FakeClock())
+            let app = UUID()
+            let changes = ChangeLog()
+            handler.onManualChange = { manual in changes.append(manual) }
+            _ = handler.setTarget(from: app, fan: 0, rpm: 4000)
+            if isReported {
+                smc.failWrite = { $0 == key ? .smc(SMCError.mayStillApply) : nil }
+            } else {
+                smc.lagging = [key]
+            }
+            switch way {
+            case "reset":
+                #expect(handler.resetAll(from: app).error != nil)
+            case "automatic":
+                #expect(handler.setMode(from: app, fan: 0, manual: false).error != nil)
+                handler.clientDisconnected(app)
+            default:
+                handler.clientDisconnected(app)
+            }
+            #expect(smc.value(key) != original)
+            #expect(handler.isManual)
+            #expect(changes.values == [true], "the watchdog stays on")
+
+            smc.failWrite = nil
+            smc.lagging = []
+            #expect(handler.watchdogCheck())
+            #expect(smc.value(key) == original)
+            #expect(changes.values == [true, false])
+            #expect(!handler.watchdogCheck())
+        }
+    }
+
+    @Test
+    func aHandBackThatShowsAMomentLaterIsNotAnError() {
+        let smc = FakeSMC.appleSilicon()
+        let clock = FakeClock()
+        let handler = handler(smc, clock: clock)
+        let app = UUID()
+        _ = handler.setTarget(from: app, fan: 0, rpm: 4000)
+        _ = handler.setTarget(from: app, fan: 1, rpm: 4000)
+        smc.lagging = ["F0md", "F1md"]
+        clock.onSleep = { smc.settle() }
+        #expect(handler.resetAll(from: app).error == nil)
+        #expect(!handler.isManual)
+        #expect(clock.sleeps == 1)
+    }
+
+    /// The app is still there (its curve handed the fans back), so no
+    /// disconnect or watchdog comes to drop the unlock.
+    @Test
+    func anUnlockThatDidntDropIsTriedAgainWhileTheAppTalks() {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        let handler = handler(smc, clock: FakeClock())
+        let app = UUID()
+        _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+        smc.failWrite = { $0 == "Ftst" ? .smc(SMCError.mayStillApply) : nil }
+        _ = handler.setMode(from: app, fan: 0, manual: false)
+        #expect(smc.value("Ftst") == 1)
+        smc.failWrite = nil
+        _ = handler.readFans(from: app)
+        #expect(smc.value("Ftst") == 0)
+        #expect(handler.currentOwner == nil)
+    }
+
+    /// thermalmonitord has the fan (mode 3) and refuses the write that would
+    /// give it back: it's back already.
+    @Test(arguments: ["disconnect", "automatic"])
+    func aFanMacOSAlreadyTookIsNotTriedForever(way: String) {
+        let smc = FakeSMC.appleSilicon()
+        let handler = handler(smc, clock: FakeClock())
+        let app = UUID()
+        _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+        smc.set("F0md", type: "ui8 ", size: 1, value: 3)
+        smc.failWrite = { $0 == "F0md" ? .smc(SMCError.badCommand) : nil }
+        if way == "automatic" {
+            #expect(handler.setMode(from: app, fan: 0, manual: false).error == nil)
+        } else {
+            handler.clientDisconnected(app)
+        }
+        #expect(!handler.isManual)
+        #expect(!handler.watchdogCheck())
+    }
+
     @Test
     func readingDoesntTakeOwnershipButCommandingDoes() {
         let smc = FakeSMC.appleSilicon()

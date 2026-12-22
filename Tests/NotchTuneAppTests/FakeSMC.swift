@@ -24,6 +24,8 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
     var targetsLag = false
     /// Speeds are accepted and then dropped.
     var dropsTargets = false
+    /// Writes to these keys show only after `settle()`.
+    var lagging: Set<String> = []
     private var landing: [String: [UInt8]] = [:]
 
     func settle() {
@@ -52,6 +54,10 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
                 ignoredSoFar += 1
                 return
             }
+        }
+        if lagging.contains(key) {
+            landing[key] = bytes
+            return
         }
         if key.hasSuffix("Tg") {
             if dropsTargets { return }
@@ -142,9 +148,11 @@ final class MemoryFloorStore: FanFloorStore {
 final class FakeClock: @unchecked Sendable {
     var now = Date(timeIntervalSinceReferenceDate: 1_000_000)
     var sleeps = 0
+    var onSleep: (() -> Void)?
 
     func sleep(_ seconds: TimeInterval) {
         sleeps += 1
+        onSleep?()
         now = now.addingTimeInterval(seconds)
     }
 }
