@@ -429,6 +429,20 @@ struct ClipboardModuleTests {
     }
 
     @Test
+    func aCopyMadeJustBeforeAPlainPasteIsRecorded() async {
+        await withShelfRig { rig in
+            let history = await module(rig)
+            rig.copy("just copied")
+            #expect(await rig.services.paster.paste("plain") == .pasted)
+            await rig.services.paster.finish()
+            await rig.services.watcher.checkAndWait()
+            #expect(history.list.entries.map(\.text) == ["just copied"])
+            #expect(rig.pasteboard.string(forType: .string) == "just copied")
+            history.stop()
+        }
+    }
+
+    @Test
     func theShortcutIsGivenUpWithTheFeature() async {
         await withShelfRig { rig in
             let module = await module(rig)

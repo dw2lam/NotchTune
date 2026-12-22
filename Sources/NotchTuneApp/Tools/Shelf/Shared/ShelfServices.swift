@@ -40,6 +40,7 @@ final class ShelfServices {
         paster = TransientPaster(board: board, keyboard: keyboard) {
             await Self.canPaste(permissions, keyboard, frontmost()?.processIdentifier)
         }
+        paster.beforePaste = { [watcher] in await watcher.checkAndWait() }
     }
 
     /// Whether ⌘V would reach the app in front. Never asks for anything.
