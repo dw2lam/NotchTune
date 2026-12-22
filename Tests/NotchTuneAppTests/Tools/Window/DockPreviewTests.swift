@@ -142,6 +142,17 @@ struct DockPreviewModuleTests {
     }
 
     @Test
+    func losingTheMouseClosesThePanel() async {
+        await run { desktop, _, panel, _ in
+            desktop.send(.mouseMoved, at: notes.center)
+            await eventually { panel.model?.app.pid == 20 }
+            desktop.isTrusted = false
+            desktop.runningTaps.first { $0.channel == .moves }?.lose()
+            await eventually { panel.model == nil }
+        }
+    }
+
+    @Test
     func clickingTheIconDismissesUntilThePointerLeaves() async {
         await run { desktop, module, panel, _ in
             desktop.send(.mouseMoved, at: notes.center)

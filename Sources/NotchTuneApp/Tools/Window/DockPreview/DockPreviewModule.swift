@@ -202,7 +202,9 @@ final class DockPreviewModule: ToolModule {
 
     private func addTaps() {
         let shared = shared
-        hub.taps.add(.dockPreview, to: .moves, events: [.mouseMoved]) { [weak self] _, event in
+        // Nobody would see the pointer leave: the panel would stay up.
+        let lost: @MainActor @Sendable () -> Void = { [weak self] in self?.close() }
+        hub.taps.add(.dockPreview, to: .moves, events: [.mouseMoved], onLost: lost) { [weak self] _, event in
             // Nearly every move is nowhere near the Dock, with nothing open:
             // those end here, without waking the main thread.
             let wakes = shared.withLock { state in
@@ -216,7 +218,7 @@ final class DockPreviewModule: ToolModule {
             if wakes { Task { @MainActor in await self?.follow() } }
             return event
         }
-        hub.taps.add(.dockPreview, to: .clicks, events: [.leftMouseDown, .rightMouseDown]) { [weak self] _, event in
+        hub.taps.add(.dockPreview, to: .clicks, events: [.leftMouseDown, .rightMouseDown], onLost: lost) { [weak self] _, event in
             let state = shared.value
             if state.isBusy, state.panel?.contains(event.location) != true { Task { @MainActor in self?.dismiss() } }
             return event
