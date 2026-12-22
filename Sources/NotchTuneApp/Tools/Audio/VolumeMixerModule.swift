@@ -45,6 +45,7 @@ final class VolumeMixerModule: ToolModule {
     @ObservationIgnored private(set) var isRunning = false
     @ObservationIgnored private var followsDevices = false
     @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private var isLive = false
     /// Apps that played since the notch opened: they keep their row when
     /// they pause.
@@ -97,6 +98,7 @@ final class VolumeMixerModule: ToolModule {
     func stop() {
         guard isRunning else { return }
         isRunning = false
+        if pendingSave != nil { save() }
         for (center, observer) in observers { center.removeObserver(observer) }
         observers = []
         reads.cancel()
@@ -221,7 +223,8 @@ final class VolumeMixerModule: ToolModule {
         let volume = MixerLogic.snapped(volume, maximum: maximumVolume)
         volumes[app.id] = MixerLogic.isUnity(volume) ? nil : volume
         muted.remove(app.id)
-        changed(app.id)
+        saveSoon()
+        applied(app.id)
     }
 
     func toggleMute(_ app: MixerApp) {
@@ -319,7 +322,20 @@ final class VolumeMixerModule: ToolModule {
         adjustsCallApps = options.value("callApps", false)
     }
 
+    /// A drag changes a volume many times a second: it's saved once it
+    /// pauses, or when the feature stops.
+    private func saveSoon() {
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
+    }
+
     private func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
         outputNames = outputNames.filter { outputs.values.contains($0.key) }
         options.save(volumes.isEmpty ? nil : volumes, "volumes")
         options.save(muted.isEmpty ? nil : muted.sorted(), "muted")
@@ -333,6 +349,10 @@ final class VolumeMixerModule: ToolModule {
 
     private func changed(_ id: String) {
         save()
+        applied(id)
+    }
+
+    private func applied(_ id: String) {
         engines.forgetFailures(id)
         if isAdjusted(id), access != .granted {
             Task { await askForAccess() }

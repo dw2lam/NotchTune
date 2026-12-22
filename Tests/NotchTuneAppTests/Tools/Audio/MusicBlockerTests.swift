@@ -128,6 +128,25 @@ struct MusicBlockerModuleTests {
         }
     }
 
+    /// macOS 27.3 can allow only the apps the user chose.
+    @Test
+    func chosenAppsOnlyIsSaidToBeTooLittle() {
+        withScratchDefaults { defaults in
+            let status = LockedBox(PermissionStatus.limited)
+            let permissions = PermissionCenter(probe: PermissionProbe(
+                status: { _ in status.withLock { $0 } }, notifications: { .allowed }))
+            let world = World()
+            let module = MusicBlockerModule(
+                context: ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: permissions), system: world.system)
+            module.start()
+            #expect(!module.isWatching && module.needsAllApps && world.attempts == 0)
+            status.withLock { $0 = .allowed }
+            module.watch()
+            #expect(module.isWatching && !module.needsAllApps)
+            module.stop()
+        }
+    }
+
     @Test
     func withoutPermissionItWaits() {
         withScratchDefaults { defaults in

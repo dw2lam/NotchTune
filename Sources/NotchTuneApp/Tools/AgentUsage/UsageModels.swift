@@ -188,6 +188,8 @@ struct UsageSnapshot: Equatable, Sendable {
     var agents: Set<UsageAgent> = []
     /// Agents with a log folder NotchTune isn't allowed to read.
     var unreadable: [UsageAgent] = []
+    /// Agents whose log folder is a link, which is never followed.
+    var linked: [UsageAgent] = []
     /// Limits read from extra Codex folders, by folder.
     var codexLimits: [String: UsageCodexReading] = [:]
 

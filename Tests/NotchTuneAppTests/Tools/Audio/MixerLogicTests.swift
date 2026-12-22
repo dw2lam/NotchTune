@@ -370,6 +370,33 @@ struct VolumeMixerModuleTests {
         }
     }
 
+    /// A drag moves the slider many times a second.
+    @Test
+    func aDragIsSavedOnceAndNeverLost() async throws {
+        try await withAudioDefaults { defaults in
+            let mixer = mixer(playing([40]), defaults)
+            func saved() -> Double? {
+                (defaults.dictionary(forKey: "tools.volumeMixer.volumes") as? [String: Double])?["com.example.player40"]
+            }
+            mixer.start()
+            mixer.setLive(true)
+            await mixer.settle()
+            let app = try app(mixer, 40)
+            let writes = LockedBox(0)
+            let observer = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
+            ) { _ in writes.withLock { $0 += 1 } }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            for step in 1...40 { mixer.setVolume(Double(step) / 50, for: app) }
+            #expect(await becomesTrue { saved() == 0.8 })
+            #expect(writes.withLock { $0 } < 20)
+            // Turned off, or quit, right after the last move.
+            mixer.setVolume(0.3, for: app)
+            mixer.stop()
+            #expect(saved() == 0.3)
+        }
+    }
+
     @Test
     func macOSAsksOnlyWhenAnAppIsChanged() async throws {
         try await withAudioDefaults { defaults in

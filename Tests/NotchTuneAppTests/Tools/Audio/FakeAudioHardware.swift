@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Observation
 @testable import NotchTuneApp
 
 /// Speakers, headphones and mics that exist only in memory.
@@ -251,6 +252,15 @@ func withAudioDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) a
     let defaults = UserDefaults(suiteName: scratchSuite(name))!
     defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
     try await body(defaults)
+}
+
+/// Whether a view that reads this is drawn again after the change.
+@MainActor
+func redraws(_ read: () -> Void, when change: () -> Void) -> Bool {
+    let changed = LockedBox(false)
+    withObservationTracking(read) { changed.withLock { $0 = true } }
+    change()
+    return changed.withLock { $0 }
 }
 
 /// Waits for something a notification sets off.

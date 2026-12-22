@@ -113,6 +113,26 @@ struct AgentUsageRenderTests {
         try renderToolView(AgentUsageCard(usage: usage, isLive: false), name: "agent-usage-closed-folder")
     }
 
+    @Test func aLinkedFolderGetsOneLine() async throws {
+        let home = try ScratchHome()
+        defer { home.remove() }
+        for (agent, folder) in [("claude", "projects/p"), ("codex", "sessions")] {
+            try home.write("dotfiles/\(agent)/\(folder)/s.jsonl", ["{}"])
+            try FileManager.default.createSymbolicLink(at: home.url.appendingPathComponent(".\(agent)"),
+                                                       withDestinationURL: home.url.appendingPathComponent("dotfiles/\(agent)"))
+        }
+        let name = "usage-render-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite(name)))
+        defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
+        let usage = usage(home, defaults, readings: readings)
+        usage.start()
+        defer { usage.stop() }
+        usage.refresh()
+        await usage.finishRefresh()
+        #expect(usage.snapshot?.linked == [.claude, .codex])
+        try renderToolView(AgentUsageCard(usage: usage, isLive: false), name: "agent-usage-linked-folder")
+    }
+
     @Test func theOptionsFit() async throws {
         try await withUsage(readings) { usage in
             usage.options.codexHomes = ["/Users/someone/.codex-work"]
