@@ -258,6 +258,17 @@ struct FanWriteSequenceTests {
         #expect(smc.value("F1md") == 0)
     }
 
+    /// A crash would restart the helper over and over.
+    @Test
+    func numbersThatMakeNoSenseDontCrashTheHelper() {
+        #expect(FanControlError.noSuchFan(.max).description.hasPrefix("No fan"))
+        #expect(FanControlError.targetNotApplied(fan: 0, wrote: 3000, readBack: 1e30).description.contains("3000 rpm"))
+        #expect(FanControlError.targetNotApplied(fan: 0, wrote: 3000, readBack: nil).description == "Fan 1 didn't take 3000 rpm (reads nothing)")
+        let smc = FakeSMC.appleSilicon()
+        smc.set("FNum", type: "flt ", size: 4, value: 1e30)
+        #expect(FanControlEngine.probe(smc).fanCount == 8)
+    }
+
     @Test
     func controlIsRefusedWhereItIsntPossible() {
         let fanless = FakeSMC()

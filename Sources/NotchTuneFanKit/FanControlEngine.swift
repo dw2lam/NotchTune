@@ -94,16 +94,20 @@ public enum FanControlError: Error, Sendable, Equatable, CustomStringConvertible
     case stopping
 
     public var description: String {
-        switch self {
+        // Not Int(value): it traps on the odd huge number a bad read gives.
+        func text(_ value: Double?) -> String {
+            value.map { String(format: "%.0f", $0) } ?? "nothing"
+        }
+        return switch self {
         case .smc(let error, let key): "\(error) [\(key)]"
-        case .noSuchFan(let fan): "No fan \(fan + 1)"
+        case .noSuchFan(let fan): "No fan \(fan &+ 1)"
         case .notSupported(let strategy): "This Mac's fans can't be controlled (\(strategy.rawValue))"
         case .rangeUnknown(let fan): "Fan \(fan + 1)'s speed range can't be read"
         case .modeNotAccepted(let fan, let readBack):
-            "Fan \(fan + 1) didn't switch to manual (mode reads \(readBack.map { String(Int($0)) } ?? "nothing"))"
+            "Fan \(fan + 1) didn't switch to manual (mode reads \(text(readBack)))"
         case .unlockTimedOut(let fan): "Fan \(fan + 1) stayed locked by the system (Ftst unlock timed out)"
         case .targetNotApplied(let fan, let wrote, let readBack):
-            "Fan \(fan + 1) didn't take \(Int(wrote)) rpm (reads \(readBack.map { String(Int($0)) } ?? "nothing"))"
+            "Fan \(fan + 1) didn't take \(text(wrote)) rpm (reads \(text(readBack)))"
         case .notReturned(let fan): "Fan \(fan + 1) didn't go back to automatic"
         case .stillUnlocked: "The fans stayed unlocked (Ftst)"
         case .stopping: "The fan helper is stopping"
@@ -196,7 +200,7 @@ public final class FanControlEngine {
     /// `FS! ` (T2 Macs may carry both); the minimum floor is the last resort
     /// and only where `F0Mn` says it's writable.
     public static func probe(_ smc: SMCTransport) -> FanHardwareProfile {
-        let count = min(8, max(0, Int(smc.value("FNum") ?? 0)))
+        let count = Int(min(8, max(0, smc.value("FNum") ?? 0)))
         guard count > 0 else { return FanHardwareProfile(fanCount: 0, strategy: .fanless) }
         let needsUnlock = smc.exists("Ftst")
         let hasTarget = smc.exists("F0Tg")
