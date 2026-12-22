@@ -88,6 +88,11 @@ final class TerminalJumpServiceTests: XCTestCase {
         XCTAssertNil(TerminalJumpService.tmuxClient(in: "", showing: "notes"))
     }
 
+    func testASocketPathTooLongForUnixSocketsIsRefused() {
+        XCTAssertNotNil(TerminalJumpService.unixSocketAddress(for: "/tmp/cmux.sock"))
+        XCTAssertNil(TerminalJumpService.unixSocketAddress(for: "/tmp/" + String(repeating: "x", count: 120)))
+    }
+
     func testAnyOtherScriptFailureFallsBackWithoutBlamingPermissions() throws {
         let opened = OpenedArgumentsBox()
         let service = serviceWithFailingScript(

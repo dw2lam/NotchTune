@@ -572,15 +572,11 @@ struct TerminalJumpService {
         guard fd >= 0 else { return false }
         defer { close(fd) }
 
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathBytes = socketPath.utf8CString
-        precondition(pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path))
-        withUnsafeMutableBytes(of: &addr.sun_path) { sunPath in
-            for (i, byte) in pathBytes.enumerated() {
-                sunPath[i] = UInt8(bitPattern: byte)
-            }
-        }
+        guard var addr = Self.unixSocketAddress(for: socketPath) else { return false }
+
+        // cmux may hang up first; the signal for that would end NotchTune.
+        var noSignal: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
 
         let connectResult = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
@@ -600,6 +596,20 @@ struct TerminalJumpService {
         try? openAction(["-b", "com.cmuxterm.app"])
 
         return true
+    }
+
+    /// `nil` for a path longer than a Unix socket address can hold.
+    static func unixSocketAddress(for path: String) -> sockaddr_un? {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = path.utf8CString
+        guard pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { sunPath in
+            for (i, byte) in pathBytes.enumerated() {
+                sunPath[i] = UInt8(bitPattern: byte)
+            }
+        }
+        return addr
     }
 
     private static func resolveCmuxSocketPath() -> String? {
