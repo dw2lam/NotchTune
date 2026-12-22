@@ -22,15 +22,6 @@ struct NotchTuneHooksCLI {
         case gemini
         case kimi
         case antigravity
-
-        var isClaudeFormat: Bool {
-            switch self {
-            case .claude, .qoder, .qwen, .factory, .droid, .codebuddy, .kimi:
-                return true
-            case .codex, .cursor, .gemini, .antigravity:
-                return false
-            }
-        }
     }
 
     static func main() {

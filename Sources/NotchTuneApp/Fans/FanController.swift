@@ -125,7 +125,6 @@ final class FanController {
 
     /// NotchTune is (or should be) driving the fans.
     var isControlling: Bool { settings.selection != .automatic || boost != nil }
-    var isLoopRunning: Bool { loop != nil }
 
     /// The fans as the app reads them (empty on fanless Macs, or before the
     /// first reading).

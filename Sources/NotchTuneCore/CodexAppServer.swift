@@ -215,15 +215,6 @@ public final class CodexAppServerClient: @unchecked Sendable {
         return result.threads
     }
 
-    /// List all threads (including not-loaded) from the app-server.
-    public func listThreads(limit: Int? = nil) async throws -> [CodexThread] {
-        struct Params: Encodable { let limit: Int? }
-        struct Result: Decodable { let threads: [CodexThread] }
-        let data = try await sendRequest(method: "thread/list", params: Params(limit: limit))
-        let result = try JSONDecoder().decode(Result.self, from: data)
-        return result.threads
-    }
-
     // MARK: - JSON-RPC transport
 
     /// Returns raw JSON `result` bytes from the response.

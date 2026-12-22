@@ -183,30 +183,11 @@ enum CommandBarFileSearchSupport {
 
     // MARK: - What is stored
 
-    /// One path or pattern per line, which is what makes the lists readable in
-    /// a settings export and easy to paste into.
-    static func decodeList(_ raw: String) -> [String] {
-        var seen = Set<String>()
-        return raw.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-    }
-
-    static func encodeList(_ items: [String]) -> String {
-        decodeList(items.joined(separator: "\n")).joined(separator: "\n")
-    }
-
     /// A path written the short way, for the row underneath a file's name and
     /// for the list in Settings.
     static func abbreviating(_ path: String, homeDirectory: String) -> String {
         let home = standardized(homeDirectory)
         guard !home.isEmpty, path == home || path.hasPrefix(home + "/") else { return path }
         return "~" + path.dropFirst(home.count)
-    }
-
-    /// Only the latest query may refresh the visible bar. Older searches may
-    /// finish and warm their cache, but their late completion stays invisible.
-    static func shouldPublishResult(for query: String, currentQuery: String?) -> Bool {
-        query == currentQuery
     }
 }

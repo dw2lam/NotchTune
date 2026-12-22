@@ -1458,25 +1458,6 @@ struct MusicPlayerSettingsCard: View {
 
 // MARK: - Placeholder
 
-struct PlaceholderSettingsPane: View {
-    var model: AppModel
-    let titleKey: String
-    let subtitleKey: String
-
-    private var lang: LanguageManager { model.lang }
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Text(lang.t(subtitleKey))
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-        .navigationTitle(lang.t(titleKey))
-    }
-}
-
 // MARK: - Remote Connection
 
 struct RemoteConnectionSection: View {

@@ -145,10 +145,6 @@ enum MeetingLinkExtractor {
         return other
     }
 
-    static func isMeetingLink(_ url: URL) -> Bool {
-        meetingLink(url) != nil
-    }
-
     /// The link to open for a call, always over https: a plain-http link to
     /// a known call host is upgraded (every one of them serves https), any
     /// other scheme is no meeting.

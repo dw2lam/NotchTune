@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// Settings → Fans: the helper (install, update, remove), what the fans do,
-/// Boost, and the presets with their curve editor.
-struct FanSettingsPane: View {
-    var model: AppModel
-
-    private var lang: LanguageManager { model.lang }
-
-    var body: some View {
-        SettingsPane(
-            title: lang.t("settings.tab.fans"),
-            subtitle: lang.t("settings.fans.hero"),
-            systemImage: "fan"
-        ) {
-            FanSettingsContent(fans: model.fans, lang: lang)
-        }
-        .onAppear { Task { await model.fans.refreshHelperStatus() } }
-        .readsFansWhileSeen(model.fans)
-    }
-}
-
 extension View {
     /// Keeps the fans' readings coming (`FanController.observe`) only while
     /// this can be seen: a view in a minimized or covered Settings window

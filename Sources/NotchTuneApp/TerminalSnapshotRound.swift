@@ -31,15 +31,6 @@ final class TerminalSnapshotRound: Sendable {
             return true
         }
 
-        var isFailure: Bool {
-            switch self {
-            case .failed, .backingOff:
-                return true
-            case .notRunning, .fetched:
-                return false
-            }
-        }
-
         var isBackingOff: Bool {
             if case .backingOff = self {
                 return true

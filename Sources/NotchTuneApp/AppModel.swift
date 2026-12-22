@@ -52,17 +52,9 @@ final class AppModel {
     private static let nudgeThresholdKey = "feature.nudge.threshold"
 
     private static let syntheticClaudeSessionPrefix = "claude-process:"
-    private static let liveSessionStalenessWindow: TimeInterval = 15 * 60
     private static let jumpOverlayDismissLeadTime: Duration = .milliseconds(20)
     private static let agentsGridObservedSequenceLimit = 512
     private static let hoverOpenModeDefaultsKey = "app.hoverOpenMode"
-
-    struct AcceptanceStep: Identifiable {
-        let id: String
-        let title: String
-        let detail: String
-        let isComplete: Bool
-    }
 
     let lang = LanguageManager.shared
 
@@ -272,11 +264,6 @@ final class AppModel {
     func uninstallClaudeUsageBridge() { hooks.uninstallClaudeUsageBridge() }
     func updateClaudeConfigDirectory(to newDirectory: URL?) { hooks.updateClaudeConfigDirectory(to: newDirectory) }
     func runHealthChecks() { hooks.runHealthChecks() }
-    func repairHooks() {
-        Task { @MainActor in
-            await hooks.repairHooksIfNeeded()
-        }
-    }
     var isBridgeReady = false
     /// The bridge never came up (a dropped connection reconnects by itself).
     private(set) var bridgeStartFailed = false
@@ -1746,10 +1733,6 @@ final class AppModel {
         }
     }
 
-    var recentSessionCount: Int {
-        recentSessions.count
-    }
-
     var liveSessionCount: Int {
         surfacedSessions.count
     }
@@ -1975,89 +1958,6 @@ final class AppModel {
         }
 
         return state.session(id: sessionID)
-    }
-
-    var hasAnySession: Bool {
-        !sessions.isEmpty
-    }
-
-    var hasCodexSession: Bool {
-        sessions.contains(where: { $0.tool == .codex })
-    }
-
-    var hasJumpableSession: Bool {
-        sessions.contains(where: { $0.jumpTarget != nil })
-    }
-
-    var acceptanceSteps: [AcceptanceStep] {
-        [
-            AcceptanceStep(
-                id: "bridge",
-                title: "Bridge ready",
-                detail: "The app must own the local socket and register as a bridge observer.",
-                isComplete: isBridgeReady
-            ),
-            AcceptanceStep(
-                id: "hooks",
-                title: "Codex hooks installed",
-                detail: "Managed `hooks.json` entries should be present in `~/.codex`.",
-                isComplete: hooks.codexHooksInstalled
-            ),
-            AcceptanceStep(
-                id: "overlay",
-                title: "Island visible",
-                detail: "Show the overlay at least once so the notch/top-bar surface is visible.",
-                isComplete: isOverlayVisible
-            ),
-            AcceptanceStep(
-                id: "session",
-                title: "A Codex session is observed",
-                detail: "Start Codex in Terminal and wait for the first session row to appear.",
-                isComplete: hasCodexSession
-            ),
-            AcceptanceStep(
-                id: "jump",
-                title: "Jump target captured",
-                detail: "At least one session should include terminal jump metadata.",
-                isComplete: hasJumpableSession
-            ),
-        ]
-    }
-
-    var acceptanceCompletedCount: Int {
-        acceptanceSteps.filter(\.isComplete).count
-    }
-
-    var isReadyForFirstAcceptance: Bool {
-        acceptanceSteps.prefix(3).allSatisfy(\.isComplete)
-    }
-
-    var hasPassedAcceptanceFlow: Bool {
-        acceptanceSteps.allSatisfy(\.isComplete)
-    }
-
-    var acceptanceStatusTitle: String {
-        if hasPassedAcceptanceFlow {
-            return "v0.1 acceptance passed"
-        }
-
-        if isReadyForFirstAcceptance {
-            return "Ready for v0.1 acceptance"
-        }
-
-        return "v0.1 acceptance not ready"
-    }
-
-    var acceptanceStatusSummary: String {
-        if hasPassedAcceptanceFlow {
-            return "The current build has completed the first-run checklist end to end."
-        }
-
-        if isReadyForFirstAcceptance {
-            return "You can start your first acceptance run now. Launch Codex in Terminal and walk the last two steps."
-        }
-
-        return "Finish the setup steps in the left column, then start Codex from Terminal."
     }
 
     func startIfNeeded(
@@ -2572,34 +2472,6 @@ final class AppModel {
         isSoundMuted.toggle()
     }
 
-    func approveFocusedPermission(_ approved: Bool) {
-        guard let session = focusedSession else {
-            return
-        }
-
-        send(
-            .resolvePermission(sessionID: session.id, resolution: permissionResolution(for: approved)),
-            userMessage: approved
-                ? "Approving permission for \(session.title)."
-                : "Denying permission for \(session.title)."
-        )
-    }
-
-    func answerFocusedQuestion(_ answer: String) {
-        guard let session = focusedSession else {
-            return
-        }
-
-        send(
-            .answerQuestion(sessionID: session.id, response: QuestionPromptResponse(answer: answer)),
-            userMessage: "Sending answer \"\(answer)\" for \(session.title)."
-        )
-    }
-
-    func jumpToFocusedSession() {
-        jump(to: focusedSession?.jumpTarget)
-    }
-
     func jumpToSession(_ session: AgentSession) {
         guard let jumpTarget = session.jumpTarget,
               jumpTarget.terminalApp.lowercased() != "unknown" else {
@@ -2816,14 +2688,6 @@ final class AppModel {
                 onFailure?()
             }
         }
-    }
-
-    private func permissionResolution(for approved: Bool) -> PermissionResolution {
-        if approved {
-            return .allowOnce()
-        }
-
-        return .deny(message: "Permission denied in NotchTune.", interrupt: false)
     }
 
     func applyTrackedEvent(
@@ -3505,14 +3369,6 @@ extension Color {
         let green = Double((value >> 8) & 0xFF) / 255
         let blue = Double(value & 0xFF) / 255
         self = Color(red: red, green: green, blue: blue)
-    }
-
-    var opaqueHexString: String? {
-        guard let nsColor = NSColor(self).usingColorSpace(.deviceRGB) else { return nil }
-        let r = Int(round(nsColor.redComponent * 255))
-        let g = Int(round(nsColor.greenComponent * 255))
-        let b = Int(round(nsColor.blueComponent * 255))
-        return String(format: "#%02X%02X%02X", r, g, b)
     }
 }
 

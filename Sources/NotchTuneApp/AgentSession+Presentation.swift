@@ -77,15 +77,6 @@ extension AgentSession {
         displayCurrentToolName
     }
 
-    var spotlightTrackingLabel: String? {
-        guard let transcriptPath = trackingTranscriptPath?.trimmedForSurface,
-              !transcriptPath.isEmpty else {
-            return nil
-        }
-
-        return URL(fileURLWithPath: transcriptPath).lastPathComponent
-    }
-
     var spotlightStatusLabel: String {
         switch phase {
         case .running:
@@ -158,13 +149,6 @@ extension AgentSession {
         }
 
         return WorkspaceNameResolver.worktreeBranch(for: workingDirectory)
-    }
-
-    var spotlightSubagentLabel: String? {
-        guard let subagents = claudeMetadata?.activeSubagents, !subagents.isEmpty else {
-            return nil
-        }
-        return "Subagents (\(subagents.count))"
     }
 
     var spotlightHeadlineText: String {
@@ -448,10 +432,6 @@ extension AgentSession {
         }
 
         return prompt
-    }
-
-    private var prefersLivePromptHeadline: Bool {
-        isProcessAlive || phase == .running || phase.requiresAttention
     }
 }
 

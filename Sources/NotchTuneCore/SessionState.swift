@@ -41,10 +41,6 @@ public struct SessionState: Equatable, Sendable {
         sessionsByID.values.filter { $0.isVisibleInIsland && $0.phase == .running }.count
     }
 
-    public var completedCount: Int {
-        sessionsByID.values.filter { $0.phase == .completed }.count
-    }
-
     public func session(id: String?) -> AgentSession? {
         guard let id else {
             return nil

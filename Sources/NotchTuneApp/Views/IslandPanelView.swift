@@ -159,15 +159,6 @@ struct IslandPanelView: View {
         model.notchStatus == .popping
     }
 
-    /// Single animation selection based on the current notch status.
-    private var notchTransitionAnimation: Animation {
-        switch model.notchStatus {
-        case .opened:  return openAnimation
-        case .closed:  return closeAnimation
-        case .popping: return popAnimation
-        }
-    }
-
     /// Closed-island metrics for the active density. Also injected into the
     /// environment at the root so the pill views read the same set.
     private var chromeMetrics: IslandChromeMetrics {
@@ -2114,25 +2105,6 @@ struct IslandPanelView: View {
         return providers
     }
 
-    private func splitUsageProviders(
-        _ providers: [UsageProviderPresentation]
-    ) -> (left: [UsageProviderPresentation], right: [UsageProviderPresentation]) {
-        switch providers.count {
-        case 0:
-            return ([], [])
-        case 1:
-            return ([providers[0]], [])
-        case 2:
-            return ([providers[0]], [providers[1]])
-        default:
-            let splitIndex = Int(ceil(Double(providers.count) / 2.0))
-            return (
-                Array(providers.prefix(splitIndex)),
-                Array(providers.dropFirst(splitIndex))
-            )
-        }
-    }
-
     @ViewBuilder
     private func usageLaneView(
         _ providers: [UsageProviderPresentation],
@@ -2278,27 +2250,6 @@ struct IslandPanelView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// Last-resort usage presentation when even short titles overflow the lane:
-    /// the chips scroll horizontally and fade out at the right edge. ViewThatFits
-    /// only reaches this option when neither fixed row fits.
-    private func scrollableUsageLane(_ providers: [UsageProviderPresentation]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            compactUsageSummaryView(providers, leading: .appIcon)
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .mask(
-            HStack(spacing: 0) {
-                Rectangle().fill(.black)
-                LinearGradient(
-                    gradient: Gradient(colors: [.black, .clear]),
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: 28)
-            }
-        )
-    }
-
     private func openedHeaderMetrics(for totalWidth: CGFloat) -> OpenedHeaderMetrics {
         let horizontalPadding = openedHeaderHorizontalPadding
         let contentWidth = max(0, totalWidth - (horizontalPadding * 2))
@@ -2372,19 +2323,6 @@ struct IslandPanelView: View {
         )
     }
 
-    private func compactUsageSummaryView(
-        _ providers: [UsageProviderPresentation],
-        leading: UsageChipLeading
-    ) -> some View {
-        HStack(spacing: 7) {
-            ForEach(providers) { provider in
-                compactUsageChip(provider, leading: leading)
-            }
-        }
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
     private func screenID(for screen: NSScreen) -> String {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         if let number = screen.deviceDescription[key] as? NSNumber {
@@ -2399,41 +2337,6 @@ struct IslandPanelView: View {
         /// The agent's real app icon (NSWorkspace, from the installed bundle);
         /// providers without an installed app keep their full name.
         case appIcon
-    }
-
-    private func compactUsageChip(_ provider: UsageProviderPresentation, leading: UsageChipLeading) -> some View {
-        HStack(spacing: 5) {
-            if leading == .appIcon,
-               let icon = AgentAppIconProvider.icon(forProviderTitle: provider.title) {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 15, height: 15)
-                    .accessibilityLabel(provider.title)
-            } else {
-                Text(provider.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.74))
-            }
-
-            Text(provider.peakWindowLabel)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.42))
-
-            Text("\(provider.peakUsagePercentage)%")
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(usageColor(for: provider.peakUsedPercentage))
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .islandChipBackground(Capsule(), usesGlass: model.glassSettings.usesGlassControls) { chip in
-            chip
-                .background(.white.opacity(0.055), in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(.white.opacity(0.06), lineWidth: 1)
-                )
-        }
-        .help(usageHelpText(for: provider))
     }
 
     private func usageHelpText(for provider: UsageProviderPresentation) -> String {
@@ -2497,18 +2400,6 @@ private struct UsageProviderPresentation: Identifiable {
         windows.max { lhs, rhs in
             lhs.usedPercentage < rhs.usedPercentage
         }
-    }
-
-    var peakWindowLabel: String {
-        peakWindow?.label ?? ""
-    }
-
-    var peakUsedPercentage: Double {
-        peakWindow?.usedPercentage ?? 0
-    }
-
-    var peakUsagePercentage: Int {
-        peakWindow?.roundedUsedPercentage ?? 0
     }
 
 }
@@ -2958,20 +2849,6 @@ private struct IslandSessionRow: View {
         }
     }
 
-    private var agentBadge: some View {
-        let tint = Color(hex: session.tool.brandColorHex) ?? V6Palette.paper
-        return Text(agentBadgeTitle)
-            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-            .foregroundStyle(tint.opacity(notificationChromeOpacity))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .islandChipBackground(Capsule(), usesGlass: usesGlassControls, tint: tint) { chip in
-                chip
-                    .background(tint.opacity(notificationBadgeFillOpacity), in: Capsule())
-                    .overlay(Capsule().stroke(tint.opacity(notificationBadgeStrokeOpacity), lineWidth: 1))
-            }
-    }
-
     private func sideBadge(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -3032,21 +2909,6 @@ private struct IslandSessionRow: View {
         return nil
     }
 
-    private var agentBadgeTitle: String {
-        switch session.tool {
-        case .claudeCode:
-            "claude"
-        case .geminiCLI:
-            "gemini"
-        case .qwenCode:
-            "qwen"
-        case .kimiCLI:
-            "kimi"
-        default:
-            session.tool.shortName.lowercased()
-        }
-    }
-
     private var rowLeadingInset: CGFloat {
         if presentation == .notification {
             return sideInset
@@ -3097,26 +2959,6 @@ private struct IslandSessionRow: View {
         return V6Palette.paper.opacity(presence == .inactive ? 0.34 : 0.52)
     }
 
-    private func summaryAgeColor(for presence: IslandSessionPresence) -> Color {
-        if presentation == .notification {
-            return V6Palette.paper.opacity(0.36)
-        }
-
-        return V6Palette.paper.opacity(presence == .inactive ? 0.32 : 0.45)
-    }
-
-    private var notificationChromeOpacity: Double {
-        presentation == .notification ? 0.82 : 1
-    }
-
-    private var notificationBadgeFillOpacity: Double {
-        presentation == .notification ? 0.08 : 0.13
-    }
-
-    private var notificationBadgeStrokeOpacity: Double {
-        presentation == .notification ? 0.24 : 0.35
-    }
-
     private func titleColor(for presence: IslandSessionPresence) -> Color {
         if stateIndicator == .tint && presence != .inactive {
             return statusTint(for: presence)
@@ -3127,17 +2969,6 @@ private struct IslandSessionRow: View {
         }
 
         return headlineColor(for: presence)
-    }
-
-    private var actionableBorderColor: Color {
-        if isActionable {
-            return actionableStatusTint.opacity(isHighlighted ? 0.45 : 0.28)
-        }
-        return isHighlighted ? .white.opacity(0.24) : .white.opacity(0.04)
-    }
-
-    private var actionableStatusTint: Color {
-        IslandDesignPalette.Status.tint(for: session.phase)
     }
 
     @ViewBuilder
@@ -3415,18 +3246,6 @@ private struct IslandSessionRow: View {
         }
         let summary = session.summary.trimmedForNotificationCard
         return summary == SessionPhase.completed.displayName ? "" : summary
-    }
-
-    private var commandLabel: String {
-        switch session.currentToolName {
-        case "exec_command", "Bash": return "Bash"
-        case "AskUserQuestion": return "Question"
-        case "ExitPlanMode": return "Plan"
-        case "apply_patch": return "Patch"
-        case "write_stdin": return "Input"
-        case let value?: return AgentSession.currentToolDisplayName(for: value)
-        case nil: return "Command"
-        }
     }
 
     private var commandPreviewText: String {

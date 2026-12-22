@@ -6,7 +6,6 @@ struct MusicCustomSliderView: View {
     @Binding var value: CGFloat
     @Binding var isDragging: Bool
 
-    @State private var lastOffset: CGFloat = 0
     @State private var sliderHeight: CGFloat = 7
     /// Goes back to false however the drag ends, also when it's cut short.
     @GestureState private var isPressed = false

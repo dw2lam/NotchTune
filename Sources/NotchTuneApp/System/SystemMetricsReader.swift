@@ -252,14 +252,6 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
         return (nil, [])
     }
 
-    /// Every HID temperature sensor, for the verification probe.
-    func allTemperatureSensors() -> [(name: String, celsius: Double)] {
-        lock.lock()
-        defer { lock.unlock() }
-        if hidSensors == nil { hidSensors = .some(HIDTemperatureSensors()) }
-        return (hidSensors ?? nil)?.readings() ?? []
-    }
-
     // MARK: Storage
 
     /// The startup disk, then local volumes the user mounted (external

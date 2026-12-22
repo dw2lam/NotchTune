@@ -34,36 +34,8 @@ struct OverlayPlacementDiagnostics: Equatable {
             && lhs.overlayFrame == rhs.overlayFrame
     }
 
-    var targetDescription: String {
-        "\(targetScreenName) · \(selectionSummary)"
-    }
-
     var modeDescription: String {
         mode.rawValue
-    }
-
-    var screenFrameDescription: String {
-        Self.format(screenFrame)
-    }
-
-    var visibleFrameDescription: String {
-        Self.format(visibleFrame)
-    }
-
-    var overlayFrameDescription: String {
-        Self.format(overlayFrame)
-    }
-
-    var safeAreaDescription: String {
-        "top \(Int(safeAreaInsets.top)) · left \(Int(safeAreaInsets.left)) · bottom \(Int(safeAreaInsets.bottom)) · right \(Int(safeAreaInsets.right))"
-    }
-
-    private static func format(_ rect: NSRect) -> String {
-        let originX = Int(rect.origin.x.rounded())
-        let originY = Int(rect.origin.y.rounded())
-        let width = Int(rect.size.width.rounded())
-        let height = Int(rect.size.height.rounded())
-        return "{{\(originX), \(originY)}, {\(width), \(height)}}"
     }
 }
 

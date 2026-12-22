@@ -78,15 +78,6 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    public var isClaudeCodeFork: Bool {
-        switch self {
-        case .claudeCode, .qoder, .qwenCode, .factory, .codebuddy, .kimiCLI:
-            true
-        default:
-            false
-        }
-    }
-
     /// Per-tool brand color used by the closed island right-slot "agents"
     /// variant (and reused by v7 session rows / notifications later).
     /// Palette is hard-coded from the v6 Claude Design handoff so every
@@ -579,10 +570,6 @@ public extension AgentSession {
         tool == .codex && !isDemoSession
     }
 
-    var isAttachedToTerminal: Bool {
-        attachmentState.isLive
-    }
-
     /// In an attention phase with something to act on. An attention phase
     /// with no request is a ghost: the phase survives a relaunch, the request
     /// (and the hook process holding it) doesn't.
@@ -653,10 +640,6 @@ public extension AgentSession {
             return antigravity.lastAssistantMessage
         }
         return lastAssistantMessageText
-    }
-
-    var trackingTranscriptPath: String? {
-        codexMetadata?.transcriptPath ?? claudeMetadata?.transcriptPath ?? geminiMetadata?.transcriptPath ?? antigravityMetadata?.transcriptPath
     }
 
     var latestUserPromptText: String? {
