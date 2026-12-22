@@ -151,6 +151,8 @@ final class RecordingWriter: @unchecked Sendable {
 
     func append(_ sample: RecordingSample) {
         guard !hasFailed, !isFinished else { return }
+        // It can also give up between two samples, and then takes no more.
+        guard writer.status == .writing else { return hasFailed = true }
         let start = CMSampleBufferGetPresentationTimeStamp(sample.buffer).seconds
         // The first picture starts the clock; sound from before it goes.
         if sample.kind == .video { clock.begin(at: start) }
@@ -179,11 +181,14 @@ final class RecordingWriter: @unchecked Sendable {
     func finish(at end: Double, completion: @escaping @Sendable (Bool) -> Void) {
         guard !isFinished else { return completion(false) }
         isFinished = true
-        guard writer.status == .writing, frames > 0 else {
+        guard frames > 0 else {
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: url)
             return completion(false)
         }
+        // After a failed append there's nothing to close properly, but what
+        // was already written in pieces stays on disk.
+        guard writer.status == .writing else { return completion(false) }
         systemAudio?.markAsFinished()
         microphone?.markAsFinished()
         let time = CMTime(seconds: clock.elapsed(at: end), preferredTimescale: 600_000)
@@ -198,8 +203,6 @@ final class RecordingWriter: @unchecked Sendable {
         }
         lastFrame = nil
         video.markAsFinished()
-        // After a failed append there's nothing to close properly, but what
-        // was already written in pieces stays on disk.
         guard writer.status == .writing else { return completion(false) }
         writer.endSession(atSourceTime: max(time, lastTime))
         writer.finishWriting { [self] in completion(writer.status == .completed) }

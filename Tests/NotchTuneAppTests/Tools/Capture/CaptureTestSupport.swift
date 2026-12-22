@@ -49,6 +49,16 @@ final class CaptureRig {
 
     func saved(_ feature: ToolFeatureID) -> CaptureDefaults { CaptureDefaults(defaults: defaults, feature: feature) }
 
+    /// Collects the notices; nothing is shown. Hold on to it.
+    func listen() -> AppModel {
+        let model = AppModel()
+        // Open already, so a notice doesn't open the notch.
+        model.notchStatus = .opened
+        model.notchOpenReason = .click
+        context.model = model
+        return model
+    }
+
     var outlet: CaptureOutlet {
         CaptureOutlet(
             copyText: { [weak self] in self?.copiedTexts.append($0) },
@@ -136,16 +146,21 @@ struct FakeStill: CaptureStillSource {
 
 enum FakeSamples {
     /// A gray frame that gets lighter with `index`.
-    static func frame(_ size: CGSize, at time: Double, index: Int) -> CMSampleBuffer {
+    /// `broken` is in a format no encoder takes, which makes the writer fail
+    /// as it does when a disk goes away.
+    static func frame(_ size: CGSize, at time: Double, index: Int, broken: Bool = false) -> CMSampleBuffer {
         var buffer: CVPixelBuffer?
-        CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [
+        let pixelFormat = broken ? kCVPixelFormatType_DisparityFloat32 : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        CVPixelBufferCreate(nil, Int(size.width), Int(size.height), pixelFormat, [
             kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
         ] as CFDictionary, &buffer)
         let pixels = buffer!
-        CVPixelBufferLockBaseAddress(pixels, [])
-        memset(CVPixelBufferGetBaseAddressOfPlane(pixels, 0), Int32(40 + index * 6 % 180), CVPixelBufferGetBytesPerRowOfPlane(pixels, 0) * Int(size.height))
-        memset(CVPixelBufferGetBaseAddressOfPlane(pixels, 1), 128, CVPixelBufferGetBytesPerRowOfPlane(pixels, 1) * Int(size.height) / 2)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
+        if !broken {
+            CVPixelBufferLockBaseAddress(pixels, [])
+            memset(CVPixelBufferGetBaseAddressOfPlane(pixels, 0), Int32(40 + index * 6 % 180), CVPixelBufferGetBytesPerRowOfPlane(pixels, 0) * Int(size.height))
+            memset(CVPixelBufferGetBaseAddressOfPlane(pixels, 1), 128, CVPixelBufferGetBytesPerRowOfPlane(pixels, 1) * Int(size.height) / 2)
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+        }
         var format: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels, formatDescriptionOut: &format)
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(seconds: time, preferredTimescale: 600_000), decodeTimeStamp: .invalid)
@@ -189,6 +204,10 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
     let size: CGSize
     let seconds: Double
     let frameRate: Double
+    /// Sound that ends before the pictures do.
+    var soundSeconds: Double?
+    /// The writer fails at the end, with a few more pictures to come.
+    var breaks = false
     var startError: CaptureFailure?
     private let lock = NSLock()
     private var request: RecordingRequest?
@@ -204,10 +223,6 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
     var asked: RecordingRequest? { lock.withLock { request } }
     var isStopped: Bool { lock.withLock { stops > 0 } }
 
-    /// Sound that ends before the pictures do.
-    var soundSeconds: Double?
-    /// The writer fails at the end, with a few more pictures to come.
-    var breaks = false
     func prepare(_ request: RecordingRequest) async throws -> CGSize {
         lock.withLock { self.request = request }
         return size
@@ -236,6 +251,11 @@ final class FakeRecordingSource: RecordingSource, @unchecked Sendable {
                 // The encoder isn't given time to keep up in real time here.
                 if kind == .video { Thread.sleep(forTimeInterval: 0.002) }
             }
+            guard breaks else { return }
+            for index in 0..<40 {
+                onSample(RecordingSample(buffer: FakeSamples.frame(size, at: start + seconds + Double(index) / 100, index: index, broken: index == 0), kind: .video))
+                Thread.sleep(forTimeInterval: 0.01)
+            }
         }
     }
 
@@ -250,6 +270,7 @@ func makeMovie(
 ) async throws -> URL {
     let url = folder.appendingPathComponent("\(name).mp4")
     let source = FakeRecordingSource(size: size, seconds: seconds)
+    source.soundSeconds = soundSeconds
     let request = RecordingRequest(target: .display(1), systemAudio: sound, microphone: microphone)
     let session = try await RecordingSession(source: source, request: request, format: RecordingFormat(codec: .h264, quality: .high), url: url)
     try await session.start {}
@@ -270,7 +291,6 @@ func renderLayers(_ view: NSView, size: CGSize, name: String, backdrop: CGImage?
     defer {
         window.contentView = nil
         window.close()
-    source.soundSeconds = soundSeconds
     }
     view.frame = CGRect(origin: .zero, size: size)
     view.wantsLayer = true
