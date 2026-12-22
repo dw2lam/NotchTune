@@ -60,6 +60,18 @@ struct OverlayUICoordinatorTests {
         #expect(one.tolerance > .zero && automatic.tolerance > .zero)
     }
 
+    // MARK: - Hidden for full screen
+
+    @Test
+    func twoQuestionsWithTheSameTextCanBeAnswered() {
+        let twice = [
+            QuestionPromptItem(question: "Which one?", header: "A", options: [QuestionOption(label: "x")]),
+            QuestionPromptItem(question: "Which one?", header: "B", options: [QuestionOption(label: "x")]),
+        ]
+        #expect(StructuredQuestionPromptView.answerMap(for: twice) { _ in ["x"] } == ["Which one?": "x"])
+        #expect(StructuredQuestionPromptView.answerMap(for: twice) { _ in [] }.isEmpty)
+    }
+
     // MARK: - Displays
 
     @Test
