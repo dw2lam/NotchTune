@@ -147,6 +147,34 @@ struct CodexUsageTests {
         #expect(snapshot?.windows.first?.roundedUsedPercentage == 13)
     }
 
+    /// The reading is found near the end of a big log, and past a long tool
+    /// result written after it, without reading the rest.
+    @Test
+    func codexUsageLoaderReadsOnlyTheEndOfABigLog() throws {
+        func reading(_ percent: Double) -> String {
+            rolloutLine(timestamp: "2026-04-03T01:49:35.000Z", type: "event_msg", payload: [
+                "type": "token_count", "rate_limits": ["primary": ["used_percent": percent, "window_minutes": 300]],
+            ])
+        }
+        func filler(_ bytes: UInt64) -> String {
+            rolloutLine(timestamp: "2026-04-03T01:49:36.000Z", type: "response_item", payload: [
+                "type": "function_call_output", "output": String(repeating: "x", count: Int(bytes)),
+            ])
+        }
+        let small = CodexUsageLoader.tailSizes[0], big = CodexUsageLoader.tailSizes[1]
+        for (name, lines, expected) in [
+            ("near", [reading(10), filler(big), reading(41), filler(1_000)], 41),
+            ("behind a long result", [reading(10), filler(big), reading(42), filler(small)], 42),
+            ("too far back", [reading(10), filler(big)], nil),
+        ] as [(String, [String], Int?)] {
+            let rootURL = temporaryRootURL(named: "codex-usage-big")
+            defer { try? FileManager.default.removeItem(at: rootURL) }
+            try writeRollout(lines, to: rootURL.appendingPathComponent("2026/04/03/rollout-big.jsonl"))
+            let snapshot = try CodexUsageLoader.load(fromRootURL: rootURL)
+            #expect(snapshot?.windows.first?.roundedUsedPercentage == expected, "\(name)")
+        }
+    }
+
     @Test
     func codexUsageLoaderFormatsNonStandardWindowLengths() throws {
         let rootURL = temporaryRootURL(named: "codex-usage-labels")

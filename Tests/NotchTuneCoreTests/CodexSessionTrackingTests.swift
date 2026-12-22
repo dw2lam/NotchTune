@@ -1092,6 +1092,44 @@ struct CodexSessionTrackingTests {
         #expect(records.first?.codexMetadata?.lastAssistantMessage == "Streamed the large rollout end-to-end.")
     }
 
+    /// A long session's log is read at its start (folder, first prompt) and
+    /// its end (latest state); what's between them is skipped.
+    @Test
+    func codexRolloutDiscoveryReadsABigLogsEnds() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("open-island-discovery-big-\(UUID().uuidString)", isDirectory: true)
+        let rolloutURL = rootURL.appendingPathComponent("2026/04/02/rollout-big.jsonl")
+        try FileManager.default.createDirectory(at: rolloutURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+
+        func message(_ type: String, _ text: String, second: Int) -> String {
+            rolloutLine(
+                timestamp: String(format: "2026-04-02T04:03:%02d.000Z", second), type: "event_msg",
+                payload: ["type": type, "message": text]
+            )
+        }
+        let filler = message("agent_message", String(repeating: "x", count: 100_000), second: 10)
+        var lines = [
+            sessionMetaLine(sessionID: "codex-session-big", timestamp: "2026-04-02T04:03:00.000Z", cwd: "/tmp/open-island"),
+            message("user_message", "First prompt.", second: 1),
+        ]
+        lines += Array(repeating: filler, count: 30)
+        lines.append(message("user_message", "A prompt in the middle.", second: 20))
+        lines += Array(repeating: filler, count: 30)
+        lines.append(message("user_message", "Latest prompt.", second: 40))
+        lines.append(message("agent_message", "Latest reply.", second: 41))
+        try lines.joined(separator: "\n").appending("\n").write(to: rolloutURL, atomically: true, encoding: .utf8)
+        let size = try #require(try FileManager.default.attributesOfItem(atPath: rolloutURL.path)[.size] as? UInt64)
+        #expect(size > CodexRolloutDiscovery.wholeFileReadLimit)
+
+        let record = try #require(CodexRolloutDiscovery(rootURL: rootURL).discoverRecentSessions().first)
+        #expect(record.sessionID == "codex-session-big")
+        #expect(record.codexMetadata?.initialUserPrompt == "First prompt.")
+        #expect(record.codexMetadata?.lastUserPrompt == "Latest prompt.")
+        #expect(record.codexMetadata?.lastAssistantMessage == "Latest reply.")
+        #expect(record.summary == "Latest reply.")
+    }
+
     @Test
     func codexRolloutDiscoveryHandlesTrailingLineWithoutNewline() throws {
         // A rollout written by Codex while the process is mid-flush
