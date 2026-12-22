@@ -134,6 +134,9 @@ final class MusicBlockerModule: ToolModule {
 
     var leavesMusicAlone: Bool { system.musicTabUsesMusic() }
 
+    /// Allowed for chosen apps only (macOS 27.3), and `watch` needs them all.
+    var needsAllApps: Bool { context.permissions.status(.accessibility) == .limited }
+
     var settingsView: AnyView? { AnyView(MusicBlockerSettings(module: self)) }
 }
 
@@ -199,6 +202,13 @@ struct MusicBlockerSettings: View {
     private enum Choice: Hashable { case nothing, app(URL), other }
 
     var body: some View {
+        if module.needsAllApps {
+            SettingsRow(
+                "Music isn't blocked yet",
+                subtitle: "This needs \(PermissionKind.accessibility.title) for all apps, not only the ones you chose."
+            ) { EmptyView() }
+            SettingsRowDivider()
+        }
         if module.leavesMusicAlone {
             SettingsRow(
                 "Music is left alone", subtitle: "Your Music tab plays through Apple Music, so it may open."
