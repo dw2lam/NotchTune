@@ -39,13 +39,19 @@ struct UsageLogRoot: Hashable, Sendable {
         return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
     }
 
-    enum Access { case missing, readable, unreadable }
+    enum Access { case missing, readable, unreadable, linked }
 
-    /// macOS, or the folder's own permissions, may keep it closed to us. A
-    /// folder that is a link counts as missing.
+    /// macOS, or the folder's own permissions, may keep it closed to us, and
+    /// a folder reached through a link is never opened.
     var access: Access {
         guard let fd = UsageLogFile.open(url.path, flags: O_RDONLY | O_DIRECTORY) else {
-            return errno == EPERM || errno == EACCES ? .unreadable : .missing
+            switch errno {
+            case EPERM, EACCES: return .unreadable
+            // OpenCode's is inside ~/.local, which other apps share: a link
+            // there doesn't mean OpenCode is on this Mac.
+            case ELOOP where agent != .opencode: return .linked
+            default: return .missing
+            }
         }
         close(fd)
         return .readable

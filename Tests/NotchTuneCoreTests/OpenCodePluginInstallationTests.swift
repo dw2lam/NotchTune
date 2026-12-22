@@ -4,7 +4,7 @@ import Testing
 
 struct OpenCodePluginInstallationTests {
     private let fileManager = FileManager.default
-    private let plugin = Data("// notchtune-plugin-revision: 2\nexport default {}\n".utf8)
+    private let plugin = Data("// notchtune-plugin-revision: \(OpenCodePluginInstallationManager.currentPluginRevision)\nexport default {}\n".utf8)
 
     private func makeManager() throws -> (manager: OpenCodePluginInstallationManager, root: URL) {
         let root = fileManager.temporaryDirectory
@@ -91,7 +91,7 @@ struct OpenCodePluginInstallationTests {
     func olderPluginFilesReadAsOutdated() {
         #expect(OpenCodePluginInstallationManager.pluginRevision(in: Data("// Open Island plugin\n".utf8)) == 0)
         #expect(OpenCodePluginInstallationManager.pluginRevision(in: nil) == 0)
-        #expect(OpenCodePluginInstallationManager.pluginRevision(in: plugin) == 2)
+        #expect(OpenCodePluginInstallationManager.pluginRevision(in: plugin) == OpenCodePluginInstallationManager.currentPluginRevision)
     }
 
     /// The Swift constant and the shipped file have to move together, or the

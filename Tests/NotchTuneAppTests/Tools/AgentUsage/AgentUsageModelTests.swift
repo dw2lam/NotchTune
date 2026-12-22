@@ -261,6 +261,23 @@ struct AgentUsageModelTests {
         }
     }
 
+    /// ~/.codex as a link isn't read, so the folder it leads to is the one to
+    /// add. Refusing that as "already read" left no way in.
+    @Test func theFolderCodexLinksToCanBeAdded() async throws {
+        let home = try ScratchHome()
+        defer { home.remove() }
+        try home.write("dotfiles/codex/sessions/a.jsonl", ["{}"])
+        let real = home.url.appendingPathComponent("dotfiles/codex")
+        let link = home.url.appendingPathComponent(".codex")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        try await withDefaults { defaults in
+            let usage = AgentUsageModel(defaults: defaults, home: home.url, cacheURL: nil)
+            try usage.addCodexHome(real)
+            #expect(UsageOptions(defaults: defaults).codexHomes.count == 1)
+            #expect(throws: AgentUsageModel.FolderProblem.known) { try usage.addCodexHome(link) }
+        }
+    }
+
     private func eventually(_ condition: () -> Bool) async throws {
         for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         #expect(condition())

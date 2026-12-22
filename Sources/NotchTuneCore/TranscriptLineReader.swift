@@ -11,12 +11,14 @@ enum TranscriptLineReader {
 
     /// The whole of a file up to `wholeFileLimit`; of a bigger one, its first
     /// `head` bytes and its last `tail` bytes. The start has the folder and
-    /// first prompt, the end the latest state; the middle isn't shown.
+    /// first prompt, the end the latest state; the middle isn't shown, and
+    /// `onGap` is called where it was left out.
     static func forEachLine(
         inHeadAndTailOf fileHandle: FileHandle,
         wholeFileLimit: UInt64,
         head: UInt64,
         tail: UInt64,
+        onGap: () -> Void = {},
         _ body: (String) -> Void
     ) {
         let fileSize = (try? fileHandle.seekToEnd()) ?? 0
@@ -26,6 +28,7 @@ enum TranscriptLineReader {
             return
         }
         stream(fileHandle, byteLimit: head, dropsFirstLine: false, keepsUnfinishedLine: false, body)
+        onGap()
         try? fileHandle.seek(toOffset: fileSize - tail)
         stream(fileHandle, byteLimit: nil, dropsFirstLine: true, keepsUnfinishedLine: true, body)
     }

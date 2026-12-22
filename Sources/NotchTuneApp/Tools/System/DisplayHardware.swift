@@ -126,8 +126,11 @@ final class LiveDisplayHardware: DisplayHardware, @unchecked Sendable {
         for index in readings.indices where readings[index].method == .unsupported {
             let id = readings[index].id
             guard var route = routes[id] else { continue }
-            if route.method == .ddc { probe(id, &route, readsVolume: readsVolume, into: &readings[index]) }
-            if route.method != .ddc {
+            // Asked again even after it refused: it may have been waking up.
+            if route.service != nil { probe(id, &route, readsVolume: readsVolume, into: &readings[index]) }
+            if route.method == .ddc {
+                curveLock.withLock { if dimmed[id] != nil { restoreCurve(id) } }
+            } else {
                 route.method = dimsUnsupported ? .software : .unsupported
                 readings[index].method = route.method
                 readings[index].level = dimsUnsupported ? curveLock.withLock { dimmed[id] ?? 1 } : nil
@@ -150,6 +153,7 @@ final class LiveDisplayHardware: DisplayHardware, @unchecked Sendable {
             route.method = .unsupported
             return
         }
+        route.method = .ddc
         reading.method = .ddc
         // Speakers only count when they report a range: a monitor with none
         // still answers, with an empty one.
@@ -227,13 +231,16 @@ final class LiveDisplayHardware: DisplayHardware, @unchecked Sendable {
 
     func restoreDimming() {
         curveLock.withLock {
-            for id in dimmed.keys {
-                guard let curve = curves[id], curve.fingerprint == Self.fingerprint(id) else { continue }
-                CGSetDisplayTransferByTable(id, curve.count, curve.red, curve.green, curve.blue)
-            }
-            dimmed = [:]
+            for id in Array(dimmed.keys) { restoreCurve(id) }
             curves = [:]
         }
+    }
+
+    /// Call with the lock held.
+    private func restoreCurve(_ id: UInt32) {
+        dimmed[id] = nil
+        guard let curve = curves.removeValue(forKey: id), curve.fingerprint == Self.fingerprint(id) else { return }
+        CGSetDisplayTransferByTable(id, curve.count, curve.red, curve.green, curve.blue)
     }
 
     private static func curve(_ id: UInt32, _ fingerprint: String) -> Curve? {

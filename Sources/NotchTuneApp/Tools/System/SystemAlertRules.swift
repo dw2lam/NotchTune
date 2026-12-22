@@ -55,7 +55,10 @@ struct SystemAlertRules {
     /// Discs smaller than this (installers, SD cards) are never "nearly full".
     static let smallestVolume: Int64 = 10_000_000_000
 
-    var settings = SystemAlertSettings()
+    var settings = SystemAlertSettings() {
+        // Turned on again, it speaks up about a battery that's already low.
+        didSet { if !settings.lowBattery { low = AlertGate() } }
+    }
     /// Volumes already warned about, kept across launches.
     private(set) var warnedVolumes: Set<String> = []
 
@@ -86,10 +89,10 @@ struct SystemAlertRules {
         ), settings.fullBattery {
             messages.append(reading.percent >= 100 ? "Battery full. You can unplug." : "Battery charged to \(reading.percent)%.")
         }
-        if low.crossed(
+        if settings.lowBattery, low.crossed(
             over: !reading.isPluggedIn && reading.percent <= settings.lowBatteryPercent,
             cleared: reading.isPluggedIn || reading.percent > settings.lowBatteryPercent + 3, now: now
-        ), settings.lowBattery {
+        ) {
             let left = reading.minutesRemaining.map { ", about \(SystemMetricsFormat.duration($0))" } ?? ""
             messages.append("Battery low: \(reading.percent)% left\(left).")
         }

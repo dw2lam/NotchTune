@@ -328,6 +328,9 @@ final class ScreenshotEditorModel {
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
     }
 
+    /// Adds the text still being typed, if any. Set by the canvas.
+    @ObservationIgnored var commitText: () -> Void = {}
+
     func addText(_ text: String, at point: CGPoint) {
         draft = nil
         let item = ScreenshotAnnotation(kind: .text, points: [point], ink: ink, width: width * picture.scale, text: text)

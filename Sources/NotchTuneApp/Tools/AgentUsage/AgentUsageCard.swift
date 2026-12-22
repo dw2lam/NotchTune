@@ -104,6 +104,12 @@ private struct UsageCardBody: View {
                     .foregroundStyle(V6Palette.paper.opacity(0.75))
             }
         }
+        if let linked = usage.snapshot?.linked, !linked.isEmpty { note(Self.linkedNote(linked)) }
+    }
+
+    static func linkedNote(_ agents: [UsageAgent]) -> String {
+        let names = agents.map(\.title).formatted(.list(type: .and))
+        return "Can't read \(names)'s log \(agents.count == 1 ? "folder because it's a link, so its use isn't" : "folders because they're links, so their use isn't") counted."
     }
 
     static func unreadableNote(_ agents: [UsageAgent]) -> String {
@@ -121,8 +127,8 @@ private struct UsageCardBody: View {
 
     @ViewBuilder private var today: some View {
         if let snapshot = usage.snapshot, snapshot.agents.isEmpty, usage.progress == nil {
-            // The line about a closed folder says it all.
-            if snapshot.unreadable.isEmpty { note("No agent use logged in the last 30 days.") }
+            // The line about a closed or linked folder says it all.
+            if snapshot.unreadable.isEmpty, snapshot.linked.isEmpty { note("No agent use logged in the last 30 days.") }
         } else if let snapshot = usage.snapshot {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("Today").foregroundStyle(V6Palette.paper.opacity(0.55))

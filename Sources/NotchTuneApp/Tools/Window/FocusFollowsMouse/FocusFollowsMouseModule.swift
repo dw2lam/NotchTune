@@ -105,7 +105,14 @@ final class FocusFollowsMouseModule: ToolModule {
                 guard let wait = self?.nextWait() else { break }
                 try? await Task.sleep(for: wait)
                 guard !Task.isCancelled, let self else { return }
-                if await self.evaluate() { break }
+                let seen = self.pointer.value
+                guard await self.evaluate(seen) else { continue }
+                // Moved on in the meantime, it said so to nobody: look again.
+                let isDone = self.pointer.withLock { state in
+                    if state.movedAt == seen.movedAt { state.isArmed = false }
+                    return !state.isArmed
+                }
+                if isDone { return }
             }
             guard !Task.isCancelled else { return }
             self?.pointer.withLock { $0.isArmed = false }
@@ -116,8 +123,7 @@ final class FocusFollowsMouseModule: ToolModule {
     private func nextWait() -> Duration { max(.milliseconds(40), delay / 4) }
 
     /// True once there's nothing more to do until the pointer moves again.
-    private func evaluate() async -> Bool {
-        let state = pointer.value
+    private func evaluate(_ state: Pointer) async -> Bool {
         let system = hub.system
         // A press, a drag or a held modifier means the pointer is busy.
         let modifiers = system.flags().intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])

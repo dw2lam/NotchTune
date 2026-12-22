@@ -111,6 +111,24 @@ struct UsageReaderTests {
         #expect(reader.bytesRead == 0)
     }
 
+    /// As dotfiles setups do. Not followed, but said, and only for agents
+    /// whose folder is there.
+    @Test func aLinkedFolderIsSaidToBeOne() async throws {
+        let home = try ScratchHome()
+        defer { home.remove() }
+        try home.write("dotfiles/claude/projects/p/s.jsonl", [Lines.claude("a", at: now)])
+        try home.write("dotfiles/local/share/other/x", ["x"])
+        try home.write(".codex/sessions/a.jsonl", [Lines.codexMeta("a", at: now), Lines.codexRecord("r", model: "gpt-6.2-sol", input: 5, cached: 0, output: 1, at: now)])
+        for (link, folder) in [(".claude", "dotfiles/claude"), (".local", "dotfiles/local")] {
+            try FileManager.default.createSymbolicLink(at: home.url.appendingPathComponent(link),
+                                                       withDestinationURL: home.url.appendingPathComponent(folder))
+        }
+        let snapshot = try #require(await UsageScanner(cacheURL: nil).refresh(home.sources))
+        #expect(snapshot.linked == [.claude])
+        #expect(snapshot.unreadable.isEmpty && snapshot.agents == [.codex])
+        #expect(snapshot.summary(.today).total.replies == 1)
+    }
+
     /// A folder macOS keeps closed is no data and a hint, and reading goes on
     /// where it was once the folder opens.
     @Test func aClosedFolderIsNoDataFromThatAgent() async throws {

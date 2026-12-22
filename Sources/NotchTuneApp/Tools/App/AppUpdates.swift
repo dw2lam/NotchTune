@@ -230,7 +230,6 @@ final class AppUpdatesModel {
     @ObservationIgnored let services: AppToolServices
     @ObservationIgnored private let options: AppToolOptions
     @ObservationIgnored private var checking: Task<Void, Never>?
-    @ObservationIgnored private var upgrading: Task<Void, Never>?
     @ObservationIgnored var onScheduleChange: @MainActor () -> Void = {}
 
     init(services: AppToolServices, options: AppToolOptions) {
@@ -312,7 +311,7 @@ final class AppUpdatesModel {
               !upgrades.values.contains(.running) else { return }
         upgrades[item.id] = .running
         let command = Brew.command(brew, ["upgrade", "--cask", "--greedy", cask], isLong: true, updates: true)
-        upgrading = Task { [weak self, services] in
+        Task { [weak self, services] in
             let output = await services.run(command, nil)
             guard let self else { return }
             if output.status == 0 {
@@ -321,7 +320,7 @@ final class AppUpdatesModel {
             } else if Brew.needsTerminal(output.text + output.errors) {
                 upgrades[item.id] = .failed("Needs your password. Run \(Brew.typed(["upgrade", "--cask", cask])) in a terminal.")
             } else {
-                upgrades[item.id] = .failed(HomebrewModel.lastLines(output.errors) ?? "Homebrew couldn't update it.")
+                upgrades[item.id] = .failed(HomebrewModel.lastLines(output.text + output.errors) ?? "Homebrew couldn't update it.")
             }
         }
     }
@@ -335,9 +334,9 @@ final class AppUpdatesModel {
 
     func reset() {
         cancelCheck()
-        upgrading?.cancel()
-        upgrading = nil
-        upgrades = [:]
+        // Brew finishes what it's doing: stopped halfway, it can leave an
+        // app missing.
+        upgrades = upgrades.filter { $0.value == .running }
         pending = nil
         result = nil
     }

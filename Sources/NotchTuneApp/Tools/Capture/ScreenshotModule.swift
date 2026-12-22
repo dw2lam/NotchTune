@@ -187,7 +187,7 @@ final class ScreenshotModule: ToolModule {
     /// From a tile or a shortcut.
     func capture(_ kind: Kind) {
         guard context.ensurePermissions(for: id) else { return }
-        cancel()
+        cancelTimer()
         switch kind {
         case .area, .window:
             let request = CaptureSelection.Request(
@@ -204,7 +204,7 @@ final class ScreenshotModule: ToolModule {
     func repeatLast() {
         guard let lastArea, CaptureWindows.exists(display: lastArea.display) else { return capture(.area) }
         guard context.ensurePermissions(for: id) else { return }
-        cancel()
+        cancelTimer()
         take(.area(lastArea))
     }
 
@@ -214,10 +214,16 @@ final class ScreenshotModule: ToolModule {
         endsAt = nil
     }
 
+    /// A picture already on its way still arrives.
+    private func cancelTimer() {
+        if endsAt != nil { cancel() }
+    }
+
     /// The thumbnail and pins stay out of the picture even when NotchTune's
     /// other windows are in it.
     private var ownTools: Set<CGWindowID> {
-        Set([thumbnail?.panel.captureID].compactMap { $0 })
+        let pinned = pins.pins.map(\.windowNumber).filter { $0 > 0 }.map { CGWindowID($0) }
+        return Set([thumbnail?.panel.captureID].compactMap { $0 } + pinned)
     }
 
     func take(_ target: CaptureTarget) {
@@ -226,6 +232,7 @@ final class ScreenshotModule: ToolModule {
         let stillOptions = CaptureStillOptions(
             showsCursor: options.showsCursor, hidesNotchTune: options.hidesNotchTune, ownTools: ownTools
         )
+        let previous = work
         work = Task { [weak self, source] in
             do {
                 if options.delay > 0 {
@@ -238,6 +245,8 @@ final class ScreenshotModule: ToolModule {
                 var isWindow = false
                 if case .window = target { isWindow = true }
                 let finished = await Self.finish(picture, isWindow: isWindow, options: options)
+                // In the order they were taken.
+                await previous?.value
                 try Task.checkCancellation()
                 await self?.deliver(finished, options: options)
             } catch is CancellationError {
@@ -264,11 +273,12 @@ final class ScreenshotModule: ToolModule {
     }
 
     private func deliver(_ picture: CaptureImage, options: ScreenshotOptions) async {
+        // Turned off while the picture was on its way.
+        guard stored != nil else { return }
         if options.copies { outlet.copyImage(picture) }
         var file: URL?
         if options.savesFile {
-            file = await save(picture, options: options)
-            if file == nil { context.notice("The screenshot couldn't be saved. Check the folder in Settings › Capture & Media.") }
+            file = await saveOrTell(picture, options: options)
         }
         if options.needsThumbnail {
             showThumbnail(picture, file: file)
@@ -289,6 +299,12 @@ final class ScreenshotModule: ToolModule {
             )
         }.value
         if url != nil, options.naming == .number { saved.set("next", number + 1) }
+        return url
+    }
+
+    func saveOrTell(_ picture: CaptureImage, options: ScreenshotOptions) async -> URL? {
+        let url = await save(picture, options: options)
+        if url == nil { context.notice("The screenshot couldn't be saved. Check the folder in Settings › Capture & Media.") }
         return url
     }
 
@@ -314,7 +330,7 @@ final class ScreenshotModule: ToolModule {
             copy: { [weak self] in self?.outlet.copyImage(picture) },
             save: { [weak self] in
                 guard let self else { return nil }
-                return await save(picture, options: options)
+                return await saveOrTell(picture, options: options)
             },
             reveal: { [weak self] in self?.outlet.reveal([$0]) },
             annotate: { [weak self, weak controller] in
@@ -348,8 +364,7 @@ final class ScreenshotModule: ToolModule {
     }
 
     private func saveAndTell(_ picture: CaptureImage) async {
-        let url = await save(picture, options: options)
-        context.notice(url == nil ? "The screenshot couldn't be saved. Check the folder in Settings › Capture & Media." : "Screenshot saved.")
+        if await saveOrTell(picture, options: options) != nil { context.notice("Screenshot saved.") }
     }
 
     private func annotate(_ picture: CaptureImage) {
@@ -359,7 +374,7 @@ final class ScreenshotModule: ToolModule {
             copy: { [weak self] in self?.outlet.copyImage($0) },
             save: { [weak self] picture in
                 guard let self else { return false }
-                return await save(picture, options: options) != nil
+                return await saveOrTell(picture, options: options) != nil
             },
             pin: { [weak self] in self?.pin($0) }
         )

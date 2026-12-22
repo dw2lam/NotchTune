@@ -213,14 +213,7 @@ struct CaptureOutlet {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         },
-        copyImage: { capture in
-            // PNG first, for apps that keep the resolution; TIFF comes from
-            // the image itself when an app asks for it.
-            let item = NSPasteboardItem()
-            if let png = try? CaptureFiles.encode(capture, as: .png) { item.setData(png, forType: .png) }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([item])
-        },
+        copyImage: { clipboard.copy($0) },
         copyFile: { url in
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects([url as NSURL])
@@ -228,6 +221,39 @@ struct CaptureOutlet {
         reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) },
         open: { NSWorkspace.shared.open($0) }
     )
+
+    private static let clipboard = CaptureClipboard(.general)
+}
+
+/// Copies pictures. A PNG of a whole display takes a while to make, so that
+/// happens off the main thread.
+@MainActor
+final class CaptureClipboard {
+    private let pasteboard: NSPasteboard
+    private var last: Task<Void, Never>?
+    /// The pasteboard's count after our last picture.
+    private var ownCount = 0
+
+    init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
+
+    func copy(_ capture: CaptureImage) {
+        let previous = last, count = pasteboard.changeCount
+        last = Task {
+            let png = await Task.detached(priority: .userInitiated) { try? CaptureFiles.encode(capture, as: .png) }.value
+            // The last one copied has to end up last.
+            await previous?.value
+            // Something copied in the meantime is newer than this.
+            guard let png, pasteboard.changeCount == max(count, ownCount) else { return }
+            let item = NSPasteboardItem()
+            item.setData(png, forType: .png)
+            pasteboard.clearContents()
+            pasteboard.writeObjects([item])
+            ownCount = pasteboard.changeCount
+        }
+    }
+
+    /// Waits for the last picture, for tests.
+    func settle() async { await last?.value }
 }
 
 // MARK: - Settings rows

@@ -12,9 +12,14 @@ final class FakeDisplays: DisplayHardware, @unchecked Sendable {
     var readings: [DisplayReading] { get { lock.withLock { _readings } } set { lock.withLock { _readings = newValue } } }
     var log: [String] { lock.withLock { _log } }
     private func note(_ text: String) { lock.withLock { _log.append(text) } }
+    /// Set, a look takes until the test signals.
+    var scanEnds: DispatchSemaphore? { get { lock.withLock { _scanEnds } } set { lock.withLock { _scanEnds = newValue } } }
+    private var _scanEnds: DispatchSemaphore?
 
     func scan(names: [UInt32: String], dimsUnsupported: Bool, readsVolume: Bool) -> [DisplayReading] {
         note("scan")
+        let readings = readings
+        scanEnds?.wait()
         return readings.map {
             var reading = $0
             if !readsVolume { reading.volume = nil }
@@ -251,6 +256,52 @@ struct DisplaysModuleTests {
             await waitUntilTrue { module.displays.count == 2 }
             #expect(world.hardware.log.filter { $0 == "scan" }.count == 2)
             #expect(world.hardware.log.contains("forget"))
+            module.stop()
+        }
+    }
+
+    /// Changing an option from Settings means a new look later; a monitor
+    /// that slept before that still needs its connection made again.
+    @Test
+    func aWakeForgetsConnectionsEvenBeforeTheNextLook() async {
+        await withSystemContext { context in
+            let world = World([Self.monitor])
+            let module = make(context, world)
+            module.start()
+            await module.setLive(true)
+            await module.setLive(false)
+            module.showsVolume = false
+            #expect(!module.hasScanned)
+            world.woke.fire()
+            await waitUntilTrue { world.hardware.log == ["scan", "forget"] }
+            module.stop()
+        }
+    }
+
+    /// The look began before the click, so what it found is old news.
+    @Test
+    func aClickDuringALookStays() async {
+        await withSystemContext { context in
+            let world = World([Self.monitor])
+            let module = make(context, world)
+            module.start()
+            await module.setLive(true)
+            let ends = DispatchSemaphore(value: 0)
+            world.hardware.scanEnds = ends
+            let look = Task { await module.refresh() }
+            await waitUntilTrue { world.hardware.log == ["scan", "scan"] }
+            module.setLevel(0.2, of: 2)
+            module.setVolume(0.9, of: 2)
+            await turns(10)
+            ends.signal()
+            await look.value
+            #expect(module.displays[0].level == 0.2 && module.displays[0].volume == 0.9)
+            await waitUntilTrue { world.hardware.log.suffix(2) == ["set 2 20", "volume 2 90"] }
+            // Once written, the next look is believed again.
+            world.hardware.scanEnds = nil
+            await turns(10)
+            await module.refresh()
+            #expect(module.displays[0].level == 0.8 && module.displays[0].volume == 0.3)
             module.stop()
         }
     }

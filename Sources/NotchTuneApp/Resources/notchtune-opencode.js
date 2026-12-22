@@ -1,4 +1,4 @@
-// notchtune-plugin-revision: 2
+// notchtune-plugin-revision: 3
 // NotchTune plugin for OpenCode
 // Bridges OpenCode events to the NotchTune app via Unix socket.
 // Install: copy to ~/.config/opencode/plugins/open-island.js
@@ -95,13 +95,20 @@ const ENV_KEYS = [
   "TERM_PROGRAM", "ITERM_SESSION_ID", "TERM_SESSION_ID",
   "TMUX", "TMUX_PANE", "KITTY_WINDOW_ID",
   "CMUX_WORKSPACE_ID", "CMUX_SURFACE_ID", "CMUX_SOCKET_PATH",
-  "ZELLIJ", "ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME",
+  "ZELLIJ", "ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME", "REX_BLOCK",
 ];
 
 function collectEnv() {
   const env = {};
   for (const k of ENV_KEYS) { if (process.env[k]) env[k] = process.env[k]; }
   return env;
+}
+
+// tmux replaces TERM_PROGRAM, so inside it the pane's own id tells. Any other
+// terminal's name wins: a program started from Rex passes REX_BLOCK on.
+function isRex(env) {
+  const program = (env.TERM_PROGRAM || "").toLowerCase();
+  return program === "rex" || (["", "tmux", "screen"].includes(program) && !!env.REX_BLOCK);
 }
 
 function terminalFields() {
@@ -118,6 +125,9 @@ function terminalFields() {
     const paneID = env.ZELLIJ_PANE_ID || "";
     const sessionName = env.ZELLIJ_SESSION_NAME || "";
     if (paneID) result.terminal_session_id = `${paneID}:${sessionName}`;
+  } else if (isRex(env)) {
+    result.terminal_app = "Rex";
+    if (env.REX_BLOCK) result.terminal_session_id = env.REX_BLOCK;
   } else if (env.GHOSTTY_RESOURCES_DIR || (env.TERM_PROGRAM || "").toLowerCase().includes("ghostty")) {
     result.terminal_app = "Ghostty";
   } else if (env.TERM_PROGRAM === "Apple_Terminal") {

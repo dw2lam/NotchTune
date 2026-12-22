@@ -33,7 +33,7 @@ NotchTune currently supports Spotify and Apple Music for playback.
 
 For coding agents, it supports Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity, Kimi CLI, Qoder, Qwen Code, Factory, and CodeBuddy through local hooks, transcript discovery, and process matching where available.
 
-Jump-back works with Terminal.app, Ghostty, cmux, Kaku, WezTerm, iTerm2, Warp, and tmux, as well as Codex.app and editors with integrated terminals: Cursor, VS Code, Windsurf, Trae, and the JetBrains IDEs.
+Jump-back works with Terminal.app, Ghostty, cmux, Kaku, WezTerm, iTerm2, Warp, Rex, and tmux, as well as Codex.app and editors with integrated terminals: Cursor, VS Code, Windsurf, Trae, and the JetBrains IDEs.
 
 ## Quick Start
 

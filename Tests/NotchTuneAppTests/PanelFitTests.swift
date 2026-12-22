@@ -1,0 +1,164 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import NotchTuneApp
+
+/// The opened notch, drawn offscreen at the size the panel controller gives
+/// it, with more in a tab than fits and with exactly as much. Set
+/// `NOTCHTUNE_PANEL_RENDER_DIR` to also write the PNGs.
+@MainActor
+@Suite(.serialized)
+struct PanelFitTests {
+    /// A feature whose card is as tall as the test wants.
+    private final class Card: ToolModule {
+        let id: ToolFeatureID
+        let height: CGFloat
+        init(_ id: ToolFeatureID, height: CGFloat) { (self.id, self.height) = (id, height) }
+        func start() {}
+        func stop() {}
+        func notchSection(isLive: Bool) -> AnyView? {
+            AnyView(RoundedRectangle(cornerRadius: 12).fill(.gray).frame(height: height))
+        }
+    }
+
+    private struct Panel {
+        let size: CGSize
+        /// The tab's scroll view, if it has one.
+        let scroll: NSScrollView?
+        /// What can't be seen without scrolling.
+        var hidden: CGFloat { (scroll?.documentView?.frame.height ?? 0) - (scroll?.contentView.bounds.height ?? 0) }
+        var showsScrollBar: Bool { scroll?.verticalScroller.map { !$0.isHidden && $0.alphaValue > 0 } ?? false }
+    }
+
+    /// Opens it on `tab`, takes each of `steps`, and looks.
+    private func open(
+        _ model: AppModel, on tab: IslandTab, name: String, steps: [@MainActor () -> Void] = []
+    ) async throws -> Panel {
+        let screen = try #require(NSScreen.screens.first)
+        let controller = OverlayPanelController()
+        controller.model = model
+        // The view and the controller size for the same display, whichever
+        // one the user is working on.
+        model.overlay.appModel = nil
+        model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
+            preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
+        )
+        model.islandActiveTab = tab
+        model.notchStatus = .opened
+        model.notchOpenReason = .click
+        let hosting = NSHostingView(rootView: IslandPanelView(model: model))
+        let window = NSWindow(
+            contentRect: NSRect(origin: CGPoint(x: -20000, y: -20000), size: controller.openedPanelSizeForTests(on: screen)),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        defer { window.close() }
+        // Drawn, measured, sized to what was measured, and drawn again.
+        await settle(seconds: 0.3)
+        for step in steps {
+            step()
+            await settle(seconds: 0.5)
+        }
+        window.setContentSize(controller.openedPanelSizeForTests(on: screen))
+        await settle(seconds: 0.6)
+        let size = controller.openedPanelSizeForTests(on: screen)
+        #expect(size == hosting.frame.size, "the size settled")
+
+        if let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_PANEL_RENDER_DIR"],
+           let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+        }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        return Panel(size: size, scroll: scrollView(in: hosting))
+    }
+
+    private func withModel(_ modules: [Card] = [], _ body: (AppModel) async throws -> Void) async throws {
+        let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel()
+        model.tools = ToolHost(defaults: defaults, permissions: PermissionCenter(probe: PermissionProbe(
+            status: { _ in .allowed }, notifications: { .allowed }
+        ))) { _ in modules }
+        for module in modules { model.tools.store.setEnabled(module.id, true) }
+        model.tools.activate(model: model)
+        defer { model.tools.shutdown() }
+        try await body(model)
+    }
+
+    private func audio(devices count: Int) -> GadgetsFeature {
+        let reader = FakeGadgetsReader()
+        reader.snapshot = BluetoothSnapshot(connected: (0..<count).map {
+            GadgetDevice(id: "\($0)", name: "Speaker \($0)", kind: .speaker, battery: GadgetBattery(percent: 50))
+        })
+        let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        return GadgetsFeature(
+            monitor: GadgetsMonitor(reader: reader),
+            highStereo: .preview(state: .off, enabled: false, instantMic: false, headset: nil),
+            defaults: defaults
+        )
+    }
+
+    @Test
+    func theAudioTabScrollsOnlyWhenItIsTooTall() async throws {
+        try await withModel { model in
+            model.gadgets = audio(devices: 5)
+            let short = try await open(model, on: .gadgets, name: "audio-short")
+            #expect(short.hidden <= 0.5 && !short.showsScrollBar)
+
+            model.gadgets = audio(devices: 40)
+            let tall = try await open(model, on: .gadgets, name: "audio-tall")
+            #expect(tall.size.height > short.size.height)
+            #expect(tall.hidden > 100, "the last devices can be scrolled to")
+        }
+    }
+
+    /// A few points too many show a scroll bar for good while a mouse is
+    /// connected, and squeeze the cards beside it.
+    @Test
+    func theToolsAndShelfTabsFitTheirPanel() async throws {
+        try await withModel([Card(.timers, height: 200), Card(.notes, height: 200)]) { model in
+            for tab in [IslandTab.tools, .shelf] {
+                let panel = try await open(model, on: tab, name: "fits-\(tab.rawValue)")
+                #expect(panel.hidden <= 0.5 && !panel.showsScrollBar, "\(tab)")
+            }
+        }
+    }
+
+    @Test
+    func aTallCardUnderAnEmptyAgentsTabScrolls() async throws {
+        try await withModel([Card(.agentUsage, height: 150)]) { model in
+            let short = try await open(model, on: .agents, name: "agents-short")
+            #expect(short.hidden <= 0.5 && !short.showsScrollBar)
+        }
+        try await withModel([Card(.agentUsage, height: 3000)]) { model in
+            let tall = try await open(model, on: .agents, name: "agents-tall")
+            #expect(tall.hidden > 1000, "the card's end can be scrolled to")
+        }
+    }
+
+    @Test
+    func turningTheLastFeatureOffGivesItsRoomBack() async throws {
+        try await withModel { model in
+            _ = try await open(model, on: .agents, name: "agents-empty")
+            #expect(model.measuredAgentsSlotHeight == 0)
+        }
+        try await withModel([Card(.agentUsage, height: 150)]) { model in
+            _ = try await open(model, on: .agents, name: "agents-off", steps: [
+                { #expect(model.measuredAgentsSlotHeight == 162) },
+                { model.islandActiveTab = .tools },
+                { model.tools.store.setEnabled(.agentUsage, false) },
+                { model.islandActiveTab = .agents },
+            ])
+            #expect(model.measuredAgentsSlotHeight == 0)
+        }
+    }
+}

@@ -359,7 +359,8 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
         var sessionMeta: SessionMeta?
         TranscriptLineReader.forEachLine(
             inHeadAndTailOf: fileHandle,
-            wholeFileLimit: Self.wholeFileReadLimit, head: Self.headBytes, tail: Self.tailBytes
+            wholeFileLimit: Self.wholeFileReadLimit, head: Self.headBytes, tail: Self.tailBytes,
+            onGap: { CodexRolloutReducer.applyGap(to: &snapshot) }
         ) { line in
             CodexRolloutReducer.apply(line: line, to: &snapshot)
             if sessionMeta == nil {
@@ -501,6 +502,20 @@ public enum CodexRolloutReducer {
         var snapshot = CodexRolloutSnapshot()
         lines.forEach { apply(line: $0, to: &snapshot) }
         return snapshot
+    }
+
+    /// Lines were left out here. A turn that had finished by then may have
+    /// been followed by others, so what comes next isn't its trailing events
+    /// and says for itself what the session is doing.
+    static func applyGap(to snapshot: inout CodexRolloutSnapshot) {
+        guard snapshot.isCompleted else { return }
+        snapshot = CodexRolloutSnapshot(
+            summary: snapshot.summary,
+            phase: snapshot.phase,
+            updatedAt: snapshot.updatedAt,
+            initialUserPrompt: snapshot.initialUserPrompt,
+            lastAssistantMessage: snapshot.lastAssistantMessage
+        )
     }
 
     public static func apply(line: String, to snapshot: inout CodexRolloutSnapshot) {

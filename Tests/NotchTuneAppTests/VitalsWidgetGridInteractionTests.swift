@@ -72,6 +72,27 @@ struct VitalsWidgetGridInteractionTests {
         }
     }
 
+    /// Straight after launch only the notch has looked at the helper: nobody
+    /// has opened Settings, which used to be what brought the chips to life.
+    @Test
+    func theFanChipsWorkBeforeSettingsWasEverOpened() async throws {
+        let fans = Self.freshFans()
+        try await withHostedTab(fans: fans) { rig in
+            #expect(fans.helperState == .ready)
+            #expect(fans.reading == nil)
+            let tile = try rig.frame(.fans)
+            let y = tile.minY + 19
+            // The chips' widths follow the font: walk along the line to Max.
+            var x = tile.minX + 44
+            while x < tile.maxX - 10, fans.selection != .fullSpeed {
+                await click(rig, at: rig.point(x: x, y: y))
+                x += 14
+            }
+            #expect(fans.selection == .fullSpeed)
+            #expect(!rig.state.isArranging)
+        }
+    }
+
     @Test
     func draggingInArrangeModeReorders() async throws {
         try await withHostedTab { rig in
@@ -252,21 +273,22 @@ struct VitalsWidgetGridInteractionTests {
 
     private func withHostedTab(
         layout: VitalsLayout = .default,
+        fans: FanController? = nil,
         _ body: (Rig) async throws -> Void
     ) async throws {
         try await OffscreenGestureLock.shared.run {
-            try await hostTab(layout: layout, body)
+            try await hostTab(layout: layout, fans: fans ?? Self.fans(), body)
         }
     }
 
     private func hostTab(
         layout: VitalsLayout,
+        fans: FanController,
         _ body: (Rig) async throws -> Void
     ) async throws {
         let sampler = Self.sampler()
         let store = VitalsLayoutStore(layout: layout)
         let state = HostState()
-        let fans = Self.fans()
         let host = NSHostingView(rootView: Host(sampler: sampler, store: store, state: state, fans: fans))
         host.frame = CGRect(origin: .zero, size: Self.size)
         // Parked far beyond every display, like the harness's headless panel.
@@ -284,7 +306,8 @@ struct VitalsWidgetGridInteractionTests {
         try await body(Rig(sampler: sampler, store: store, state: state, fans: fans, window: window))
     }
 
-    private static func fans() -> FanController {
+    /// As the app has it at launch: the helper installed, nothing asked yet.
+    private static func freshFans() -> FanController {
         let defaults = UserDefaults(suiteName: scratchSuite("vitals-interaction-\(UUID().uuidString)"))!
         let fans = FanController(
             store: FanSettingsStore(defaults: defaults),
@@ -293,6 +316,12 @@ struct VitalsWidgetGridInteractionTests {
             thermal: FakeThermal(),
             startsLoop: false
         )
+        fans.start()
+        return fans
+    }
+
+    private static func fans() -> FanController {
+        let fans = freshFans()
         fans.loadSelectionForPreview(.fullSpeed)
         fans.loadForPreview(helperState: .ready, reading: thermal)
         return fans

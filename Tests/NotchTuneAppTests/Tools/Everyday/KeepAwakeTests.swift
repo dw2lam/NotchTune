@@ -24,6 +24,13 @@ struct KeepAwakeTests {
         var adminAnswer: LidGuardError?
         /// What the script would do once allowed.
         var adminWorks = true
+        /// The password prompt stays up until it's answered.
+        var holdsPrompt = false
+        private var prompt: CheckedContinuation<Void, Never>?
+        func answerPrompt() {
+            prompt?.resume()
+            prompt = nil
+        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lid-\(UUID().uuidString)")
         private var nextHold: UInt32 = 0
         private(set) var controller: KeepAwakeController!
@@ -82,6 +89,7 @@ struct KeepAwakeTests {
                     isLidClosed: { [unowned self] in isLidClosed },
                     runAsAdministrator: { [unowned self] script, _ in
                         scripts.append(script)
+                        if holdsPrompt { await withCheckedContinuation { self.prompt = $0 } }
                         if let adminAnswer { throw adminAnswer }
                         if adminWorks { isSleepDisabled = script.contains("disablesleep 1") }
                     },
@@ -249,6 +257,31 @@ struct KeepAwakeTests {
         }
     }
 
+    /// Below the limit with no session, the rules wait for the charger.
+    @Test
+    func rulesStartOncePluggedInAgain() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.controller.options.rules = [.agents]
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: false)
+            rig.agents.isWorking = true
+            rig.changed(.agents)
+            #expect(rig.controller.session == nil)
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: true)
+            rig.changed(.power)
+            #expect(rig.controller.session?.rules == [.agents])
+            rig.power = KeepAwakePower(percent: 5, isPluggedIn: false)
+            rig.changed(.power)
+            #expect(rig.controller.session == nil && rig.notices.count == 1)
+            rig.power = KeepAwakePower(percent: 50, isPluggedIn: true)
+            rig.changed(.power)
+            #expect(rig.controller.isAwake)
+            rig.agents.isWorking = false
+            rig.changed(.agents)
+            #expect(Set(rig.observers.keys) == [.agents], "nothing to wait for, nothing watched")
+        }
+    }
+
     @Test
     func unpluggingWaitsThenEnds() {
         withScratchDefaults { defaults in
@@ -329,6 +362,38 @@ struct KeepAwakeTests {
         for _ in 0..<40 where changes.value == 0 { try await Task.sleep(for: .milliseconds(200)) }
         #expect(changes.value == 1)
         cancel()
+    }
+
+    /// A closed SSH connection never says its session ended.
+    @Test
+    func aSilentRemoteSessionStopsCounting() {
+        withScratchDefaults { defaults in
+            let context = everydayContext(defaults), clock = EverydayTestClock(), model = AppModel()
+            context.model = model
+            func session(_ id: String, isRemote: Bool, at date: Date) -> AgentSession {
+                var session = AgentSession(
+                    id: id, title: id, tool: .codex, origin: .live,
+                    attachmentState: .attached, phase: .running, summary: "", updatedAt: date
+                )
+                session.isProcessAlive = true
+                session.isRemote = isRemote
+                return session
+            }
+            let system = KeepAwakeSystem.live(context, now: { clock.now }, schedule: { clock.schedule($0, $1) })
+            model.state = SessionState(sessions: [session("far", isRemote: true, at: clock.now)])
+            #expect(system.agents().isWorking)
+            let changes = EverydayBox(0)
+            let cancel = system.observe(.agents) { changes.value += 1 }
+            #expect(clock.pending == 1, "one look when it runs out, no ticking")
+            clock.advance(29 * 60)
+            #expect(system.agents().isWorking && changes.value == 0)
+            clock.advance(2 * 60)
+            #expect(!system.agents().isWorking && changes.value == 1 && clock.pending == 0)
+            cancel()
+            // One on this Mac is seen by its process, however quiet it is.
+            model.state = SessionState(sessions: [session("near", isRemote: false, at: clock.now - 7200)])
+            #expect(system.agents().isWorking)
+        }
     }
 
     @Test
@@ -416,12 +481,12 @@ struct KeepAwakeTests {
     // MARK: Lid
 
     @Test
-    func theLidGuardStartsAndStopsWithTheSession() {
-        withScratchDefaults { defaults in
+    func theLidGuardStartsAndStopsWithTheSession() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.controller.start(minutes: 60)
             #expect(rig.scripts.isEmpty, "never without being asked")
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             #expect(rig.scripts.count == 1 && rig.controller.lid.state == .starting)
             #expect(defaults.bool(forKey: "tools.keepAwake.lidGuardIsOn"))
             rig.clock.advance(1)
@@ -437,11 +502,11 @@ struct KeepAwakeTests {
     }
 
     @Test
-    func aClosedLidWithNoDisplaySleepsAtTheEnd() {
-        withScratchDefaults { defaults in
+    func aClosedLidWithNoDisplaySleepsAtTheEnd() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.controller.start(minutes: 1)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             rig.clock.advance(1)
             rig.isLidClosed = true
             rig.clock.advance(60)
@@ -450,27 +515,27 @@ struct KeepAwakeTests {
     }
 
     @Test
-    func sayingNoChangesNothing() {
-        withScratchDefaults { defaults in
+    func sayingNoChangesNothing() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.adminAnswer = .cancelled
             rig.controller.start(minutes: 60)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             #expect(rig.controller.lid.state == .off && rig.controller.lid.problem == nil && rig.controller.isAwake)
             rig.adminAnswer = .failed
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             #expect(rig.controller.lid.problem != nil)
             #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
         }
     }
 
     @Test
-    func anotherAppsSettingIsLeftAlone() {
-        withScratchDefaults { defaults in
+    func anotherAppsSettingIsLeftAlone() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.isSleepDisabled = true
             rig.controller.start(minutes: 60)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             #expect(rig.controller.lid.state == .alreadyOff && rig.scripts.isEmpty)
             rig.controller.end()
             #expect(rig.controller.lid.state == .off && rig.stopFiles.isEmpty && rig.isSleepDisabled)
@@ -478,23 +543,23 @@ struct KeepAwakeTests {
     }
 
     @Test
-    func aScriptThatNeverWorksIsNoticed() {
-        withScratchDefaults { defaults in
+    func aScriptThatNeverWorksIsNoticed() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.adminWorks = false
             rig.controller.start(minutes: 60)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             rig.clock.advance(30)
             #expect(rig.controller.lid.state == .off && rig.controller.lid.problem != nil)
         }
     }
 
     @Test
-    func aCrashIsPutRightAtTheNextLaunch() {
-        withScratchDefaults { defaults in
+    func aCrashIsPutRightAtTheNextLaunch() async {
+        await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             rig.controller.start(minutes: 600)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             rig.clock.advance(1)
             // Gone without a word; the root script usually has it by now.
             rig.isSleepDisabled = false
@@ -512,7 +577,7 @@ struct KeepAwakeTests {
             rig.clock.advance(20)
             #expect(rig.controller.lid.state == .needsRepair)
             let asked = rig.scripts.count
-            rig.controller.lid.repair()
+            await rig.controller.lid.repair()
             #expect(rig.scripts.count == asked + 1 && rig.scripts.last?.hasSuffix("-a disablesleep 0") == true)
             rig.clock.advance(1)
             #expect(rig.controller.lid.state == .off)
@@ -520,12 +585,12 @@ struct KeepAwakeTests {
     }
 
     @Test
-    func quittingAndTurningOffStopTheGuard() {
-        withScratchDefaults { defaults in
+    func quittingAndTurningOffStopTheGuard() async {
+        await withScratchDefaults { defaults in
             for quits in [true, false] {
                 let rig = Rig(defaults)
                 rig.controller.start(minutes: 60)
-                rig.controller.lid.turnOn()
+                await rig.controller.lid.turnOn()
                 rig.clock.advance(1)
                 if quits { rig.controller.prepareForQuit() } else { rig.controller.stop() }
                 #expect(rig.stopFiles.count == 1)
@@ -533,11 +598,107 @@ struct KeepAwakeTests {
         }
     }
 
+    /// The password prompt can stay up for minutes, and the session can end
+    /// meanwhile.
+    @Test
+    func aSessionThatEndsBeforeTheAnswerTakesTheLidGuardWithIt() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.holdsPrompt = true
+            rig.controller.start(minutes: 60)
+            let asking = Task { await rig.controller.lid.turnOn() }
+            await settleTasks { rig.scripts.count == 1 }
+            #expect(rig.controller.lid.state == .starting)
+            await rig.controller.lid.turnOn()
+            #expect(rig.scripts.count == 1, "one prompt at a time")
+            rig.controller.end()
+            #expect(rig.stopFiles == [""])
+            rig.answerPrompt()
+            await asking.value
+            #expect(rig.controller.lid.state == .restoring)
+            #expect(defaults.bool(forKey: "tools.keepAwake.lidGuardIsOn"))
+            rig.isSleepDisabled = false
+            rig.clock.advance(1)
+            #expect(rig.controller.lid.state == .off && rig.isHoldingNothing)
+            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+        }
+    }
+
+    @Test
+    func sayingNoAfterTheSessionEndedLeavesNothing() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.holdsPrompt = true
+            rig.adminAnswer = .cancelled
+            rig.controller.start(minutes: 60)
+            let asking = Task { await rig.controller.lid.turnOn() }
+            await settleTasks { rig.scripts.count == 1 }
+            rig.controller.end()
+            rig.answerPrompt()
+            await asking.value
+            #expect(rig.controller.lid.state == .off && rig.stopFiles.isEmpty)
+            #expect(defaults.object(forKey: "tools.keepAwake.lidGuardIsOn") == nil)
+        }
+    }
+
+    @Test
+    func quittingWhileMacOSAsksStopsTheScriptToo() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.holdsPrompt = true
+            rig.controller.start(minutes: 60)
+            let asking = Task { await rig.controller.lid.turnOn() }
+            await settleTasks { rig.scripts.count == 1 }
+            rig.controller.prepareForQuit()
+            #expect(rig.stopFiles.count == 1)
+            rig.answerPrompt()
+            await asking.value
+        }
+    }
+
+    @Test
+    func ignoringARepairWhileMacOSAsksHolds() async {
+        await withScratchDefaults { defaults in
+            defaults.set(true, forKey: "tools.keepAwake.lidGuardIsOn")
+            let rig = Rig(defaults, starts: false)
+            rig.isSleepDisabled = true
+            rig.controller.start()
+            rig.clock.advance(20)
+            rig.holdsPrompt = true
+            rig.adminAnswer = .failed
+            let asking = Task { await rig.controller.lid.repair() }
+            await settleTasks { rig.scripts.count == 1 }
+            rig.controller.lid.dismissRepair()
+            rig.answerPrompt()
+            await asking.value
+            #expect(rig.controller.lid.state == .off && rig.controller.lid.problem == nil)
+        }
+    }
+
+    /// With Keep Awake off, its card isn't there to say it.
+    @Test
+    func sleepLeftOffIsSaid() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.controller.start(minutes: 60)
+            await rig.controller.lid.turnOn()
+            rig.clock.advance(1)
+            rig.controller.stop()
+            rig.clock.advance(20)
+            #expect(rig.controller.lid.state == .needsRepair)
+            #expect(rig.notices.count == 1 && rig.notices[0].contains("Keep Awake"))
+            rig.controller.start()
+            #expect(rig.controller.lid.state == .needsRepair)
+            rig.controller.stop()
+            #expect(rig.notices.count == 2)
+        }
+    }
+
     // MARK: Looks
 
     @Test
-    func rendersEveryState() throws {
-        try withScratchDefaults { defaults in
+    func rendersEveryState() async throws {
+        try await withScratchDefaults { defaults in
             let rig = Rig(defaults)
             @MainActor func render(_ name: String, until: Bool = false, lid: Bool = false) throws -> CGSize {
                 try renderToolView(
@@ -551,7 +712,7 @@ struct KeepAwakeTests {
             rig.controller.start(minutes: 60)
             let on = try render("on")
             #expect(on.height == off.height)
-            rig.controller.lid.turnOn()
+            await rig.controller.lid.turnOn()
             rig.clock.advance(1)
             if isReviewingRenders { _ = try render("lid-on") }
             if isReviewingRenders { _ = try render("lid-asks", lid: true) }
@@ -575,6 +736,33 @@ struct KeepAwakeTests {
             )
             #expect(size.height > 400)
         }
+    }
+}
+
+/// What runs behind the password prompt, with scripts that need none.
+@MainActor
+struct AdministratorPromptTests {
+    /// The script waits for a file only the main thread makes.
+    @Test
+    func theAppCarriesOnWhileItWaits() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("prompt-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let script = "for n in $(/usr/bin/seq 500); do [ -e '\(file.path)' ] && exit 0; /bin/sleep 0.02; done; exit 1"
+        let waiting = Task { try await AdministratorPrompt.run("do shell script \"\(script)\"") }
+        try await Task.sleep(for: .milliseconds(50))
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        try await waiting.value
+    }
+
+    @Test
+    func aNoIsToldFromAFailure() async {
+        await #expect(throws: AdministratorPrompt.Failure(number: 7, message: "no luck")) {
+            try await AdministratorPrompt.run("error \"no luck\" number 7")
+        }
+        do {
+            try await AdministratorPrompt.run("error number -128")
+            Issue.record("It said yes")
+        } catch { #expect(error.isCancelled) }
     }
 }
 

@@ -625,6 +625,10 @@ public extension CodexHookPayload {
             }
         }
 
+        if payload.terminalApp == RexTerminal.name, payload.terminalSessionID == nil {
+            payload.terminalSessionID = RexTerminal.blockID(environment["REX_BLOCK"])
+        }
+
         // For Zellij, encode pane ID and session name so the jump service
         // can focus the correct pane via the Zellij CLI.
         if isZellijTerminalApp(payload.terminalApp) {
@@ -679,7 +683,7 @@ public extension CodexHookPayload {
     }
 
     private static let noLocatorTerminalApps: Set<String> = [
-        "cmux", "codex.app", "kaku", "wezterm", "zellij",
+        "cmux", "codex.app", "kaku", "rex", "wezterm", "zellij",
         "vs code", "vs code insiders", "cursor", "windsurf", "trae",
         "intellij idea", "webstorm", "pycharm", "goland", "clion",
         "rubymine", "phpstorm", "rider", "rustrover",
@@ -729,6 +733,10 @@ public extension CodexHookPayload {
         if let bundleID = environment["__CFBundleIdentifier"]?.lowercased(),
            bundleID.contains("openai") && bundleID.contains("codex") {
             return "Codex.app"
+        }
+
+        if RexTerminal.isHost(environment) {
+            return RexTerminal.name
         }
 
         // TERM_PROGRAM is the only authoritative terminal signal. Each

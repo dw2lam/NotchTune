@@ -9,11 +9,16 @@ struct BluetoothSleepTests {
         let sleep = FakeSignal(), wake = FakeSignal()
         var isOn = true, isAllowed = true, isOnBattery = false
         var changes: [Bool] = []
+        /// The controller takes a moment: nothing changes until told to.
+        var isSlow = false
         var system: BluetoothSleepModule.System {
             .init(
                 isSupported: { true }, isAllowed: { self.isAllowed }, isOn: { self.isOn },
-                setOn: { self.isOn = $0; self.changes.append($0) }, isOnBattery: { self.isOnBattery },
-                willSleep: sleep.signal, didWake: wake.signal
+                setOn: { on in
+                    if !self.isSlow { self.isOn = on }
+                    self.changes.append(on)
+                }, isOnBattery: { self.isOnBattery },
+                willSleep: sleep.signal, didWake: wake.signal, confirmAfter: .milliseconds(20)
             )
         }
     }
@@ -30,8 +35,9 @@ struct BluetoothSleepTests {
             world.sleep.fire()
             #expect(!world.isOn && module.owesRestore)
             world.wake.fire()
+            await waitUntilTrue { !module.owesRestore }
             world.wake.fire()
-            #expect(world.changes == [false, true] && !module.owesRestore)
+            #expect(world.changes == [false, true] && world.isOn)
             module.stop()
             #expect(world.sleep.count == 0 && world.wake.count == 0)
         }
@@ -52,11 +58,44 @@ struct BluetoothSleepTests {
             world.sleep.fire()
             world.isOn = true
             world.wake.fire()
-            #expect(world.changes == [false] && !module.owesRestore)
+            await waitUntilTrue { !module.owesRestore }
+            #expect(world.isOn)
             module.turnsBackOn = false
             world.sleep.fire()
             world.wake.fire()
             #expect(!world.isOn)
+            module.stop()
+            #expect(!world.isOn)
+        }
+    }
+
+    /// Off is only on its way when the Mac wakes again: it still says on.
+    @Test
+    func aShortSleepStillGetsItsBluetoothBack() async {
+        await withSystemContext { context in
+            let world = World()
+            let module = BluetoothSleepModule(context, system: world.system)
+            module.start()
+            world.isSlow = true
+            world.sleep.fire()
+            #expect(world.isOn)
+            world.wake.fire()
+            #expect(world.changes == [false, true] && module.owesRestore)
+            // The first try was lost, so it's made once more.
+            world.isOn = false
+            world.isSlow = false
+            await waitUntilTrue { !module.owesRestore }
+            #expect(world.changes == [false, true, true] && world.isOn)
+            // Asleep again before the check: the debt waits for the next wake.
+            world.sleep.fire()
+            world.isSlow = true
+            world.wake.fire()
+            world.sleep.fire()
+            try? await Task.sleep(for: .milliseconds(80))
+            #expect(module.owesRestore && !world.isOn)
+            world.isSlow = false
+            module.stop()
+            #expect(world.isOn && !module.owesRestore)
         }
     }
 
@@ -117,6 +156,19 @@ struct SystemAlertRulesTests {
         #expect(rules.battery(battery(20, plugged: true), now: now).isEmpty)
         #expect(rules.battery(battery(19), now: now).count == 1)
         #expect(rules.battery(nil, now: now).isEmpty)
+    }
+
+    @Test
+    func aLowBatteryIsSaidWhenTheAlertIsTurnedOn() {
+        var rules = SystemAlertRules(settings: .init(lowBattery: false, charger: true))
+        #expect(rules.battery(battery(15), now: now).isEmpty)
+        rules.settings.lowBattery = true
+        #expect(rules.battery(battery(15), now: now).count == 1)
+        // Off and on again on the same charge: said again, as it was asked for.
+        rules.settings.lowBattery = false
+        #expect(rules.battery(battery(14), now: now).isEmpty)
+        rules.settings.lowBattery = true
+        #expect(rules.battery(battery(14), now: now).count == 1)
     }
 
     @Test
@@ -355,6 +407,21 @@ struct MenuBarReadoutsTests {
             #expect(world.reader.asked.last == .fans)
             module.stop()
             #expect(MenuBarReadoutsModule(context, system: world.system).chosen == [.fan])
+        }
+    }
+
+    /// macOS keeps the place under this name, and may drop it with the item.
+    @Test
+    func aReadoutKeepsItsPlace() async {
+        await withSystemContext { context in
+            let key = "NSStatusItem Preferred Position NotchTune.readout.cpu"
+            context.defaults.set(412.5, forKey: key)
+            MenuBarReadout.cpu.keepingPlace(in: context.defaults) { context.defaults.removeObject(forKey: key) }
+            #expect(context.defaults.double(forKey: key) == 412.5)
+            // Never dragged: nothing to keep.
+            var removed = false
+            MenuBarReadout.fan.keepingPlace(in: context.defaults) { removed = true }
+            #expect(removed && context.defaults.object(forKey: "NSStatusItem Preferred Position NotchTune.readout.fan") == nil)
         }
     }
 

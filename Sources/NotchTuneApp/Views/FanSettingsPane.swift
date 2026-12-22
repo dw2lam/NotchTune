@@ -148,7 +148,7 @@ struct FanSettingsContent: View {
     // MARK: Mode
 
     private var modeCard: some View {
-        SettingsCard(title: lang.t("settings.fans.mode.title"), footer: lang.t("settings.fans.safety.footer")) {
+        SettingsCard(title: lang.t("settings.fans.mode.title"), footer: safetyFooter) {
             SettingsRow {
                 SettingsRowLabel(title: lang.t("settings.fans.mode"), subtitle: liveSummary)
                     .accessibilityHidden(true)
@@ -224,9 +224,17 @@ struct FanSettingsContent: View {
         }
     }
 
+    private var safetyFooter: String {
+        lang.t(
+            "settings.fans.safety.footer",
+            SystemMetricsFormat.celsius(FanThermalSafety.engageCelsius),
+            SystemMetricsFormat.celsius(FanThermalSafety.releaseCelsius)
+        )
+    }
+
     private var statusText: (title: String, detail: String)? {
         if fans.isSafetyEngaged {
-            return (lang.t("settings.fans.safety.engaged"), lang.t("settings.fans.safety.engaged.detail"))
+            return (lang.t("settings.fans.safety.engaged"), lang.t("settings.fans.safety.engaged.detail", SystemMetricsFormat.celsius(FanThermalSafety.releaseCelsius)))
         }
         if let error = fans.lastError {
             return (lang.t("settings.fans.error"), error)

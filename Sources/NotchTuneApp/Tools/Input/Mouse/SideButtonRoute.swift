@@ -87,7 +87,8 @@ enum NavigationKeys {
         mainMenu.addItem(host)
         // The answer lands on the next turn of the run loop.
         DispatchQueue.main.async {
-            mainMenu.removeItem(host)
+            // Whoever changed the menu since may have removed it already.
+            host.menu?.removeItem(host)
             done(Dictionary(uniqueKeysWithValues: probes.compactMap { button, item in MenuKey(item).map { (button, $0) } }))
         }
     }

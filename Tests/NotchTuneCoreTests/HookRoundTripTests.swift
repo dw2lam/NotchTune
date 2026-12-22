@@ -125,7 +125,7 @@ struct HookRoundTripTests {
         try Data("// old plugin\n".utf8).write(to: target.configURL)
         #expect(HookRoundTripTest.run(target, socketURL: socket).failure == .pluginOutdated(path: target.configURL.path))
 
-        try Data("// notchtune-plugin-revision: 2\n".utf8).write(to: target.configURL)
+        try Data("// notchtune-plugin-revision: \(OpenCodePluginInstallationManager.currentPluginRevision)\n".utf8).write(to: target.configURL)
         #expect(HookRoundTripTest.run(target, socketURL: socket) == .passed)
     }
 

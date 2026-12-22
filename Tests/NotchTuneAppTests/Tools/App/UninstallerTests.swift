@@ -119,6 +119,22 @@ struct UninstallerTests {
         #expect(lab.events("trash") == ["Applications/Sketchy.app", "home/Library/Caches/com.maker.Sketchy"])
     }
 
+    /// Quit from its own menu, with the window open.
+    @Test func anAppQuitElsewhereIsNoticed() async throws {
+        let lab = try AppToolLab()
+        let app = try app(lab)
+        let center = NotificationCenter()
+        let module = UninstallerModule(lab.context, lab.services, workspaceCenter: center), model = module.model
+        module.start()
+        module.open(activating: false)
+        lab.running = [AppToolRunningApp(pid: 77, bundleID: app.bundleID, path: app.path)]
+        model.choose(app.path)
+        await waitUntil("planned") { model.runningPID == 77 }
+        lab.running = []
+        center.post(name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        #expect(model.runningPID == nil)
+    }
+
     @Test func ifTheAppStaysSoDoItsFiles() throws {
         let lab = try AppToolLab()
         let app = try app(lab)

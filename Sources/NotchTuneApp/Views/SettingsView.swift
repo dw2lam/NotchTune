@@ -227,6 +227,9 @@ struct SettingsView: View {
         .background(SettingsWindowGlass().ignoresSafeArea())
         .settingsTheme()
         .onWindowOnScreenChange { isWindowOnScreen = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.tools.permissions.refreshAfterReturning()
+        }
         .frame(
             minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width, maxWidth: 1340,
             minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height

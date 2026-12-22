@@ -52,7 +52,10 @@ final class MusicBlockerModule: ToolModule {
     /// The parts of macOS it uses, replaced in tests.
     struct System {
         /// Starts watching media keys; nil when macOS doesn't allow it.
-        var watchKeys: @MainActor (_ onKey: @escaping @MainActor (TimeInterval) -> Void) -> (() -> Void)?
+        /// `onLost`: macOS took the keys away for good.
+        var watchKeys: @MainActor (
+            _ onKey: @escaping @MainActor (TimeInterval) -> Void, _ onLost: @escaping @MainActor @Sendable () -> Void
+        ) -> (() -> Void)?
         /// Starts watching app launches.
         var watchLaunches: @MainActor (_ onLaunch: @escaping @MainActor (_ bundleID: String?, _ pid: pid_t) -> Void) -> () -> Void
         var musicIsOpen: @MainActor () -> Bool
@@ -73,7 +76,7 @@ final class MusicBlockerModule: ToolModule {
     @ObservationIgnored private let system: System
     @ObservationIgnored private var judge = MusicLaunchJudge()
     @ObservationIgnored private var stops: [() -> Void] = []
-    @ObservationIgnored private var activation: (any NSObjectProtocol)?
+    @ObservationIgnored private var returns: [(NotificationCenter, any NSObjectProtocol)] = []
     @ObservationIgnored private(set) var isRunning = false
 
     private var options: AudioOptions { AudioOptions(feature: id, defaults: context.defaults) }
@@ -88,24 +91,34 @@ final class MusicBlockerModule: ToolModule {
         isRunning = true
         replacement = options.value("replacement", nil as String?).map { URL(fileURLWithPath: $0) }
         watch()
-        // It may be allowed later, in System Settings.
-        activation = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
+        // It may be allowed later, in System Settings, and the keys are taken
+        // away while another user has the screen.
+        returns = [
+            (NotificationCenter.default, NSApplication.didBecomeActiveNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidBecomeActiveNotification),
+        ].map { center, name in
+            (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.watch() }
+            })
+        }
     }
 
     func stop() {
         isRunning = false
+        letGo()
+        for (center, token) in returns { center.removeObserver(token) }
+        returns = []
+    }
+
+    private func letGo() {
         for stop in stops { stop() }
         stops = []
         isWatching = false
         judge = MusicLaunchJudge()
-        if let activation { NotificationCenter.default.removeObserver(activation) }
-        activation = nil
     }
 
     /// Starts watching if it isn't and macOS allows it. Never asks, and tries
-    /// again only when the user comes back to NotchTune.
+    /// again only when the user comes back to NotchTune or to the Mac.
     func watch() {
         guard isRunning, stops.isEmpty else { return }
         context.permissions.refresh()
@@ -113,7 +126,7 @@ final class MusicBlockerModule: ToolModule {
         guard let stopKeys = system.watchKeys({ [weak self] time in
             guard let self else { return }
             judge.keyPressed(at: time, musicIsOpen: system.musicIsOpen())
-        }) else { return }
+        }, { [weak self] in self?.letGo() }) else { return }
         stops = [stopKeys, system.watchLaunches { [weak self] in self?.launched($0, $1) }]
         isWatching = true
     }
@@ -134,15 +147,20 @@ final class MusicBlockerModule: ToolModule {
 
     var leavesMusicAlone: Bool { system.musicTabUsesMusic() }
 
+    /// Allowed for chosen apps only (macOS 27.3), and `watch` needs them all.
+    var needsAllApps: Bool { context.permissions.status(.accessibility) == .limited }
+
     var settingsView: AnyView? { AnyView(MusicBlockerSettings(module: self)) }
 }
 
 extension MusicBlockerModule.System {
     static let live = Self(
-        watchKeys: { onKey in
+        watchKeys: { onKey, onLost in
             // Media keys arrive as system-defined events.
             guard let systemDefined = CGEventType(rawValue: 14) else { return nil }
-            let tap = ToolEventTap(events: [systemDefined], options: .listenOnly) { _, event in
+            let tap = ToolEventTap(events: [systemDefined], options: .listenOnly, onLost: {
+                DispatchQueue.main.async { MainActor.assumeIsolated(onLost) }
+            }) { _, event in
                 // AppKit reads these events only on the main thread.
                 if let copy = event.copy() {
                     let box = EventBox(event: copy)
@@ -199,6 +217,13 @@ struct MusicBlockerSettings: View {
     private enum Choice: Hashable { case nothing, app(URL), other }
 
     var body: some View {
+        if module.needsAllApps {
+            SettingsRow(
+                "Music isn't blocked yet",
+                subtitle: "This needs \(PermissionKind.accessibility.title) for all apps, not only the ones you chose."
+            ) { EmptyView() }
+            SettingsRowDivider()
+        }
         if module.leavesMusicAlone {
             SettingsRow(
                 "Music is left alone", subtitle: "Your Music tab plays through Apple Music, so it may open."

@@ -45,6 +45,7 @@ struct NotesSection: View {
                 if showsDone { VStack(spacing: 2) { ForEach(done) { row($0) } } }
             }
         }
+        .task(id: isLive) { if isLive { module.opened() } }
         .onChange(of: isLive) { _, isLive in
             // What's typed stays: closing the notch mustn't lose it.
             guard !isLive else { return }

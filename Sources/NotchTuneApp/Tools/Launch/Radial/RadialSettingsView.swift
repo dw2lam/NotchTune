@@ -233,7 +233,7 @@ private struct RadialItemRow: View {
                         change(changed)
                     }
             case .keys:
-                LaunchKeyRecorder(keys: item.target.keys) { keys in
+                LaunchKeyRecorder(name: "radialMenu.keys.\(item.id)", keys: item.target.keys) { keys in
                     var changed = item
                     changed.target.keys = keys
                     change(changed)
@@ -251,30 +251,19 @@ private struct RadialItemRow: View {
 /// Records the keys a slice presses. Unlike a global shortcut, any key will
 /// do: it's sent, not taken.
 private struct LaunchKeyRecorder: View {
+    let name: String
     let keys: ToolShortcut?
     let onChange: (ToolShortcut) -> Void
-    @State private var monitor: Any?
+
+    private var center: ToolShortcutCenter { .shared }
 
     var body: some View {
-        Button(monitor != nil ? "Press keys…" : (keys?.label ?? "Record…")) {
-            monitor == nil ? record() : stop()
+        let isRecording = center.recording == name
+        Button(isRecording ? "Press keys…" : (keys?.label ?? "Record…")) {
+            if isRecording { center.stopRecording(name) } else { center.record(name, anyKey: true, onRecord: onChange) }
         }
         .accessibilityLabel("Keys to press")
         .accessibilityValue(keys?.label ?? "None")
-        .onDisappear(perform: stop)
-    }
-
-    private func record() {
-        // Local only: keys pressed while Settings is in front.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            stop()
-            onChange(ToolShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags))
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        .onDisappear { center.stopRecording(name) }
     }
 }

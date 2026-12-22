@@ -96,7 +96,11 @@ final class QuitProtectionModule: ToolModule {
             return
         }
         let shared = shared, system = hub.system
-        hub.taps.add(.quitProtection, to: .keys, events: [.keyDown, .keyUp, .flagsChanged]) { [weak self] type, event in
+        hub.taps.add(.quitProtection, to: .keys, events: [.keyDown, .keyUp, .flagsChanged], onLost: { [weak self] in
+            // Nobody would see the key let go: a hold must not run out.
+            shared.withLock { $0.machine = QuitGuardMachine() }
+            self?.hidePrompt()
+        }) { [weak self] type, event in
             guard let input = Self.input(type, event) else { return event }
             let (result, app) = shared.withLock { state in
                 (state.machine.handle(input, at: ProcessInfo.processInfo.systemUptime) { key in

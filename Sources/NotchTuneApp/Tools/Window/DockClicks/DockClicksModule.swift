@@ -143,7 +143,8 @@ final class DockClicksModule: ToolModule {
     private func addTap() {
         let shared = shared, system = hub.system
         hub.taps.add(
-            .dockClicks, to: .clicks, events: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
+            .dockClicks, to: .clicks, events: [.leftMouseDown, .leftMouseUp, .leftMouseDragged],
+            onLost: { shared.withLock { $0.press = nil } }
         ) { [weak self] type, event in
             switch type {
             case .leftMouseDown:

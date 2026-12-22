@@ -44,7 +44,14 @@ final class MaximizeModule: ToolModule {
     let options: OptionBox<MaximizeOptions>
     private let excluded = Locked<Set<String>>([])
     private let pressed = Locked<Press?>(nil)
-    private var originals: [WindowHandle: CGRect] = [:]
+    private var filled: [WindowHandle: Filled] = [:]
+
+    private struct Filled {
+        let original: CGRect
+        /// Where the window ended up: short of the screen if its app has a
+        /// largest size.
+        var frame: CGRect
+    }
 
     private struct Press: Sendable {
         let button: CGRect
@@ -83,7 +90,7 @@ final class MaximizeModule: ToolModule {
     func stop() {
         hub.taps.remove(.maximize)
         pressed.value = nil
-        originals = [:]
+        filled = [:]
     }
 
     private nonisolated static func press(_ event: CGEvent, system: WindowSystem, excluded: Set<String>) -> Press? {
@@ -106,12 +113,16 @@ final class MaximizeModule: ToolModule {
             return
         }
         guard let screen = hub.system.screens().containing(press.window.frame) else { return }
+        let current = press.window.frame, last = filled[handle]
         let target = MaximizeLogic.target(
-            current: press.window.frame, visible: screen.visibleFrame, remembered: originals[handle]
+            current: last.map { current.isClose(to: $0.frame) } == true ? screen.visibleFrame : current,
+            visible: screen.visibleFrame, remembered: last?.original
         )
-        if target == screen.visibleFrame { originals[handle] = press.window.frame }
-        WindowWork.inOrder { [system = hub.system] in
-            _ = system.access.setFrame(target, anchor: .topLeft, of: handle)
+        let fills = target == screen.visibleFrame
+        if fills { filled[handle] = Filled(original: current, frame: target) }
+        Task { [weak self, system = hub.system] in
+            let ended = await WindowWork.inOrder { system.access.setFrame(target, anchor: .topLeft, of: handle) }
+            if fills, let ended { self?.filled[handle]?.frame = ended }
         }
     }
 

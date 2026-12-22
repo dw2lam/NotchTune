@@ -44,6 +44,50 @@ struct WindowTapHubTests {
         hub.remove(.focus)
         #expect(desktop.runningTaps.isEmpty)
     }
+
+    /// Permission withdrawn while a feature was on, then given back.
+    @Test
+    func aTapThatMacOSTakesAwayIsMadeAgain() async {
+        let desktop = FakeDesktop()
+        let hub = WindowTapHub(system: desktop.system())
+        var losses = 0
+        hub.add(.gesture, to: .clicks, events: [.leftMouseDown], onLost: { losses += 1 }) { _, _ in nil }
+        hub.add(.focus, to: .moves, events: [.mouseMoved]) { _, event in event }
+        desktop.isTrusted = false
+        desktop.taps[0].lose()
+        await eventually { losses == 1 }
+        #expect(!hub.isRunning(.clicks) && hub.isRunning(.moves))
+        desktop.isTrusted = true
+        hub.retry()
+        #expect(hub.isRunning(.clicks) && desktop.send(.leftMouseDown))
+        #expect(losses == 1)
+        // The old one has no say over the new.
+        desktop.taps[0].lose()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(hub.isRunning(.clicks) && losses == 1)
+        hub.remove(.gesture)
+        hub.remove(.focus)
+        #expect(desktop.runningTaps.isEmpty)
+    }
+
+    /// Left on while another user has the screen, a tap holds up their input.
+    @Test
+    func anotherUsersSessionIsLeftAlone() async {
+        let desktop = FakeDesktop()
+        let hub = WindowTapHub(system: desktop.system())
+        var losses = 0
+        hub.add(.quitProtection, to: .keys, events: [.keyDown], onLost: { losses += 1 }) { _, _ in nil }
+        hub.add(.focus, to: .moves, events: [.mouseMoved]) { _, event in event }
+        desktop.workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        #expect(desktop.runningTaps.isEmpty && losses == 1)
+        desktop.workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        await eventually { desktop.runningTaps.count == 2 }
+        hub.remove(.quitProtection)
+        hub.remove(.focus)
+        desktop.workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(desktop.runningTaps.isEmpty)
+    }
 }
 
 @MainActor
@@ -155,6 +199,29 @@ struct MaximizeTests {
         }
     }
 
+    /// It stops short of the screen's edges, and still counts as filled.
+    @Test
+    func anAppWithALargestSizeGoesBackToo() async {
+        await withFakeDesktop { _, context in
+            let desktop = desktop()
+            desktop.windows[0].maximum = CGSize(width: 1000, height: 700)
+            let module = MaximizeModule(context: context, hub: desktop.hub())
+            module.start()
+            for _ in 0..<2 {
+                desktop.windows[0].zoomButton = CGRect(x: 152, y: 108, width: 14, height: 14)
+                desktop.send(.leftMouseDown, at: CGPoint(x: 158, y: 114))
+                desktop.send(.leftMouseUp, at: CGPoint(x: 158, y: 114))
+                await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1000, height: 700) }
+
+                desktop.windows[0].zoomButton = CGRect(x: 52, y: 38, width: 14, height: 14)
+                desktop.send(.leftMouseDown, at: CGPoint(x: 58, y: 44))
+                desktop.send(.leftMouseUp, at: CGPoint(x: 58, y: 44))
+                await eventually { desktop.frame(1) == CGRect(x: 100, y: 100, width: 800, height: 600) }
+            }
+            module.stop()
+        }
+    }
+
     @Test
     func leavesOtherClicksAlone() async {
         await withFakeDesktop { _, context in
@@ -218,6 +285,35 @@ struct FocusFollowsMouseTests {
         await run({ $1.options.value.raises = false }) { desktop, _ in
             desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
             await eventually { desktop.log == ["focus 2 from 0"] }
+        }
+    }
+
+    /// The pointer moved on and stopped while a slow app was coming forward.
+    @Test
+    func theLastMoveIsNeverMissed() async {
+        await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Notes")
+            desktop.addApp(30, "Mail")
+            desktop.addWindow(1, of: 20, "Note", CGRect(x: 0, y: 100, width: 700, height: 600))
+            desktop.addWindow(2, of: 30, "Inbox", CGRect(x: 800, y: 100, width: 700, height: 600))
+            desktop.front = 10
+            var system = desktop.system()
+            let focused = Locked<[CGWindowID]>([])
+            system.focusOnly = { window, _, _ in
+                focused.withLock { $0.append(window) }
+                if window == 2 {
+                    DispatchQueue.main.sync { MainActor.assumeIsolated { _ = desktop.send(.mouseMoved, at: CGPoint(x: 300, y: 300)) } }
+                }
+                return true
+            }
+            let module = FocusFollowsMouseModule(context: context, hub: WindowHub(system: system))
+            module.options.load()
+            module.options.value.delay = 100
+            module.options.value.raises = false
+            module.start()
+            desktop.send(.mouseMoved, at: CGPoint(x: 1000, y: 300))
+            await eventually { focused.value == [2, 1] }
+            module.stop()
         }
     }
 

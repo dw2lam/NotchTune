@@ -57,6 +57,7 @@ struct TimerSetter: View {
     var onStart: () -> Void
 
     @State private var label = ""
+    @State private var typed = ""
 
     private var options: TimerOptions { store.options }
 
@@ -92,7 +93,7 @@ struct TimerSetter: View {
         ), label: "Timer length")
         TimerDurationField(seconds: Binding(
             get: { options.lastSeconds }, set: { options.lastSeconds = $0 }
-        )) { start() }
+        ), draft: $typed) { start() }
             .frame(width: 100)
     }
 
@@ -154,7 +155,7 @@ struct TimerSetter: View {
 
     private var startHelp: String {
         switch options.lastKind {
-        case .timer: "Start a \(TimerText.spoken(options.lastSeconds)) timer"
+        case .timer: "Start a \(TimerText.spoken(Self.length(typed: typed, last: options.lastSeconds))) timer"
         case .focus: "Start focusing"
         case .stopwatch: "Start the stopwatch"
         }
@@ -162,11 +163,17 @@ struct TimerSetter: View {
 
     private func start() {
         switch options.lastKind {
-        case .timer: return begin(options.lastSeconds)
+        case .timer: return begin(Self.length(typed: typed, last: options.lastSeconds))
         case .focus: store.startFocus()
         case .stopwatch: store.startStopwatch()
         }
         onStart()
+    }
+
+    /// What's typed counts even before Return: clicking Play doesn't take the
+    /// keyboard from the field.
+    nonisolated static func length(typed: String, last: Int) -> Int {
+        TimerDurationParser.seconds(from: typed).map { Int($0) } ?? last
     }
 
     private func begin(_ seconds: Int) {
@@ -180,9 +187,9 @@ struct TimerSetter: View {
 /// The chosen length, large, and a place to type one: "7:30", "90s", "1h30".
 struct TimerDurationField: View {
     @Binding var seconds: Int
+    @Binding var draft: String
     var onStart: () -> Void
 
-    @State private var draft = ""
     @FocusState private var isFocused: Bool
 
     var body: some View {

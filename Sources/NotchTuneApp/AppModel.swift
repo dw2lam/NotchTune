@@ -123,7 +123,8 @@ final class AppModel {
     )
     /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
     /// the tab shows), plus Better mic audio (off unless turned on).
-    let gadgets = GadgetsFeature()
+    /// Replaceable in tests only, before anything reads it.
+    var gadgets = GadgetsFeature()
     /// The optional features (`ToolFeatureID`). Inert until launch.
     /// Replaceable in tests only, before anything reads it.
     var tools = ToolHost(defaults: .standard)
@@ -2715,9 +2716,9 @@ final class AppModel {
         if notificationSurfaceIsEligibleForPresentation(surface, ingress: .bridge) {
             presentNotificationSurface(surface)
         }
-        let undelivered = AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName))
-        post(undelivered)
-        undeliveredAnswer = (original.id, undelivered.id)
+        post(AppNotice(message: lang.t("notice.answerNotDelivered", original.tool.displayName)))
+        // The one on screen: `post` keeps an earlier one that says the same.
+        undeliveredAnswer = notice.map { (original.id, $0.id) }
     }
 
     /// Answering again makes "wasn't delivered, still waiting" untrue.

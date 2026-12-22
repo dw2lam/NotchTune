@@ -11,6 +11,7 @@ struct TimersTests {
         var sounds = 0, opens = 0, closes: [Bool] = [], asks = 0
         var isMuted = false, canOpen = true
         var notifications: [UUID: TimerNotification] = [:]
+        var allowed: (@MainActor () -> Void)?
         var store: TimersStore
 
         init(_ defaults: UserDefaults) {
@@ -35,7 +36,11 @@ struct TimersTests {
                 closeNotch: { [weak self] in self?.closes.append($0) },
                 askForNotifications: { [weak self] in self?.asks += 1 },
                 addNotification: { [weak self] in self?.notifications[$0.id] = $0 },
-                removeNotifications: { [weak self] in $0.forEach { self?.notifications[$0] = nil } }
+                removeNotifications: { [weak self] in $0.forEach { self?.notifications[$0] = nil } },
+                whenNotificationsAllowed: { [weak self] in
+                    self?.allowed = $0
+                    return { self?.allowed = nil }
+                }
             )
         }
 
@@ -128,6 +133,18 @@ struct TimersTests {
         #expect(TimerRulerScale.label(75) == "1h15")
     }
 
+    @Test
+    func playStartsWhatIsTyped() {
+        #expect(TimerSetter.length(typed: "7:30", last: 300) == 450)
+        #expect(TimerSetter.length(typed: "5:00", last: 300) == 300)
+        #expect(TimerSetter.length(typed: "soon", last: 300) == 300)
+        #expect(TimerSetter.length(typed: "", last: 300) == 300)
+        // Untouched, the field reads back as what it shows.
+        for seconds in [5, 45, 300, 4500, 86_400] {
+            #expect(TimerSetter.length(typed: TimerText.countdown(Double(seconds)), last: seconds) == seconds)
+        }
+    }
+
     // MARK: Store
 
     @Test
@@ -169,6 +186,46 @@ struct TimersTests {
             #expect(!rig.store.isRinging)
             #expect(Double(rig.sounds) <= TimersStore.ringLimit / TimersStore.ringInterval + 1)
             #expect(rig.clock.pending == 0)
+        }
+    }
+
+    @Test
+    func aTimerThatEndedDuringSleepRingsOnceOnWaking() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.store.options.startsNextRound = true
+            rig.store.startCountdown(60)
+            rig.store.startFocus()
+            rig.clock.sleep(2 * 3600)
+            #expect(rig.store.items.map(\.isFinished) == [true, true], "no round runs by itself after a long sleep")
+            #expect(rig.sounds == 1 && rig.opens == 0 && !rig.store.isRinging)
+            rig.clock.advance(60)
+            #expect(rig.sounds == 1)
+            // Back within a minute, it rings as usual.
+            rig.store.items.forEach { rig.store.remove($0.id) }
+            rig.store.startCountdown(60)
+            rig.clock.sleep(90)
+            #expect(rig.sounds == 2 && rig.opens == 1 && rig.store.isRinging)
+        }
+    }
+
+    /// macOS turns notifications down until its question is answered, which
+    /// the first timer asks.
+    @Test
+    func theFirstTimersNotificationIsSetOnceAllowed() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.store.startCountdown(300)
+            rig.store.startStopwatch()
+            rig.notifications = [:]
+            rig.allowed?()
+            #expect(Array(rig.notifications.keys) == [rig.store.items[0].id])
+            rig.store.options.notifies = false
+            rig.notifications = [:]
+            rig.allowed?()
+            #expect(rig.notifications.isEmpty)
+            rig.store.stop()
+            #expect(rig.allowed == nil, "off is off")
         }
     }
 
@@ -369,5 +426,64 @@ struct TimersTests {
             let size = try renderToolView(view, name: "timers-settings", width: 560)
             #expect(size.height > 300)
         }
+    }
+}
+
+@MainActor
+struct EverydayClockTests {
+    @MainActor
+    private final class Bench {
+        var now = Date()
+        var calls = 0
+        let workspace = NotificationCenter(), local = NotificationCenter()
+
+        func wait(_ seconds: TimeInterval) -> EverydayCancel {
+            EverydayClock.call(at: now + seconds, now: { self.now }, workspace: workspace, local: local) { self.calls += 1 }
+        }
+        func wake() { workspace.post(name: NSWorkspace.didWakeNotification, object: nil) }
+        func clockChanged() { local.post(name: .NSSystemClockDidChange, object: nil) }
+    }
+
+    /// A run loop timer doesn't count the time spent asleep.
+    @Test
+    func whatCameDueAsleepRunsOnceOnWaking() {
+        let bench = Bench()
+        let cancel = bench.wait(3600)
+        bench.now += 600
+        bench.wake()
+        #expect(bench.calls == 0)
+        bench.now += 3600
+        bench.wake()
+        #expect(bench.calls == 1)
+        bench.wake()
+        bench.clockChanged()
+        #expect(bench.calls == 1)
+        cancel()
+    }
+
+    @Test
+    func aChangedClockMovesIt() async {
+        let bench = Bench()
+        _ = bench.wait(3600)
+        bench.now += 7200
+        bench.clockChanged()
+        #expect(bench.calls == 1)
+        // Now only a moment away: the wait is aimed again.
+        _ = bench.wait(3600)
+        bench.now += 3599.95
+        bench.clockChanged()
+        #expect(bench.calls == 1)
+        await settleTasks { bench.calls == 2 }
+        #expect(bench.calls == 2)
+    }
+
+    @Test
+    func aCancelledCallNeverRuns() {
+        let bench = Bench()
+        bench.wait(60)()
+        bench.now += 120
+        bench.wake()
+        bench.clockChanged()
+        #expect(bench.calls == 0)
     }
 }

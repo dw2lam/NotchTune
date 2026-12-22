@@ -42,7 +42,9 @@ struct WindowSystem: Sendable {
     /// Even a yes can leave out single apps, whose calls then just fail.
     var accessStatus: @MainActor (_ recheck: Bool) -> PermissionStatus
     var canCapture: @Sendable () -> Bool
-    var makeTap: @MainActor (WindowTapChannel, [CGEventType], @escaping ToolEventTap.Handler) -> any WindowTap
+    var makeTap: @MainActor (
+        WindowTapChannel, [CGEventType], _ onLost: @escaping @Sendable () -> Void, @escaping ToolEventTap.Handler
+    ) -> any WindowTap
     /// Front to back.
     var windows: @Sendable (_ onScreenOnly: Bool) -> [ServerWindow]
     var frame: @Sendable (CGWindowID) -> CGRect?
@@ -72,6 +74,7 @@ struct WindowSystem: Sendable {
     ) async -> Void
     var workspace: NotificationCenter
     var ownPID: pid_t
+    var ownWindow = OwnWindow()
 
     static func serverWindows(_ option: CGWindowListOption) -> [ServerWindow] {
         let list = CGWindowListCopyWindowInfo([option, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
@@ -94,8 +97,10 @@ struct WindowSystem: Sendable {
             return permissions.status(.accessibility)
         },
         canCapture: { CGPreflightScreenCaptureAccess() },
-        makeTap: { channel, events, handler in
-            ToolEventTap(events: events, options: channel == .moves ? .listenOnly : .defaultTap, handler: handler)
+        makeTap: { channel, events, onLost, handler in
+            ToolEventTap(
+                events: events, options: channel == .moves ? .listenOnly : .defaultTap, onLost: onLost, handler: handler
+            )
         },
         windows: { serverWindows($0 ? .optionOnScreenOnly : .optionAll) },
         frame: { id in
@@ -155,8 +160,55 @@ struct WindowSystem: Sendable {
         observe: { await LiveWindowObservation.start($0, $1, $2) },
         capture: WindowCapture.live,
         workspace: NSWorkspace.shared.notificationCenter,
-        ownPID: getpid()
+        ownPID: getpid(),
+        ownWindow: .live
     ) }
+}
+
+/// NotchTune's own Settings window. Placed directly: an app needs no
+/// permission for its own windows.
+struct OwnWindow: Sendable {
+    /// Nil when none is open here.
+    var info: @MainActor () -> WindowInfo? = { nil }
+    /// Returns the frame it ended up with.
+    var place: @MainActor (CGRect, WindowAnchor) -> CGRect? = { _, _ in nil }
+
+    static let live = OwnWindow(
+        info: { current.map(info) },
+        place: { frame, anchor in current.map { place($0, frame, anchor) } }
+    )
+
+    @MainActor
+    private static var current: NSWindow? {
+        ([NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows).first {
+            NotchTuneAppDelegate.keepsDockIcon($0) && $0.styleMask.contains(.resizable) && $0.isOnActiveSpace
+        }
+    }
+
+    @MainActor
+    private static var top: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+
+    @MainActor
+    static func info(_ window: NSWindow) -> WindowInfo {
+        WindowInfo(
+            handle: WindowHandle(pid: getpid(), id: CGWindowID(max(window.windowNumber, 0))), title: window.title,
+            frame: window.frame.flipped(top: top), isMinimized: window.isMiniaturized,
+            isFullscreen: window.styleMask.contains(.fullScreen)
+        )
+    }
+
+    @MainActor
+    static func place(_ window: NSWindow, _ frame: CGRect, _ anchor: WindowAnchor) -> CGRect {
+        // Setting a frame skips the limits a drag of the edge keeps to.
+        let smallest = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMinSize)).size
+        let largest = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMaxSize)).size
+        let size = CGSize(
+            width: max(min(frame.width, largest.width), smallest.width),
+            height: max(min(frame.height, largest.height), smallest.height)
+        )
+        window.setFrame(anchor.frame(for: size, in: frame).integral.flipped(top: top), display: true)
+        return window.frame.flipped(top: top)
+    }
 }
 
 extension Notification.Name {
@@ -186,8 +238,9 @@ protocol WindowTap: AnyObject {
 extension ToolEventTap: WindowTap {}
 
 /// Hands each event to the features that asked for it, in order; the first
-/// that swallows it wins. A tap that isn't allowed waits quietly, and is
-/// tried again when permissions or the front app change.
+/// that swallows it wins. A tap that isn't allowed, or that macOS took away,
+/// waits quietly, and is tried again when permissions or the front app
+/// change. While another user has the screen there are none.
 @MainActor
 final class WindowTapHub {
     /// Who sees an event first.
@@ -199,6 +252,7 @@ final class WindowTapHub {
         let order: Order
         let events: Set<UInt32>
         let handler: ToolEventTap.Handler
+        let onLost: @MainActor @Sendable () -> Void
     }
 
     private final class Router: @unchecked Sendable {
@@ -229,17 +283,23 @@ final class WindowTapHub {
     private let system: WindowSystem
     private var channels: [WindowTapChannel: Channel] = [:]
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var sessionObservers: [NSObjectProtocol] = []
     private var lastTry = ContinuousClock.now
+    /// A tap gave up though it was allowed: not worth trying on every app
+    /// switch.
+    private var isResting = false
 
     init(system: WindowSystem) {
         self.system = system
     }
 
+    /// `onLost`: from here on events go past unseen, whatever was half done.
     func add(
-        _ order: Order, to channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler
+        _ order: Order, to channel: WindowTapChannel, events: [CGEventType],
+        onLost: @escaping @MainActor @Sendable () -> Void = {}, handler: @escaping ToolEventTap.Handler
     ) {
         channels[channel, default: Channel()].clients[order] = Client(
-            order: order, events: Set(events.map(\.rawValue)), handler: handler
+            order: order, events: Set(events.map(\.rawValue)), handler: handler, onLost: onLost
         )
         update(channel)
     }
@@ -267,19 +327,43 @@ final class WindowTapHub {
             channel.events = events
             if !events.isEmpty {
                 let router = channel.router
-                let tap = system.makeTap(name, events.sorted().compactMap(CGEventType.init(rawValue:))) {
-                    router.route($0, $1)
-                }
+                let tap = system.makeTap(
+                    name, events.sorted().compactMap(CGEventType.init(rawValue:)),
+                    { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.lost(name) } } },
+                    { router.route($0, $1) }
+                )
                 if tap.start() { channel.tap = tap }
             }
         }
         channels[name] = events.isEmpty ? nil : channel
         watchForPermission()
+        watchSession()
     }
 
-    /// Tries again whatever isn't allowed yet.
+    /// Permission was withdrawn, or macOS kept turning the tap off.
+    private func lost(_ name: WindowTapChannel) {
+        // Another may have taken its place by now.
+        guard let channel = channels[name], channel.tap?.isRunning == false else { return }
+        let status = system.accessStatus(true)
+        isResting = status == .allowed || status == .limited
+        lastTry = .now
+        letGo([name])
+    }
+
+    private func letGo(_ names: [WindowTapChannel]) {
+        let clients = names.flatMap { channels[$0].map { Array($0.clients.values) } ?? [] }
+        for name in names {
+            channels[name]?.tap?.stop()
+            channels[name]?.tap = nil
+        }
+        watchForPermission()
+        for client in clients { client.onLost() }
+    }
+
+    /// Tries again whatever isn't running.
     func retry() {
         lastTry = .now
+        isResting = false
         for (name, channel) in channels where channel.tap?.isRunning != true { update(name) }
     }
 
@@ -301,10 +385,36 @@ final class WindowTapHub {
             (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 // App switches are frequent and rarely the answer.
                 let isSwitch = name == NSWorkspace.didActivateApplicationNotification
-                guard !isSwitch || MainActor.assumeIsolated({ self.map { $0.lastTry.duration(to: .now) > .seconds(15) } ?? false })
-                else { return }
-                // The answer changes a moment after the notification.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { self?.retry() } }
+                guard !isSwitch || MainActor.assumeIsolated({
+                    self.map { !$0.isResting && $0.lastTry.duration(to: .now) > .seconds(15) } ?? false
+                }) else { return }
+                MainActor.assumeIsolated { self?.retrySoon() }
+            })
+        }
+    }
+
+    /// The answer changes a moment after the notification.
+    private func retrySoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in MainActor.assumeIsolated { self?.retry() } }
+    }
+
+    /// A tap left behind when another user takes the screen stalls their
+    /// keys and clicks: nobody here answers for it.
+    private func watchSession() {
+        guard channels.isEmpty != sessionObservers.isEmpty else { return }
+        guard !channels.isEmpty else {
+            sessionObservers.forEach(system.workspace.removeObserver)
+            sessionObservers = []
+            return
+        }
+        for (name, isLeaving) in [
+            (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false),
+        ] {
+            sessionObservers.append(system.workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if isLeaving { self.letGo(Array(self.channels.keys)) } else { self.retrySoon() }
+                }
             })
         }
     }

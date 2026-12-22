@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint. Modified for NotchTune.
 
 import AppKit
+import AVFoundation
 import SwiftUI
 
 struct RecordingOptions: Equatable {
@@ -86,8 +87,8 @@ final class RecordingModule: ToolModule {
 
         static let live = Surroundings(
             freeBytes: { folder in
-                (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                    .volumeAvailableCapacityForImportantUsage
+                let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+                return free(important: values?.volumeAvailableCapacityForImportantUsage, plain: values?.volumeAvailableCapacity)
             },
             targetExists: { target in
                 switch target {
@@ -103,6 +104,13 @@ final class RecordingModule: ToolModule {
                 return { ProcessInfo.processInfo.endActivity(token) }
             }
         )
+
+        /// `important` counts what macOS can clear away, but network and some
+        /// external disks answer it with 0.
+        static func free(important: Int64?, plain: Int?) -> Int64? {
+            if let important, important > 0 { return important }
+            return plain.map(Int64.init) ?? important
+        }
     }
 
     static let actions: [(id: String, title: String)] = [
@@ -317,7 +325,7 @@ final class RecordingModule: ToolModule {
                 }
                 self.session = session
                 try await session.start { [weak self] in
-                    Task { @MainActor in self?.finish() }
+                    Task { @MainActor in self?.endedByItself() }
                 }
                 if !Task.isCancelled, case .starting = phase { didStart() }
             } catch {
@@ -379,6 +387,11 @@ final class RecordingModule: ToolModule {
 
     // MARK: Ending
 
+    private func endedByItself() {
+        if case .starting = phase { context.notice(CaptureFailure.failed.message) }
+        finish()
+    }
+
     /// Stops the countdown or the recording. The file is always closed.
     func finish(tell: Bool = true) {
         switch phase {
@@ -407,7 +420,7 @@ final class RecordingModule: ToolModule {
                 let ok = await session.finish()
                 if ok, joins { await MediaVideos.joinSound(in: session.url, container: options.format.container) }
                 self?.session = nil
-                await self?.deliver(ok ? session.url : nil, options: options, tell: tell)
+                await self?.deliver(session.url, isWhole: ok, options: options, tell: tell)
             }
         }
     }
@@ -432,17 +445,31 @@ final class RecordingModule: ToolModule {
         if !keepingSession { session = nil }
     }
 
-    private func deliver(_ file: URL?, options: RecordingOptions, tell: Bool) async {
-        guard let file else {
+    private func deliver(_ file: URL, isWhole: Bool, options: RecordingOptions, tell: Bool) async {
+        guard isWhole else {
+            let ending = await Self.earlyEnding(file)
+            if FileManager.default.fileExists(atPath: file.path) { lastFile = file }
             phase = .idle
-            if tell { context.notice("Nothing was recorded.") }
+            if tell, stored != nil { context.notice(ending) }
             return
         }
         lastFile = file
-        if options.makesGIF, tell { await makeGIF(of: file) }
+        // It may be turned off while the file is saved or the GIF is made.
+        if options.makesGIF, tell, stored != nil { await makeGIF(of: file) }
         phase = .idle
-        guard tell else { return }
+        guard tell, stored != nil else { return }
         if options.showsResult { await showResult(file) } else { context.notice("Recording saved.") }
+    }
+
+    /// What to say about a file that couldn't be finished.
+    static func earlyEnding(_ file: URL) async -> String {
+        let folder = file.deletingLastPathComponent()
+        if (try? await AVURLAsset(url: file).load(.isPlayable)) == true {
+            return "The recording stopped early. What was saved is in “\(folder.lastPathComponent)”."
+        }
+        // An empty recording is removed; its folder only goes with its disk.
+        let isEmpty = !FileManager.default.fileExists(atPath: file.path) && FileManager.default.fileExists(atPath: folder.path)
+        return isEmpty ? "Nothing was recorded." : "The recording stopped because it couldn't be saved to “\(folder.lastPathComponent)”."
     }
 
     @discardableResult
@@ -533,13 +560,19 @@ final class RecordingModule: ToolModule {
 
     /// The media window, opened on this recording. Works whether or not
     /// Media Tools is on.
-    private func trim(_ file: URL) {
+    private func trim(_ file: URL) { prepareTrimmer(file).show() }
+
+    func prepareTrimmer(_ file: URL) -> MediaToolsWindow {
         let window = trimmer ?? MediaToolsWindow(model: MediaToolsModel(saved: CaptureDefaults(defaults: context.defaults, feature: .mediaTools), outlet: outlet))
-        window.onClose = { [weak self] in self?.trimmer = nil }
+        window.onClose = { [weak self] in
+            // Nothing would show its work, or stop it.
+            self?.trimmer?.model.cancel()
+            self?.trimmer = nil
+        }
         trimmer = window
         window.model.add([file])
         window.model.operation = .video
-        window.show()
+        return window
     }
 }
 

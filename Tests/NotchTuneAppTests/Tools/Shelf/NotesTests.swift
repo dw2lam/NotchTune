@@ -7,6 +7,7 @@ struct NotesTests {
     @MainActor
     final class Alerts {
         private(set) var waiting: [UUID: NoteAlert] = [:]
+        func forget() { waiting = [:] }
         var all: NoteAlerts {
             NoteAlerts(schedule: { self.waiting[$0.id] = $0 }, cancel: { ids in ids.forEach { self.waiting[$0] = nil } })
         }
@@ -109,7 +110,7 @@ struct NotesTests {
             let module = await module(rig), old = Date().addingTimeInterval(-10 * 86_400)
             module.add("Old", isReminder: true, now: old)
             module.add("Old note", now: old)
-            module.setDone(module.due[0], true)
+            module.setDone(module.due[0], true, now: old)
             #expect(module.done.count == 1)
             module.days = 30
             #expect(module.done.count == 1)
@@ -117,6 +118,108 @@ struct NotesTests {
             #expect(module.done.isEmpty && module.plain.count == 1)
             module.stop()
         }
+    }
+
+    @Test
+    func finishedCountsFromWhenItWasTicked() async throws {
+        try await withShelfRig { rig in
+            let module = await module(rig), old = Date().addingTimeInterval(-10 * 86_400)
+            module.add("Ticked today", isReminder: true, now: old)
+            module.add("Ticked long ago", isReminder: true, now: old)
+            module.setDone(module.due.first { $0.text == "Ticked long ago" }!, true, now: old)
+            module.setDone(module.due[0], true)
+            module.days = 7
+            #expect(module.done.map(\.text) == ["Ticked today"])
+            module.stop()
+
+            // Kept on disk, and gone once it's undone.
+            module.start()
+            await module.waitUntilLoaded()
+            #expect(module.done.first?.doneAt != nil)
+            module.setDone(try #require(module.done.first), false)
+            #expect(module.due.first?.doneAt == nil)
+            module.stop()
+
+            let before = #"{"id":"\#(UUID().uuidString)","text":"x","createdAt":0,"isReminder":true,"isReminderCompleted":true}"#
+            let note = try JSONDecoder().decode(Note.self, from: Data(before.utf8))
+            #expect(note.isDone && note.doneAt == nil)
+            #expect(NoteList.stale([note], days: 7, now: Date()) == [note.id])
+        }
+    }
+
+    /// The question macOS asks can stay up for minutes.
+    @Test
+    func anAlertCancelledWhileMacOSAsksNeverComes() {
+        final class Held: @unchecked Sendable {
+            var answers: [@Sendable (Bool) -> Void] = [], added: [NoteAlert] = []
+        }
+        let held = Held()
+        let alerts = NoteAlerts.asking({ _, answered in held.answers.append(answered) }, add: { held.added.append($0) }, cancel: { _ in })
+        func alert(_ body: String, id: UUID = UUID()) -> NoteAlert { NoteAlert(id: id, body: body, date: .distantFuture, playsSound: true) }
+        let deleted = alert("deleted"), kept = alert("kept"), quiet = NoteAlert(id: kept.id, body: "kept", date: .distantFuture, playsSound: false)
+        alerts.schedule(deleted)
+        alerts.schedule(kept)
+        alerts.cancel([deleted.id])
+        alerts.schedule(quiet)
+        held.answers.forEach { $0(true) }
+        #expect(held.added == [quiet])
+        alerts.schedule(deleted)
+        held.answers.last?(false)
+        #expect(held.added.count == 1)
+    }
+
+    @Test
+    func remindersAreSetOnceMacOSAllowsThem() async {
+        await withShelfRig { rig in
+            let answer = EverydayBox(PermissionStatus.denied)
+            let permissions = PermissionCenter(probe: PermissionProbe(status: { _ in .allowed }, notifications: { answer.value }))
+            let alerts = Alerts()
+            let module = NotesModule(
+                context: ToolContext(store: rig.context.store, permissions: permissions), services: rig.services, alerts: alerts.all
+            )
+            module.start()
+            await module.waitUntilLoaded()
+            permissions.refresh()
+            #expect(await rig.wait { permissions.status(.notifications) == .denied })
+            module.add("Call", isReminder: true, at: Date().addingTimeInterval(3600))
+            // macOS turned it down.
+            alerts.forget()
+            answer.value = .allowed
+            permissions.refresh()
+            #expect(await rig.wait(5) { alerts.waiting.count == 1 })
+            module.stop()
+            alerts.forget()
+            answer.value = .denied
+            permissions.refresh()
+            #expect(await rig.wait { permissions.status(.notifications) == .denied })
+            answer.value = .allowed
+            permissions.refresh()
+            #expect(await rig.wait { permissions.status(.notifications) == .allowed })
+            #expect(alerts.waiting.isEmpty)
+        }
+    }
+
+    /// System Settings doesn't say what the user did there.
+    @Test
+    func notificationsAreLookedUpAfterSystemSettings() async {
+        let answer = EverydayBox(PermissionStatus.denied), looks = EverydayBox(0)
+        let permissions = PermissionCenter(probe: PermissionProbe(status: { _ in .denied }, notifications: {
+            looks.value += 1
+            return answer.value
+        }))
+        var allowed = 0
+        let watch = NotificationsWatch(permissions, workspace: NotificationCenter()) { allowed += 1 }
+        watch.activated("com.apple.TextEdit")
+        await settleTasks { looks.value > 0 }
+        #expect(looks.value == 0)
+        watch.activated("com.apple.systempreferences")
+        answer.value = .allowed
+        watch.activated("com.apple.TextEdit")
+        await settleTasks { allowed == 1 }
+        #expect(allowed == 1 && looks.value == 1)
+        watch.activated("com.apple.TextEdit")
+        #expect(looks.value == 1)
+        watch.stop()
     }
 
     @Test

@@ -10,11 +10,14 @@ struct Note: Codable, Equatable, Identifiable, Sendable {
     /// When it alerts. A reminder without one just waits in the list.
     var reminderAt: Date?
     var isDone = false
+    /// When it was ticked. Ones from older versions don't say.
+    var doneAt: Date?
 
     // The names Myspace saved them under, so both files read the same.
     private enum CodingKeys: String, CodingKey {
         case id, text, createdAt, isReminder, reminderAt
         case isDone = "isReminderCompleted"
+        case doneAt = "completedAt"
     }
 
     init(id: UUID = UUID(), text: String, createdAt: Date, isReminder: Bool = false, reminderAt: Date? = nil, isDone: Bool = false) {
@@ -34,6 +37,7 @@ struct Note: Codable, Equatable, Identifiable, Sendable {
         reminderAt = try values.decodeIfPresent(Date.self, forKey: .reminderAt)
         isReminder = try values.decodeIfPresent(Bool.self, forKey: .isReminder) ?? (reminderAt != nil)
         isDone = try values.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+        doneAt = try values.decodeIfPresent(Date.self, forKey: .doneAt)
     }
 
     func isOverdue(now: Date = Date()) -> Bool { !isDone && (reminderAt.map { $0 <= now } ?? false) }
@@ -60,11 +64,11 @@ enum NoteList {
         notes.filter { $0.isReminder && $0.isDone }.sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// Finished reminders older than `days`. 0 keeps them.
+    /// Reminders finished more than `days` ago. 0 keeps them.
     static func stale(_ notes: [Note], days: Int, now: Date) -> Set<UUID> {
         guard days > 0 else { return [] }
         let oldest = now.addingTimeInterval(-Double(days) * 86400)
-        return Set(done(notes).filter { max($0.createdAt, $0.reminderAt ?? .distantPast) < oldest }.map(\.id))
+        return Set(done(notes).filter { ($0.doneAt ?? max($0.createdAt, $0.reminderAt ?? .distantPast)) < oldest }.map(\.id))
     }
 
     /// "Today, 2:53 PM", "Tomorrow, 9:30 AM", "Fri, Dec 12, 9:30 AM".

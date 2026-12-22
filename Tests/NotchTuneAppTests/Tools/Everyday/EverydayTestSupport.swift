@@ -30,6 +30,15 @@ final class EverydayTestClock {
         }
         now = end
     }
+
+    /// The Mac slept through this: what came due meanwhile runs on waking.
+    func sleep(_ seconds: TimeInterval) {
+        now += seconds
+        while let due = calls.filter({ $0.value.date <= now }).min(by: { $0.value.date < $1.value.date }) {
+            calls[due.key] = nil
+            due.value.action()
+        }
+    }
 }
 
 /// A value fakes write to from any thread.

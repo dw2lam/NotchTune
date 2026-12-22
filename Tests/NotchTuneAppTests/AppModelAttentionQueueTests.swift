@@ -443,6 +443,25 @@ struct AppModelAttentionQueueTests {
         #expect(cardID(model) == "a")
     }
 
+    /// Two of the same agent's answers fail: one notice says so for both,
+    /// and answering the last one again takes it away.
+    @Test
+    func answeringAgainClearsTheNoticeTwoFailuresShare() async throws {
+        let model = makeModel(failing: true)
+        model.overlay.noticeDisplayDuration = 600
+        for id in ["a", "b"] {
+            start(model, id)
+            request(model, id)
+            model.approvePermission(for: id, action: .allowOnce)
+            try await settle { model.state.session(id: id)?.phase == .waitingForApproval }
+        }
+        #expect(model.notice?.message.contains("wasn't delivered") == true)
+
+        model.bridgeCommandSender = { _ in }
+        model.approvePermission(for: "b", action: .allowOnce)
+        #expect(model.notice == nil)
+    }
+
     /// A send can take a while to fail. By then the notch has closed, and the
     /// notice and the returning card arrive together: the card may not
     /// sweep the notice away before anyone could read it.

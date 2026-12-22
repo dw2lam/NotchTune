@@ -50,6 +50,8 @@ def infer_terminal_app(env):
         return "Kaku"
     if tp == "wezterm":
         return "WezTerm"
+    if tp == "rex" or (tp in ("", "tmux", "screen") and env.get("REX_BLOCK")):
+        return "Rex"
     return None
 
 
@@ -108,6 +110,11 @@ def enrich_payload(payload, env):
         sid = env.get("CMUX_SURFACE_ID")
         if sid:
             payload["terminal_session_id"] = sid
+
+    if payload.get("terminal_app") == "Rex" and not payload.get("terminal_session_id"):
+        block = env.get("REX_BLOCK")
+        if block:
+            payload["terminal_session_id"] = block
 
     if not payload.get("terminal_tty"):
         tty = current_tty()

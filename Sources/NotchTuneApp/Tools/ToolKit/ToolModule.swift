@@ -107,9 +107,9 @@ final class ToolContext {
         model?.performWhatsNewAction(.openSettings(feature.settingsPage, anchor: feature.rawValue))
     }
 
-    /// Opens Settings › Permissions.
-    func openPermissions() {
-        model?.performWhatsNewAction(.openSettings(.permissions, anchor: nil))
+    /// Opens Settings › Permissions, at the steps for `kind`.
+    func openPermissions(_ kind: PermissionKind? = nil) {
+        model?.performWhatsNewAction(.openSettings(.permissions, anchor: kind?.rawValue))
     }
 
     /// A one-line notice in the notch.
@@ -132,6 +132,6 @@ final class ToolContext {
     func ask(for permission: PermissionKind) {
         permissions.request(permission)
         // Granted in System Settings: show the steps for this macOS.
-        if permissions.guideShown == permission { openPermissions() }
+        if permissions.guideShown == permission { openPermissions(permission) }
     }
 }

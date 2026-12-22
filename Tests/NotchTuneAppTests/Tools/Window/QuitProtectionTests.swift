@@ -116,6 +116,25 @@ struct QuitProtectionModuleTests {
         }
     }
 
+    /// Letting go would go unseen, so the hold must not run out by itself.
+    @Test
+    func aHoldEndsWithTheTap() async {
+        await withFakeDesktop { desktop, context in
+            desktop.addApp(20, "Safari")
+            let prompt = FakePrompt()
+            let module = QuitProtectionModule(context: context, hub: desktop.hub(), presenter: prompt)
+            module.start()
+            module.options.value.quit.holdTime = 250
+            #expect(desktop.send(.keyDown, flags: .maskCommand, key: 12))
+            await eventually { prompt.isShowing }
+            desktop.taps.last?.lose()
+            await eventually { !prompt.isShowing }
+            try? await Task.sleep(for: .milliseconds(400))
+            #expect(desktop.posted.isEmpty)
+            module.stop()
+        }
+    }
+
     @Test
     func theScopeDecidesWhichApps() {
         var options = QuitProtectionOptions()

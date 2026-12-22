@@ -100,6 +100,7 @@ final class MicToolsModule: ToolModule {
     @ObservationIgnored private var fights: [String: [ContinuousClock.Instant]] = [:]
     @ObservationIgnored var fightWindow: Duration = .seconds(10)
     /// The Mac's own choice, before the preferred mic replaced it.
+    /// Kept on disk too, so a crash doesn't lose it.
     @ObservationIgnored private var originalUID: String?
     @ObservationIgnored private var lastArrival: ContinuousClock.Instant?
     @ObservationIgnored private(set) var isRunning = false
@@ -120,6 +121,8 @@ final class MicToolsModule: ToolModule {
         showsInClosedNotch = options.value("closedNotch", true)
         // Left over from a crash while muted: put back as mics show up.
         claims = options.data("claims").flatMap { try? JSONDecoder().decode([String: MicClaim].self, from: $0) } ?? [:]
+        originalUID = options.value("original", nil as String?)
+        shortcut = ToolShortcutCenter.saved(id, Self.muteShortcut, in: context.defaults)
         registerShortcut()
         hub.attach(id) { [weak self] old, new in self?.devicesChanged(old, new) }
     }
@@ -133,18 +136,26 @@ final class MicToolsModule: ToolModule {
         observation = nil
         watched = []
         fights = [:]
-        let state = hub.state, claims = claims
-        let original = originalUID.flatMap { uid in
-            state.inputUID == preferredUID && uid != preferredUID ? state.inputs.first { $0.uid == uid } : nil
-        }
+        let inputs = hub.state.inputs, claims = claims, preferred = preferredUID
+        let original = originalUID == preferred ? nil : originalUID
+        var isDone = true
         if isMuted || !claims.isEmpty || original != nil {
             let restored = hub.performNow { hardware in
-                if let original { _ = hardware.use(original, as: .input) }
-                return Self.restore(claims, on: state.inputs, hardware)
+                // Asked for here, in turn: a switch to the preferred mic may
+                // have run since `hub.state` was read.
+                if let original {
+                    let now = hardware.readState()
+                    if now.inputUID == preferred, let device = now.inputs.first(where: { $0.uid == original }) {
+                        _ = hardware.use(device, as: .input)
+                    }
+                }
+                return Self.restore(claims, on: inputs, hardware)
             }
             if let restored { saveClaims(claims.filter { !restored.contains($0.key) }) }
+            isDone = restored != nil
         }
-        originalUID = nil
+        // Not known to be back: the next start tries again.
+        if isDone { setOriginal(nil) } else { originalUID = nil }
         lastArrival = nil
         isMuted = false
         outcomes = [:]
@@ -280,6 +291,8 @@ final class MicToolsModule: ToolModule {
     private func devicesChanged(_ old: AudioState?, _ new: AudioState) {
         let known = Set(old?.inputs.map(\.uid) ?? [])
         let arrived = new.inputs.filter { !known.contains($0.uid) }
+        // Left over from a crash, but another mic was picked since.
+        if old == nil, new.inputUID != preferredUID { setOriginal(nil) }
         if old?.inputs != new.inputs || old?.inputUID != new.inputUID, isMuted || !claims.isEmpty { apply() }
         if !arrived.isEmpty { lastArrival = .now }
         guard let preferredUID, new.inputUID != preferredUID, new.inputs.contains(where: { $0.uid == preferredUID }) else { return }
@@ -294,14 +307,23 @@ final class MicToolsModule: ToolModule {
     @discardableResult
     func use(_ device: AudioDevice) -> Task<Void, Never> {
         lastArrival = nil
-        originalUID = nil
+        setOriginal(nil)
         return Task { await hub.use(device, as: .input) }
     }
 
     private func usePreferred() {
         guard let device = hub.state.inputs.first(where: { $0.uid == preferredUID }), hub.state.inputUID != device.uid else { return }
-        if originalUID == nil { originalUID = hub.state.inputUID }
-        Task { await hub.use(device, as: .input) }
+        if originalUID == nil { setOriginal(hub.state.inputUID) }
+        Task {
+            guard isRunning else { return }
+            await hub.use(device, as: .input)
+        }
+    }
+
+    private func setOriginal(_ uid: String?) {
+        guard uid != originalUID else { return }
+        originalUID = uid
+        options.save(uid, "original")
     }
 
     func setPreferred(_ uid: String?) {
@@ -313,7 +335,7 @@ final class MicToolsModule: ToolModule {
             preferredUID = nil
             preferredName = nil
             // The mic in use stays as it is: the user has seen it.
-            originalUID = nil
+            setOriginal(nil)
         }
         options.save(preferredUID, "preferred")
         options.save(preferredName, "preferredName")
@@ -329,10 +351,11 @@ final class MicToolsModule: ToolModule {
 
     static let muteShortcut = "mute"
 
-    var shortcut: ToolShortcut? { ToolShortcutCenter.saved(id, Self.muteShortcut, in: context.defaults) }
+    private(set) var shortcut: ToolShortcut?
 
     func setShortcut(_ shortcut: ToolShortcut?) {
         ToolShortcutCenter.save(shortcut, id, Self.muteShortcut, in: context.defaults)
+        self.shortcut = shortcut
         registerShortcut()
     }
 

@@ -210,6 +210,41 @@ struct LyricsModuleTests {
         }
     }
 
+    /// Turned on in Settings, with the notch closed, during the same song.
+    @Test
+    func lookingOnlineTurnedOnWhileClosedCounts() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.module.options.looksOnline = false
+            await rig.show()
+            #expect(rig.module.display == .offline)
+            rig.module.setTabShowing(false)
+            rig.module.options.looksOnline = true
+            await rig.found()
+            #expect(rig.server.count == 0)
+            rig.module.setTabShowing(true)
+            await rig.found()
+            #expect(rig.server.count == 1)
+            guard case .synced = rig.module.display else { Issue.record("\(rig.module.display)"); return }
+        }
+    }
+
+    /// Lyrics kept in Music have no timing, so the catalog wasn't asked.
+    @Test
+    func plainLyricsTurnedOffWhileClosedAskForTimedOnes() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults, stored: PlaceholderLyrics.plain)
+            await rig.show()
+            #expect(rig.module.display == .plain(PlaceholderLyrics.plain) && rig.server.count == 0)
+            rig.module.setTabShowing(false)
+            rig.module.options.showsPlain = false
+            rig.module.setTabShowing(true)
+            await rig.found()
+            #expect(rig.server.count == 1)
+            guard case .synced = rig.module.display else { Issue.record("\(rig.module.display)"); return }
+        }
+    }
+
     @Test
     func aFailureCanBeTriedAgain() async {
         await withScratchDefaults { defaults in
@@ -251,6 +286,30 @@ struct LyricsModuleTests {
             await musicToolsSettle()
             #expect(rig.module.closedLine == "♪")
             rig.player.showsClosedPill = false
+            await musicToolsSettle()
+            #expect(rig.clock.waiting == 0)
+        }
+    }
+
+    /// The player says nothing when a song repeats or is moved back, so the
+    /// closed notch asks where it is now and then, and only while it plays.
+    @Test
+    func theClosedLineNoticesARepeat() async {
+        await withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            rig.module.options.showsClosedLine = true
+            rig.player.showsClosedPill = true
+            rig.player.actualPosition = 85
+            rig.module.start()
+            await rig.found()
+            #expect(rig.module.closedLine == PlaceholderLyrics.lines[7])
+            let samples = rig.player.samples
+            rig.clock.advance(by: 80)
+            #expect(rig.player.samples > samples && rig.player.samples - samples <= 10)
+            rig.player.actualPosition = 22
+            rig.clock.advance(by: LyricsModule.staleAfter + 0.2)
+            #expect(rig.module.closedLine == PlaceholderLyrics.lines[1])
+            rig.player.isPlaying = false
             await musicToolsSettle()
             #expect(rig.clock.waiting == 0)
         }

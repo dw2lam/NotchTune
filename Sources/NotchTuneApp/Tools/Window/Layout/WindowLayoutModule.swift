@@ -66,6 +66,19 @@ enum SystemTiling {
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
 }
 
+/// Apps that arrange windows with shortcuts of their own, many of them the
+/// suggested ones. macOS gives a shortcut to every app that asked for it.
+enum OtherArranger {
+    private static let known: Set<String> = [
+        "com.knollsoft.Rectangle", "com.knollsoft.Hookshot", "com.crowdcafe.windowmagnet", "com.manytricks.Moom",
+        "com.hegenberg.BetterSnapTool", "com.MrKai77.Loop", "com.divisiblebyzero.Spectacle",
+    ]
+
+    static func running(_ apps: [RunningApp]) -> String? {
+        apps.first { known.contains($0.bundleID ?? "") }?.name
+    }
+}
+
 @MainActor
 @Observable
 final class WindowLayoutModule: ToolModule {
@@ -96,7 +109,6 @@ final class WindowLayoutModule: ToolModule {
         watcher = WindowDragWatcher(system: hub.system, taps: hub.taps, snapper: snapper)
         dragger = WindowDragger(system: hub.system, taps: hub.taps, snapper: snapper, activator: hub.activator)
         watcher.allows = { [engine] in engine.allows($0) }
-        dragger.allows = { [engine] in engine.allows($0) }
         options.onChange = { [weak self] _ in self?.apply() }
     }
 
@@ -125,6 +137,7 @@ final class WindowLayoutModule: ToolModule {
         engine.gaps = value.gaps
         engine.repeats = value.repeats
         engine.excluded = Set(value.excluded)
+        dragger.excluded = engine.excluded
         snapper.edges = value.edges
         snapper.restoresSize = value.restoresSize
         if value.snap == .off { watcher.stop() } else { watcher.start(needsOption: value.snap == .withOption) }
@@ -145,9 +158,19 @@ final class WindowLayoutModule: ToolModule {
     private func register(_ name: String) {
         hub.shortcuts.set("\(id.rawValue).\(name)", shortcuts[name]) { [weak self] in
             guard let self else { return }
-            if let action = LayoutAction(rawValue: name) { Task { await self.engine.perform(action) } } else { self.showPicker(isClick: false) }
+            if let action = LayoutAction(rawValue: name) { Task { await self.run(action) } } else { self.showPicker(isClick: false) }
         }
     }
+
+    /// A shortcut never asks for permission, but it doesn't just do nothing.
+    private func run(_ action: LayoutAction) async {
+        guard await !engine.perform(action) else { return }
+        if let problem = await problem(), isRunning { context.notice(problem) }
+    }
+
+    func problem() async -> String? { hub.system.isAccessOff() ? needsAccess : await engine.problem() }
+
+    private var needsAccess: String { "Window Layout needs \(PermissionKind.accessibility.title). Allow it in Settings." }
 
     func setShortcut(_ shortcut: ToolShortcut?, for name: String) {
         ToolShortcutCenter.save(shortcut, id, name, in: context.defaults)
@@ -175,7 +198,7 @@ final class WindowLayoutModule: ToolModule {
         if isClick {
             guard context.ensurePermissions(for: id) else { return }
         } else if hub.system.isAccessOff() {
-            context.notice("Window Layout needs \(PermissionKind.accessibility.title). Allow it in Settings.")
+            context.notice(needsAccess)
             return
         }
         Task {
@@ -202,6 +225,9 @@ final class WindowLayoutModule: ToolModule {
 
     var settingsView: AnyView? {
         options.load()
-        return AnyView(WindowLayoutSettings(module: self, options: options, systemAlsoSnaps: SystemTiling.isOn()))
+        return AnyView(WindowLayoutSettings(
+            module: self, options: options, systemAlsoSnaps: SystemTiling.isOn(),
+            otherArranger: OtherArranger.running(hub.system.apps())
+        ))
     }
 }

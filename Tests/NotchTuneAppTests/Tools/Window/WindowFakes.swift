@@ -11,6 +11,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         var spaces: [UInt64] = [1]
         /// Smallest size the "app" accepts.
         var minimum = CGSize.zero
+        /// Largest size the "app" accepts.
+        var maximum = CGSize(width: 100_000, height: 100_000)
         /// Left out of the app's own list, as on another Space.
         var isListed = true
         var zoomButton: CGRect?
@@ -57,6 +59,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
 
     @MainActor var taps: [FakeTap] = []
+    /// NotchTune's Settings window, when open.
+    @MainActor var ownWindow: CGRect?
+    /// Accessibility for chosen apps only.
+    @MainActor var isLimited = false
     let workspace = NotificationCenter()
     var screens = [WindowScreen(
         id: 1, frame: CGRect(x: 0, y: 0, width: 1600, height: 1000), visibleFrame: CGRect(x: 0, y: 30, width: 1600, height: 890)
@@ -112,7 +118,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func setFrame(_ frame: CGRect, anchor: WindowAnchor, of window: WindowHandle) -> CGRect? {
         var ended: CGRect?
         change(window, "frame \(window.id)") {
-            let size = CGSize(width: max(frame.width, $0.minimum.width), height: max(frame.height, $0.minimum.height))
+            let size = CGSize(
+                width: min(max(frame.width, $0.minimum.width), $0.maximum.width),
+                height: min(max(frame.height, $0.minimum.height), $0.maximum.height)
+            )
             $0.info.frame = anchor.frame(for: size, in: frame)
             ended = $0.info.frame
         }
@@ -193,9 +202,11 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func system() -> WindowSystem {
         WindowSystem(
             access: self, dock: self,
-            accessStatus: { _ in self.isTrusted ? .allowed : .denied }, canCapture: { self.canCapture },
-            makeTap: { channel, events, handler in
-                let tap = FakeTap(channel: channel, events: events, handler: handler, isAllowed: { self.isTrusted })
+            accessStatus: { _ in self.isTrusted ? (self.isLimited ? .limited : .allowed) : .denied }, canCapture: { self.canCapture },
+            makeTap: { channel, events, onLost, handler in
+                let tap = FakeTap(
+                    channel: channel, events: events, handler: handler, onLost: onLost, isAllowed: { self.isTrusted }
+                )
                 self.taps.append(tap)
                 return tap
             },
@@ -229,7 +240,14 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             capture: { targets, _, deliver in
                 for target in targets { await deliver(target.id, FakeDesktop.picture(target.id)) }
             },
-            workspace: workspace, ownPID: Self.ownPID
+            workspace: workspace, ownPID: Self.ownPID,
+            ownWindow: OwnWindow(
+                info: { self.ownWindow.map { WindowInfo(handle: WindowHandle(pid: Self.ownPID, id: 900), title: "Settings", frame: $0) } },
+                place: { frame, _ in
+                    self.ownWindow = frame
+                    return frame
+                }
+            )
         )
     }
 
@@ -303,11 +321,16 @@ final class FakeTap: WindowTap {
     let channel: WindowTapChannel
     let events: [CGEventType]
     let handler: ToolEventTap.Handler
+    let onLost: @Sendable () -> Void
     let isAllowed: @Sendable () -> Bool
     nonisolated(unsafe) private(set) var isRunning = false
 
-    init(channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler, isAllowed: @escaping @Sendable () -> Bool) {
+    init(
+        channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler,
+        onLost: @escaping @Sendable () -> Void, isAllowed: @escaping @Sendable () -> Bool
+    ) {
         self.isAllowed = isAllowed
+        self.onLost = onLost
         self.channel = channel
         self.events = events
         self.handler = handler
@@ -315,6 +338,12 @@ final class FakeTap: WindowTap {
 
     nonisolated func start() -> Bool { isRunning = isAllowed(); return isRunning }
     nonisolated func stop() { isRunning = false }
+
+    /// macOS turned it off for good.
+    nonisolated func lose() {
+        isRunning = false
+        onLost()
+    }
 }
 
 @MainActor

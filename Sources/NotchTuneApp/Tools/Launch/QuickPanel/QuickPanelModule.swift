@@ -13,7 +13,7 @@ final class QuickPanelModule: ToolModule {
         /// Calls back with the path of each app brought forward; returns what
         /// stops it.
         var watchApps: (@escaping @MainActor (String) -> Void) -> () -> Void
-        var exists: (String) -> Bool
+        var exists: @Sendable (String) -> Bool
 
         static var live: Environment {
             Environment(
@@ -87,7 +87,7 @@ final class QuickPanelModule: ToolModule {
     }
 
     func notchSection(isLive: Bool) -> AnyView? {
-        AnyView(ToolCard { QuickPanelGrid(module: self, store: self.store) })
+        AnyView(ToolCard { QuickPanelGrid(module: self, store: self.store, isLive: isLive) })
     }
 
     var settingsView: AnyView? { AnyView(QuickPanelSettingsView(module: self, store: store)) }
@@ -130,6 +130,7 @@ final class QuickPanelModule: ToolModule {
         panel.show(frame: QuickPanelLayout.frame(size: size, pointer: pointer, screen: screen?.visibleFrame ?? .zero))
         panel.panel?.invalidateShadow()
         observeSize()
+        Task { await checkFiles() }
     }
 
     func close() {
@@ -187,7 +188,7 @@ final class QuickPanelModule: ToolModule {
             return Tile(
                 id: pin.id.uuidString, title: pin.name.isEmpty ? title ?? "Turned off" : pin.name,
                 icon: resolver.icon(pin.target), target: pin.target,
-                isMissing: title == nil || pin.target.path.map { !environment.exists($0) } ?? false, pin: pin.id
+                isMissing: title == nil || pin.target.path.map(store.missing.contains) ?? false, pin: pin.id
             )
         }
     }
@@ -198,9 +199,20 @@ final class QuickPanelModule: ToolModule {
             let target = LaunchTarget(kind: .app, value: path)
             return Tile(
                 id: path, title: resolver.title(target) ?? path, icon: resolver.icon(target), target: target,
-                isMissing: !environment.exists(path)
+                isMissing: store.missing.contains(path)
             )
         }
+    }
+
+    /// The files shown.
+    var files: [String] { store.pins.compactMap(\.target.path) + store.unpinnedRecents }
+
+    /// Looks for them, off the main thread: a share that's gone can take a
+    /// minute to say so. Until it has, everything counts as there.
+    func checkFiles() async {
+        let files = files, exists = environment.exists
+        let missing = await LaunchFiles.ask { Set(files.filter { !exists($0) }) }
+        if store.missing != missing { store.missing = missing }
     }
 
     func run(_ tile: Tile) {

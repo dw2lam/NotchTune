@@ -42,6 +42,51 @@ struct ToolClosedActivityTests {
         #expect(activity(.ambient, text: "Awake").clockText(now: now) == nil)
     }
 
+    /// The room it asks for grows with its text, no sooner.
+    @Test
+    func aStopwatchAsksForMoreRoomAsItGainsADigit() throws {
+        var stopwatch = activity(.ambient)
+        stopwatch.startedAt = now
+        var last = stopwatch.intrinsicWidth(now: now)
+        var date = now
+        for seconds in [600, 3600, 36_000] as [TimeInterval] {
+            let next = try #require(ToolClosedActivity.nextWidthChange(since: now, after: date))
+            #expect(next == now.addingTimeInterval(seconds))
+            #expect(stopwatch.intrinsicWidth(now: next.addingTimeInterval(-1)) == last)
+            #expect(stopwatch.intrinsicWidth(now: next) > last)
+            (last, date) = (stopwatch.intrinsicWidth(now: next), next)
+        }
+        #expect(ToolClosedActivity.nextWidthChange(since: now, after: date) == nil)
+    }
+
+    /// Nothing else redraws the pill while a stopwatch runs.
+    @Test(arguments: [V6ClosedLayout.external, .macbook])
+    func thePillWidensWhenAStopwatchReachesTenMinutes(layout: V6ClosedLayout) async throws {
+        func pill(secondsIn: TimeInterval) -> V6ClosedPill {
+            var stopwatch = activity(.ambient)
+            stopwatch.startedAt = Date(timeIntervalSinceNow: -secondsIn)
+            return V6ClosedPill(
+                mode: .idle, label: "Idle for now", rightSlot: .tool(stopwatch), layout: layout, height: 32,
+                physicalNotchWidth: 185
+            )
+        }
+        let short = NSHostingView(rootView: pill(secondsIn: 60)).fittingSize.width
+        let long = NSHostingView(rootView: pill(secondsIn: 700)).fittingSize.width
+        #expect(long > short)
+
+        let hosting = NSHostingView(rootView: pill(secondsIn: 598.5))
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 480, height: 40),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        defer { window.close() }
+        for _ in 0..<100 where hosting.fittingSize.width < long { await settle(seconds: 0.1) }
+        #expect(hosting.fittingSize.width == long)
+    }
+
     @Test
     func aCountdownKeepsItsWidthAsDigitsChange() {
         var countdown = activity(.countdown)

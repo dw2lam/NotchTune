@@ -13,6 +13,8 @@ final class AppToolLab: @unchecked Sendable {
     private var log: [String] = []
     private var commandLog: [AppToolCommand] = []
     var respond: @Sendable (AppToolCommand) -> AppToolOutput = { _ in AppToolOutput(status: 0) }
+    /// Runs before `respond`, to keep a program going for a while.
+    var hold: @Sendable (AppToolCommand) async -> Void = { _ in }
     var answer: @Sendable (URL) -> AppToolFetch = { _ in .failed }
     var signalResult: Int32 = 0
     var running: [AppToolRunningApp] = []
@@ -46,6 +48,7 @@ final class AppToolLab: @unchecked Sendable {
             home: home, applicationFolders: [applications, home + "/Applications"], brewPaths: [root + "/brew/bin/brew"],
             run: { [self] command, output in
                 lock.withLock { commandLog.append(command) }
+                await hold(command)
                 let answer = respond(command)
                 output?(answer.text)
                 return answer
@@ -122,6 +125,22 @@ final class AppToolLab: @unchecked Sendable {
     func installBrew() throws {
         let path = try file("brew/bin/brew", text: "#!/bin/sh\nexit 1\n")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    }
+}
+
+/// Something a pretend program waits for.
+actor AppToolGate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    func open() {
+        isOpen = true
+        for one in waiting { one.resume() }
+        waiting = []
     }
 }
 

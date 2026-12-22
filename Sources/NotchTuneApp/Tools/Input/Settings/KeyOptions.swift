@@ -3,20 +3,23 @@ import SwiftUI
 
 struct KeyDebounceOptions: View {
     @Bindable var hub: InputHub
-    @State private var monitor: Any?
+
+    private static let recorder = "keyDebounce.key"
+    private var center: ToolShortcutCenter { .shared }
 
     var body: some View {
+        let isRecording = center.recording == Self.recorder
         InputSliderRow(title: "Ignore repeats within",
                        subtitle: "Holding a key to repeat it still works.",
                        value: $hub.settings.keyDebounce.window, range: KeyDebounce.windowRange, step: 5,
                        readout: Self.readout)
         SettingsRowDivider()
-        SettingsRow("Keys with their own time", subtitle: monitor == nil
-            ? "For one bad key, or one to leave alone." : "Press the key now. Esc cancels.") {
-            Button(monitor == nil ? "Add Key…" : "Cancel") { monitor == nil ? record() : stop() }
-                .accessibilityLabel(monitor == nil ? "Add a key with its own time" : "Cancel adding a key")
+        SettingsRow("Keys with their own time", subtitle: isRecording
+            ? "Press the key now. Esc cancels." : "For one bad key, or one to leave alone.") {
+            Button(isRecording ? "Cancel" : "Add Key…") { isRecording ? center.stopRecording(Self.recorder) : record() }
+                .accessibilityLabel(isRecording ? "Cancel adding a key" : "Add a key with its own time")
         }
-        .onDisappear(perform: stop)
+        .onDisappear { center.stopRecording(Self.recorder) }
         ForEach(hub.settings.keyDebounce.keyWindows.keys.sorted(), id: \.self) { key in
             let name = ToolShortcut.keyName(key)
             HStack(spacing: 12) {
@@ -46,20 +49,11 @@ struct KeyDebounceOptions: View {
 
     private static func readout(_ window: Int) -> String { window == 0 ? "Off" : "\(window) ms" }
 
-    /// Local: only keys pressed while Settings is in front.
     private func record() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode != UInt16(KeyPress.escape), hub.settings.keyDebounce.keyWindows[event.keyCode] == nil {
-                hub.settings.keyDebounce.keyWindows[event.keyCode] = hub.settings.keyDebounce.window
-            }
-            stop()
-            return nil
+        center.record(Self.recorder, anyKey: true) { [hub] key in
+            guard key.keyCode != UInt16(KeyPress.escape), hub.settings.keyDebounce.keyWindows[key.keyCode] == nil else { return }
+            hub.settings.keyDebounce.keyWindows[key.keyCode] = hub.settings.keyDebounce.window
         }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
     }
 }
 

@@ -43,6 +43,7 @@ CLI coding agents are powerful, but they pull attention away from the editor and
 | **cmux** | Full Support | Jump-back via Unix socket API |
 | **Kaku** | Full Support | Jump-back via CLI pane targeting |
 | **WezTerm** | Full Support | Jump-back via CLI pane targeting |
+| **Rex** | Full Support | Jump-back via CLI pane targeting; switching sessions needs Remote Control on in Rex |
 | **iTerm2** | Full Support | Jump-back with session ID / TTY matching |
 | **tmux** (multiplexer) | Full Support | Jump-back with session/window/pane targeting |
 | **Warp** | Supported | Jump-back to the matching tab using Warp's local database; needs Accessibility |

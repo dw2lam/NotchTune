@@ -24,6 +24,9 @@ final class QuickPanelStore {
     /// `showsRecents` is on.
     private(set) var recents: [String] = []
 
+    /// Files that weren't there at the last look; not saved.
+    var missing: Set<String> = []
+
     /// Pins can be taken away and dropped in; not saved.
     var isEditing = false
 
