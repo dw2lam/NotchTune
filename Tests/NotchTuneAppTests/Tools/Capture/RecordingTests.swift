@@ -383,6 +383,24 @@ struct RecordingTests {
         #expect(module.phase == .idle && rig.revealed.map(\.pathExtension) == ["gif"])
     }
 
+    /// Settings can change while it records; the file is as it was started.
+    @Test
+    func turningSoundOffMidRecordingStillJoinsIt() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        module.options.systemAudio = true
+        module.options.microphone = true
+        module.record(.area)
+        await module.settle()
+        module.options.microphone = false
+        module.options.format.container = .mov
+        module.finish()
+        await module.settle()
+        let name = try #require(rig.files().first)
+        #expect(name.hasSuffix(".mp4"))
+        #expect(try await tracks(rig.folder.appendingPathComponent(name)).sound.count == 1)
+    }
+
     @Test
     func badOptionsReadAsDefaults() {
         let rig = CaptureRig()

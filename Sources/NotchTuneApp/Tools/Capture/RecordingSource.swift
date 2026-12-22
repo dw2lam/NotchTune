@@ -220,6 +220,8 @@ final class RecordingMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferD
 /// One recording, from the first frame to the closed file.
 final class RecordingSession: @unchecked Sendable {
     let url: URL
+    let request: RecordingRequest
+    let format: RecordingFormat
     let clock = RecordingClock()
     private let source: any RecordingSource
     private let queue = DispatchQueue(label: "app.notchtune.recording", qos: .userInitiated)
@@ -233,6 +235,8 @@ final class RecordingSession: @unchecked Sendable {
     init(source: any RecordingSource, request: RecordingRequest, format: RecordingFormat, url: URL) async throws {
         self.source = source
         self.url = url
+        self.request = request
+        self.format = format
         let size = try await source.prepare(request)
         writer = try RecordingWriter(
             url: url, size: size, format: format, systemAudio: request.systemAudio, microphone: request.microphone, clock: clock

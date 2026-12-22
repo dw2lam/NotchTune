@@ -415,12 +415,14 @@ final class RecordingModule: ToolModule {
         case .recording:
             guard let session else { return }
             let options = options
-            let joins = options.systemAudio && options.microphone
             tidy(keepingSession: true)
             phase = .finishing("Saving")
             work = Task { [weak self] in
                 let ok = await session.finish()
-                if ok, joins { await MediaVideos.joinSound(in: session.url, container: options.format.container) }
+                // As it was started: the options may have changed since.
+                if ok, session.request.systemAudio, session.request.microphone {
+                    await MediaVideos.joinSound(in: session.url, container: session.format.container)
+                }
                 self?.session = nil
                 await self?.deliver(session.url, isWhole: ok, options: options, tell: tell)
             }
