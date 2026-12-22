@@ -90,6 +90,7 @@ struct TimersSettings: View {
             SettingsSegment(.once, "Once"),
             SettingsSegment(.untilDismissed, "Until dismissed"),
         ])
+        .onChange(of: options.soundMode) { store.soundModeChanged() }
         if options.soundMode != .off {
             SettingsRowDivider()
             SettingsRow("Sound", subtitle: "Muting NotchTune's sounds mutes timers too.") {

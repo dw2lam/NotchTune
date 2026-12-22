@@ -176,6 +176,26 @@ struct TimersTests {
     }
 
     @Test
+    func turningTheRingOffSilencesOneThatRings() {
+        withScratchDefaults { defaults in
+            let rig = Rig(defaults)
+            for mode in [TimerSoundMode.off, .once] {
+                rig.store.options.soundMode = .untilDismissed
+                rig.store.startCountdown(60)
+                rig.clock.advance(60)
+                #expect(rig.store.isRinging)
+                let sounds = rig.sounds
+                rig.store.options.soundMode = mode
+                rig.store.soundModeChanged()
+                #expect(!rig.store.isRinging)
+                rig.clock.advance(60)
+                #expect(rig.sounds == sounds)
+                rig.store.items.forEach { rig.store.remove($0.id) }
+            }
+        }
+    }
+
+    @Test
     func anIgnoredTimerStopsRingingAndLetsTheNotchClose() {
         withScratchDefaults { defaults in
             let rig = Rig(defaults)

@@ -426,6 +426,11 @@ final class TimersStore {
         cancelRing = system.schedule(next) { [weak self] in self?.ringNow() }
     }
 
+    /// Set to Never or Once, it doesn't go on ringing.
+    func soundModeChanged() {
+        if options.soundMode != .untilDismissed { stopRinging() }
+    }
+
     func stopRinging() {
         cancelRing?()
         cancelRing = nil
