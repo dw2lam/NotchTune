@@ -70,6 +70,24 @@ private final class ScriptedProvider: MusicPlayerAppProvider {
     override func getPlayerApp() -> any MusicPlayerProtocol { player }
 }
 
+struct PlayerTrackTests {
+    private func isPodcast(_ uri: String?, minutes: CGFloat) -> Bool {
+        var track = PlayerTrack()
+        track.playbackURI = uri
+        track.duration = minutes * 60
+        return track.isPodcast
+    }
+
+    /// A long movement or a live recording lost its next and previous buttons.
+    @Test
+    func spotifySaysWhatIsAnEpisode() {
+        #expect(!isPodcast("spotify:track:6GyFP1nfCDB8lbD2bG0Hq9", minutes: 20))
+        #expect(isPodcast("spotify:episode:512ojhOuo1ktJprKbVcKyQ", minutes: 10))
+        #expect(isPodcast("spotify:local:Show:Season+1:Pilot:2400", minutes: 40))
+        #expect(isPodcast(nil, minutes: 40) && !isPodcast(nil, minutes: 4))
+    }
+}
+
 @MainActor
 struct MusicPlayerManagerTests {
     private let player = ScriptedPlayer()
