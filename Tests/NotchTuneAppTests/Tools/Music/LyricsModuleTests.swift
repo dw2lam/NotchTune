@@ -15,11 +15,16 @@ struct LyricsModuleTests {
         let context: ToolContext
         let module: LyricsModule
 
-        init(_ defaults: UserDefaults, replies: [LyricsReply] = [FakeLyricsServer.found()], stored: String? = nil) {
+        init(
+            _ defaults: UserDefaults, replies: [LyricsReply] = [FakeLyricsServer.found()], stored: String? = nil,
+            settle: Duration = .zero
+        ) {
             server = FakeLyricsServer(replies)
             context = musicToolsContext(defaults)
+            var finder = server.finder(folder: folder, stored: stored)
+            finder.settle = settle
             module = LyricsModule(
-                context: context, player: player, finder: server.finder(folder: folder, stored: stored),
+                context: context, player: player, finder: finder,
                 clock: clock.clock, screen: isolatedMusicToolsScreen(notices))
         }
 
@@ -207,6 +212,30 @@ struct LyricsModuleTests {
             await rig.found()
             #expect(rig.server.count == 1)
             guard case .synced = rig.module.display else { Issue.record("\(rig.module.display)"); return }
+        }
+    }
+
+    /// Turned off while a lookup waits its turn: nothing is sent any more.
+    @Test
+    func turningTheLookupOffStopsTheOneUnderWay() async {
+        await withScratchDefaults { defaults in
+            for isClosed in [false, true] {
+                let rig = Rig(defaults, settle: .seconds(1))
+                rig.module.options.looksOnline = true
+                rig.module.start()
+                rig.module.setTabShowing(true)
+                await musicToolsSettle()
+                let search = rig.module.search
+                #expect(rig.module.phase == .loading && search != nil)
+                if isClosed { rig.module.setTabShowing(false) }
+
+                rig.module.options.looksOnline = false
+                await search?.value
+                await rig.found()
+                #expect(rig.server.count == 0)
+                #expect(rig.module.phase == (isClosed ? .idle : .offline))
+                rig.module.stop()
+            }
         }
     }
 
