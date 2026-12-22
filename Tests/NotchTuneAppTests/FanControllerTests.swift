@@ -297,6 +297,22 @@ struct FanControllerTests {
         #expect(rig.controller.reading == nil)
     }
 
+    /// A saved mode without the helper (settings moved to a new Mac): there
+    /// is nothing to drive, so nothing runs until it's installed.
+    @Test
+    func aSavedModeWithoutTheHelperRunsNothingUntilItIsInstalled() async {
+        let rig = rig(installed: false)
+        rig.controller.loadSelectionForPreview(.fullSpeed)
+        rig.controller.start()
+        #expect(!rig.controller.wantsLoop)
+
+        await rig.controller.installHelper()
+        #expect(rig.controller.helperState == .ready)
+        #expect(rig.controller.wantsLoop)
+        await rig.controller.tick()
+        #expect(rig.controller.targets == [0: 7826, 1: 7826])
+    }
+
     @Test
     func fullSpeedSetsEveryFanToItsMaximumAndAutomaticHandsThemBack() async {
         let rig = rig()

@@ -249,8 +249,9 @@ final class FanController {
     func refreshInstallState() {
         if !installer.isInstalled {
             helperState = installer.isBundled ? .notInstalled : .notBundled
-        } else if helperState == .notInstalled || helperState == .notBundled {
+        } else if !hasHelper {
             helperState = .unknown
+            reconcileLoop()
         }
     }
 
@@ -289,6 +290,7 @@ final class FanController {
             if helperState == .ready { break }
         }
         lastSent = [:]
+        reconcileLoop()
         poke()
     }
 
@@ -320,8 +322,12 @@ final class FanController {
     /// Something for the loop to do: drive the fans, feed a view, or hand
     /// the fans back after leaving a mode.
     var wantsLoop: Bool {
-        isControlling || !observers.isEmpty || needsRelease
+        // A saved mode with no helper to carry it out (settings moved to a new
+        // Mac) would only read sensors for good. A boost still has to run out.
+        (settings.selection != .automatic && hasHelper) || boost != nil || !observers.isEmpty || needsRelease
     }
+
+    private var hasHelper: Bool { helperState != .notInstalled && helperState != .notBundled }
 
     /// NotchTune told a fan something it hasn't taken back yet.
     private var needsRelease: Bool {

@@ -145,6 +145,8 @@ public final class FanControlEngine {
 
     /// Fans this engine switched to manual (and hasn't returned).
     public private(set) var manualFans: Set<Int> = []
+    /// Something still has to go back to macOS.
+    public var holdsFans: Bool { !manualFans.isEmpty || isUnlocked }
     private var cachedProfile: FanHardwareProfile?
     private var isUnlocked = false
     /// Floor-only Macs: each fan's minimum before it was raised.
@@ -364,7 +366,7 @@ public final class FanControlEngine {
         let profile = profile
         guard profile.strategy.canControl else { throw .notSupported(profile.strategy) }
         guard fan >= 0, fan < profile.fanCount else { throw .noSuchFan(fan) }
-        defer { manualFans.remove(fan) }
+        // A fan whose write fails stays in `manualFans`, to be tried again.
         switch profile.strategy {
         case .modeKey:
             let key = modeKey(fan)
@@ -373,7 +375,10 @@ public final class FanControlEngine {
             relockIfIdle()
             let readBack = smc.value(key)
             // 0 (automatic) or 3 (thermalmonitord) both mean Apple's in charge.
-            if readBack == 1 { throw .modeNotAccepted(fan: fan, readBack: readBack) }
+            if readBack == 1 {
+                manualFans.insert(fan)
+                throw .modeNotAccepted(fan: fan, readBack: readBack)
+            }
         case .forceBitmask:
             let mask = UInt16(smc.value("FS! ") ?? 0) & ~(1 << UInt16(fan))
             try write("FS! ", Double(mask))
@@ -386,10 +391,11 @@ public final class FanControlEngine {
         case .unsupported, .fanless:
             break
         }
+        manualFans.remove(fan)
     }
 
     /// Every fan back to automatic, best effort: carries on past failures
-    /// and returns them. Writes only what isn't automatic already, so it's
+    /// and returns them; `holdsFans` says whether to try again. Writes only what isn't automatic already, so it's
     /// safe to call on every start.
     @discardableResult
     public func resetAll() -> [FanControlError] {
@@ -400,18 +406,34 @@ public final class FanControlEngine {
             for fan in 0..<profile.fanCount {
                 let key = modeKey(fan)
                 guard manualFans.contains(fan) || smc.value(key) == 1 else { continue }
-                do { try write(key, 0) } catch { errors.append(error) }
+                do {
+                    try write(key, 0)
+                    manualFans.remove(fan)
+                } catch {
+                    manualFans.insert(fan)
+                    errors.append(error)
+                }
             }
-            manualFans = []
             if profile.needsUnlock, isUnlocked || (smc.value("Ftst") ?? 0) != 0 {
-                do { try write("Ftst", 0) } catch { errors.append(error) }
+                do {
+                    try write("Ftst", 0)
+                    isUnlocked = false
+                } catch {
+                    isUnlocked = true
+                    errors.append(error)
+                }
             }
-            isUnlocked = false
         case .forceBitmask:
-            if (smc.value("FS! ") ?? 0) != 0 {
-                do { try write("FS! ", 0) } catch { errors.append(error) }
-            }
+            let mask = UInt16(smc.value("FS! ") ?? 0)
             manualFans = []
+            if mask != 0 {
+                do {
+                    try write("FS! ", 0)
+                } catch {
+                    manualFans = Set((0..<profile.fanCount).filter { mask & (1 << UInt16($0)) != 0 })
+                    errors.append(error)
+                }
+            }
         case .minimumFloor:
             for (fan, floor) in originalFloors.sorted(by: { $0.key < $1.key }) {
                 do {
@@ -422,7 +444,7 @@ public final class FanControlEngine {
                 }
             }
             floorStore?.save(originalFloors)
-            manualFans = []
+            manualFans = Set(originalFloors.keys)
         case .unsupported, .fanless:
             break
         }

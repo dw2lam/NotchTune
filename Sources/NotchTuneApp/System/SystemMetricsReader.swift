@@ -271,12 +271,9 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             .volumeIsBrowsableKey, .volumeIsEjectableKey, .volumeIsRemovableKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
             .volumeAvailableCapacityForImportantUsageKey,
         ]
-        let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: keys,
-            options: [.skipHiddenVolumes]
-        ) ?? []
         var volumes: [VolumeReading] = []
-        for url in urls {
+        for path in Self.localVolumePaths() {
+            let url = URL(fileURLWithPath: path, isDirectory: true)
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let isRoot = values.volumeIsRootFileSystem ?? false
             guard values.volumeIsLocal ?? false, values.volumeIsBrowsable ?? true else { continue }
@@ -304,6 +301,21 @@ final class SystemMetricsReader: SystemMetricsReading, @unchecked Sendable {
             if lhs.isStartupDisk != rhs.isStartupDisk { return lhs.isStartupDisk }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
+    }
+
+    /// Where the local volumes the user can see are mounted, from the
+    /// kernel's own list, which asks the volumes nothing: one stalled server
+    /// would hold up every other figure in Vitals.
+    static func localVolumePaths() -> [String] {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return ["/"] }
+        var mounts = Array(repeating: statfs(), count: Int(count) + 8)
+        let filled = getfsstat(&mounts, Int32(mounts.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        return mounts.prefix(max(0, Int(filled)))
+            .filter { SystemMetricsMath.isLocalUserVolume(mountFlags: $0.f_flags) }
+            .map { mount in
+                withUnsafeBytes(of: mount.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            }
     }
 
     // MARK: Battery

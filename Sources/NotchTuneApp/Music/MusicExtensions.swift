@@ -7,23 +7,27 @@ extension NSImage {
     func musicIsEmpty() -> Bool {
         // ScriptingBridge may return NSAppleEventDescriptor typed as NSImage; guard at runtime
         guard self.isKind(of: NSImage.self) else { return true }
+        // Redrawn small in a known layout: a cover can be greyscale, and its
+        // size in points isn't its size in pixels.
         guard let cgImage = self.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let dataProvider = cgImage.dataProvider else { return true }
-        let pixelData = dataProvider.data
-        let data: UnsafePointer<UInt8> = CFDataGetBytePtr(pixelData)
-        let imageWidth = Int(self.size.width)
-        let imageHeight = Int(self.size.height)
-        for x in 0..<imageWidth {
-            for y in 0..<imageHeight {
-                let pixelIndex = ((imageWidth * y) + x) * 4
-                let r = data[pixelIndex]
-                let g = data[pixelIndex + 1]
-                let b = data[pixelIndex + 2]
-                let a = data[pixelIndex + 3]
-                if a != 0 { if r != 0 || g != 0 || b != 0 { return false } }
+              let context = cgImage.musicDrawn(maxSide: 256),
+              let data = context.data else { return true }
+        let pixels = UnsafeRawBufferPointer(start: data, count: context.bytesPerRow * context.height)
+        for y in 0..<context.height {
+            for x in 0..<context.width {
+                let index = y * context.bytesPerRow + x * 4
+                if pixels[index] != 0 || pixels[index + 1] != 0 || pixels[index + 2] != 0 { return false }
             }
         }
         return true
+    }
+
+    /// The cover at most `maxSide` pixels a side; itself when it already is.
+    func musicScaled(toFit maxSide: Int) -> NSImage {
+        guard let cgImage = cgImage(forProposedRect: nil, context: nil, hints: nil),
+              max(cgImage.width, cgImage.height) > maxSide,
+              let small = cgImage.musicDrawn(maxSide: maxSide)?.makeImage() else { return self }
+        return NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
     }
 
     var musicAverageColor: NSColor? {
@@ -41,6 +45,28 @@ extension NSImage {
                        bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
         return NSColor(red: CGFloat(bitmap[0]) / 255, green: CGFloat(bitmap[1]) / 255,
                        blue: CGFloat(bitmap[2]) / 255, alpha: CGFloat(bitmap[3]) / 255)
+    }
+}
+
+// MARK: - CGImage
+
+extension CGImage {
+    /// The picture drawn into 8-bit RGBA, no side longer than `maxSide` pixels.
+    func musicDrawn(maxSide: Int) -> CGContext? {
+        let scale = min(1, CGFloat(maxSide) / CGFloat(max(width, height, 1)))
+        let size = CGSize(width: max(1, (CGFloat(width) * scale).rounded()), height: max(1, (CGFloat(height) * scale).rounded()))
+        guard let context = CGContext(
+            data: nil,
+            width: Int(size.width),
+            height: Int(size.height),
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(self, in: CGRect(origin: .zero, size: size))
+        return context
     }
 }
 

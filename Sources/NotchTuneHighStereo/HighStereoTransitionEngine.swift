@@ -91,15 +91,19 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         generationLock.withLock { latestGeneration == generation }
     }
 
+    /// - Parameter takesOver: The 'tsco' it's already in is ours, from a run that crashed.
     func engage(
         outputID: AudioDeviceID,
         inputID: AudioDeviceID,
         holdInput: Bool,
+        takesOver: Bool = false,
         generation: UInt64,
         completion: @escaping @Sendable (HighStereoEngageOutcome) -> Void
     ) {
         queue.async { [self] in
-            completion(performEngage(outputID: outputID, inputID: inputID, holdInput: holdInput, generation: generation))
+            completion(performEngage(
+                outputID: outputID, inputID: inputID, holdInput: holdInput, takesOver: takesOver, generation: generation
+            ))
         }
     }
 
@@ -164,12 +168,17 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         outputID: AudioDeviceID,
         inputID: AudioDeviceID,
         holdInput: Bool,
+        takesOver: Bool,
         generation: UInt64
     ) -> HighStereoEngageOutcome {
         guard isCurrent(generation) else { return .cancelled }
         guard hardware.isAlive(outputID) else { return .failed(kAudioHardwareBadDeviceError) }
 
         let profile = hardware.currentAudioProfile(outputID)
+        if takesOver, engagedOutputID == 0, profile == BluetoothAudioProfile.sco.rawValue {
+            HighStereoLog.log("Device \(outputID) was left in High Stereo by a crash; taking it over")
+            engagedOutputID = outputID
+        }
         if engagedOutputID == outputID && profile == BluetoothAudioProfile.sco.rawValue {
             let held = holdInput && inputID != 0 ? keeper.startHolding(inputDeviceID: inputID) : false
             return .engaged(keeperHolding: held, reachedSCO: true)
