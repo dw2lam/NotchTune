@@ -134,7 +134,8 @@ enum ShelfList {
                 resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
                 relativeTo: nil, bookmarkDataIsStale: &isStale
             ), FileManager.default.fileExists(atPath: url.path) {
-                let trash = url.pathComponents.contains(".Trash")
+                // `.Trashes` is the one on other disks.
+                let trash = url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
                 return (isStale || url.path != path ? file(url) : content, !trash)
             }
         }

@@ -152,6 +152,20 @@ struct FileShelfTests {
         }
     }
 
+    /// Other disks have a Trash of their own, by another name.
+    @Test(arguments: [".Trash", ".Trashes/501"])
+    func aFileInTheTrashIsGone(trash: String) async throws {
+        try await withShelfRig { rig in
+            let file = try rig.file("note.txt")
+            let content = ShelfList.file(file)
+            #expect(ShelfList.locate(content).exists)
+            let bin = rig.folder.appendingPathComponent(trash, isDirectory: true)
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: bin.appendingPathComponent("note.txt"))
+            #expect(!ShelfList.locate(content).exists)
+        }
+    }
+
     @Test
     func removingForgetsFilesButDiscardsTheShelfsOwn() async throws {
         try await withShelfRig { rig in
