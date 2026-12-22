@@ -128,12 +128,21 @@ enum MeetingLinkExtractor {
 
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
+    /// The first link that is surely a call. Failing that, the first other
+    /// page on a call service: a kind of link not known here beats none.
     static func joinURL(url: URL?, location: String?, notes: String?) -> URL? {
-        if let url, let link = meetingLink(url) { return link }
-        for text in [location, notes].compactMap({ $0 }) where !text.isEmpty {
-            if let link = firstMeetingLink(in: text) { return link }
+        var other: URL?
+        if let url, let link = meetingLink(url) {
+            if isSurelyACall(link) { return link }
+            other = link
         }
-        return nil
+        for text in [location, notes].compactMap({ $0 }) where !text.isEmpty {
+            for link in meetingLinks(in: text) {
+                if isSurelyACall(link) { return link }
+                other = other ?? link
+            }
+        }
+        return other
     }
 
     static func isMeetingLink(_ url: URL) -> Bool {
@@ -159,12 +168,35 @@ enum MeetingLinkExtractor {
         return components?.url
     }
 
-    private static func firstMeetingLink(in text: String) -> URL? {
-        guard let detector else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
-        for match in detector.matches(in: text, options: [], range: range) {
-            if let url = match.url, let link = meetingLink(url) { return link }
+    /// A link that opens a call, not a download, support or sign-up page of
+    /// the same service.
+    private static func isSurelyACall(_ link: URL) -> Bool {
+        let host = link.host?.lowercased() ?? ""
+        let path = link.path.lowercased().split(separator: "/").map(String.init)
+        let hasTarget = path.count > 1
+        switch hostSuffixes.first(where: { host == $0 || host.hasSuffix("." + $0) }) {
+        case "zoom.us", "zoom.com", "zoomgov.com":
+            return hasTarget && ["j", "my", "s", "w", "wc"].contains(path[0])
+        case "meet.google.com":
+            return hasTarget && path[0] == "lookup"
+                || path.contains { $0.wholeMatch(of: /[a-z]{3}-[a-z]{4}-[a-z]{3}/) != nil }
+        case "teams.microsoft.com", "teams.live.com":
+            // The web client keeps the path in the fragment or a query.
+            return hasTarget && path[0] == "meet"
+                || (link.absoluteString.removingPercentEncoding ?? link.absoluteString).lowercased().contains("/l/meetup-join/")
+        case "webex.com":
+            return hasTarget && ["meet", "join", "m"].contains(path[0])
+                || path.contains("j.php") || path.contains("joinservice")
+        case "facetime.apple.com":
+            return path.first == "join"
+        default:
+            return false
         }
-        return nil
+    }
+
+    private static func meetingLinks(in text: String) -> [URL] {
+        guard let detector else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        return detector.matches(in: text, options: [], range: range).compactMap { $0.url.flatMap(meetingLink) }
     }
 }

@@ -90,7 +90,7 @@ struct CalendarSettingsCard: View {
             )
         )
 
-        if calendar.calendars.count > 1 {
+        if calendar.offersCalendarChoice {
             SettingsRowDivider()
 
             SettingsStackedRow(

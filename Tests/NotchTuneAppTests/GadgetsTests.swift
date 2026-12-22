@@ -260,6 +260,42 @@ struct GadgetsMonitorTests {
         #expect(monitor.airPods?.listeningMode == .transparency)
     }
 
+    /// A second pair takes over between two looks: what was read or picked
+    /// for the first one stays with it.
+    @Test
+    func anotherPairNeverShowsTheFirstOnesState() async {
+        var other = Self.airPods()
+        other.id = "11-22-33-44-55-66"
+        let reader = FakeGadgetsReader()
+        reader.snapshot = BluetoothSnapshot(airPods: Self.airPods())
+        reader.hints = AirPodsChargingHints(left: true, right: true, caseCharging: true)
+        reader.spatial = .headTracked
+        let monitor = GadgetsMonitor(reader: reader)
+        await monitor.refresh(full: true)
+        monitor.setListeningMode(.transparency)
+
+        // Swapped while a look was under way.
+        monitor.apply(BluetoothSnapshot(airPods: other))
+        #expect(monitor.airPods?.id == other.id)
+        #expect(monitor.airPods?.caseBattery == GadgetBattery(percent: 40, isCharging: false))
+        #expect(monitor.airPods?.spatialMode == nil)
+        #expect(monitor.airPods?.listeningMode == .noiseCancellation)
+
+        // The next look, quick or not, reads the new pair's own.
+        reader.snapshot = BluetoothSnapshot(airPods: other)
+        reader.hints = AirPodsChargingHints(left: true, right: false, caseCharging: false)
+        reader.spatial = .fixed
+        await monitor.refresh(full: false)
+        #expect(monitor.airPods?.left?.isCharging == true)
+        #expect(monitor.airPods?.caseBattery?.isCharging == false)
+        #expect(monitor.airPods?.spatialMode == .fixed)
+
+        // Once read, quick looks stay quick.
+        reader.spatial = .off
+        await monitor.refresh(full: false)
+        #expect(monitor.airPods?.spatialMode == .fixed)
+    }
+
     @Test
     func modesTheDeviceCantSwitchOrDoesntHaveAreIgnored() async {
         let reader = FakeGadgetsReader()

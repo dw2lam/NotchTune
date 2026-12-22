@@ -72,8 +72,6 @@ struct NotchTabVisibilityCard: View {
 private struct VitalsSettingsContent: View {
     var model: AppModel
 
-    @State private var observer = UUID()
-
     private var lang: LanguageManager { model.lang }
 
     var body: some View {
@@ -89,12 +87,8 @@ private struct VitalsSettingsContent: View {
             FanSettingsContent(fans: model.fans, lang: lang)
         }
         .id(SettingsAnchor.fanControl)
-        .onAppear {
-            // Readings only flow while someone is looking (`FanController`).
-            model.fans.observe(observer)
-            Task { await model.fans.refreshHelperStatus() }
-        }
-        .onDisappear { model.fans.stopObserving(observer) }
+        .onAppear { Task { await model.fans.refreshHelperStatus() } }
+        .readsFansWhileSeen(model.fans)
     }
 }
 

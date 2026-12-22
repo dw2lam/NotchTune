@@ -27,8 +27,10 @@ final class GadgetsMonitor {
     @ObservationIgnored private var hidBatteries: [HIDBatteryReading] = []
     @ObservationIgnored private var chargingHints: AirPodsChargingHints?
     @ObservationIgnored private var spatial: SpatialAudioMode?
-    /// A mode just picked, shown until the AirPods report it (or give up).
-    @ObservationIgnored private var pendingMode: (mode: ListeningMode, until: Date)?
+    /// The AirPods `chargingHints` and `spatial` were read for.
+    @ObservationIgnored private var detailsID: String?
+    /// A mode just picked, shown until those AirPods report it (or give up).
+    @ObservationIgnored private var pendingMode: (deviceID: String, mode: ListeningMode, until: Date)?
 
     init(
         reader: any GadgetsReading = LiveGadgetsReader(),
@@ -88,10 +90,11 @@ final class GadgetsMonitor {
     // MARK: Reading
 
     /// One look. `full` also reads HID batteries, Spatial Audio and the
-    /// charging cache (off the main actor).
+    /// charging cache (off the main actor); so does the first look at another
+    /// pair of AirPods.
     func refresh(full: Bool) async {
         var snapshot = reader.readBluetooth()
-        if full {
+        if full || snapshot.airPods?.id != detailsID {
             let reader = reader
             let address = snapshot.airPods?.id
             let productID = snapshot.airPods?.productID
@@ -106,6 +109,7 @@ final class GadgetsMonitor {
             hidBatteries = hid
             chargingHints = hints
             self.spatial = spatial
+            detailsID = address
             // Bluetooth may have changed while we were away.
             snapshot = reader.readBluetooth()
         }
@@ -115,15 +119,16 @@ final class GadgetsMonitor {
     func apply(_ snapshot: BluetoothSnapshot) {
         var status = snapshot.airPods
         if var current = status {
-            if let hints = chargingHints {
+            let hasDetails = current.id == detailsID
+            if hasDetails, let hints = chargingHints {
                 current.left = current.left.map { GadgetBattery(percent: $0.percent, isCharging: hints.left ?? false) }
                 current.right = current.right.map { GadgetBattery(percent: $0.percent, isCharging: hints.right ?? false) }
                 current.caseBattery = current.caseBattery.map {
                     GadgetBattery(percent: $0.percent, isCharging: hints.caseCharging ?? false)
                 }
             }
-            current.spatialMode = spatial
-            if let pending = pendingMode {
+            current.spatialMode = hasDetails ? spatial : nil
+            if let pending = pendingMode, pending.deviceID == current.id {
                 if current.listeningMode == pending.mode || Date() > pending.until {
                     pendingMode = nil
                 } else {
@@ -145,7 +150,7 @@ final class GadgetsMonitor {
     func setListeningMode(_ mode: ListeningMode) {
         guard var status = airPods, status.canSetListeningMode, status.supportedModes.contains(mode) else { return }
         guard reader.setListeningMode(mode, deviceID: status.id) else { return }
-        pendingMode = (mode, Date().addingTimeInterval(3))
+        pendingMode = (status.id, mode, Date().addingTimeInterval(3))
         status.listeningMode = mode
         airPods = status
         scheduleRefresh(full: false)
