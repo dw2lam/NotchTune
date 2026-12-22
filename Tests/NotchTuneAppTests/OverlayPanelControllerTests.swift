@@ -8,6 +8,20 @@ import NotchTuneCore
 @MainActor
 struct OverlayPanelControllerTests {
     @Test
+    func aDamagedResetTimeShowsNoCountdown() {
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        func countdown(_ seconds: TimeInterval) -> String? {
+            IslandPanelView.compactRemaining(until: now.addingTimeInterval(seconds), now: now)
+        }
+        #expect(countdown(4 * 3_600 + 43 * 60) == "4h43m")
+        #expect(countdown(86_400 + 5 * 3_600) == "1d5h")
+        #expect(countdown(20) == "1m")
+        for seconds in [0, -5, 400 * 86_400, 1e300, .infinity, -.infinity, .nan] {
+            #expect(countdown(seconds) == nil)
+        }
+    }
+
+    @Test
     func missingSpacesListsDesktopsThePanelWasDroppedFrom() {
         #expect(CGSSpaceQuery.missingSpaces(windowSpaces: [1, 3], displaySpaces: [1, 2, 3, 4]) == [2, 4])
         #expect(CGSSpaceQuery.missingSpaces(windowSpaces: [1, 2, 3], displaySpaces: [1, 2, 3]).isEmpty)

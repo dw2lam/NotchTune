@@ -435,7 +435,7 @@ struct IslandPanelView: View {
         let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .bold)
         return modelWeeklyUsage.reduce(0) { total, window in
             var text = "\(window.label) \(window.roundedUsedPercentage)%"
-            if let resetsAt = window.resetsAt, let remaining = compactRemaining(until: resetsAt) {
+            if let resetsAt = window.resetsAt, let remaining = Self.compactRemaining(until: resetsAt) {
                 text += " \(remaining)"
             }
             return total + IslandLiveActivity.textWidth(text, font: font) + 4 + Self.headerControlSpacing
@@ -2207,7 +2207,7 @@ struct IslandPanelView: View {
             Text("\(window.roundedUsedPercentage)%")
                 .foregroundStyle(usageColor(for: window.usedPercentage))
             if showsReset, let resetsAt = window.resetsAt,
-               let remaining = compactRemaining(until: resetsAt) {
+               let remaining = Self.compactRemaining(until: resetsAt) {
                 Text(remaining)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.34))
@@ -2217,9 +2217,12 @@ struct IslandPanelView: View {
     }
 
     /// "4h43m", "1d5h", "12m" — the reset countdown after a usage window.
-    private func compactRemaining(until date: Date) -> String? {
-        let seconds = Int(date.timeIntervalSinceNow)
-        guard seconds > 0 else { return nil }
+    /// The date comes from an agent's own files, so a damaged one can be any
+    /// number. No usage window is a year long.
+    nonisolated static func compactRemaining(until date: Date, now: Date = .now) -> String? {
+        let left = date.timeIntervalSince(now)
+        guard left >= 1, left < 366 * 86_400 else { return nil }
+        let seconds = Int(left)
         let days = seconds / 86_400
         let hours = (seconds % 86_400) / 3_600
         let minutes = (seconds % 3_600) / 60
