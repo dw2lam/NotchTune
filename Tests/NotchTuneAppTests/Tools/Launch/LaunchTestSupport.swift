@@ -51,6 +51,21 @@ final class FakeShortcuts {
     }
 }
 
+/// How often something a view read has changed since.
+final class Redraws: @unchecked Sendable {
+    private let lock = NSLock()
+    private var changes = 0
+    var count: Int { lock.withLock { changes } }
+
+    @MainActor
+    func watch(_ read: () -> Void) {
+        withObservationTracking(read) { [weak self] in
+            guard let self else { return }
+            lock.withLock { changes += 1 }
+        }
+    }
+}
+
 @MainActor
 func withLaunchDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async rethrows {
     let name = "notchtune.tests.\(UUID().uuidString)"

@@ -232,6 +232,8 @@ struct LaunchIconView: View {
     var body: some View {
         Group {
             switch icon {
+            case let .app(path) where LaunchIcons.isDistant(path):
+                LaunchDistantIcon(path: path).id(path)
             case let .app(path):
                 Image(nsImage: LaunchIcons.file(path)).resizable().interpolation(.high)
             case let .fileType(type, isFolder):
@@ -251,6 +253,18 @@ struct LaunchIconView: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// The icon of something on another disk or a share: a plain one until the
+/// disk has answered.
+private struct LaunchDistantIcon: View {
+    let path: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        Image(nsImage: image ?? LaunchIcons.standIn(path)).resizable().interpolation(.high)
+            .task { image = await LaunchIcons.load(path) }
     }
 }
 

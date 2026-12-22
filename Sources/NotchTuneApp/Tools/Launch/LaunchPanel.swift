@@ -190,6 +190,18 @@ struct LaunchPlate: View {
     }
 }
 
+/// Questions a disk may be slow to answer, away from the main thread and one
+/// at a time: a share that has gone quiet holds up this queue and nothing else.
+enum LaunchFiles {
+    private static let queue = DispatchQueue(label: "app.notchtune.launch.files", qos: .userInitiated)
+
+    static func ask<Answer: Sendable>(_ question: @escaping @Sendable () -> Answer) async -> Answer {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: question()) }
+        }
+    }
+}
+
 /// Icons for rows, read as they come on screen and dropped under pressure.
 @MainActor
 enum LaunchIcons {
@@ -201,6 +213,23 @@ enum LaunchIcons {
 
     static func file(_ path: String) -> NSImage {
         cached("path:" + path) { NSWorkspace.shared.icon(forFile: path) }
+    }
+
+    /// Other disks and shares, which may not answer.
+    static func isDistant(_ path: String) -> Bool { path.hasPrefix("/Volumes/") }
+
+    static func load(_ path: String) async -> NSImage {
+        if let image = cache.object(forKey: "path:" + path as NSString) { return image }
+        let image = await LaunchFiles.ask { NSWorkspace.shared.icon(forFile: path) }
+        cache.setObject(image, forKey: "path:" + path as NSString)
+        return image
+    }
+
+    /// The icon if it's known, else one for its kind.
+    static func standIn(_ path: String) -> NSImage {
+        if let image = cache.object(forKey: "path:" + path as NSString) { return image }
+        let suffix = (path as NSString).pathExtension
+        return type(UTType(filenameExtension: suffix)?.identifier ?? "", isFolder: suffix.isEmpty)
     }
 
     static func type(_ identifier: String, isFolder: Bool) -> NSImage {

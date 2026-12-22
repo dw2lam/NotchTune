@@ -7,7 +7,7 @@ import Testing
 struct QuickPanelTests {
     func module(
         _ defaults: UserDefaults, _ recorder: LaunchRecorder = LaunchRecorder(), _ shortcuts: FakeShortcuts = FakeShortcuts(),
-        exists: @escaping (String) -> Bool = { _ in true }, watch: @escaping (@escaping @MainActor (String) -> Void) -> () -> Void = { _ in {} }
+        exists: @escaping @Sendable (String) -> Bool = { _ in true }, watch: @escaping (@escaping @MainActor (String) -> Void) -> () -> Void = { _ in {} }
     ) -> QuickPanelModule {
         QuickPanelModule(launchContext(defaults), environment: .init(
             shortcuts: shortcuts.center, system: recorder.system, watchApps: watch, exists: exists
@@ -98,6 +98,8 @@ struct QuickPanelTests {
             #expect(shortcuts.held.count == 1)
             module.store.add([.path("/Applications/A.app"), .path("/Applications/Gone.app"), LaunchTarget(kind: .tile, value: "off.tile"),
                               LaunchTarget(kind: .url, value: "a.com")])
+            #expect(module.pinned.map(\.isMissing) == [false, false, true, false], "there until known otherwise")
+            await module.checkFiles()
             #expect(module.pinned.map(\.isMissing) == [false, true, true, false])
             #expect(module.pinned.map(\.title) == ["A", "Gone", "Turned off", "a.com"])
             module.run(module.pinned[0])
@@ -106,6 +108,44 @@ struct QuickPanelTests {
             #expect(recorder.log == ["open /Applications/A.app", "url https://a.com", "reveal /Applications/A.app"])
             module.stop()
             #expect(shortcuts.held.isEmpty && module.panel == nil)
+        }
+    }
+
+    /// Asking a share that has gone away can take a minute.
+    @Test
+    func filesAreNeverLookedForWhileDrawing() async throws {
+        try await withLaunchDefaults { defaults in
+            let asked = Asked()
+            let module = module(defaults, exists: { asked.note($0) })
+            module.start()
+            module.store.setShowsRecents(true)
+            module.store.add([.path("/Volumes/Gone/Plan.pdf"), .path("/Volumes/Gone/Tool.app")])
+            module.store.noteApp("/Volumes/Gone/Other.app")
+            _ = module.pinned + module.recent
+            _ = try renderToolView(
+                QuickPanelFloatingView(module: module, store: module.store).frame(height: module.size.height),
+                name: "quickpanel-gone", width: module.size.width)
+            #expect(asked.paths.isEmpty)
+            await module.checkFiles()
+            #expect(asked.paths == ["/Volumes/Gone/Plan.pdf", "/Volumes/Gone/Tool.app", "/Volumes/Gone/Other.app"] && !asked.onMain)
+            #expect(module.pinned.allSatisfy(\.isMissing) && module.recent.allSatisfy(\.isMissing))
+            // The same answer again is no reason to draw again.
+            let redraws = Redraws()
+            redraws.watch { _ = module.pinned }
+            await module.checkFiles()
+            #expect(redraws.count == 0)
+            module.stop()
+        }
+    }
+
+    private final class Asked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _paths: [String] = [], _onMain = false
+        var paths: [String] { lock.withLock { _paths } }
+        var onMain: Bool { lock.withLock { _onMain } }
+        func note(_ path: String) -> Bool {
+            lock.withLock { _paths.append(path); _onMain = _onMain || Thread.isMainThread }
+            return false
         }
     }
 
@@ -136,6 +176,7 @@ struct QuickPanelTests {
                 .path("/System/Applications/Music.app"), .path("/Applications"), LaunchTarget(kind: .url, value: "https://example.com"),
                 .path("/System/Applications/Mail.app"), .path("/Applications/Gone.app"),
             ])
+            await module.checkFiles()
             try draw("quickpanel-pins")
             module.store.setShowsRecents(true)
             for app in ["Maps", "Photos", "Reminders"] { module.store.noteApp("/System/Applications/\(app).app") }
