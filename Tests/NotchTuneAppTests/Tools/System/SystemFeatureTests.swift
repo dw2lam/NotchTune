@@ -9,11 +9,16 @@ struct BluetoothSleepTests {
         let sleep = FakeSignal(), wake = FakeSignal()
         var isOn = true, isAllowed = true, isOnBattery = false
         var changes: [Bool] = []
+        /// The controller takes a moment: nothing changes until told to.
+        var isSlow = false
         var system: BluetoothSleepModule.System {
             .init(
                 isSupported: { true }, isAllowed: { self.isAllowed }, isOn: { self.isOn },
-                setOn: { self.isOn = $0; self.changes.append($0) }, isOnBattery: { self.isOnBattery },
-                willSleep: sleep.signal, didWake: wake.signal
+                setOn: { on in
+                    if !self.isSlow { self.isOn = on }
+                    self.changes.append(on)
+                }, isOnBattery: { self.isOnBattery },
+                willSleep: sleep.signal, didWake: wake.signal, confirmAfter: .milliseconds(20)
             )
         }
     }
@@ -30,6 +35,7 @@ struct BluetoothSleepTests {
             world.sleep.fire()
             #expect(!world.isOn && module.owesRestore)
             world.wake.fire()
+            await waitUntilTrue { !module.owesRestore }
             world.wake.fire()
             #expect(world.changes == [false, true] && !module.owesRestore)
             module.stop()
@@ -52,11 +58,44 @@ struct BluetoothSleepTests {
             world.sleep.fire()
             world.isOn = true
             world.wake.fire()
-            #expect(world.changes == [false] && !module.owesRestore)
+            await waitUntilTrue { !module.owesRestore }
+            #expect(world.isOn)
             module.turnsBackOn = false
             world.sleep.fire()
             world.wake.fire()
             #expect(!world.isOn)
+            module.stop()
+            #expect(!world.isOn)
+        }
+    }
+
+    /// Off is only on its way when the Mac wakes again: it still says on.
+    @Test
+    func aShortSleepStillGetsItsBluetoothBack() async {
+        await withSystemContext { context in
+            let world = World()
+            let module = BluetoothSleepModule(context, system: world.system)
+            module.start()
+            world.isSlow = true
+            world.sleep.fire()
+            #expect(world.isOn)
+            world.wake.fire()
+            #expect(world.changes == [false, true] && module.owesRestore)
+            // The first try was lost, so it's made once more.
+            world.isOn = false
+            world.isSlow = false
+            await waitUntilTrue { !module.owesRestore }
+            #expect(world.changes == [false, true, true] && world.isOn)
+            // Asleep again before the check: the debt waits for the next wake.
+            world.sleep.fire()
+            world.isSlow = true
+            world.wake.fire()
+            world.sleep.fire()
+            try? await Task.sleep(for: .milliseconds(80))
+            #expect(module.owesRestore && !world.isOn)
+            world.isSlow = false
+            module.stop()
+            #expect(world.isOn && !module.owesRestore)
         }
     }
 
