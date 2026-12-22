@@ -260,13 +260,33 @@ final class OverlayUICoordinator {
 
     private var isScreenLocked = false
     private var areScreensAsleep = false
+    /// Set until a lock or unlock is heard. The app can start behind the lock
+    /// screen (an update or a crash restart overnight), long after the
+    /// notification, so until then the session is asked.
+    private var asksSessionForLock = !HarnessHeadless.isRunningTests
+    /// Test seam: the login session's state.
+    @ObservationIgnored var loginSession: () -> [String: Any]? = { CGSessionCopyCurrentDictionary() as? [String: Any] }
+
+    /// Locked, or another user's session is in front.
+    nonisolated static func isBehindLockScreen(_ session: [String: Any]?) -> Bool {
+        guard let session else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+            || (session["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == false
+    }
+
+    func askSessionForLock() {
+        asksSessionForLock = true
+        refreshFullscreenState()
+    }
 
     @objc func handleScreenLocked() {
+        asksSessionForLock = false
         isScreenLocked = true
         refreshFullscreenState()
     }
 
     @objc func handleScreenUnlocked() {
+        asksSessionForLock = false
         isScreenLocked = false
         checkFullscreenAfterBreak()
     }
@@ -680,7 +700,7 @@ final class OverlayUICoordinator {
     func performBootAnimation() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             // A launch failure already has the notch: it matters more.
-            guard let self, self.appModel?.notice == nil else { return }
+            guard let self, let appModel, appModel.notice == nil, !appModel.isOverlayDisplayFullscreen else { return }
             self.notchOpen(reason: .boot, surface: .sessionList())
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard self?.notchOpenReason == .boot else { return }
@@ -698,6 +718,9 @@ final class OverlayUICoordinator {
     @ObservationIgnored var fullscreenForTests: Bool?
 
     func refreshFullscreenState() {
+        if asksSessionForLock {
+            isScreenLocked = Self.isBehindLockScreen(loginSession())
+        }
         guard let appModel else { return }
         // Harness scenarios and unit tests behave the same whatever the user
         // has full-screen on that display (it blanked captures, and failed

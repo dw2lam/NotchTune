@@ -49,6 +49,36 @@ struct OverlayUICoordinatorTests {
         #expect(overlay.fullscreenPollPace != nil)
     }
 
+    /// The lock's notification went out before the app was there to hear it.
+    @Test
+    func startingBehindTheLockScreenCountsAsLocked() {
+        let overlay = OverlayUICoordinator()
+        overlay.loginSession = { ["CGSSessionScreenIsLocked": 1, "kCGSSessionOnConsoleKey": 1] }
+        overlay.askSessionForLock()
+        #expect(overlay.fullscreenPollPace == nil)
+
+        // Even if the unlock isn't heard, the next look finds it.
+        overlay.loginSession = { ["kCGSSessionOnConsoleKey": 1] }
+        overlay.refreshFullscreenState()
+        #expect(overlay.fullscreenPollPace != nil)
+
+        // Once a lock is heard, that's what counts.
+        overlay.handleScreenLocked()
+        overlay.refreshFullscreenState()
+        #expect(overlay.fullscreenPollPace == nil)
+        overlay.handleScreenUnlocked()
+        #expect(overlay.fullscreenPollPace != nil)
+    }
+
+    @Test
+    func onlyALockOrAnotherUserInFrontHidesTheNotchAtLaunch() {
+        #expect(OverlayUICoordinator.isBehindLockScreen(["CGSSessionScreenIsLocked": true]))
+        #expect(OverlayUICoordinator.isBehindLockScreen(["kCGSSessionOnConsoleKey": false]))
+        #expect(!OverlayUICoordinator.isBehindLockScreen(["kCGSSessionOnConsoleKey": true]))
+        #expect(!OverlayUICoordinator.isBehindLockScreen([:]))
+        #expect(!OverlayUICoordinator.isBehindLockScreen(nil))
+    }
+
     @Test
     func theBackstopIsQuickerOnlyWhereTheKeyboardCanChangeDisplaysUnseen() {
         let one = OverlayUICoordinator.fullscreenPollPace(displayCount: 1, followsKeyboardFocus: true, isHidden: false)
