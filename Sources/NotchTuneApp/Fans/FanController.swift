@@ -267,7 +267,9 @@ final class FanController {
         } catch {
             helperState = .notResponding
         }
-        if !isControlling { helper.disconnect() }
+        if !isControlling || isHelperOutdated { helper.disconnect() }
+        // The right version may be there now, put in by another copy of the app.
+        reconcileLoop()
     }
 
     func installHelper() async {
@@ -323,11 +325,19 @@ final class FanController {
     /// the fans back after leaving a mode.
     var wantsLoop: Bool {
         // A saved mode with no helper to carry it out (settings moved to a new
-        // Mac) would only read sensors for good. A boost still has to run out.
-        (settings.selection != .automatic && hasHelper) || boost != nil || !observers.isEmpty || needsRelease
+        // Mac, or a helper waiting for its update) would only read sensors for
+        // good. A boost still has to run out.
+        (settings.selection != .automatic && hasHelper && !isHelperOutdated)
+            || boost != nil || !observers.isEmpty || needsRelease
     }
 
     private var hasHelper: Bool { helperState != .notInstalled && helperState != .notBundled }
+
+    /// Only installing the current one ends this, never waiting.
+    private var isHelperOutdated: Bool {
+        if case .outdated = helperState { return true }
+        return false
+    }
 
     /// NotchTune told a fan something it hasn't taken back yet.
     private var needsRelease: Bool {
@@ -354,6 +364,7 @@ final class FanController {
         if wantsLoop {
             reconcileLoop()
         } else {
+            isSafetyEngaged = false
             helper.disconnect()
         }
     }

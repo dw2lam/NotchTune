@@ -313,6 +313,27 @@ struct FanControllerTests {
         #expect(rig.controller.targets == [0: 7826, 1: 7826])
     }
 
+    /// A saved mode and a helper from an older NotchTune: the fans stay with
+    /// macOS and nothing runs until the update, which takes the mode up again.
+    @Test
+    func aSavedModeWithAnOlderHelperRunsNothingUntilItIsUpdated() async {
+        let rig = rig()
+        rig.helper.reportedVersion = FanHelperConstants.version - 1
+        rig.controller.loadSelectionForPreview(.fullSpeed)
+        rig.controller.start()
+        await rig.controller.tick()
+        #expect(rig.controller.helperState == .outdated(installed: FanHelperConstants.version - 1))
+        #expect(!rig.controller.wantsLoop)
+        #expect(rig.smc.writes.isEmpty)
+
+        rig.helper.reportedVersion = FanHelperConstants.version
+        await rig.controller.installHelper()
+        #expect(rig.controller.helperState == .ready)
+        #expect(rig.controller.wantsLoop)
+        await rig.controller.tick()
+        #expect(rig.controller.targets == [0: 7826, 1: 7826])
+    }
+
     @Test
     func fullSpeedSetsEveryFanToItsMaximumAndAutomaticHandsThemBack() async {
         let rig = rig()

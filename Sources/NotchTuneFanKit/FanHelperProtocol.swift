@@ -5,7 +5,7 @@ public enum FanHelperConstants {
     /// Bump whenever the helper's behaviour or protocol changes: the app
     /// asks the installed helper for its version and offers to update it
     /// when it's older (or different).
-    public static let version = 1
+    public static let version = 2
 
     /// The helper's file name inside the app (`Contents/Library/LaunchServices/`).
     public static let executableName = "NotchTuneFanHelper"
