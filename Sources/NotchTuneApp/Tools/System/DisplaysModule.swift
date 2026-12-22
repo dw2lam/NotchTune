@@ -87,6 +87,9 @@ final class DisplaysModule: ToolModule {
     @ObservationIgnored private var knownAt: [UInt32: TimeInterval] = [:]
     @ObservationIgnored private var pendingLevels: [UInt32: Double] = [:]
     @ObservationIgnored private var pendingVolumes: [UInt32: Double] = [:]
+    /// What the user has moved since the last look began.
+    @ObservationIgnored private var movedLevels: [UInt32: Double] = [:]
+    @ObservationIgnored private var movedVolumes: [UInt32: Double] = [:]
     @ObservationIgnored private var isWriting = false
     @ObservationIgnored private var pendingSteps = 0
     @ObservationIgnored private var isStepping = false
@@ -160,7 +163,7 @@ final class DisplaysModule: ToolModule {
         changeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, let self, self.isRunning else { return }
-            guard self.hasScanned, Set(self.system.names().keys) != self.scannedScreens else { return self.reapplyDimming() }
+            guard Set(self.system.names().keys) != self.scannedScreens else { return self.reapplyDimming() }
             self.enqueue { $0.forgetConnections() }
             self.reapplyDimming()
             self.hasScanned = false
@@ -186,6 +189,8 @@ final class DisplaysModule: ToolModule {
         defer { isScanning = false }
         repeat {
             needsScan = false
+            movedLevels = pendingLevels
+            movedVolumes = pendingVolumes
             let names = system.names(), dims = dimsUnsupported, volume = showsVolume
             let found = await perform { $0.scan(names: names, dimsUnsupported: dims, readsVolume: volume) }
             guard isRunning else { return }
@@ -194,9 +199,9 @@ final class DisplaysModule: ToolModule {
             var next = found
             for index in next.indices {
                 let id = next[index].id
-                // What the user is dragging beats what was just read.
-                if let pending = pendingLevels[id] { next[index].level = pending }
-                if let pending = pendingVolumes[id] { next[index].volume = pending }
+                // What the user moved meanwhile beats what was just read.
+                if let moved = movedLevels[id] { next[index].level = moved }
+                if let moved = movedVolumes[id] { next[index].volume = moved }
                 knownAt[id] = now
             }
             if next != displays { displays = next }
@@ -221,6 +226,7 @@ final class DisplaysModule: ToolModule {
         guard isRunning, let index = displays.firstIndex(where: { $0.id == id }), displays[index].volume != nil else { return }
         displays[index].volume = DisplayDDC.clamp(volume)
         pendingVolumes[id] = displays[index].volume
+        movedVolumes[id] = displays[index].volume
         drain()
     }
 
@@ -229,6 +235,7 @@ final class DisplaysModule: ToolModule {
         displays[index].level = level
         knownAt[id] = system.uptime()
         pendingLevels[id] = level
+        movedLevels[id] = level
         drain()
     }
 
