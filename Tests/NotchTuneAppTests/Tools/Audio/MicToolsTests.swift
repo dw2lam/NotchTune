@@ -299,6 +299,20 @@ struct MicToolsModuleTests {
     }
 
     @Test
+    func theSettingsRowFollowsTheShortcut() async {
+        await withAudioDefaults { defaults in
+            let module = module(FakeAudioHardware(), defaults)
+            module.start()
+            let shortcut = ToolShortcut(keyCode: 46, modifiers: [.command, .control])
+            #expect(redraws { _ = module.shortcut } when: { module.setShortcut(shortcut) })
+            #expect(module.shortcut == shortcut)
+            #expect(redraws { _ = module.shortcut } when: { module.setShortcut(nil) })
+            #expect(module.shortcut == nil)
+            module.stop()
+        }
+    }
+
+    @Test
     func theShortcutTogglesAndIsGivenBack() async {
         await withAudioDefaults { defaults in
             let hardware = FakeAudioHardware(), shortcuts = fakeShortcuts()

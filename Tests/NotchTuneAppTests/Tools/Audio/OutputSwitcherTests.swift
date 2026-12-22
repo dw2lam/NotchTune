@@ -119,6 +119,25 @@ struct OutputSwitcherModuleTests {
     }
 
     @Test
+    func theSettingsRowsFollowTheirShortcuts() async {
+        await withAudioDefaults { defaults in
+            let module = module(FakeAudioHardware(), defaults)
+            module.start()
+            let next = OutputSwitcherModule.nextShortcut, display = OutputSwitcherModule.deviceShortcut("display")
+            #expect(redraws { _ = module.shortcut(next) } when: { module.setNextShortcut(key) })
+            #expect(module.shortcut(next) == key)
+            #expect(redraws { _ = module.shortcut(display) } when: { module.setShortcut(key, for: "display", name: "Studio Display") })
+            #expect(module.shortcut(display) == key)
+            #expect(redraws { _ = module.shortcut(next) } when: { module.setNextShortcut(nil) })
+            #expect(module.shortcut(next) == nil)
+            module.stop()
+            module.start()
+            #expect(module.shortcut(next) == nil && module.shortcut(display) == key)
+            module.stop()
+        }
+    }
+
+    @Test
     func theVolumeSliderFollowsTheNewestValue() async {
         await withAudioDefaults { defaults in
             let hardware = FakeAudioHardware()

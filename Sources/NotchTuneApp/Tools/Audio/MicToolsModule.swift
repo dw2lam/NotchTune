@@ -122,6 +122,7 @@ final class MicToolsModule: ToolModule {
         // Left over from a crash while muted: put back as mics show up.
         claims = options.data("claims").flatMap { try? JSONDecoder().decode([String: MicClaim].self, from: $0) } ?? [:]
         originalUID = options.value("original", nil as String?)
+        shortcut = ToolShortcutCenter.saved(id, Self.muteShortcut, in: context.defaults)
         registerShortcut()
         hub.attach(id) { [weak self] old, new in self?.devicesChanged(old, new) }
     }
@@ -350,10 +351,11 @@ final class MicToolsModule: ToolModule {
 
     static let muteShortcut = "mute"
 
-    var shortcut: ToolShortcut? { ToolShortcutCenter.saved(id, Self.muteShortcut, in: context.defaults) }
+    private(set) var shortcut: ToolShortcut?
 
     func setShortcut(_ shortcut: ToolShortcut?) {
         ToolShortcutCenter.save(shortcut, id, Self.muteShortcut, in: context.defaults)
+        self.shortcut = shortcut
         registerShortcut()
     }
 

@@ -77,6 +77,8 @@ final class OutputSwitcherModule: ToolModule {
     private(set) var hidden: [String: String] = [:]
     /// Outputs with a shortcut of their own.
     private(set) var shortcutDevices: [String: String] = [:]
+    /// The saved shortcuts by action, for the settings rows.
+    private var savedShortcuts: [String: ToolShortcut] = [:]
     private(set) var announces = true
     private(set) var turnsDown = false
     /// Percent
@@ -102,6 +104,10 @@ final class OutputSwitcherModule: ToolModule {
         isRunning = true
         hidden = options.value("hidden", [String: String]())
         shortcutDevices = options.value("shortcutDevices", [String: String]())
+        savedShortcuts = [:]
+        for action in [Self.nextShortcut] + shortcutDevices.keys.map(Self.deviceShortcut) {
+            savedShortcuts[action] = ToolShortcutCenter.saved(id, action, in: context.defaults)
+        }
         announces = options.value("announces", true)
         turnsDown = options.value("turnsDown", false)
         let level = options.value("turnDownLevel", 25)
@@ -226,17 +232,20 @@ final class OutputSwitcherModule: ToolModule {
     static let nextShortcut = "next"
     static func deviceShortcut(_ uid: String) -> String { "device.\(uid)" }
 
-    func shortcut(_ action: String) -> ToolShortcut? {
-        ToolShortcutCenter.saved(id, action, in: context.defaults)
+    func shortcut(_ action: String) -> ToolShortcut? { savedShortcuts[action] }
+
+    private func saveShortcut(_ shortcut: ToolShortcut?, _ action: String) {
+        ToolShortcutCenter.save(shortcut, id, action, in: context.defaults)
+        savedShortcuts[action] = shortcut
     }
 
     func setNextShortcut(_ shortcut: ToolShortcut?) {
-        ToolShortcutCenter.save(shortcut, id, Self.nextShortcut, in: context.defaults)
+        saveShortcut(shortcut, Self.nextShortcut)
         registerShortcuts()
     }
 
     func setShortcut(_ shortcut: ToolShortcut?, for uid: String, name: String) {
-        ToolShortcutCenter.save(shortcut, id, Self.deviceShortcut(uid), in: context.defaults)
+        saveShortcut(shortcut, Self.deviceShortcut(uid))
         shortcutDevices[uid] = shortcut == nil ? nil : name
         options.save(shortcutDevices.isEmpty ? nil : shortcutDevices, "shortcutDevices")
         registerShortcuts()
