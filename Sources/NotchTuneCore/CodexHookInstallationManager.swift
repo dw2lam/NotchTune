@@ -85,8 +85,6 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         let manifestURL = codexDirectory.appendingPathComponent(CodexHookInstallerManifest.fileName)
         let legacyManifestURL = codexDirectory.appendingPathComponent(CodexHookInstallerManifest.legacyFileName)
 
-        let existingConfig = try HookConfigFile.readText(configURL) ?? ""
-        let existingHooks = try HookConfigFile.read(hooksURL)
         let installedHooksBinaryURL = try ManagedHooksBinary.install(
             from: hooksBinaryURL,
             to: managedHooksBinaryURL,
@@ -95,6 +93,10 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
 
         let command = CodexHookInstaller.hookCommand(for: installedHooksBinaryURL.path)
         let featureKey = featureKeyProvider()
+        // Read last: asking `codex` for the key takes seconds, and a file
+        // saved meanwhile mustn't be written over with its older self.
+        let existingConfig = try HookConfigFile.readText(configURL) ?? ""
+        let existingHooks = try HookConfigFile.read(hooksURL)
         let featureMutation = CodexHookInstaller.enableCodexHooksFeature(
             in: existingConfig,
             preferredKey: featureKey

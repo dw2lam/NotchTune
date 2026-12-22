@@ -185,6 +185,33 @@ struct HookConfigSafetyTests {
         #expect(try String(contentsOf: dotfiles, encoding: .utf8).contains("NotchTuneHooks"))
     }
 
+    /// Asking `codex` which flag it wants can take seconds.
+    @Test
+    func aCodexConfigSavedDuringTheInstallIsKept() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let directory = root.appendingPathComponent("codex")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let config = directory.appendingPathComponent("config.toml")
+        let hooks = directory.appendingPathComponent("hooks.json")
+        try Data("model = \"old\"\n".utf8).write(to: config)
+
+        try CodexHookInstallationManager(
+            codexDirectory: directory,
+            managedHooksBinaryURL: root.appendingPathComponent("managed/NotchTuneHooks"),
+            featureKeyProvider: {
+                try? Data("model = \"new\"\n".utf8).write(to: config)
+                try? Data(#"{"note":"mine"}"#.utf8).write(to: hooks)
+                return .current
+            }
+        ).install(hooksBinaryURL: source)
+
+        #expect(try String(contentsOf: config, encoding: .utf8).contains("model = \"new\""))
+        #expect(try String(contentsOf: hooks, encoding: .utf8).contains("mine"))
+    }
+
     // MARK: Hooks binary
 
     @Test
