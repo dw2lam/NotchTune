@@ -90,7 +90,9 @@ struct HomebrewTests {
         model.pending = BrewAction(kind: .uninstall, package: model.packages.first { $0.token == "harbor" })
         model.confirm()
         await waitUntil("done") { model.operation?.result == .done && !model.isLoading }
-        #expect(lab.commands.contains { $0.arguments == ["uninstall", "--cask", "harbor"] && $0.timesSilence })
+        // It may be silent for as long as a download or a build takes.
+        #expect(lab.commands.contains { $0.arguments == ["uninstall", "--cask", "harbor"] && $0.timeout == .infinity })
+        #expect(lab.commands[0].timeout <= 180)
         #expect(model.operation?.log.contains("Pouring") == true)
         try renderWindow(AnyView(HomebrewView(model: model)), name: "homebrew-output", size: size)
         model.dismissOperation()
@@ -100,6 +102,79 @@ struct HomebrewTests {
         await waitUntil("found") { model.results != nil }
         try renderWindow(AnyView(HomebrewView(model: model)), name: "homebrew-search", size: size)
         try renderSettings(AnyView(HomebrewSettings(model: model)), name: "homebrew")
+    }
+
+    /// A listed model with an install going on, held at `gate`.
+    private func installing(_ lab: AppToolLab, _ model: HomebrewModel, until gate: AppToolGate, stopped: CaptureFlag = CaptureFlag()) async {
+        lab.respond = BrewSample.respond
+        model.checksUpdatesOnOpen = false
+        model.load()
+        await waitUntil("listed") { model.hasLoaded && !model.isLoading }
+        lab.hold = { command in
+            guard command.arguments.first == "install" else { return }
+            await withTaskCancellationHandler { await gate.pass() } onCancel: {
+                stopped.raise()
+                Task { await gate.open() }
+            }
+        }
+        model.pending = BrewAction(kind: .install, package: BrewPackage(kind: .cask, token: "firefox", name: "Firefox"))
+        model.confirm()
+        await waitUntil("installing") { lab.commands.last?.arguments.first == "install" }
+    }
+
+    /// Reopened, the window checks for updates; the end of an install takes
+    /// that check's place, and the buttons must come back.
+    @Test func theCheckLetsGoWhenAnInstallEnds() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        let model = HomebrewModel(services: lab.services, options: lab.options(.homebrew))
+        let install = AppToolGate(), check = AppToolGate()
+        await installing(lab, model, until: install)
+        let hold = lab.hold
+        lab.hold = { command in
+            await hold(command)
+            if command.arguments.first == "outdated" { await check.pass() }
+        }
+        model.rest()
+        model.load(checkUpdates: true)
+        await waitUntil("checking") { model.isCheckingUpdates }
+        await install.open()
+        await waitUntil("installed") { model.operation?.result == .done && !model.isLoading }
+        #expect(!model.isCheckingUpdates)
+        await check.open()
+    }
+
+    @Test func onlyStopEndsAnInstall() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        let module = HomebrewModule(lab.context, lab.services), model = module.model
+        let gate = AppToolGate(), stopped = CaptureFlag()
+        module.start()
+        await installing(lab, model, until: gate, stopped: stopped)
+        module.prepareForQuit()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!stopped.isRaised)
+        // Back on, it's still there, and nothing is started on top of it.
+        module.start()
+        #expect(model.operation?.result == .running)
+        model.cancelOperation()
+        await waitUntil("stopped") { stopped.isRaised }
+    }
+
+    /// The feature is off: brew isn't asked for a list nobody sees.
+    @Test func anInstallThatEndsWhileOffIsForgotten() async throws {
+        let lab = try AppToolLab()
+        try lab.installBrew()
+        let module = HomebrewModule(lab.context, lab.services), model = module.model
+        let gate = AppToolGate()
+        module.start()
+        await installing(lab, model, until: gate)
+        module.stop()
+        let count = lab.commands.count
+        #expect(model.operation?.result == .running)
+        await gate.open()
+        await waitUntil("forgotten") { model.operation == nil }
+        #expect(lab.commands.count == count && !model.hasLoaded)
     }
 
     @Test func aPasswordGoesToTheTerminal() async throws {

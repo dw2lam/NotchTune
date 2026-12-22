@@ -44,8 +44,9 @@ enum Brew {
         ]
         // Listing what's installed needs nothing from the network.
         if !updates { environment["HOMEBREW_NO_AUTO_UPDATE"] = "1" }
-        return AppToolCommand(brew, arguments, environment: environment,
-                              timeout: isLong ? 15 * 60 : timeout, timesSilence: isLong)
+        // A download or a build can take an hour without printing a word, and
+        // stopping one halfway leaves things half installed. Only Stop does.
+        return AppToolCommand(brew, arguments, environment: environment, timeout: isLong ? .infinity : timeout, outlivesApp: isLong)
     }
 
     static func installed(_ brew: String) -> AppToolCommand { command(brew, ["info", "--json=v2", "--installed"]) }
@@ -56,12 +57,12 @@ enum Brew {
                 timeout: 180, updates: true)
     }
 
-    static func search(_ brew: String, _ query: String, kind: BrewPackage.Kind) -> AppToolCommand? {
     /// Tokens have dashes where names have spaces: "visual studio code".
     static func searchTerm(_ query: String) -> String {
         query.split(whereSeparator: \.isWhitespace).joined(separator: "-")
     }
 
+    static func search(_ brew: String, _ query: String, kind: BrewPackage.Kind) -> AppToolCommand? {
         let query = searchTerm(query)
         // A leading slash would make it a regular expression, a dash an option.
         guard isToken(query) else { return nil }
@@ -174,8 +175,9 @@ enum Brew {
     static func appending(_ chunk: String, to log: String) -> String {
         let clean = chunk.replacingOccurrences(of: #"\x{1B}\[[0-9;?]*[ -/]*[@-~]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "\r\n", with: "\n")
-        var lines = log.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if lines.isEmpty { lines = [""] }
+        // Only the last line can still change.
+        let end = log.lastIndex(of: "\n").map(log.index(after:)) ?? log.startIndex
+        var lines = [String(log[end...])]
         for (index, line) in clean.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             if index > 0 { lines.append("") }
             let redrawn = line.split(separator: "\r", omittingEmptySubsequences: false)
@@ -184,7 +186,7 @@ enum Brew {
                 lines[lines.count - 1] += text
             }
         }
-        var result = lines.joined(separator: "\n")
+        var result = String(log[..<end]) + lines.joined(separator: "\n")
         if result.utf8.count > logLimit { result = "…\n" + String(result.suffix(logLimit / 2)) }
         return result
     }
@@ -231,6 +233,28 @@ struct BrewAction: Equatable, Sendable {
             ? "Homebrew replaces the app with the new version, and may quit it first." : "Homebrew installs the new version."
         case .upgradeAll: "Homebrew installs these, and anything newer it finds. Apps may be quit first."
         case .cleanup: "Homebrew deletes old versions and stale downloads. What you use stays."
+        }
+    }
+}
+
+/// Output on its way to the window, a few times a second at most: a build
+/// can print thousands of lines, and each would lay out the whole log again.
+private final class BrewChunks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting = ""
+
+    /// True for the first of a batch, whose sender comes back to take it.
+    func add(_ chunk: String) -> Bool {
+        lock.withLock {
+            defer { waiting += chunk }
+            return waiting.isEmpty
+        }
+    }
+
+    func take() -> String {
+        lock.withLock {
+            defer { waiting = "" }
+            return waiting
         }
     }
 }
@@ -298,6 +322,7 @@ final class HomebrewModel {
 
     func load(checkUpdates: Bool? = nil) {
         loading?.cancel()
+        isCheckingUpdates = false
         brew = Self.findBrew(services.brewPaths)
         guard let brew else {
             hasLoaded = true
@@ -322,7 +347,6 @@ final class HomebrewModel {
                 found.contains { $0.id == old.id && $0.installed != old.latest }
             }, to: found)
             guard checkUpdates else { return }
-        isCheckingUpdates = false
             isCheckingUpdates = true
             let outdated = await services.run(Brew.outdated(brew), nil)
             guard !Task.isCancelled else { return }
@@ -373,23 +397,34 @@ final class HomebrewModel {
 
     private func perform(_ action: BrewAction) {
         guard let brew, let arguments = action.arguments, operation?.result != .running else { return }
-        operation = Operation(action: action, log: "$ \(Brew.typed(arguments))\n")
+        let start = "$ \(Brew.typed(arguments))\n"
+        operation = Operation(action: action, log: start)
         let command = Brew.command(brew, arguments, isLong: true, updates: action.kind != .uninstall && action.kind != .cleanup)
+        let chunks = BrewChunks()
         working = Task { [weak self, services] in
             let output = await services.run(command) { [weak self] chunk in
-                Task { @MainActor in self?.append(chunk) }
+                guard chunks.add(chunk) else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(200), tolerance: .milliseconds(50))
+                    self?.append(chunks.take())
+                }
             }
-            guard let self else { return }
-            let all = output.text + output.errors
             // Chunks hop here on their own; the full text settles the log.
-            operation?.log = Brew.appending(all, to: "$ \(Brew.typed(arguments))\n")
+            let (log, needsTerminal) = await Task.detached(priority: .userInitiated) {
+                let all = output.text + output.errors
+                return (Brew.appending(all, to: start), Brew.needsTerminal(all))
+            }.value
+            guard let self else { return }
+            _ = chunks.take()
+            // Turned off meanwhile: no one to tell, and no list to refresh.
+            guard hasLoaded || isLoading else { return operation = nil }
+            operation?.log = log
             if Task.isCancelled {
                 operation?.result = .cancelled
             } else if output.status == 0 {
                 operation?.result = .done
             } else {
-                operation?.result = Brew.needsTerminal(all) ? .needsTerminal : .failed
-                if output.timedOut { operation?.log += "\nHomebrew went quiet for too long and was stopped.\n" }
+                operation?.result = needsTerminal ? .needsTerminal : .failed
             }
             results = nil
             load(checkUpdates: false)
@@ -427,9 +462,9 @@ final class HomebrewModel {
         if operation?.result != .running { operation = nil }
     }
 
+    /// Turned off, or quitting. Brew finishes what it's doing: stopped
+    /// halfway, it can leave an app missing.
     func reset() {
-        working?.cancel()
-        operation = nil
         rest()
         packages = []
         hasLoaded = false
