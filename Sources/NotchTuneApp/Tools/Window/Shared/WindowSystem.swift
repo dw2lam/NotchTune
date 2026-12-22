@@ -380,7 +380,9 @@ final class WindowTapHub {
     private func revive() -> Bool {
         var works = true
         for (name, channel) in channels {
-            if let tap = channel.tap, tap.isRunning, !tap.isWorking {
+            // One that just died, too: whoever was in the middle of a drag
+            // has to hear of it before there's a new one.
+            if let tap = channel.tap, !tap.isWorking {
                 works = false
                 letGo([name])
             }

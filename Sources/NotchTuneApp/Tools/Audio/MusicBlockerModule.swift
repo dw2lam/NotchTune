@@ -79,6 +79,7 @@ final class MusicBlockerModule: ToolModule {
     @ObservationIgnored private let system: System
     @ObservationIgnored private var judge = MusicLaunchJudge()
     @ObservationIgnored private var keyWatch: InputWatch?
+    @ObservationIgnored private var keyStarts = 0
     @ObservationIgnored private var stopLaunches: (() -> Void)?
     /// It may be allowed later, in System Settings, and the keys are taken
     /// away while another user has the screen.
@@ -140,12 +141,16 @@ final class MusicBlockerModule: ToolModule {
     private func startWatching() -> Bool {
         context.permissions.refreshControl()
         guard context.permissions.status(.accessibility) == .allowed else { return false }
+        keyStarts += 1
+        // An old one has no say over the new.
+        let start = keyStarts
         guard let keys = system.watchKeys({ [weak self] time in
             guard let self else { return }
             judge.keyPressed(at: time, musicIsOpen: system.musicIsOpen())
         }, { [weak self] in
-            self?.letGo()
-            self?.access.stopped()
+            guard let self, keyStarts == start else { return }
+            letGo()
+            access.stopped()
         }) else { return false }
         keyWatch = keys
         stopLaunches = system.watchLaunches { [weak self] in self?.launched($0, $1) }

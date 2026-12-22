@@ -217,6 +217,13 @@ struct DisplaysModuleTests {
             world.returned.fire()
             #expect(world.starts == starts + 1 && module.hasKeys)
             world.keysArrive = true
+            // Word of the old one's end comes late.
+            let lostLate = world.onKeysLost
+            world.keysArrive = false
+            world.returned.fire()
+            world.keysArrive = true
+            lostLate?()
+            #expect(module.hasKeys && world.gate != nil)
             module.stop()
             #expect(world.gate == nil && world.returned.count == 0 && world.accessChanged.count == 0)
         }

@@ -95,6 +95,22 @@ struct WindowTapHubTests {
         #expect(changed.count == 0 && desktop.runningTaps.isEmpty)
     }
 
+    /// Tried again before the news of the loss gets round: a drag that was
+    /// under way must still be told.
+    @Test
+    func aLossIsToldEvenWhenANewTapComesFirst() async {
+        let desktop = FakeDesktop(), changed = FakeSignal()
+        let hub = WindowTapHub(system: signals(desktop, changed))
+        var losses = 0
+        hub.add(.edgeSnap, to: .clicks, events: [.leftMouseDown], onLost: { losses += 1 }) { _, _ in nil }
+        desktop.taps[0].lose()
+        changed.fire()
+        #expect(losses == 1 && hub.isRunning(.clicks))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(losses == 1 && hub.isRunning(.clicks), "once, and the new one stays")
+        hub.remove(.edgeSnap)
+    }
+
     @Test
     func onlyTheFeaturesThatCannotStartAskForARestart() async {
         let desktop = FakeDesktop(), changed = FakeSignal()

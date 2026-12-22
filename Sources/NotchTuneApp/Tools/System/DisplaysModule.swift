@@ -105,6 +105,9 @@ final class DisplaysModule: ToolModule {
     @ObservationIgnored private var isWriting = false
     @ObservationIgnored private let steps = StepQueue()
     @ObservationIgnored private var keyWatch: InputWatch?
+    /// The keys were given while only chosen apps were allowed.
+    @ObservationIgnored private var hasKeysForSomeApps = false
+    @ObservationIgnored private var keyStarts = 0
     @ObservationIgnored private lazy var access = AccessWatch(
         system.access,
         isAllowed: { [context] in
@@ -389,7 +392,9 @@ final class DisplaysModule: ToolModule {
     private func watchKeys() -> Bool {
         guard isRunning, takesBrightnessKeys || takesVolumeKeys else { return true }
         if let keyWatch {
-            if keyWatch.isWorking() { return true }
+            context.permissions.refreshControl()
+            let isForMore = hasKeysForSomeApps && context.permissions.status(.accessibility) == .allowed
+            if keyWatch.isWorking(), !isForMore { return true }
             letGoOfKeys()
             startKeys()
             return false
@@ -402,9 +407,15 @@ final class DisplaysModule: ToolModule {
     @discardableResult
     private func startKeys() -> Bool {
         context.permissions.refreshControl()
-        guard context.permissions.isUsable(.accessibility),
-              let watch = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in self?.lostKeys() }) else { return false }
+        guard context.permissions.isUsable(.accessibility) else { return false }
+        keyStarts += 1
+        // An old one has no say over the new.
+        let start = keyStarts
+        guard let watch = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in
+            if let self, keyStarts == start { lostKeys() }
+        }) else { return false }
         keyWatch = watch
+        hasKeysForSomeApps = context.permissions.status(.accessibility) != .allowed
         hasKeys = true
         if takesVolumeKeys { volumeKeys?.start { [weak self] in self?.updateGate() } }
         if hasScanned { updateGate() } else { Task { await refresh() } }
