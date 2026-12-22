@@ -242,6 +242,45 @@ struct FanCommandHandlerTests {
         #expect(handler.currentOwner == nil)
     }
 
+    /// No answer from the SMC says nothing about who has the fan.
+    @Test(arguments: ["disconnect", "reset", "automatic", "startup"])
+    func aFanThatCantBeReadIsNotTakenForHandedBack(way: String) {
+        let macs: [(smc: FakeSMC, key: String)] = [
+            (.appleSilicon(), "F0md"), (.intel(), "FS! "), (.appleSilicon(lowercaseMode: false, ftst: true), "Ftst"),
+        ]
+        for (smc, key) in macs {
+            let app = UUID()
+            var handler = handler(smc, clock: FakeClock())
+            _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+            let forced = smc.value(key)
+            #expect(forced != 0)
+
+            // The SMC neither answers nor takes the write.
+            smc.failRead = { $0 == key ? .io(-1) : nil }
+            smc.failWrite = { $0 == key ? .smc(SMCError.mayStillApply) : nil }
+            switch way {
+            case "reset":
+                #expect(handler.resetAll(from: app).error != nil)
+            case "automatic":
+                _ = handler.setMode(from: app, fan: 0, manual: false)
+                handler.clientDisconnected(app)
+            case "startup":
+                // The helper that forced it crashed.
+                handler = self.handler(smc, clock: FakeClock())
+                handler.startUp()
+            default:
+                handler.clientDisconnected(app)
+            }
+            smc.failRead = nil
+            #expect(smc.value(key) == forced)
+
+            smc.failWrite = nil
+            #expect(handler.watchdogCheck())
+            #expect(smc.value(key) == 0)
+            #expect(!handler.watchdogCheck())
+        }
+    }
+
     /// thermalmonitord has the fan (mode 3) and refuses the write that would
     /// give it back: it's back already.
     @Test(arguments: ["disconnect", "automatic"])

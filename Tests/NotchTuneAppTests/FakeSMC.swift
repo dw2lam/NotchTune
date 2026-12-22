@@ -13,6 +13,8 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
     private(set) var writes: [(key: String, bytes: [UInt8])] = []
     /// Fails writes (e.g. not privileged) before they land.
     var failWrite: ((String) -> SMCError?)?
+    /// Fails reads of a key the Mac has.
+    var failRead: ((String) -> SMCError?)?
     /// Mode keys ignore this many writes of 1 after Ftst is set, like
     /// thermalmonitord letting go slowly on M3/M4 Pro/Max.
     var modeWritesIgnoredAfterUnlock = 0
@@ -40,6 +42,7 @@ final class FakeSMC: SMCTransport, @unchecked Sendable {
 
     func read(_ key: String) throws(SMCError) -> (info: SMCKeyInfo, bytes: [UInt8]) {
         guard let entry = keys[key] else { throw .smc(SMCError.keyNotFound) }
+        if let error = failRead?(key) { throw error }
         return (entry.info, entry.bytes)
     }
 

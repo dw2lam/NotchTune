@@ -224,7 +224,7 @@ public final class FanControlEngine {
 
     public func snapshot() -> FanSnapshot {
         let profile = profile
-        let mask = profile.strategy == .forceBitmask ? UInt16(smc.value("FS! ") ?? 0) : 0
+        let mask = profile.strategy == .forceBitmask ? forcedFans() ?? 0 : 0
         let fans = (0..<profile.fanCount).compactMap { fan -> FanStatus? in
             guard let actual = smc.value("F\(fan)Ac") else { return nil }
             let range = self.range(fan)
@@ -277,9 +277,9 @@ public final class FanControlEngine {
         case .modeKey:
             try setModeKeyManual(fan: fan, profile: profile)
         case .forceBitmask:
-            let mask = UInt16(smc.value("FS! ") ?? 0) | (1 << UInt16(fan))
-            try write("FS! ", Double(mask))
-            let readBack = smc.value("FS! ").map { UInt16($0) }
+            guard let mask = forcedFans() else { throw .modeNotAccepted(fan: fan, readBack: nil) }
+            try write("FS! ", Double(mask | (1 << UInt16(fan))))
+            let readBack = forcedFans()
             guard let readBack, readBack & (1 << UInt16(fan)) != 0 else {
                 throw .modeNotAccepted(fan: fan, readBack: readBack.map(Double.init))
             }
@@ -358,7 +358,7 @@ public final class FanControlEngine {
         case .modeKey:
             return smc.value(modeKey(fan)) == 1
         case .forceBitmask:
-            return UInt16(smc.value("FS! ") ?? 0) & (1 << UInt16(fan)) != 0
+            return (forcedFans() ?? 0) & (1 << UInt16(fan)) != 0
         case .minimumFloor:
             return manualFans.contains(fan)
         case .unsupported, .fanless:
@@ -379,7 +379,8 @@ public final class FanControlEngine {
             case .modeKey:
                 try write(modeKey(fan), 0)
             case .forceBitmask:
-                let mask = UInt16(smc.value("FS! ") ?? 0) & ~(1 << UInt16(fan))
+                // Unreadable: letting go of every fan is the safe side.
+                let mask = (forcedFans() ?? 0) & ~(1 << UInt16(fan))
                 try write("FS! ", Double(mask))
             case .minimumFloor:
                 if let floor = originalFloors[fan] { try write("F\(fan)Mn", floor) }
@@ -417,7 +418,7 @@ public final class FanControlEngine {
         switch profile.strategy {
         case .modeKey:
             for fan in fans { attempt(modeKey(fan), 0) }
-            if profile.needsUnlock, isUnlocked || (smc.value("Ftst") ?? 0) != 0 {
+            if profile.needsUnlock, isUnlocked || !isLocked {
                 isUnlocked = true
                 attempt("Ftst", 0)
             }
@@ -458,7 +459,24 @@ public final class FanControlEngine {
         if waitUntil({ isLocked }) { isUnlocked = false }
     }
 
-    private var isLocked: Bool { smc.value("Ftst") == 0 }
+    private var isLocked: Bool { control("Ftst") == 0 }
+
+    /// The value of a key that decides who runs the fans; nil when the SMC
+    /// didn't answer, which is not the same as 0. A key this Mac doesn't have
+    /// holds nothing.
+    private func control(_ key: String) -> Double? {
+        do {
+            let raw = try smc.read(key)
+            return SMCCodec.decode(type: raw.info.type, bytes: raw.bytes) ?? 0
+        } catch {
+            return error.isMissingKey ? 0 : nil
+        }
+    }
+
+    /// The fans `FS! ` forces, or nil when it can't be read.
+    private func forcedFans() -> UInt16? {
+        control("FS! ").map { UInt16(exactly: $0) ?? 0 }
+    }
 
     /// The key that decides who runs the fan.
     private func controlKey(_ fan: Int) -> String {
@@ -469,14 +487,14 @@ public final class FanControlEngine {
         }
     }
 
-    /// Whether the hardware itself says macOS has the fan.
+    /// Whether the hardware itself says macOS has the fan. No answer is a no.
     private func isBackWithSystem(_ fan: Int) -> Bool {
         switch profile.strategy {
         case .modeKey:
             // 0 (automatic) or 3 (thermalmonitord) both mean Apple's in charge.
-            return smc.value(modeKey(fan)) != 1
+            return control(modeKey(fan)).map { $0 != 1 } ?? false
         case .forceBitmask:
-            return UInt16(smc.value("FS! ") ?? 0) & (1 << UInt16(fan)) == 0
+            return forcedFans().map { $0 & (1 << UInt16(fan)) == 0 } ?? false
         case .minimumFloor:
             guard let floor = originalFloors[fan] else { return true }
             return FanControlMath.matches(smc.value("F\(fan)Mn"), floor)
