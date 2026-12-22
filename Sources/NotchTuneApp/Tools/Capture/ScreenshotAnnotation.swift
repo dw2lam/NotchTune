@@ -263,6 +263,7 @@ final class ScreenshotEditorModel {
     /// The annotations as last copied, saved or pinned.
     private var exported: [ScreenshotAnnotation] = []
     var hasChanges: Bool { annotations != exported }
+    var isSaving = false
     private var undoStack: [[ScreenshotAnnotation]] = []
     private var redoStack: [[ScreenshotAnnotation]] = []
     @ObservationIgnored private var moveStart: (point: CGPoint, annotations: [ScreenshotAnnotation])?
@@ -333,6 +334,7 @@ final class ScreenshotEditorModel {
 
     /// Adds the text still being typed, if any. Set by the canvas.
     @ObservationIgnored var commitText: () -> Void = {}
+    @ObservationIgnored var isTyping: () -> Bool = { false }
 
     func addText(_ text: String, at point: CGPoint) {
         draft = nil
@@ -369,7 +371,7 @@ final class ScreenshotEditorModel {
         selected = nil
     }
 
-    func markSaved() { exported = annotations }
+    func markSaved(_ saved: [ScreenshotAnnotation]? = nil) { exported = saved ?? annotations }
 
     /// Replaced in tests.
     @ObservationIgnored var render: (CaptureImage, [ScreenshotAnnotation]) -> CaptureImage? = ScreenshotRenderer.flatten

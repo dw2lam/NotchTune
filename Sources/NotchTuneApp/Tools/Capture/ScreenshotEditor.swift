@@ -33,9 +33,14 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
                 return true
             },
             save: {
-                guard let picture = finished(), await save(picture) else { return false }
-                model.markSaved()
-                return true
+                guard !model.isSaving, let picture = finished() else { return false }
+                model.isSaving = true
+                defer { model.isSaving = false }
+                // A large picture takes a while, and can be drawn on meanwhile.
+                let saved = model.annotations
+                guard await save(picture) else { return false }
+                model.markSaved(saved)
+                return !model.hasChanges && model.draft == nil && !model.isTyping()
             },
             pin: {
                 guard let picture = finished() else { return }
@@ -103,8 +108,9 @@ final class ScreenshotEditorWindow: NSObject, NSWindowDelegate {
 
 @MainActor
 struct ScreenshotEditorActions {
-    /// Copying and saving say whether they worked.
+    /// Whether it worked.
     var copy: () -> Bool = { true }
+    /// Whether the editor can close: saved, and nothing was added meanwhile.
     var save: () async -> Bool = { true }
     var pin: () -> Void = {}
     var close: () -> Void = {}
@@ -141,7 +147,6 @@ struct ScreenshotEditorView: View {
     let actions: ScreenshotEditorActions
     /// The annotations as they were last copied.
     @State private var copied: [ScreenshotAnnotation]?
-    @State private var isSaving = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -181,13 +186,8 @@ struct ScreenshotEditorView: View {
             CapturePillButton(isCopied ? "Copied" : "Copy", symbol: isCopied ? "checkmark" : "doc.on.doc") {
                 if actions.copy() { copied = model.annotations }
             }
-            CapturePillButton("Save", symbol: "square.and.arrow.down", isDisabled: isSaving) {
-                isSaving = true
-                Task {
-                    let saved = await actions.save()
-                    isSaving = false
-                    if saved { actions.close() }
-                }
+            CapturePillButton("Save", symbol: "square.and.arrow.down", isDisabled: model.isSaving) {
+                Task { if await actions.save() { actions.close() } }
             }
         }
         .padding(.leading, 82) // The window's own buttons.
@@ -311,6 +311,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         layer?.addSublayer(imageLayer)
         addSubview(ink)
         model.commitText = { [weak self] in self?.finishText() }
+        model.isTyping = { [weak self] in self?.field != nil }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Screenshot being annotated")

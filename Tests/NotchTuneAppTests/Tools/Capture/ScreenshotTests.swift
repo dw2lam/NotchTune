@@ -414,6 +414,36 @@ struct ScreenshotTests {
         #expect(out == 0 && failures == 3 && model.hasChanges)
     }
 
+    /// The file didn't have it, and the editor closed on it without a word.
+    @Test
+    func whatIsDrawnWhileSavingKeepsTheEditorOpen() async {
+        var saves = 0
+        var meanwhile: (ScreenshotEditorWindow) async -> Void = { _ in }
+        var editor: ScreenshotEditorWindow!
+        editor = ScreenshotEditorWindow(
+            picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1), copy: { _ in },
+            save: { _ in
+                saves += 1
+                await meanwhile(editor)
+                return true
+            }, pin: { _ in }
+        )
+        editor.model.addText("One", at: .zero)
+        meanwhile = { editor in
+            #expect(await !editor.actions.save(), "One at a time")
+            editor.model.addText("Two", at: CGPoint(x: 0, y: 100))
+        }
+        #expect(await !editor.actions.save())
+        #expect(saves == 1 && editor.model.hasChanges && !editor.model.isSaving)
+        // Half a line drawn counts too.
+        meanwhile = { $0.model.begin(at: .zero) }
+        #expect(await !editor.actions.save())
+        editor.model.cancelDraft()
+        meanwhile = { _ in }
+        #expect(await editor.actions.save())
+        #expect(saves == 3 && !editor.model.hasChanges)
+    }
+
     @Test
     func hitsFollowTheShape() {
         let box = ScreenshotAnnotation(kind: .box, points: [.zero, CGPoint(x: 100, y: 100)], width: 4)
