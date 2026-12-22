@@ -3155,7 +3155,8 @@ final class AppModel {
         }
 
         return (ingress == .bridge || !isResolvingInitialLiveSessions)
-            && (notchStatus == .closed || notchOpenReason == .notification)
+            // Not only `.closed`: the pill's bounce would lose the card.
+            && (notchStatus != .opened || notchOpenReason == .notification)
             && !isNotificationSurfaceCurrentlyPresented(surface)
             && !overlay.shouldPreserveCurrentNotificationSurface(against: surface)
             && surface.matchesCurrentState(of: session)

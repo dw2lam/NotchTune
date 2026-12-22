@@ -287,6 +287,24 @@ struct AppModelNotificationCoalescingTests {
         #expect(model.notchStatus == .closed)
     }
 
+    /// The bounce for a new track is neither closed nor open, and the card
+    /// that came during it was dropped.
+    @Test
+    func anApprovalDuringThePillsBounceStillOpens() async throws {
+        let model = makeModel()
+        start(model, id: "s1")
+        model.overlay.notchPop()
+        #expect(model.notchStatus == .popping)
+        approve(model, id: "s1")
+        try await waitForSettle(model, opened: true)
+        #expect(model.notchStatus == .opened)
+        #expect(model.islandSurface == .sessionList(actionableSessionID: "s1"))
+
+        // And the bounce ending doesn't close it.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.notchStatus == .opened)
+    }
+
     @Test
     func frontmostCompletionOpensNormallyWhenSuppressionIsOff() async throws {
         let model = makeModel(frontmost: { $0.id == "s1" })
