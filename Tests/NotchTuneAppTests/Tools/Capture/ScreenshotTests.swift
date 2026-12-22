@@ -120,6 +120,101 @@ struct ScreenshotTests {
         #expect(module.lastArea?.rect.width == 100)
     }
 
+    /// The second must not take the place of a picture on its way.
+    @Test
+    func twoQuickCapturesBothArrive() async throws {
+        struct Slow: CaptureStillSource {
+            func picture(of target: CaptureTarget, options: CaptureStillOptions) async throws -> CaptureImage {
+                try await Task.sleep(for: .milliseconds(100))
+                return CaptureImage(image: Drawn.plain(200, 100), scale: 2)
+            }
+        }
+        let rig = CaptureRig()
+        let module = ScreenshotModule(context: rig.context, source: Slow(), outlet: rig.outlet, showsWindows: false, shortcuts: rig.shortcuts) { _, done in
+            done(.area(CaptureArea(display: 1, rect: CGRect(x: 0, y: 0, width: 100, height: 50))))
+        }
+        module.start()
+        module.options.folder = rig.folder
+        module.options.naming = .number
+        module.capture(.area)
+        try await Task.sleep(for: .milliseconds(20))
+        module.capture(.area)
+        await module.settle()
+        #expect(rig.files() == ["Screenshot 1.png", "Screenshot 2.png"])
+        module.capture(.area)
+        try await Task.sleep(for: .milliseconds(20))
+        module.capture(.area)
+        module.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(rig.files().count == 2, "Nothing arrives once it's off")
+    }
+
+    @Test
+    func aFailedSaveIsSaid() async throws {
+        let rig = CaptureRig(), model = rig.listen()
+        let module = module(rig)
+        let picture = CaptureImage(image: Drawn.plain(20, 20), scale: 1)
+        #expect(await module.saveOrTell(picture, options: module.options) != nil)
+        #expect(model.notice == nil)
+        let file = rig.folder.appendingPathComponent("file")
+        try Data().write(to: file)
+        module.options.folder = file.appendingPathComponent("inside")
+        #expect(await module.saveOrTell(picture, options: module.options) == nil)
+        #expect(model.notice?.message.contains("couldn't be saved") == true)
+    }
+
+    /// On a pasteboard of its own, never the real one.
+    @Test
+    func theLastPictureCopiedWins() async throws {
+        let pasteboard = NSPasteboard(name: .init("notchtune.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        func width() -> Int? {
+            pasteboard.data(forType: .png).flatMap { NSBitmapImageRep(data: $0)?.pixelsWide }
+        }
+        let clipboard = CaptureClipboard(pasteboard)
+        // The large one takes longer to encode.
+        clipboard.copy(CaptureImage(image: Drawn.plain(3000, 2000), scale: 2))
+        clipboard.copy(CaptureImage(image: Drawn.plain(20, 10), scale: 1))
+        await clipboard.settle()
+        #expect(width() == 20)
+        clipboard.copy(CaptureImage(image: Drawn.plain(30, 10), scale: 1))
+        await clipboard.settle()
+        #expect(width() == 30)
+        // Text copied while the picture is made is newer.
+        clipboard.copy(CaptureImage(image: Drawn.plain(40, 10), scale: 1))
+        pasteboard.clearContents()
+        pasteboard.setString("newer", forType: .string)
+        await clipboard.settle()
+        #expect(pasteboard.string(forType: .string) == "newer" && width() == nil)
+    }
+
+    /// Clicking Copy doesn't end typing, so the text has to be asked for.
+    @Test
+    func copyingTakesTheTextBeingTyped() async throws {
+        var copied: [CaptureImage] = []
+        let editor = ScreenshotEditorWindow(picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1), copy: { copied.append($0) }, save: { _ in true }, pin: { _ in })
+        let canvas = ScreenshotCanvasView(model: editor.model)
+        canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        editor.model.tool = .draw(.text)
+        func type(_ text: String) throws {
+            let click = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: CGPoint(x: 50, y: 100), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            canvas.mouseDown(with: click)
+            let field = try #require(canvas.subviews.compactMap { $0 as? NSTextField }.first)
+            field.stringValue = text
+        }
+        try type("Hello")
+        editor.actions.copy()
+        #expect(copied.count == 1 && editor.model.annotations.map(\.text) == ["Hello"] && !editor.model.hasChanges)
+        try type("there")
+        #expect(await editor.actions.save())
+        #expect(editor.model.annotations.map(\.text) == ["Hello", "there"])
+        editor.actions.copy()
+        #expect(editor.model.annotations.count == 2, "Once each")
+    }
+
     @Test
     func optionsShapeThePicture() async {
         let rig = CaptureRig()
