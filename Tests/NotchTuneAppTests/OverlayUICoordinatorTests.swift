@@ -138,6 +138,30 @@ struct OverlayUICoordinatorTests {
         model.notchClose()
     }
 
+    /// Its time was up while the notch was open, or it was hidden for a
+    /// full-screen app: the old track then stayed on the pill.
+    @Test
+    func aNewTracksNoticeEndsWhateverTheNotchIsDoing() async throws {
+        let model = makeModel()
+        let track = PlayerTrack(title: "Song", artist: "Artist", album: "Album")
+        model.musicNotificationTrack = track
+        model.overlay.scheduleMusicTrackNotificationDismiss(for: track)
+        model.notchOpen(reason: .click, surface: .sessionList())
+        #expect(model.musicNotificationTrack == track)
+        for _ in 0..<600 where model.musicNotificationTrack != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.musicNotificationTrack == nil)
+        #expect(model.notchStatus == .opened)
+        model.notchClose()
+
+        model.musicNotificationTrack = track
+        model.overlay.scheduleMusicTrackNotificationDismiss(for: track)
+        model.overlay.fullscreenForTests = true
+        model.overlay.refreshFullscreenState()
+        #expect(model.musicNotificationTrack == nil)
+    }
+
     @Test
     func theShortcutLeavesAHiddenNotchClosed() {
         let model = makeModel()
