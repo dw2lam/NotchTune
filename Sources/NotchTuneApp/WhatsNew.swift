@@ -65,6 +65,28 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.1", pages: [
+            WhatsNewPage(
+                id: "snap-sections",
+                visual: .symbol("rectangle.split.3x1.fill", .running),
+                title: "Snap three or four in a row",
+                body: "Drag a window to the bottom edge for thirds. Hold ⇧ for fourths, or slide along the edge to take up more than one.",
+                button: .init(title: "Open Window Layout", action: .openSettings(.windows, anchor: ToolFeatureID.windowLayout.rawValue))
+            ),
+            WhatsNewPage(
+                id: "lid-closed",
+                visual: .symbol("laptopcomputer", .completed),
+                title: "Awake with the lid closed",
+                body: "Click the laptop on the Keep Awake card and enter your password once. Every session then goes on with the lid closed.",
+                button: .init(title: "Open Keep Awake", action: .openSettings(.tools, anchor: ToolFeatureID.keepAwake.rawValue))
+            ),
+            WhatsNewPage(
+                id: "no-restart",
+                visual: .symbol("checkmark.shield.fill", .attention),
+                title: "Permissions without restarts",
+                body: "Features start as soon as macOS allows them. If one can't, NotchTune says what to do and has a button for it."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.0", pages: [
             WhatsNewPage(
                 id: "editor",
