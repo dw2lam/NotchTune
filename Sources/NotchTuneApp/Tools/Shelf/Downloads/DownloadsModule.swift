@@ -81,6 +81,7 @@ final class DownloadsModule: ToolModule {
         panel.prompt = "Follow"
         panel.message = "Choose the folder your browser saves to."
         panel.directoryURL = folder ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         follow(url)
     }
