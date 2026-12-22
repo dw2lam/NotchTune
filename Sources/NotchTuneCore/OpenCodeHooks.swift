@@ -191,15 +191,56 @@ public extension OpenCodeHookPayload {
     }
 }
 
+extension OpenCodeHookPayload {
+    /// The choices made on the card: one list for each of `questions`, in
+    /// their order. Nil for a typed reply, which no question owns.
+    func answerLists(from response: QuestionPromptResponse) -> [[String]]? {
+        let lists = (questions ?? []).map { question -> [String] in
+            let key = question.question.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let answer = response.answers[key], !answer.isEmpty else {
+                return []
+            }
+            return question.multiSelect == true ? question.choices(in: answer) : [answer]
+        }
+        return lists.allSatisfy(\.isEmpty) ? nil : lists
+    }
+}
+
+extension OpenCodeQuestionPayload {
+    /// Takes apart what the card joined: the chosen labels in the options'
+    /// order, with ", " between. A label can have one of those itself.
+    func choices(in answer: String) -> [String] {
+        let labels = options.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        func match(_ rest: Substring, from index: Int) -> [String]? {
+            for (offset, label) in labels[index...].enumerated() where !label.isEmpty && rest.hasPrefix(label) {
+                let tail = rest.dropFirst(label.count)
+                if tail.isEmpty {
+                    return [label]
+                }
+                if tail.hasPrefix(", "), let others = match(tail.dropFirst(2), from: index + offset + 1) {
+                    return [label] + others
+                }
+            }
+            return nil
+        }
+
+        return match(answer[...], from: 0) ?? [answer]
+    }
+}
+
 public enum OpenCodeHookDirective: Equatable, Codable, Sendable {
     case allow
     case deny(reason: String?)
-    case answer(text: String)
+    /// `text` is all a plugin before revision 5 reads, so it always holds the
+    /// whole answer. `answers` has a list for each question the plugin sent.
+    case answer(text: String, answers: [[String]]? = nil)
 
     private enum CodingKeys: String, CodingKey {
         case type
         case reason
         case text
+        case answers
     }
 
     private enum DirectiveType: String, Codable {
@@ -218,7 +259,10 @@ public enum OpenCodeHookDirective: Equatable, Codable, Sendable {
         case .deny:
             self = .deny(reason: try container.decodeIfPresent(String.self, forKey: .reason))
         case .answer:
-            self = .answer(text: try container.decode(String.self, forKey: .text))
+            self = .answer(
+                text: try container.decode(String.self, forKey: .text),
+                answers: try container.decodeIfPresent([[String]].self, forKey: .answers)
+            )
         }
     }
 
@@ -231,9 +275,10 @@ public enum OpenCodeHookDirective: Equatable, Codable, Sendable {
         case let .deny(reason):
             try container.encode(DirectiveType.deny, forKey: .type)
             try container.encodeIfPresent(reason, forKey: .reason)
-        case let .answer(text):
+        case let .answer(text, answers):
             try container.encode(DirectiveType.answer, forKey: .type)
             try container.encode(text, forKey: .text)
+            try container.encodeIfPresent(answers, forKey: .answers)
         }
     }
 }

@@ -2254,8 +2254,12 @@ public final class BridgeServer: @unchecked Sendable {
             )
         )
 
+        var answers: [[String]]?
+        if case let .question(payload) = pendingInteraction.kind {
+            answers = payload.answerLists(from: response)
+        }
         send(
-            .response(.openCodeHookDirective(.answer(text: answerText))),
+            .response(.openCodeHookDirective(.answer(text: answerText, answers: answers))),
             to: pendingInteraction.clientID
         )
     }
