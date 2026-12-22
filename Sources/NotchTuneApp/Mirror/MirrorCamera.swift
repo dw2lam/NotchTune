@@ -181,6 +181,7 @@ final class MirrorCamera {
     func stop(owner: UUID) {
         guard owner == self.owner else { return }
         wantsRunning = false
+        stopObservingDevices()
         stopCapture()
     }
 
@@ -269,6 +270,11 @@ final class MirrorCamera {
                 }
             })
         }
+    }
+
+    private func stopObservingDevices() {
+        deviceObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        deviceObservers = []
     }
 
     /// `NOTCHTUNE_HARNESS_MIRROR_STILL=<image path>`.

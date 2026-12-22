@@ -78,10 +78,13 @@ struct MirrorCameraTests {
     }
 
     /// A camera for a Mac with one webcam and access granted, all made up.
-    private func fakeCamera(_ capture: FakeCapture) -> MirrorCamera {
+    private func fakeCamera(_ capture: FakeCapture, lists: @escaping @MainActor () -> Void = {}) -> MirrorCamera {
         MirrorCamera(
             defaults: freshDefaults(), isSimulated: false, stillImage: nil, capture: capture,
-            system: .init(authorization: { .authorized }, cameras: { [.init(id: "webcam", name: "Webcam")] })
+            system: .init(authorization: { .authorized }, cameras: {
+                lists()
+                return [.init(id: "webcam", name: "Webcam")]
+            })
         )
     }
 
@@ -118,6 +121,27 @@ struct MirrorCameraTests {
         #expect(!capture.isOn)
         capture.answers[0](true)
         #expect(!camera.isRunning)
+    }
+
+    @Test
+    func camerasComingAndGoingAreFollowedOnlyWhileMirrorIsOpen() {
+        var lists = 0
+        let camera = fakeCamera(FakeCapture()) { lists += 1 }
+        func plugIn() {
+            NotificationCenter.default.post(name: AVCaptureDevice.wasConnectedNotification, object: nil)
+        }
+        let owner = UUID()
+        camera.start(owner: owner)
+        plugIn()
+        #expect(lists == 2)
+        camera.stop(owner: owner)
+        plugIn()
+        #expect(lists == 2)
+        // Opened again: a fresh look, and followed again.
+        camera.start(owner: owner)
+        plugIn()
+        #expect(lists == 4)
+        camera.stop(owner: owner)
     }
 
     @Test
