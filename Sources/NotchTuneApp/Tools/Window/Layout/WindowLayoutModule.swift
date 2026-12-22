@@ -96,7 +96,6 @@ final class WindowLayoutModule: ToolModule {
         watcher = WindowDragWatcher(system: hub.system, taps: hub.taps, snapper: snapper)
         dragger = WindowDragger(system: hub.system, taps: hub.taps, snapper: snapper, activator: hub.activator)
         watcher.allows = { [engine] in engine.allows($0) }
-        dragger.allows = { [engine] in engine.allows($0) }
         options.onChange = { [weak self] _ in self?.apply() }
     }
 
@@ -125,6 +124,7 @@ final class WindowLayoutModule: ToolModule {
         engine.gaps = value.gaps
         engine.repeats = value.repeats
         engine.excluded = Set(value.excluded)
+        dragger.excluded = engine.excluded
         snapper.edges = value.edges
         snapper.restoresSize = value.restoresSize
         if value.snap == .off { watcher.stop() } else { watcher.start(needsOption: value.snap == .withOption) }

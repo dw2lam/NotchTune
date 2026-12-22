@@ -329,12 +329,13 @@ final class WindowDragger {
     /// Finds the pressed window; a quick drag can end before it answers.
     private var lookup: Task<Target?, Never>?
     private var raisedPress = 0
-    var allows: (RunningApp) -> Bool = { _ in true }
+    var excluded: Set<String> = [] { didSet { shared.withLock { [excluded] in $0.excluded = excluded } } }
     var snaps = true
     var raises = true
 
     private struct Shared: Sendable {
         var modifiers = GestureModifiers.controlCommand
+        var excluded: Set<String> = []
         var press: Press?
         var presses = 0
         /// Where the pointer is now; written fast, read once per frame.
@@ -374,21 +375,29 @@ final class WindowDragger {
             let isRight = [.rightMouseDown, .rightMouseDragged, .rightMouseUp].contains(type)
             switch type {
             case .leftMouseDown, .rightMouseDown:
-                let begun: Press? = shared.withLock { state in
-                    let held = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
-                    let wantsResize = held == state.modifiers.flags.union(.maskShift)
+                let held = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
+                let (modifiers, excluded) = shared.withLock { state in
                     state.press = nil
-                    guard held == state.modifiers.flags || (wantsResize && !isRight) else { return nil }
+                    return (state.modifiers.flags, state.excluded)
+                }
+                let wantsResize = held == modifiers.union(.maskShift)
+                // Settled before the press is kept: an app that isn't to be
+                // moved needs it for a drag of its own.
+                guard held == modifiers || (wantsResize && !isRight),
+                      let window = system.windows(true).appWindow(at: event.location, ignoring: system.ownPID),
+                      window.pid != system.ownPID, let app = system.app(window.pid), !excluded.contains(app.bundleID ?? "")
+                else { return event }
+                let begun = shared.withLock { state in
                     state.presses += 1
                     state.point = event.location
-                    state.press = Press(
+                    let press = Press(
                         number: state.presses, location: event.location, isRight: isRight,
                         resizes: isRight || wantsResize, flags: event.flags
                     )
-                    return state.press
+                    state.press = press
+                    return press
                 }
-                guard let begun else { return event }
-                Task { @MainActor in self?.begin(begun) }
+                Task { @MainActor in self?.begin(begun, on: window, of: app) }
                 return nil
 
             case .leftMouseDragged, .rightMouseDragged:
@@ -416,7 +425,7 @@ final class WindowDragger {
                     Task { @MainActor in self?.finish(ended) }
                 } else {
                     // Only a click after all: the app gets it whole.
-                    Self.replay(ended, system: system)
+                    Self.replay(ended, isWhole: true, system: system)
                     Task { @MainActor in self?.target = nil }
                 }
                 return nil
@@ -430,16 +439,17 @@ final class WindowDragger {
     }
 
     private func abandon() {
-        shared.withLock { $0 = Shared(modifiers: $0.modifiers, presses: $0.presses) }
+        shared.withLock { $0 = Shared(modifiers: $0.modifiers, excluded: $0.excluded, presses: $0.presses) }
         target = nil
         lookup?.cancel()
         lookup = nil
         snapper.cancel()
     }
 
-    private nonisolated static func replay(_ press: Press, system: WindowSystem) {
+    /// `isWhole`: with its release, too.
+    private nonisolated static func replay(_ press: Press, isWhole: Bool, system: WindowSystem) {
         let types: [CGEventType] = press.isRight ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
-        for type in types {
+        for type in isWhole ? types : [types[0]] {
             guard let event = CGEvent(
                 mouseEventSource: nil, mouseType: type, mouseCursorPosition: press.location,
                 mouseButton: press.isRight ? .right : .left
@@ -449,26 +459,35 @@ final class WindowDragger {
         }
     }
 
-    private func begin(_ press: Press) {
+    private func begin(_ press: Press, on window: ServerWindow, of app: RunningApp) {
         target = nil
         lookup = Task { [weak self, system] in
-            let found: (app: RunningApp, window: WindowInfo)? = await WindowWork.run {
-                guard let window = system.windows(true).appWindow(at: press.location, ignoring: system.ownPID),
-                      window.pid != system.ownPID, let app = system.app(window.pid),
-                      let info = system.access.window(window.id, of: window.pid), !info.isFullscreen
-                else { return nil }
-                return (app, info)
+            let info = await WindowWork.run { system.access.window(window.id, of: window.pid) }
+            guard let self else { return nil }
+            guard let info, !info.isFullscreen else {
+                self.giveBack(press)
+                return nil
             }
-            guard let self, let found, self.allows(found.app) else { return nil }
             let target = Target(
-                press: press.number, app: found.app, window: found.window,
-                gesture: press.resizes ? .resize(at: press.location, in: found.window.frame) : .move
+                press: press.number, app: app, window: info,
+                gesture: press.resizes ? .resize(at: press.location, in: info.frame) : .move
             )
             guard self.shared.value.presses == press.number else { return target }
             self.target = target
             if self.shared.value.press?.isDragging == true { self.step() }
             return target
         }
+    }
+
+    /// Nothing to move after all: the app gets its press, and the rest of
+    /// the drag as it comes.
+    private func giveBack(_ press: Press) {
+        let isStillDown = shared.withLock { state in
+            guard state.press?.number == press.number else { return false }
+            state.press = nil
+            return true
+        }
+        if isStillDown { Self.replay(press, isWhole: false, system: system) }
     }
 
     private func raise(_ target: Target) {

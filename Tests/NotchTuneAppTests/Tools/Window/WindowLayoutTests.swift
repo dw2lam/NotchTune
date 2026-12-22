@@ -379,6 +379,40 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// The app needs the press itself to answer a drag of its own.
+    @Test
+    func aModifierDragWithNothingToMoveBelongsToTheApp() async {
+        await run { desktop, module, _, _, _ in
+            module.options.value.snap = .off
+            module.options.value.gesture = true
+            let hold: CGEventFlags = [.maskControl, .maskCommand], inside = CGPoint(x: 400, y: 300)
+            @MainActor func isKept(_ point: CGPoint) -> [Bool] {
+                [
+                    desktop.send(.leftMouseDown, at: point, flags: hold),
+                    desktop.send(.leftMouseDragged, at: CGPoint(x: point.x + 50, y: point.y), flags: hold),
+                    desktop.send(.leftMouseUp, at: CGPoint(x: point.x + 50, y: point.y), flags: hold),
+                ]
+            }
+            #expect(isKept(CGPoint(x: 1500, y: 900)) == [false, false, false], "the desktop")
+            module.options.value.excluded = ["test.notes"]
+            #expect(isKept(inside) == [false, false, false], "an excluded app")
+            module.options.value.excluded = []
+            desktop.addApp(FakeDesktop.ownPID, "NotchTune")
+            desktop.addWindow(2, of: FakeDesktop.ownPID, "Settings", CGRect(x: 1000, y: 100, width: 400, height: 400))
+            #expect(isKept(CGPoint(x: 1100, y: 300)) == [false, false, false], "NotchTune's own window")
+
+            // Only the app can say that a window is full screen: it gets the
+            // press back, and the rest of the drag.
+            desktop.windows[0].info.isFullscreen = true
+            #expect(desktop.send(.leftMouseDown, at: inside, flags: hold))
+            await eventually { desktop.posted.map(\.type) == [.leftMouseDown] }
+            #expect(desktop.posted.allSatisfy { $0.flags.contains(hold) })
+            #expect(!desktop.send(.leftMouseDragged, at: CGPoint(x: 450, y: 300), flags: hold))
+            #expect(!desktop.send(.leftMouseUp, at: CGPoint(x: 450, y: 300), flags: hold))
+            #expect(desktop.log.isEmpty && desktop.frame(1) == original)
+        }
+    }
+
     @Test
     func aModifierClickThatNeverMovesReachesTheApp() async {
         await run { desktop, module, _, _, _ in
