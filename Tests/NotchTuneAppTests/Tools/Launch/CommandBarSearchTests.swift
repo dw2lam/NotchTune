@@ -126,6 +126,14 @@ struct CommandBarSearchTests {
         #expect(answer("2^60") == "1.1529215e18")
     }
 
+    /// Beijing, Geneva and Munich have no time zone of their own.
+    @Test
+    func everyPlaceTheTimeIsKnownForAnswers() {
+        for place in CommandBarDates.placeAliases.keys {
+            #expect(CommandBarDates.evaluate("time in \(place)") != nil, "\(place)")
+        }
+    }
+
     @Test
     func datesAndTimesAnswer() {
         var calendar = Calendar(identifier: .gregorian)
