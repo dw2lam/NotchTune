@@ -47,6 +47,9 @@ final class MixerEngines {
     @ObservationIgnored var stallWindow: Duration = .milliseconds(1500)
     /// An app quiet this long lets its engine, and the output, sleep.
     @ObservationIgnored var restDelay: Duration = .seconds(8)
+    /// Checks in a row, about half a minute, after which an engine has proved
+    /// itself and an earlier failure no longer counts.
+    private static let provenChecks = 20
 
     @ObservationIgnored private let hardware: any AudioHardware
     @ObservationIgnored private var targets: [String: Target] = [:]
@@ -258,6 +261,7 @@ final class MixerEngines {
                 running[id]?.cyclesSeen = cycles
                 if current.engine.signalCycles > 0 { hasHeardSound = true }
                 running[id]?.silentChecks += 1
+                if current.silentChecks >= Self.provenChecks { failures[id] = nil }
                 if provesSound, !hasHeardSound, current.silentChecks >= 2 { return onSilence() }
             }
         }

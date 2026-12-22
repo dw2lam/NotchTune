@@ -126,6 +126,14 @@ struct CommandBarSearchTests {
         #expect(answer("2^60") == "1.1529215e18")
     }
 
+    /// Beijing, Geneva and Munich have no time zone of their own.
+    @Test
+    func everyPlaceTheTimeIsKnownForAnswers() {
+        for place in CommandBarDates.placeAliases.keys {
+            #expect(CommandBarDates.evaluate("time in \(place)") != nil, "\(place)")
+        }
+    }
+
     @Test
     func datesAndTimesAnswer() {
         var calendar = Calendar(identifier: .gregorian)
@@ -193,6 +201,20 @@ struct CommandBarSearchTests {
         #expect(AppCatalog.affectsList("/Applications/New.app"))
         #expect(!AppCatalog.affectsList("/Applications/New.app/Contents/Info.plist"))
         #expect(AppCatalog.affectsList("/Applications/Utilities"))
+    }
+
+    /// Browsers keep web apps in "Chrome Apps.localized", and a version number
+    /// looks like a file's extension.
+    @Test
+    func appsAreFoundInFoldersWithADotInTheirName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("launch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for path in ["Chrome Apps.localized/Mail.app", "Python 3.13/IDLE.app", "Tool.bundle/Inside.app"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        try Data().write(to: root.appendingPathComponent("Read me.txt"))
+        let apps = AppCatalog.scan(folders: [root.path], extras: []) { ($0 as NSString).lastPathComponent }
+        #expect(apps.map(\.name) == ["IDLE", "Mail"])
     }
 
     @Test

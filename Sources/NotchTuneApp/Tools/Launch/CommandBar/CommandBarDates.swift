@@ -68,17 +68,17 @@ enum CommandBarDates {
 
     /// Places whose everyday name differs from the one the time zone database
     /// uses. The database covers the rest on its own, so this stays a handful
-    /// rather than a table to maintain.
-    private static let placeAliases: [String: String] = [
+    /// rather than a table to maintain. Without "de", which is dropped first.
+    static let placeAliases: [String: String] = [
         "londres": "London", "lisboa": "Lisbon", "roma": "Rome",
         "moscou": "Moscow", "moscovo": "Moscow", "москва": "Moscow",
         "nova york": "New_York", "nueva york": "New_York", "nova iorque": "New_York",
-        "cidade do mexico": "Mexico_City", "ciudad de mexico": "Mexico_City",
-        "pequim": "Beijing", "pequin": "Beijing", "toquio": "Tokyo", "tokio": "Tokyo",
-        "genebra": "Geneva", "viena": "Vienna", "copenhague": "Copenhagen",
+        "cidade do mexico": "Mexico_City", "ciudad mexico": "Mexico_City",
+        "pequim": "Shanghai", "pequin": "Shanghai", "beijing": "Shanghai", "toquio": "Tokyo", "tokio": "Tokyo",
+        "genebra": "Zurich", "geneva": "Zurich", "viena": "Vienna", "copenhague": "Copenhagen",
         "praga": "Prague", "atenas": "Athens", "varsovia": "Warsaw",
-        "bruxelas": "Brussels", "zurique": "Zurich", "munique": "Munich",
-        "colonia": "Cologne", "estocolmo": "Stockholm", "hamburgo": "Hamburg",
+        "bruxelas": "Brussels", "zurique": "Zurich", "munique": "Berlin", "munich": "Berlin",
+        "colonia": "Berlin", "cologne": "Berlin", "estocolmo": "Stockholm", "hamburgo": "Berlin", "hamburg": "Berlin",
     ]
 
     /// Every time zone by the folded name of the city in its identifier, built
