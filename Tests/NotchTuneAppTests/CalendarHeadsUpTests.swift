@@ -236,6 +236,20 @@ struct CalendarHeadsUpServiceTests {
     }
 
     @Test
+    func theNextMeetingIsNeverTheOneUnderWay() async {
+        let source = StubCalendarSource(authorization: .granted, events: [event("now", startsIn: -30, length: 60), event("later", startsIn: 30)])
+        let service = CalendarHeadsUpService(source: source, defaults: makeDefaults(), clock: { now })
+        await service.setEnabled(true)
+        #expect(service.nextEvent?.id == "later")
+        #expect(service.isInMeeting)
+
+        source.stubEvents = [event("now", startsIn: -30, length: 60)]
+        await service.refreshNow()
+        #expect(service.nextEvent == nil)
+        #expect(service.isInMeeting)
+    }
+
+    @Test
     func settingsPersistAndCalendarChoiceNarrowsTheFetch() async {
         let defaults = makeDefaults()
         let source = StubCalendarSource(authorization: .granted, events: [event("a", startsIn: 2)])

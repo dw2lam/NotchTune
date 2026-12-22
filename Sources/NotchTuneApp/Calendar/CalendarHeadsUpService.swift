@@ -107,7 +107,7 @@ final class CalendarHeadsUpService {
     /// Told when the heads-up appears, changes or goes: the opened island
     /// re-sizes for its banner.
     @ObservationIgnored var onHeadsUpChange: (() -> Void)?
-    /// The next eligible meeting, near or not (Settings shows it).
+    /// The next eligible meeting to start, near or not (Settings shows it).
     private(set) var nextEvent: CalendarEventSnapshot?
     /// A busy meeting is in progress.
     private(set) var isInMeeting = false
@@ -303,7 +303,7 @@ final class CalendarHeadsUpService {
         let newHeadsUp = CalendarHeadsUpResolver.headsUp(events: events, now: now, leadTime: lead, dismissedIDs: dismissedIDs)
         if newHeadsUp != headsUp { headsUp = newHeadsUp }
         let newNext = events
-            .filter { CalendarHeadsUpResolver.isEligible($0) && $0.end > now }
+            .filter { CalendarHeadsUpResolver.isEligible($0) && $0.start > now }
             .min { $0.start < $1.start }
         if newNext != nextEvent { nextEvent = newNext }
         let inMeeting = CalendarHeadsUpResolver.isInMeeting(events: events, now: now)
