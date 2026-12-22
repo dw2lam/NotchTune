@@ -36,7 +36,7 @@ struct ToolHomePanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 14)
+        .padding(.bottom, 10)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             GeometryReader { geometry in

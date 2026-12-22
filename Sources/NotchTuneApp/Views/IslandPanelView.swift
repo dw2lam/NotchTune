@@ -1259,15 +1259,19 @@ struct IslandPanelView: View {
                             }
                         }
                     case .gadgets:
-                        GadgetsPanelView(
-                            feature: model.gadgets,
-                            tools: model.tools,
-                            isLive: model.notchStatus == .opened,
-                            horizontalPadding: usesNotchAwareOpenedHeader
-                                ? Self.notchHeaderHorizontalPadding
-                                : 16,
-                            lang: lang
-                        )
+                        // Scrolls past the panel's height cap, like Vitals.
+                        ScrollView(.vertical) {
+                            GadgetsPanelView(
+                                feature: model.gadgets,
+                                tools: model.tools,
+                                isLive: model.notchStatus == .opened,
+                                horizontalPadding: usesNotchAwareOpenedHeader
+                                    ? Self.notchHeaderHorizontalPadding
+                                    : 16,
+                                lang: lang
+                            )
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                         .transition(Self.tabContentTransition)
                         .frame(maxWidth: .infinity)
                         .onPreferenceChange(GadgetsContentHeightKey.self) { height in
@@ -1422,14 +1426,24 @@ struct IslandPanelView: View {
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
             } else if model.islandListSessions.isEmpty {
-                emptyState
-                    .padding(.horizontal, sessionListSideInset)
-                    .padding(.top, 8)
-                if !isNotificationMode {
-                    agentsToolSlot
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                            model.measuredAgentsSlotHeight = $0
+                // Fills the room there is, and scrolls once the cards under
+                // it need more than the screen has.
+                GeometryReader { room in
+                    ScrollView(.vertical) {
+                        VStack(spacing: 8) {
+                            emptyState
+                                .padding(.horizontal, sessionListSideInset)
+                                .padding(.top, 8)
+                            if !isNotificationMode {
+                                agentsToolSlot
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                        model.measuredAgentsSlotHeight = $0
+                                    }
+                            }
                         }
+                        .frame(minHeight: room.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
             } else {
                 sessionList
