@@ -225,12 +225,12 @@ struct ScreenshotTests {
             field.stringValue = text
         }
         try type("Hello")
-        editor.actions.copy()
+        #expect(editor.actions.copy())
         #expect(copied.count == 1 && editor.model.annotations.map(\.text) == ["Hello"] && !editor.model.hasChanges)
         try type("there")
         #expect(await editor.actions.save())
         #expect(editor.model.annotations.map(\.text) == ["Hello", "there"])
-        editor.actions.copy()
+        #expect(editor.actions.copy())
         #expect(editor.model.annotations.count == 2, "Once each")
     }
 
@@ -358,8 +358,22 @@ struct ScreenshotTests {
         #expect(model.annotations.isEmpty)
     }
 
+    /// Undone after copying, what's shown isn't what was copied.
     @Test
-    func theResultHidesWhatWasCovered() {
+    func undoingAfterACopyIsAChange() {
+        let model = ScreenshotEditorModel(picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1))
+        model.addText("One", at: .zero)
+        model.addText("Two", at: CGPoint(x: 0, y: 100))
+        model.markSaved()
+        #expect(!model.hasChanges)
+        model.undo()
+        #expect(model.hasChanges)
+        model.redo()
+        #expect(!model.hasChanges)
+    }
+
+    @Test
+    func theResultHidesWhatWasCovered() throws {
         // Fine stripes stand in for text.
         let stripes = Drawn.image(400, 300) { context in
             context.setFillColor(CGColor(gray: 1, alpha: 1))
@@ -367,16 +381,83 @@ struct ScreenshotTests {
             context.setFillColor(CGColor(gray: 0, alpha: 1))
             for x in stride(from: 0, to: 400, by: 4) { context.fill(CGRect(x: x, y: 0, width: 2, height: 300)) }
         }
-        let result = ScreenshotRenderer.flatten(CaptureImage(image: stripes, scale: 1), [
+        let result = try #require(ScreenshotRenderer.flatten(CaptureImage(image: stripes, scale: 1), [
             ScreenshotAnnotation(kind: .blur, points: [CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 100)]),
             ScreenshotAnnotation(kind: .cover, points: [CGPoint(x: 0, y: 200), CGPoint(x: 100, y: 300)], ink: .black),
-        ])
+        ]))
         let blurred = (50..<58).map { Int(Drawn.pixel(result.image, $0, 50)[0]) }
         #expect(blurred.max()! - blurred.min()! < 40 && blurred[0] > 80 && blurred[0] < 180)
         #expect(Drawn.pixel(result.image, 50, 250)[0] < 20)
         let kept = (300..<304).map { Int(Drawn.pixel(result.image, $0, 150)[0]) }
         #expect(kept.max()! > 240 && kept.min()! < 20, "The rest is untouched")
         #expect(result.image.width == 400 && result.scale == 1)
+    }
+
+    /// With no memory for the finished picture, the bare one went out instead,
+    /// showing what was covered.
+    @Test
+    func aPictureThatCantBeFinishedGoesNowhere() async {
+        var out = 0, failures = 0
+        let editor = ScreenshotEditorWindow(
+            picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1), copy: { _ in out += 1 },
+            save: { _ in out += 1; return true }, pin: { _ in out += 1 }, failed: { failures += 1 }
+        )
+        let model = editor.model
+        model.tool = .draw(.cover)
+        model.begin(at: .zero)
+        model.drag(to: CGPoint(x: 100, y: 100))
+        model.end()
+        model.render = { _, _ in nil }
+        #expect(!editor.actions.copy())
+        #expect(await !editor.actions.save())
+        editor.actions.pin()
+        #expect(out == 0 && failures == 3 && model.hasChanges)
+    }
+
+    /// The file didn't have it, and the editor closed on it without a word.
+    @Test
+    func whatIsDrawnWhileSavingKeepsTheEditorOpen() async {
+        var saves = 0
+        var meanwhile: (ScreenshotEditorWindow) async -> Void = { _ in }
+        var editor: ScreenshotEditorWindow!
+        editor = ScreenshotEditorWindow(
+            picture: CaptureImage(image: Drawn.plain(400, 300), scale: 1), copy: { _ in },
+            save: { _ in
+                saves += 1
+                await meanwhile(editor)
+                return true
+            }, pin: { _ in }
+        )
+        editor.model.addText("One", at: .zero)
+        meanwhile = { editor in
+            #expect(await !editor.actions.save(), "One at a time")
+            editor.model.addText("Two", at: CGPoint(x: 0, y: 100))
+        }
+        #expect(await !editor.actions.save())
+        #expect(saves == 1 && editor.model.hasChanges && !editor.model.isSaving)
+        // Half a line drawn counts too.
+        meanwhile = { $0.model.begin(at: .zero) }
+        #expect(await !editor.actions.save())
+        editor.model.cancelDraft()
+        meanwhile = { _ in }
+        #expect(await editor.actions.save())
+        #expect(saves == 3 && !editor.model.hasChanges)
+    }
+
+    @Test
+    func turningItOffKeepsUnsavedAnnotations() async throws {
+        let rig = CaptureRig()
+        let module = module(rig)
+        for _ in 0..<2 { module.annotate(CaptureImage(image: Drawn.plain(40, 30), scale: 1)) }
+        let edited = try #require(module.editors.last)
+        edited.model.addText("Mine", at: .zero)
+        module.stop()
+        #expect(module.editors.count == 1 && module.editors.first === edited)
+        // They can still be saved.
+        #expect(await edited.actions.save())
+        #expect(rig.files().count == 1)
+        edited.actions.close()
+        #expect(module.editors.isEmpty)
     }
 
     @Test

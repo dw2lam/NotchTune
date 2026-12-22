@@ -104,7 +104,7 @@ final class ScreenshotModule: ToolModule {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private(set) var thumbnail: CaptureThumbnailController?
     @ObservationIgnored let pins = ScreenshotPins()
-    @ObservationIgnored private var editors: [ScreenshotEditorWindow] = []
+    @ObservationIgnored private(set) var editors: [ScreenshotEditorWindow] = []
 
     static let actions: [(id: String, title: String)] = [
         ("area", "Area shortcut"), ("window", "Window shortcut"), ("screen", "Full screen shortcut"),
@@ -150,8 +150,7 @@ final class ScreenshotModule: ToolModule {
         thumbnail?.close()
         thumbnail = nil
         pins.closeAll()
-        for editor in editors { editor.close() }
-        editors = []
+        for editor in editors { editor.closeUnlessEdited() }
         CaptureTemporary.remove(id)
         stored = nil
     }
@@ -367,8 +366,7 @@ final class ScreenshotModule: ToolModule {
         if await saveOrTell(picture, options: options) != nil { context.notice("Screenshot saved.") }
     }
 
-    private func annotate(_ picture: CaptureImage) {
-        guard showsWindows else { return }
+    func annotate(_ picture: CaptureImage) {
         let editor = ScreenshotEditorWindow(
             picture: picture,
             copy: { [weak self] in self?.outlet.copyImage($0) },
@@ -376,11 +374,12 @@ final class ScreenshotModule: ToolModule {
                 guard let self else { return false }
                 return await saveOrTell(picture, options: options) != nil
             },
-            pin: { [weak self] in self?.pin($0) }
+            pin: { [weak self] in self?.pin($0) },
+            failed: { [weak self] in self?.context.notice("The annotated screenshot couldn't be made, so it wasn't copied or saved.") }
         )
         editor.onClose = { [weak self, weak editor] in self?.editors.removeAll { $0 === editor } }
         editors.append(editor)
-        editor.show()
+        if showsWindows { editor.show() }
     }
 }
 

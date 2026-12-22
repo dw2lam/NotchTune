@@ -56,6 +56,9 @@ final class AppSwitcherModule: ToolModule {
     @ObservationIgnored private let hub: WindowHub
     @ObservationIgnored private let presenter: any SwitcherPresenting
     @ObservationIgnored private let takeover: CommandTabTakeover
+    /// Something else has ⌘Tab. Not asked for again until the option or the
+    /// permission changes, or every app switch would try it.
+    @ObservationIgnored private var isCommandTabRefused = false
     @ObservationIgnored private let keyName: @MainActor (UInt16) -> String
     @ObservationIgnored let tracker: WindowUseTracker
     @ObservationIgnored private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
@@ -140,6 +143,7 @@ final class AppSwitcherModule: ToolModule {
             })
         }
         for name in Self.suggested.keys { register(name) }
+        hub.shortcuts.onLoss = { [weak self] in self?.updateCommandTab() }
         updateCommandTab()
     }
 
@@ -148,6 +152,8 @@ final class AppSwitcherModule: ToolModule {
         for (center, token) in tokens { center.removeObserver(token) }
         tokens = []
         cancel()
+        hub.shortcuts.onLoss = nil
+        isCommandTabRefused = false
         hub.shortcuts.removeAll(for: id)
         hub.taps.remove(.switcher)
         shared.withLock { $0 = Shared() }
@@ -199,13 +205,24 @@ final class AppSwitcherModule: ToolModule {
     /// miss the keys that steer it, and ⌘Tab has to work everywhere.
     private func updateCommandTab(recheck: Bool = false) {
         let wants = !tokens.isEmpty && options.value.takesCommandTab && hub.system.accessStatus(recheck) == .allowed
-        guard wants != takeover.isActive else { return }
-        if wants {
-            if takeover.take() { register("commandTab", Self.commandTab) }
-        } else {
-            register("commandTab", nil)
-            takeover.giveBack()
-        }
+        if !wants || recheck { isCommandTabRefused = false }
+        if wants, !takeover.isActive, !isCommandTabRefused, takeover.take() { register("commandTab", Self.commandTab) }
+        guard takeover.isActive, !wants || !answersCommandTab else { return }
+        // macOS gets it back: with nobody to answer, ⌘Tab would be dead.
+        register("commandTab", nil)
+        takeover.giveBack()
+        guard wants else { return }
+        isCommandTabRefused = true
+        context.notice("Something else uses ⌘Tab or ⇧⌘Tab, so they stay with the macOS app switcher.")
+    }
+
+    /// Whether ⌘Tab and ⇧⌘Tab both really are shortcuts of the switcher's,
+    /// chosen by the user or taken here.
+    private var answersCommandTab: Bool {
+        let held = (Self.suggested.keys + ["commandTab"]).flatMap { [$0, $0 + ".reverse"] }
+            .compactMap { hub.shortcuts.shortcut("\(id.rawValue).\($0)") }
+        let reversed = ToolShortcut(keyCode: Self.commandTab.keyCode, modifiers: [.command, .shift])
+        return held.contains(Self.commandTab) && held.contains(reversed)
     }
 
     // MARK: Opening

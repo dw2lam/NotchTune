@@ -120,7 +120,8 @@ enum UsageOpenCodeReader {
             let reasoning = count(9)
             let tokens = UsageTokens(input: count(7), cacheWrite: count(11), cacheRead: count(10),
                                      output: count(8) + reasoning, reasoning: reasoning)
-            let recorded = sqlite3_column_double(row, 12)
+            // No single reply costs a million dollars: that's a damaged number.
+            let cost = sqlite3_column_double(row, 12), recorded = cost < 1_000_000 ? cost : 0
             // A reply is saved before its answer arrives, and one that failed
             // never holds any usage.
             guard tokens.total > 0 || recorded > 0 else { return }
@@ -129,7 +130,7 @@ enum UsageOpenCodeReader {
                 key: UsageHash.of("opencode:\(session):\(id)"), agent: .opencode,
                 date: UsageTimestamp.unix(Double(sqlite3_column_int64(row, 3))) ?? now, model: text(row, 6) ?? "",
                 project: folder.isEmpty ? "" : UsageLogParser.projectName(folder), billable: UsageBillable(tokens: tokens),
-                reportedCost: recorded > 0 && recorded.isFinite ? recorded : nil
+                reportedCost: recorded > 0 ? recorded : nil
             ))
         }
 

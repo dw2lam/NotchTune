@@ -58,6 +58,16 @@ struct NotificationFeedTests {
         #expect(two.count == 2)
     }
 
+    /// However many a hidden app sends, the others are still found.
+    @Test
+    func hiddenAppsDontCrowdOutTheRest() throws {
+        let database = try filled()
+        for id in 10..<60 { try database.add(id, app: 2, title: "Again", date: 700_001_000 + Double(id)) }
+        let hiding = NotificationDatabase(path: database.path).newest(2, hiding: ["com.example.other", "com.example.chat"])
+        guard case let .items(items) = hiding else { Issue.record("no items"); return }
+        #expect(items.map(\.id) == [3, 1])
+    }
+
     @Test
     func anythingUnexpectedIsAnAnswer() throws {
         let other = try FakeDatabase(schema: "CREATE TABLE record (id INTEGER);")

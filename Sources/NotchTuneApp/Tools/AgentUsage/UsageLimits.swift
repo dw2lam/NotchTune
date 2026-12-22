@@ -13,10 +13,12 @@ struct UsageLimit: Equatable, Identifiable, Sendable {
     let resetsAt: Date?
 
     /// A reading outlives its window when the agent hasn't run since. That
-    /// allowance has started over.
+    /// allowance has started over. No window is a year long, so a reset
+    /// further off is a damaged number, and isn't shown.
     func current(at now: Date) -> UsageLimit {
-        guard let resetsAt, resetsAt <= now else { return self }
-        return UsageLimit(id: id, label: label, used: 0, resetsAt: nil)
+        guard let resetsAt else { return self }
+        if resetsAt <= now { return UsageLimit(id: id, label: label, used: 0, resetsAt: nil) }
+        return resetsAt.timeIntervalSince(now) < 366 * 86_400 ? self : UsageLimit(id: id, label: label, used: used, resetsAt: nil)
     }
 
     enum Level: Int, Comparable, Sendable {
@@ -151,7 +153,8 @@ enum UsageFormat {
         } else if dollars < 1000 {
             amount = "$" + String(format: "%.2f", locale: .current, max(0, dollars))
         } else {
-            amount = "$" + Int(dollars.rounded()).formatted(.number)
+            // Whatever a log claims has to fit in a whole number.
+            amount = "$" + Int(Double.minimum(dollars, 1e12).rounded()).formatted(.number)
         }
         return isPartial && dollars > 0 ? "\(amount)+" : amount
     }
@@ -160,8 +163,7 @@ enum UsageFormat {
 
     /// "4h 43m", "1d 5h", "12m".
     static func remaining(until date: Date, from now: Date) -> String? {
-        let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
-        guard minutes > 0 else { return nil }
+        guard let minutes = Int(exactly: (date.timeIntervalSince(now) / 60).rounded(.up)), minutes > 0 else { return nil }
         let days = minutes / 1440, hours = minutes % 1440 / 60
         if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : "\(days)d" }
         if hours > 0 { return minutes % 60 > 0 ? "\(hours)h \(minutes % 60)m" : "\(hours)h" }

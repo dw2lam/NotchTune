@@ -42,8 +42,9 @@ struct NotificationDatabase: Sendable {
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    /// The newest `limit`, newest first. Blocks; call it off the main actor.
-    func newest(_ limit: Int) -> Result {
+    /// The newest `limit`, newest first, without those of the `hidden` apps.
+    /// Blocks; call it off the main actor.
+    func newest(_ limit: Int, hiding hidden: [String] = []) -> Result {
         let file = open(path, O_RDONLY)
         guard file >= 0 else { return errno == EPERM || errno == EACCES ? .needsAccess : .unreadable }
         close(file)
@@ -56,14 +57,18 @@ struct NotificationDatabase: Sendable {
         let query = """
         SELECT record.rec_id, app.identifier, record.data, record.delivered_date
         FROM record JOIN app ON app.app_id = record.app_id
-        WHERE record.delivered_date IS NOT NULL
+        WHERE record.delivered_date IS NOT NULL AND app.identifier NOT IN (\(hidden.map { _ in "?" }.joined(separator: ", ")))
         ORDER BY record.delivered_date DESC LIMIT ?
         """
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         // A column that's gone or renamed fails here.
         guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK,
-              sqlite3_bind_int(statement, 1, Int32(clamping: limit)) == SQLITE_OK else { return .unreadable }
+              sqlite3_bind_int(statement, Int32(hidden.count + 1), Int32(clamping: limit)) == SQLITE_OK else { return .unreadable }
+        for (index, identifier) in hidden.enumerated() {
+            let copied = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            guard sqlite3_bind_text(statement, Int32(index + 1), identifier, -1, copied) == SQLITE_OK else { return .unreadable }
+        }
         var items: [FeedNotification] = []
         while true {
             switch sqlite3_step(statement) {
