@@ -341,6 +341,9 @@ public enum BridgeEnvelope: Equatable, Codable, Sendable {
 
 public enum BridgeCodec {
     private static let newline = UInt8(ascii: "\n")
+    /// Far more than any real message. Past it, a line that never ends would
+    /// only fill the app's memory.
+    private static let maxLineLength = 128 * 1_024 * 1_024
 
     public static func encodeLine(_ envelope: BridgeEnvelope) throws -> Data {
         let encoder = JSONEncoder()
@@ -349,6 +352,19 @@ public enum BridgeCodec {
         var data = try encoder.encode(envelope)
         data.append(newline)
         return data
+    }
+
+    /// Adds what was just read and returns the messages it completed. A tool
+    /// result can be megabytes on one line, so only the new bytes are searched.
+    static func append(_ bytes: ArraySlice<UInt8>, to buffer: inout Data) throws -> [BridgeEnvelope] {
+        buffer.append(contentsOf: bytes)
+        guard bytes.contains(newline) else {
+            guard buffer.count <= maxLineLength else {
+                throw BridgeTransportError.malformedEnvelope
+            }
+            return []
+        }
+        return try decodeLines(from: &buffer)
     }
 
     public static func decodeLines(from buffer: inout Data) throws -> [BridgeEnvelope] {

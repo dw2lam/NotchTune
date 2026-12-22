@@ -185,4 +185,16 @@ struct BridgeServerClientTests {
         }
         #expect(result == .success)
     }
+
+    @Test
+    func aHugeToolResultIsReadInOneGo() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+
+        let payload = toolFinished(String(repeating: "x", count: 4_000_000))
+        let started = Date.now
+        let response = try BridgeCommandClient(socketURL: socketURL).send(.processClaudeHook(payload), timeout: 60)
+        #expect(response == .acknowledged)
+        #expect(Date.now.timeIntervalSince(started) < 3, "\(Date.now.timeIntervalSince(started)) s")
+    }
 }

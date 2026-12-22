@@ -67,8 +67,7 @@ public final class BridgeCommandClient: @unchecked Sendable {
             let bytesRead = read(fileDescriptor, &localBuffer, localBuffer.count)
 
             if bytesRead > 0 {
-                buffer.append(localBuffer, count: bytesRead)
-                let messages = try BridgeCodec.decodeLines(from: &buffer)
+                let messages = try BridgeCodec.append(localBuffer[..<bytesRead], to: &buffer)
 
                 for message in messages {
                     if case let .response(response) = message {

@@ -307,15 +307,12 @@ public final class BridgeServer: @unchecked Sendable {
         var localBuffer = [UInt8](repeating: 0, count: 8_192)
 
         // A command can change this client's entry or remove it.
-        while var buffer = clients[clientID]?.buffer {
+        while clients[clientID] != nil {
             let bytesRead = read(fileDescriptor, &localBuffer, localBuffer.count)
 
             if bytesRead > 0 {
-                buffer.append(localBuffer, count: bytesRead)
-
                 do {
-                    let envelopes = try BridgeCodec.decodeLines(from: &buffer)
-                    clients[clientID]?.buffer = buffer
+                    let envelopes = try BridgeCodec.append(localBuffer[..<bytesRead], to: &clients[clientID]!.buffer)
 
                     for envelope in envelopes {
                         if case let .command(command) = envelope {
