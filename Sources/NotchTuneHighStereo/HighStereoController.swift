@@ -459,6 +459,7 @@ public final class HighStereoController {
     private func finishDiscovery(_ discovered: [BluetoothHeadsetDevice]) {
         discoveryInFlight = false
         applyDiscovery(discovered)
+        if leftEngagedUID != nil, activeBtfoDeviceID == 0 { defaults.removeObject(forKey: Keys.engagedDevice) }
         leftEngagedUID = nil
         if discoveryPending {
             discoveryPending = false
