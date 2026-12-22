@@ -62,11 +62,16 @@ struct TerminalTextSender {
         }
 
         // Send the literal text (no Enter yet).
-        let textResult = runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "-l", text])
-        guard textResult else { return false }
+        guard runProcess(tmuxPath, arguments: baseArgs + tmuxTypeArguments(text, target: tmuxTarget)) else { return false }
 
         // Send Enter as a separate command.
         return runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "Enter"])
+    }
+
+    /// tmux reads a leading "-" as an option and a ";" at the end as the end
+    /// of its own command.
+    static func tmuxTypeArguments(_ text: String, target: String) -> [String] {
+        ["send-keys", "-t", target, "-l", "--", text.hasSuffix(";") ? text.dropLast() + "\\;" : text]
     }
 
     // MARK: - Ghostty
@@ -121,18 +126,16 @@ struct TerminalTextSender {
             .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
+    /// In a process of its own: this isn't the main thread, where
+    /// `NSAppleScript` belongs, and Ghostty may have stopped answering.
     private static func runAppleScript(_ script: String) -> Bool {
-        var error: NSDictionary?
-        guard let appleScript = NSAppleScript(source: script) else {
-            NSLog("[NotchTune] TerminalTextSender: AppleScript compilation failed")
-            return false
-        }
-        let result = appleScript.executeAndReturnError(&error)
-        if let error {
-            NSLog("[NotchTune] TerminalTextSender AppleScript error: %@", String(describing: error))
-            return false
-        }
-        return result.stringValue == "ok"
+        let output = BoundedProcess.run(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-"],
+            deadline: 20,
+            input: Data(script.utf8)
+        )
+        return output?.status == 0 && output?.text?.trimmingCharacters(in: .whitespacesAndNewlines) == "ok"
     }
 
     private static func resolveTmuxPath() -> String? {
@@ -169,18 +172,7 @@ struct TerminalTextSender {
 
     @discardableResult
     private static func runProcess(_ path: String, arguments: [String]) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        } catch {
-            return false
-        }
+        (try? TimedProcess.run(path, arguments: arguments, timeout: 10))?.status == 0
     }
 }
 

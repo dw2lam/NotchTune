@@ -188,18 +188,20 @@ struct TerminalJumpTargetResolver {
             }
         }
 
-        // Pass 2: working directory match.
-        for snapshot in snapshots where !claimedSnapshotIDs.contains(snapshot.sessionID) {
-            let snapshotCWD = normalizedPathForMatching(snapshot.workingDirectory)
-            if let session = sessions.first(where: {
-                !claimedSessionIDs.contains($0.id)
-                    && snapshotCWD != nil
-                    && normalizedPathForMatching($0.jumpTarget?.workingDirectory) == snapshotCWD
-            }) {
-                assignments[session.id] = snapshot
-                claimedSessionIDs.insert(session.id)
-                claimedSnapshotIDs.insert(snapshot.sessionID)
-            }
+        // Pass 2: working directory match, when only one tab and one session
+        // are left in that folder. The id it leads to is where replies are
+        // typed, so picking one of several could run them in a plain shell.
+        let tabsByCWD = Dictionary(grouping: snapshots.filter { !claimedSnapshotIDs.contains($0.sessionID) }) {
+            normalizedPathForMatching($0.workingDirectory)
+        }
+        let sessionsByCWD = Dictionary(grouping: sessions.filter { !claimedSessionIDs.contains($0.id) }) {
+            normalizedPathForMatching($0.jumpTarget?.workingDirectory)
+        }
+        for (cwd, tabs) in tabsByCWD where cwd != nil {
+            guard tabs.count == 1, let candidates = sessionsByCWD[cwd], candidates.count == 1 else { continue }
+            assignments[candidates[0].id] = tabs[0]
+            claimedSessionIDs.insert(candidates[0].id)
+            claimedSnapshotIDs.insert(tabs[0].sessionID)
         }
 
         // Pass 3: pane title match.
@@ -288,9 +290,11 @@ struct TerminalJumpTargetResolver {
                 continue
             }
 
-            // Title match
+            // Title match, only without a TTY to go by: a pane keeps its title
+            // after its agent exits, and replies are typed into this pane.
             if let session = sessions.first(where: {
                 assignments[$0.id] == nil
+                    && nonEmptyValue($0.jumpTarget?.terminalTTY) == nil
                     && nonEmptyValue($0.jumpTarget?.paneTitle).map { snapshot.title.contains($0) } == true
             }) {
                 assignments[session.id] = snapshot
@@ -345,7 +349,7 @@ struct TerminalJumpTargetResolver {
         guard let output = runTmuxCommand(
             tmuxPath: tmuxPath,
             arguments: [
-                "list-panes", "-a", "-F",
+                "-u", "list-panes", "-a", "-F",
                 "#{session_name}:#{window_index}.#{pane_index}\(tmuxSep)#{pane_tty}\(tmuxSep)#{pane_title}",
             ]
         ) else {
@@ -459,9 +463,10 @@ struct TerminalJumpTargetResolver {
                 continue
             }
 
-            // Pane title match.
+            // Pane title match, only without a TTY to go by.
             if let session = sessions.first(where: {
                 assignments[$0.id] == nil
+                    && nonEmptyValue($0.jumpTarget?.terminalTTY) == nil
                     && nonEmptyValue($0.jumpTarget?.paneTitle).map { snapshot.customTitle.contains($0) } == true
             }) {
                 assignments[session.id] = snapshot

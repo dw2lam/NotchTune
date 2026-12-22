@@ -33,6 +33,14 @@ final class CodexAppServerCoordinator {
 
     private(set) var isConnected = false
 
+    /// The `codex` tool inside Codex.app (injectable for tests).
+    @ObservationIgnored
+    var codexToolPath: () -> String? = {
+        // Users may have Codex outside `/Applications` (e.g. ~/Applications).
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")?
+            .appendingPathComponent("Contents/Resources/codex").path
+    }
+
     /// Last attention phase emitted per thread. The app-server re-sends
     /// `thread/status/changed` with the same `waitingOnApproval` /
     /// `waitingOnUserInput` flag on every status tick, and each re-emit would
@@ -47,30 +55,22 @@ final class CodexAppServerCoordinator {
     func ensureConnected() {
         guard !isConnected, connectTask == nil else { return }
 
-        // Resolve the Codex.app bundle location dynamically — users may
-        // have installed Codex outside `/Applications` (e.g. ~/Applications).
-        guard let bundleURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.openai.codex"
-        ) else {
-            return
-        }
-        let codexPath = bundleURL
-            .appendingPathComponent("Contents/Resources/codex")
-            .path
-        guard FileManager.default.isExecutableFile(atPath: codexPath) else {
+        guard let codexPath = codexToolPath(), FileManager.default.isExecutableFile(atPath: codexPath) else {
             return
         }
 
         connectTask = Task { [weak self] in
             guard let self else { return }
+            let newClient = CodexAppServerClient(codexPath: codexPath)
             do {
-                let newClient = CodexAppServerClient(codexPath: codexPath)
                 newClient.onNotification = { [weak self] notification in
                     Task { @MainActor [weak self] in
                         self?.handleNotification(notification)
                     }
                 }
                 try await newClient.start()
+                // Codex quit meanwhile: `disconnect()` had no client to stop.
+                try Task.checkCancellation()
 
                 self.client = newClient
                 self.isConnected = true
@@ -81,6 +81,8 @@ final class CodexAppServerCoordinator {
                 // Fetch currently loaded threads and create sessions.
                 await self.syncLoadedThreads()
             } catch {
+                if newClient.isRunning { newClient.stop() }
+                guard !Task.isCancelled else { return }
                 self.connectTask = nil
                 self.onStatusMessage?("Failed to connect to Codex app-server: \(error.localizedDescription)")
             }

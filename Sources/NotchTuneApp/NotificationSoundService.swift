@@ -190,17 +190,21 @@ struct NotificationSoundService {
     }
 
     /// Copies a sound file to the custom sounds directory and returns the filename on success.
-    static func addCustomSound(from url: URL) throws -> String {
+    static func addCustomSound(from url: URL, to directory: URL? = nil) throws -> String {
         let fm = FileManager.default
         let filename = url.lastPathComponent
-        let destinationURL = customSoundsDirectory.appendingPathComponent(filename)
+        let destinationURL = (directory ?? customSoundsDirectory).appendingPathComponent(filename)
 
-        // If file already exists, remove it first to overwrite cleanly
+        guard url.resolvingSymlinksInPath() != destinationURL.resolvingSymlinksInPath() else { return filename }
+
+        // The one it replaces goes only once the new one has been read.
+        let copy = destinationURL.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: copy) }
+        try fm.copyItem(at: url, to: copy)
         if fm.fileExists(atPath: destinationURL.path) {
             try fm.removeItem(at: destinationURL)
         }
-
-        try fm.copyItem(at: url, to: destinationURL)
+        try fm.moveItem(at: copy, to: destinationURL)
         return filename
     }
 

@@ -45,6 +45,13 @@ struct UpdateAutoInstallTests {
         #expect(!shouldInstall(context: UpdateRestartContext(mirrorOpen: true)))
     }
 
+    /// A recording, a timer or a video being converted runs on with nobody
+    /// at the Mac; a restart would cut it short.
+    @Test
+    func aToolStillAtWorkHoldsTheRestart() {
+        #expect(!shouldInstall(context: UpdateRestartContext(toolAtWork: true)))
+    }
+
     @Test
     func turningDownloadsOffLeavesTheRestartToTheUser() {
         #expect(!shouldInstall(automaticDownloads: false))

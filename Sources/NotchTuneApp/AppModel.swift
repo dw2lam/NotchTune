@@ -961,7 +961,7 @@ final class AppModel {
     private var jumpTask: Task<Void, Never>?
 
     @ObservationIgnored
-    private var notificationPresentationTask: Task<Void, Never>?
+    private var notificationPresentationTasks: [String: Task<Void, Never>] = [:]
     /// Approvals and questions smart suppression held back because their
     /// agent's window was in front, by session. One opens the notch once the
     /// user switches away while it's still waiting.
@@ -1518,8 +1518,8 @@ final class AppModel {
         !appearancePreferences(for: activeAppearanceProfile).keepVisibleWhenIdle
             && notchStatus != .opened
             && musicNotificationTrack == nil
-            && !hasClosedMusicPresence
             && agentsAreIdle
+            && !hasClosedMusicPresence
             && calendar.headsUp == nil
             && finishedPeekSessionID == nil
             && tools.closedActivity?.keepsNotchVisible != true
@@ -2398,7 +2398,12 @@ final class AppModel {
     }
     func refreshOverlayDisplayConfiguration() { overlay.refreshOverlayDisplayConfiguration() }
     func refreshOverlayPlacement() { overlay.refreshOverlayPlacement() }
-    private func refreshOverlayPlacementIfVisible() { overlay.refreshOverlayPlacementIfVisible() }
+    /// Runs for every agent event, so it doesn't ask the window server about
+    /// full screen again: `overlay` watches for that itself.
+    private func refreshOverlayPlacementIfVisible() {
+        guard !isOverlayDisplayFullscreen else { return }
+        overlay.refreshOverlayPlacement()
+    }
     func notePointerInsideIslandSurface() { overlay.notePointerInsideIslandSurface() }
     func handlePointerExitedIslandSurface() { overlay.handlePointerExitedIslandSurface() }
     private func presentNotificationSurface(_ surface: IslandSurface) { overlay.presentNotificationSurface(surface) }
@@ -3060,8 +3065,10 @@ final class AppModel {
             return
         }
 
-        notificationPresentationTask?.cancel()
-        notificationPresentationTask = Task { @MainActor [weak self] in
+        // One per session: another agent asking meanwhile must not drop the
+        // request that's still being checked.
+        notificationPresentationTasks[sessionID]?.cancel()
+        notificationPresentationTasks[sessionID] = Task { @MainActor [weak self] in
             guard let self else {
                 return
             }
@@ -3069,10 +3076,9 @@ final class AppModel {
             // Tab-precise for Ghostty / Terminal / iTerm, app-level for Warp,
             // IDEs and anything else the probe can't see into.
             let isFrontmost = await self.isOwningTerminalFocused(session)
-            guard !Task.isCancelled,
-                  self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else {
-                return
-            }
+            guard !Task.isCancelled else { return }
+            self.notificationPresentationTasks[sessionID] = nil
+            guard self.notificationSurfaceIsEligibleForPresentation(surface, ingress: ingress) else { return }
 
             guard isFrontmost else {
                 self.presentNotificationSurface(surface)
@@ -3221,8 +3227,8 @@ final class AppModel {
             }
         }
 
-        // Reconcile attachments and start monitoring (requires sessions to be loaded).
-        monitoring.reconcileSessionAttachments()
+        // Requires sessions to be loaded. The first tick reconciles them, asking
+        // the terminals off the main thread: one may not be answering.
         monitoring.startMonitoringIfNeeded()
     }
 
