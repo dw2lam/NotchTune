@@ -266,6 +266,42 @@ struct HookConfigSafetyTests {
         #expect(try String(contentsOf: hooks, encoding: .utf8).contains("mine"))
     }
 
+    /// Synced dotfiles bring our hooks along without the note we keep about them.
+    @Test
+    func uninstallWorksWithoutItsManifest() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let binary = root.appendingPathComponent("managed/NotchTuneHooks")
+        func folder(_ name: String) -> URL { root.appendingPathComponent(name) }
+        let codex = CodexHookInstallationManager(codexDirectory: folder("codex"), managedHooksBinaryURL: binary, featureKeyProvider: { .current })
+        let claude = ClaudeHookInstallationManager(claudeDirectory: folder("claude"), managedHooksBinaryURL: binary)
+        let cursor = CursorHookInstallationManager(cursorDirectory: folder("cursor"), managedHooksBinaryURL: binary)
+        let gemini = GeminiHookInstallationManager(geminiDirectory: folder("gemini"), managedHooksBinaryURL: binary)
+        let kimi = KimiHookInstallationManager(kimiDirectory: folder("kimi"), managedHooksBinaryURL: binary)
+
+        let cases: [(String, () throws -> Bool, () throws -> Bool)] = [
+            ("codex", { try codex.install(hooksBinaryURL: source).managedHooksPresent }, { try codex.uninstall().managedHooksPresent }),
+            ("claude", { try claude.install(hooksBinaryURL: source).managedHooksPresent }, { try claude.uninstall().managedHooksPresent }),
+            ("cursor", { try cursor.install(hooksBinaryURL: source).managedHooksPresent }, { try cursor.uninstall().managedHooksPresent }),
+            ("gemini", { try gemini.install(hooksBinaryURL: source).managedHooksPresent }, { try gemini.uninstall().managedHooksPresent }),
+            ("kimi", { try kimi.install(hooksBinaryURL: source).managedHooksPresent }, { try kimi.uninstall().managedHooksPresent }),
+        ]
+        for (name, install, uninstall) in cases {
+            #expect(try install(), "\(name)")
+            for file in try fileManager.contentsOfDirectory(at: folder(name), includingPropertiesForKeys: nil)
+            where file.lastPathComponent.contains("install") {
+                try fileManager.removeItem(at: file)
+            }
+            #expect(try !uninstall(), "\(name)")
+            for file in try fileManager.contentsOfDirectory(at: folder(name), includingPropertiesForKeys: nil)
+            where !file.lastPathComponent.contains(".backup.") {
+                #expect(try !String(contentsOf: file, encoding: .utf8).contains("NotchTuneHooks"), "\(file.path)")
+            }
+        }
+    }
+
     // MARK: Hooks binary
 
     @Test

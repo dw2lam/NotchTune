@@ -149,7 +149,7 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         let existingHooks = try HookConfigFile.read(hooksURL)
         let hooksMutation = try CodexHookInstaller.uninstallHooksJSON(
             existingData: existingHooks,
-            managedCommand: manifest?.hookCommand
+            managedCommand: manifest?.hookCommand ?? CodexHookInstaller.hookCommand(for: managedHooksBinaryURL.path)
         )
 
         if hooksMutation.changed, fileManager.fileExists(atPath: hooksURL.path) {
