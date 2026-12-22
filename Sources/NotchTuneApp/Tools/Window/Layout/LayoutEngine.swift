@@ -192,11 +192,9 @@ final class WindowDragWatcher {
     }
 
     func start(needsOption: Bool) {
-        let tops = system.screens().map(\.frame.minY)
         let snapsAtTop = snapper.edges.top != .off
         shared.withLock {
             $0.needsOption = needsOption
-            $0.topEdges = tops
             $0.snapsAtTop = snapsAtTop
         }
         let shared = shared
@@ -261,6 +259,9 @@ final class WindowDragWatcher {
     private func follow(_ drag: Int, from pressed: CGPoint) {
         task?.cancel()
         snapper.cancel()
+        // Displays come and go between drags.
+        let tops = system.screens().map(\.frame.minY)
+        shared.withLock { $0.topEdges = tops }
         task = Task { [weak self, system, shared] in
             // By now the window may have slid out from under the point that
             // was pressed, or lag behind the pointer. Whichever of the two

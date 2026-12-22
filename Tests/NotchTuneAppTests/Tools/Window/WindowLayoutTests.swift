@@ -321,6 +321,26 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// At the very top macOS would open Mission Control instead.
+    @Test
+    func theTopEdgeOfADisplayAddedLaterIsGuardedToo() async {
+        await run { desktop, _, _, _, _ in
+            desktop.screens.append(WindowScreen(
+                id: 2, frame: CGRect(x: 1600, y: -200, width: 1600, height: 1000),
+                visibleFrame: CGRect(x: 1600, y: -170, width: 1600, height: 970)
+            ))
+            @MainActor func top(_ x: CGFloat) -> CGFloat? {
+                let event = CGEvent(
+                    mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: CGPoint(x: x, y: -200), mouseButton: .left
+                )!
+                return desktop.runningTaps.last?.handler(.leftMouseDragged, event)?.location.y
+            }
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 1700, y: -100))
+            await eventually { top(1700) == -199 }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 1700, y: -100))
+        }
+    }
+
     @Test
     func aDragThatIsLostPlacesNothing() async {
         await run { desktop, _, _, preview, _ in
