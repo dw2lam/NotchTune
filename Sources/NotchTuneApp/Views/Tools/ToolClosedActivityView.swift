@@ -43,6 +43,12 @@ extension ToolClosedActivity {
         return nil
     }
 
+    /// When a stopwatch's time next gains a digit, and with it needs more
+    /// room: "10:00", "1:00:00", "10:00:00".
+    static func nextWidthChange(since start: Date, after now: Date) -> Date? {
+        [600, 3600, 36_000].map(start.addingTimeInterval).first { $0 > now }
+    }
+
     /// Room it needs in the pill. A countdown reserves its widest digits, so
     /// the pill doesn't twitch as they change.
     func intrinsicWidth(now: Date = .now) -> CGFloat {

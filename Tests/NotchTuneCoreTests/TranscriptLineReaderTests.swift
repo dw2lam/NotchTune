@@ -60,6 +60,22 @@ struct TranscriptLineReaderTests {
         }
     }
 
+    /// Told once, between the two ends, and only when something was skipped.
+    @Test
+    func aSkippedMiddleIsAnnounced() throws {
+        func read(_ handle: FileHandle, whole: UInt64) -> [String] {
+            var lines: [String] = []
+            TranscriptLineReader.forEachLine(
+                inHeadAndTailOf: handle, wholeFileLimit: whole, head: 5, tail: 5, onGap: { lines.append("gap") }
+            ) { lines.append($0) }
+            return lines
+        }
+        try withFile("aaaa\nbbbb\ncccc\ndddd\n") { handle in
+            #expect(read(handle, whole: 10) == ["aaaa", "gap"], "the end holds no whole line")
+            #expect(read(handle, whole: 100) == ["aaaa", "bbbb", "cccc", "dddd"])
+        }
+    }
+
     /// Lines longer than a chunk come through whole, wherever they fall.
     @Test
     func longLinesSurviveChunkEdges() throws {

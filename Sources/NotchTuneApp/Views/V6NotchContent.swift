@@ -254,20 +254,38 @@ struct V6ClosedPill: View {
     var showsSurface: Bool = true
 
     @Environment(\.islandChromeMetrics) private var metrics
+    /// Counts the digits a stopwatch in the right slot has gained: its time
+    /// draws itself, so nothing else has the pill make room for them.
+    @State private var stopwatchDigits = 0
+
+    private var stopwatchStart: Date? {
+        guard case let .tool(activity)? = rightSlot, activity.endsAt == nil else { return nil }
+        return activity.startedAt
+    }
 
     var body: some View {
-        switch layout {
-        case .external:
-            if let liveActivity {
-                externalLiveActivityBody(liveActivity)
-            } else {
-                externalBody
+        let _ = stopwatchDigits
+        Group {
+            switch layout {
+            case .external:
+                if let liveActivity {
+                    externalLiveActivityBody(liveActivity)
+                } else {
+                    externalBody
+                }
+            case .macbook:
+                if let liveActivity, liveLeftWingWidth > 0 {
+                    liveActivityBody(liveActivity)
+                } else {
+                    macbookBody
+                }
             }
-        case .macbook:
-            if let liveActivity, liveLeftWingWidth > 0 {
-                liveActivityBody(liveActivity)
-            } else {
-                macbookBody
+        }
+        .task(id: stopwatchStart) {
+            guard let stopwatchStart else { return }
+            while let next = ToolClosedActivity.nextWidthChange(since: stopwatchStart, after: .now) {
+                do { try await Task.sleep(for: .seconds(next.timeIntervalSinceNow)) } catch { return }
+                stopwatchDigits += 1
             }
         }
     }

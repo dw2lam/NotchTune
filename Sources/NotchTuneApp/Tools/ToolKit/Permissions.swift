@@ -218,6 +218,9 @@ final class PermissionCenter {
         var screenRecording: @MainActor () -> Void
         var inputMonitoring: @MainActor () -> Void
         var open: @MainActor (URL) -> Void
+        /// These two return once the user has answered.
+        var calendars: @MainActor () async -> Void = {}
+        var bluetooth: @MainActor () async -> Void = {}
 
         static let live = Requester(
             control: { allApps, era in
@@ -225,7 +228,9 @@ final class PermissionCenter {
             },
             screenRecording: { _ = CGRequestScreenCaptureAccess() },
             inputMonitoring: { _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) },
-            open: { NSWorkspace.shared.open($0) }
+            open: { NSWorkspace.shared.open($0) },
+            calendars: { _ = await EventKitCalendarSource().requestAccess() },
+            bluetooth: { if LiveGadgetsReader.canUseBluetooth { await BluetoothRequest.run() } }
         )
     }
 
@@ -261,6 +266,17 @@ final class PermissionCenter {
         }
     }
 
+    /// The user is back, perhaps from System Settings with a permission;
+    /// the new answer can take a moment to reach this process.
+    @discardableResult
+    func refreshAfterReturning() -> Task<Void, Never> {
+        refresh()
+        return Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            refresh()
+        }
+    }
+
     /// Asks macOS. Only from a click.
     ///
     /// The ones granted in System Settings (control of other apps, screen
@@ -293,6 +309,17 @@ final class PermissionCenter {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                 refresh()
             }
+        // Not in System Settings' lists until NotchTune has asked.
+        case .calendars where status == .notAsked:
+            Task {
+                await requester.calendars()
+                refresh()
+            }
+        case .bluetooth where status == .notAsked:
+            Task {
+                await requester.bluetooth()
+                refresh()
+            }
         default:
             openSettings(kind)
         }
@@ -300,5 +327,34 @@ final class PermissionCenter {
 
     func openSettings(_ kind: PermissionKind) {
         if let url = kind.settingsURL { requester.open(url) }
+    }
+}
+
+/// Making a Bluetooth manager is what asks. It reports back once there's an
+/// answer, and is let go then.
+@MainActor
+private final class BluetoothRequest: NSObject, @preconcurrency CBCentralManagerDelegate {
+    private static var current: BluetoothRequest?
+    private var manager: CBCentralManager?
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func run() async {
+        let request = current ?? BluetoothRequest()
+        current = request
+        await withCheckedContinuation { waiting in
+            request.waiting.append(waiting)
+            if request.manager == nil {
+                request.manager = CBCentralManager(
+                    delegate: request, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false]
+                )
+            }
+        }
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard CBManager.authorization != .notDetermined else { return }
+        waiting.forEach { $0.resume() }
+        waiting = []
+        Self.current = nil
     }
 }

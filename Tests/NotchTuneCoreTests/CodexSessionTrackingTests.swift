@@ -1130,6 +1130,50 @@ struct CodexSessionTrackingTests {
         #expect(record.summary == "Latest reply.")
     }
 
+    /// The start of a big log ends after an earlier turn finished. A turn
+    /// that began in the skipped part must not take that turn's "finished".
+    @Test
+    func codexRolloutDiscoveryTellsALongTurnFromAFinishedOne() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("open-island-discovery-long-turn-\(UUID().uuidString)", isDirectory: true)
+        let rolloutURL = rootURL.appendingPathComponent("2026/04/02/rollout-long-turn.jsonl")
+        try FileManager.default.createDirectory(at: rolloutURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+
+        func event(_ payload: [String: Any], second: Int) -> String {
+            rolloutLine(timestamp: String(format: "2026-04-02T04:03:%02d.000Z", second), type: "event_msg", payload: payload)
+        }
+        func record(endingWith last: [String]) throws -> CodexTrackedSessionRecord {
+            let filler = event(["type": "token_count", "note": String(repeating: "x", count: 100_000)], second: 10)
+            var lines = [
+                sessionMetaLine(sessionID: "codex-session-long-turn", timestamp: "2026-04-02T04:03:00.000Z", cwd: "/tmp/open-island"),
+                event(["type": "user_message", "message": "First prompt."], second: 1),
+                event(["type": "task_complete", "last_agent_message": "First reply."], second: 2),
+            ]
+            lines += Array(repeating: filler, count: 20)
+            lines.append(event(["type": "task_started"], second: 20))
+            lines.append(event(["type": "user_message", "message": "Second prompt."], second: 21))
+            lines += Array(repeating: filler, count: 30)
+            try (lines + last).joined(separator: "\n").appending("\n").write(to: rolloutURL, atomically: true, encoding: .utf8)
+            return try #require(CodexRolloutDiscovery(rootURL: rootURL).discoverRecentSessions().first)
+        }
+
+        let command = event(["type": "exec_command_begin", "call_id": "1", "command": ["swift", "build"]], second: 40)
+        let working = try record(endingWith: [command])
+        #expect(working.phase == .running)
+        #expect(working.summary == "Running command.")
+        #expect(working.codexMetadata?.currentTool == "exec_command")
+        #expect(working.codexMetadata?.initialUserPrompt == "First prompt.")
+        #expect(working.codexMetadata?.lastUserPrompt == nil, "the finished turn's prompt isn't this one's")
+
+        let finished = try record(endingWith: [command, event(["type": "task_complete", "last_agent_message": "Second reply."], second: 41)])
+        #expect(finished.phase == .completed)
+        #expect(finished.summary == "Second reply.")
+
+        // Nothing in the end says otherwise: still what the start said.
+        #expect(try record(endingWith: []).phase == .completed)
+    }
+
     @Test
     func codexRolloutDiscoveryHandlesTrailingLineWithoutNewline() throws {
         // A rollout written by Codex while the process is mid-flush

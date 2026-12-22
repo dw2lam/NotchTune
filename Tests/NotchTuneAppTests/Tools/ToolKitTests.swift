@@ -102,6 +102,29 @@ struct ToolKitTests {
         #expect(ToolHome.background.islandTab == nil && ToolHome.tools.islandTab == .tools)
     }
 
+    /// A reminder is not a request to turn its tab back on.
+    @Test
+    func aNotificationLeavesAHiddenTabHidden() {
+        withScratchDefaults { defaults in
+            let model = AppModel()
+            let hidden = model.islandHiddenTabs
+            defer { model.islandHiddenTabs = hidden }
+            let host = host(defaults, [FakeToolModule(.notes)])
+            model.tools = host
+            host.activate(model: model)
+            defer { host.shutdown() }
+
+            model.islandHiddenTabs = [.shelf]
+            host.openHome(of: .notes)
+            #expect(model.islandHiddenTabs == [.shelf])
+            #expect(model.notchStatus == .opened && model.islandActiveTab == model.fallbackTab)
+
+            model.islandHiddenTabs = []
+            host.openHome(of: .notes)
+            #expect(model.islandActiveTab == .shelf)
+        }
+    }
+
     /// One this Mac can't run shows no section and no tiles, though it's on.
     @Test
     func aFeatureThisMacCantRunShowsNothing() {

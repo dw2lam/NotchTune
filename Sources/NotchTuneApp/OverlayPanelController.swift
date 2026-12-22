@@ -30,8 +30,7 @@ final class OverlayPanelController {
     private static let notificationMeasuredContentPadding: CGFloat = 8
     private static let notificationEstimatedVerticalInsets: CGFloat = 36
     private static let openedEmptyStateHeight: CGFloat = 200
-    /// Tab bar (36) + notch header gap (12) the Agents tab adds around its
-    /// measured list.
+    /// Tab bar (36) + notch header gap (12) around a tab's measured content.
     private static let agentsTabChromeHeight: CGFloat = 36 + 12
     /// Breathing room kept between the opened panel and the bottom of the
     /// usable screen.
@@ -1584,12 +1583,11 @@ final class OverlayPanelController {
         }
 
         if model.islandActiveTab == .system {
-            let tabBarHeight: CGFloat = 36
             if model.measuredSystemContentHeight > 0 {
                 // Vitals is a dashboard: let it grow past the other tabs' cap
                 // when the screen has room for it.
                 let cap = max(520, min(600, screen.visibleFrame.height - 120))
-                return min(cap, model.measuredSystemContentHeight + tabBarHeight + 8)
+                return min(cap, model.measuredSystemContentHeight + Self.agentsTabChromeHeight)
             }
             // First open, before SwiftUI has measured it: the usual layout
             // (four vitals tiles, two fans, one or two disks).
@@ -1597,11 +1595,10 @@ final class OverlayPanelController {
         }
 
         if model.islandActiveTab == .gadgets {
-            let tabBarHeight: CGFloat = 36
             if model.measuredGadgetsContentHeight > 0 {
                 // Vitals' cap: a desk full of devices can use a tall screen.
                 let cap = max(520, min(600, screen.visibleFrame.height - 120))
-                return min(cap, model.measuredGadgetsContentHeight + tabBarHeight + 8)
+                return min(cap, model.measuredGadgetsContentHeight + Self.agentsTabChromeHeight)
             }
             // First open, before SwiftUI has measured it: the AirPods card,
             // Better mic audio and a few devices.
@@ -1611,7 +1608,7 @@ final class OverlayPanelController {
         if model.islandActiveTab == .tools || model.islandActiveTab == .shelf {
             guard let height = model.measuredToolContentHeights[model.islandActiveTab], height > 0 else { return 300 }
             let cap = max(520, min(600, screen.visibleFrame.height - 120))
-            return min(cap, height + 36 + 8)
+            return min(cap, height + Self.agentsTabChromeHeight)
         }
 
         let now = Date.now

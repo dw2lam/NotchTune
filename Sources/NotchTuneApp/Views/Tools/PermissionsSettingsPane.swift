@@ -6,6 +6,10 @@ import SwiftUI
 struct PermissionsSettingsPane: View {
     var model: AppModel
 
+    @Environment(\.settingsWindowIsOnScreen) private var isOnScreen
+    /// The permission a feature sent the user here for.
+    @Environment(\.settingsScrollAnchor) private var asked
+
     private var host: ToolHost { model.tools }
 
     var body: some View {
@@ -22,7 +26,8 @@ struct PermissionsSettingsPane: View {
             }
         }
         .onDisappear { host.permissions.guideShown = nil }
-        .task {
+        .task(id: isOnScreen) {
+            guard isOnScreen else { return }
             // Follows a change made in System Settings while this is open.
             while !Task.isCancelled {
                 host.permissions.refresh()
@@ -35,7 +40,8 @@ struct PermissionsSettingsPane: View {
         SettingsCard(title: title) {
             ForEach(kinds) { kind in
                 if kind != kinds.first { SettingsRowDivider() }
-                PermissionRow(host: host, kind: kind)
+                PermissionRow(host: host, kind: kind, showsSteps: asked == kind.rawValue && host.permissions.guideShown == nil)
+                    .id(kind.rawValue)
             }
         }
     }
@@ -44,6 +50,8 @@ struct PermissionsSettingsPane: View {
 struct PermissionRow: View {
     var host: ToolHost
     let kind: PermissionKind
+    /// Until the user presses Allow… on one of the rows.
+    var showsSteps = false
 
     /// "Used by Mirror and Screenshot".
     nonisolated static func usage(builtIn: [String], features: [String]) -> String? {
@@ -89,7 +97,7 @@ struct PermissionRow: View {
                 }
             }
         }
-        if hasGuide, host.permissions.guideShown == kind, status != .allowed {
+        if hasGuide, showsSteps || host.permissions.guideShown == kind, status != .allowed {
             PermissionGuideView(permissions: host.permissions, kind: kind)
                 .padding(.bottom, 12)
                 .transition(.opacity)

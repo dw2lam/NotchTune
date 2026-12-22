@@ -87,6 +87,20 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
         !Set(permissions).union(optionalPermissions.keys).isSubset(of: [.notifications, .automation])
     }
 
+    /// Does nothing until Accessibility is allowed for every app, not only
+    /// for chosen ones: it stands between all of them and the keys, clicks
+    /// or scrolling.
+    var needsAllApps: Bool {
+        switch self {
+        case .cleaningMode, .musicBlocker,
+             .smoothScroll, .linearScroll, .scrollDirection, .sidewaysScroll, .sideButtons, .mouseButtons,
+             .middleClick, .clickFilter, .keyDebounce, .superKey:
+            true
+        default:
+            false
+        }
+    }
+
     var info: Info {
         switch self {
         case .timers:

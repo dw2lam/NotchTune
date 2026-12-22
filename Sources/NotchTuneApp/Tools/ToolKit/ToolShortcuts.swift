@@ -94,13 +94,28 @@ final class ToolShortcutCenter {
     private struct Entry {
         let shortcut: ToolShortcut
         let number: UInt32
-        let reference: EventHotKeyRef?
+        /// Nil while a shortcut is being recorded.
+        var reference: EventHotKeyRef?
+        let action: @MainActor () -> Void
+    }
+
+    private struct Refusal {
+        let name: String
+        let shortcut: ToolShortcut
         let action: @MainActor () -> Void
     }
 
     private var entries: [String: Entry] = [:]
+    /// Tried again, first come first, whenever a shortcut is given up.
+    private var refused: [Refusal] = []
     /// Names whose shortcut another app or feature already has.
-    private(set) var conflicts: Set<String> = []
+    var conflicts: Set<String> { Set(refused.map(\.name)) }
+    /// The row that's recording. This app's own shortcuts rest meanwhile, so
+    /// their keys reach it instead of running a feature.
+    private(set) var recording: String?
+    @ObservationIgnored private var onRecord: ((ToolShortcut) -> Void)?
+    @ObservationIgnored private var keyMonitor: Any?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var nextNumber: UInt32 = 1
     @ObservationIgnored private var handler: EventHandlerRef?
     @ObservationIgnored private let registrar: Registrar?
@@ -111,32 +126,56 @@ final class ToolShortcutCenter {
 
     /// Takes `shortcut` for `name` (nil: gives it up).
     func set(_ name: String, _ shortcut: ToolShortcut?, action: @escaping @MainActor () -> Void) {
-        remove(name)
-        guard let shortcut, shortcut.isUsable else { return }
-        guard !entries.values.contains(where: { $0.shortcut == shortcut }) else {
-            conflicts.insert(name)
-            return
-        }
-        let number = nextNumber
-        nextNumber += 1
-        let reference = registrar.map { $0.register(shortcut, number) } ?? registerWithCarbon(shortcut, number)
-        guard let reference else {
-            conflicts.insert(name)
-            return
-        }
-        entries[name] = Entry(shortcut: shortcut, number: number, reference: reference, action: action)
+        let gaveUpOne = giveUp(name)
+        if let shortcut, shortcut.isUsable { take(shortcut, for: name, action) }
+        // Last, so one set again unchanged isn't lost to another in between.
+        if gaveUpOne { retryRefused() }
     }
 
     func remove(_ name: String) {
-        conflicts.remove(name)
-        guard let reference = entries.removeValue(forKey: name)?.reference else { return }
-        if let registrar { registrar.unregister(reference) } else { UnregisterEventHotKey(reference) }
+        if giveUp(name) { retryRefused() }
     }
 
     /// Gives up every shortcut of a feature that's being turned off.
     func removeAll(for feature: ToolFeatureID) {
         let prefix = "\(feature.rawValue)."
-        for name in Set(entries.keys).union(conflicts) where name.hasPrefix(prefix) { remove(name) }
+        let names = Set(entries.keys).union(conflicts).filter { $0.hasPrefix(prefix) }
+        if names.map(giveUp).contains(true) { retryRefused() }
+    }
+
+    private func take(_ shortcut: ToolShortcut, for name: String, _ action: @escaping @MainActor () -> Void) {
+        let isFree = !entries.values.contains { $0.shortcut == shortcut }
+        let number = nextNumber
+        let reference = isFree && recording == nil ? register(shortcut, number) : nil
+        guard isFree, reference != nil || recording != nil else {
+            refused.append(Refusal(name: name, shortcut: shortcut, action: action))
+            return
+        }
+        nextNumber += 1
+        entries[name] = Entry(shortcut: shortcut, number: number, reference: reference, action: action)
+    }
+
+    /// Whether there was a shortcut to give up.
+    private func giveUp(_ name: String) -> Bool {
+        if conflicts.contains(name) { refused.removeAll { $0.name == name } }
+        guard let entry = entries.removeValue(forKey: name) else { return false }
+        entry.reference.map(unregister)
+        return true
+    }
+
+    private func retryRefused() {
+        guard !refused.isEmpty else { return }
+        let waiting = refused
+        refused = []
+        for refusal in waiting { take(refusal.shortcut, for: refusal.name, refusal.action) }
+    }
+
+    private func register(_ shortcut: ToolShortcut, _ number: UInt32) -> EventHotKeyRef? {
+        if let registrar { registrar.register(shortcut, number) } else { registerWithCarbon(shortcut, number) }
+    }
+
+    private func unregister(_ reference: EventHotKeyRef) {
+        if let registrar { registrar.unregister(reference) } else { UnregisterEventHotKey(reference) }
     }
 
     func shortcut(_ name: String) -> ToolShortcut? { entries[name]?.shortcut }
@@ -171,6 +210,63 @@ final class ToolShortcutCenter {
         }, 1, &spec, nil, &handler)
     }
 
+    // MARK: Recording
+
+    /// Records the next combination for a settings row, instead of any row
+    /// that was recording. Ends by itself when the window or the app stops
+    /// being the one in front.
+    func record(_ name: String, onRecord: @escaping (ToolShortcut) -> Void) {
+        stopRecording()
+        for (name, entry) in entries {
+            entry.reference.map(unregister)
+            entries[name]?.reference = nil
+        }
+        recording = name
+        self.onRecord = onRecord
+        observers = [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification].map {
+            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopRecording() }
+            }
+        }
+        guard registrar == nil else { return }
+        // Local only: keys pressed while Settings is in front.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.recordKey(ToolShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags))
+            return nil
+        }
+    }
+
+    /// `name`: only if that's the row recording.
+    func stopRecording(_ name: String? = nil) {
+        guard let recording, name == nil || name == recording else { return }
+        self.recording = nil
+        onRecord = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        for (name, entry) in entries.sorted(by: { $0.value.number < $1.value.number }) {
+            if let reference = register(entry.shortcut, entry.number) {
+                entries[name]?.reference = reference
+            } else {
+                entries[name] = nil
+                refused.append(Refusal(name: name, shortcut: entry.shortcut, action: entry.action))
+            }
+        }
+    }
+
+    func recordKey(_ shortcut: ToolShortcut) {
+        guard let onRecord else { return }
+        if Int(shortcut.keyCode) == kVK_Escape, shortcut.modifiers == 0 {
+            stopRecording()
+        } else if shortcut.isUsable {
+            stopRecording()
+            onRecord(shortcut)
+        } else {
+            NSSound.beep()
+        }
+    }
+
     // MARK: Saved choices
 
     nonisolated static func key(_ feature: ToolFeatureID, _ action: String) -> String {
@@ -201,15 +297,15 @@ struct ToolShortcutRow: View {
     let shortcut: ToolShortcut?
     let onChange: (ToolShortcut?) -> Void
 
-    @State private var isRecording = false
-    @State private var monitor: Any?
+    private var center: ToolShortcutCenter { .shared }
 
     var body: some View {
-        let isTaken = ToolShortcutCenter.shared.conflicts.contains(name)
+        let isTaken = center.conflicts.contains(name)
+        let isRecording = center.recording == name
         SettingsRow(title, subtitle: isTaken ? "Already used by something else. Pick another." : subtitle) {
             HStack(spacing: 6) {
                 Button(isRecording ? "Press keys…" : (shortcut?.label ?? "Record…")) {
-                    isRecording ? stop() : record()
+                    if isRecording { center.stopRecording(name) } else { center.record(name, onRecord: onChange) }
                 }
                 .accessibilityLabel("\(title) shortcut")
                 .accessibilityValue(shortcut?.label ?? "None")
@@ -221,29 +317,6 @@ struct ToolShortcutRow: View {
                 }
             }
         }
-        .onDisappear(perform: stop)
-    }
-
-    private func record() {
-        isRecording = true
-        // Local only: keys pressed while Settings is in front.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let recorded = ToolShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags)
-            if Int(event.keyCode) == kVK_Escape, recorded.modifiers == 0 {
-                stop()
-            } else if recorded.isUsable {
-                stop()
-                onChange(recorded)
-            } else {
-                NSSound.beep()
-            }
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        isRecording = false
+        .onDisappear { center.stopRecording(name) }
     }
 }

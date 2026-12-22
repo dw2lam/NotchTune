@@ -256,13 +256,14 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // First: quitting is what was asked, even if something below hangs.
+        CrashRelauncher.markCleanExit()
         model.fans.prepareForQuit()
         model.tools.shutdown()
         // A speed test in flight would keep using bandwidth after we're gone.
         model.systemMetrics.speedTest.cancel()
         // Don't leave AirPods in Stereo HFP after quitting.
         model.gadgets.highStereo.shutdownForTermination()
-        CrashRelauncher.markCleanExit()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

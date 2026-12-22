@@ -131,6 +131,32 @@ struct ControlAccessTests {
         }
     }
 
+    /// System Settings lists NotchTune for these only once it has asked.
+    @Test(arguments: [PermissionKind.calendars, .bluetooth])
+    func calendarsAndBluetoothAreAskedForBeforeSettingsOpens(kind: PermissionKind) async {
+        let answer = LockedBox(PermissionStatus.notAsked)
+        let center = PermissionCenter(probe: PermissionProbe(
+            status: { _ in answer.withLock { $0 } }, notifications: { .allowed }
+        ))
+        var asked: [PermissionKind] = []
+        var opened: [URL] = []
+        center.requester = .init(control: { _, _ in }, screenRecording: {}, inputMonitoring: {}, open: { opened.append($0) })
+        center.requester.calendars = { asked.append(.calendars); answer.withLock { $0 = .denied } }
+        center.requester.bluetooth = { asked.append(.bluetooth); answer.withLock { $0 = .denied } }
+        center.refresh()
+        #expect(asked.isEmpty)
+
+        center.request(kind)
+        for _ in 0..<200 where center.status(kind) != .denied { await Task.yield() }
+        #expect(asked == [kind] && opened.isEmpty)
+        #expect(center.status(kind) == .denied, "the answer shows at once")
+
+        // Refused: only System Settings can change that.
+        center.request(kind)
+        await Task.yield()
+        #expect(asked == [kind] && opened == [kind.settingsURL])
+    }
+
     @Test
     func aFeatureThatWorksEverywhereAsksForAllApps() {
         let (terminalsOnly, askedTerminals) = center(.protectionOverride, needsAllApps: false)
@@ -165,6 +191,35 @@ struct ControlAccessTests {
         let (allowed, _) = self.center(.protectionOverride, control: .allowed)
         #expect(ToolFeatureRow.permissionNotes(for: .windowLayout) { allowed.status($0) }.isEmpty)
         #expect(notes.first?.isForAllApps == true && blocking.first?.isForAllApps == false)
+    }
+
+    /// The ones that refuse to run with chosen apps only say so, rather than
+    /// claim to work there.
+    @Test
+    func chosenAppsIsNotEnoughForWhatFiltersEveryApp() async {
+        let needing = Set(ToolFeatureID.allCases.filter(\.needsAllApps))
+        #expect(needing == Set(InputTools.features).subtracting([.pointerAcceleration]).union([.cleaningMode, .musicBlocker]))
+        for id in needing {
+            #expect(id.permissions == [.accessibility], "\(id)")
+            let note = ToolFeatureRow.permissionNotes(for: id) { _ in .limited }.first
+            #expect(note?.isBlocking == true && note?.isForAllApps == true, "\(id)")
+            #expect(note?.text == "Needs \(PermissionKind.accessibility.title) for all apps", "\(id)")
+            #expect(ToolFeatureRow.permissionNotes(for: id) { _ in .denied }.first?.isForAllApps == false)
+            #expect(ToolFeatureRow.permissionNotes(for: id) { _ in .allowed }.isEmpty)
+        }
+
+        // What the mouse and keyboard features really do with it.
+        let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let rig = InputRig(defaults)
+        rig.permission.value = .limited
+        rig.hub.settings.assign(ToolShortcut(keyCode: 0, modifiers: .command), to: 3)
+        for id in needing.intersection(InputTools.features) { rig.hub.start(id) }
+        await rig.settle()
+        #expect(rig.hub.activeTaps.isEmpty)
+        for id in needing.intersection(InputTools.features) { rig.hub.stop(id) }
+        await rig.settle()
     }
 
     /// Pictures in the switcher are a bonus: without Screen Recording it
