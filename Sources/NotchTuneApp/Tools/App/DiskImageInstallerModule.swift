@@ -34,6 +34,11 @@ final class DiskImageInstallerModule: AppWindowModule {
         model.rest()
     }
 
+    override func prepareForQuit() {
+        model.ejectNow()
+        stop()
+    }
+
     private func watchMounts() {
         let isWanted = isRunning && model.offersOnMount
         if isWanted, mountObserver == nil {

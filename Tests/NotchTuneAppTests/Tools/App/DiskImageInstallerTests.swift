@@ -185,6 +185,22 @@ struct DiskImageInstallerTests {
         module.stop()
     }
 
+    /// Opened without showing in Finder, so nobody else would eject it.
+    @Test func quittingEjectsWhatItOpened() async throws {
+        let lab = try lab()
+        let module = DiskImageInstallerModule(lab.context, lab.services, workspaceCenter: NotificationCenter())
+        module.start()
+        module.model.receive([lab.home + "/Downloads/Tool.dmg"])
+        await waitUntil("opened") { module.model.phase == .choosing }
+        let ejected = lab.root + "/ejected"
+        lab.respond = { command in
+            if command.arguments.first == "detach" { FileManager.default.createFile(atPath: ejected, contents: nil) }
+            return AppToolOutput(status: 0)
+        }
+        (module as any ToolModule).prepareForQuit()
+        #expect(lab.exists("ejected"))
+    }
+
     @Test func offersOnlyWhenAskedTo() async throws {
         let lab = try lab()
         try lab.file("volume/.mounted")
