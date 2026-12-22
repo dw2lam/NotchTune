@@ -110,6 +110,26 @@ struct GadgetsRenderTests {
         #expect(AirPodsModelAsset.url(for: 0x201B, userDirectory: directory) == nil)
     }
 
+    /// AirPods with a 3D model left, and a pair without one took the card
+    /// over: nothing goes on following the head for the old model.
+    @Test
+    func aPairWithoutAModelLetsGoOfTheHeadTracker() async {
+        var airPods = Self.airPods(left: 82, right: 79, case: 46, caseCharging: false, leftIn: true, rightIn: true, mode: .off)
+        airPods.productID = 0x201B
+        let feature = Self.feature(airPods: airPods, devices: [], mic: nil)
+        feature.headTracker.onAttitude = { _ in }
+        let window = NSWindow(
+            contentRect: NSRect(x: HarnessHeadless.offscreenOffsetX, y: 0, width: 700, height: 400),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: GadgetsPanelView(feature: feature, isLive: false))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        await settle(seconds: 0.3)
+        #expect(feature.headTracker.onAttitude == nil)
+    }
+
     // MARK: Rendering
 
     private static let modelSize = CGSize(width: 212, height: 178)
