@@ -50,6 +50,7 @@ final class AppSwitcherModule: ToolModule {
 
     let options: OptionBox<SwitcherOptions>
     private(set) var shortcuts: [String: ToolShortcut] = [:]
+    @ObservationIgnored private var hasShortcuts = false
 
     @ObservationIgnored private unowned let context: ToolContext
     @ObservationIgnored private let hub: WindowHub
@@ -161,6 +162,7 @@ final class AppSwitcherModule: ToolModule {
     // MARK: Shortcuts
 
     private func loadShortcuts() {
+        hasShortcuts = true
         for (name, suggestion) in Self.suggested {
             shortcuts[name] = ToolShortcutCenter.saved(id, name, default: suggestion, in: context.defaults)
         }
@@ -495,7 +497,9 @@ final class AppSwitcherModule: ToolModule {
 
     var settingsView: AnyView? {
         options.load()
-        loadShortcuts()
+        // Once: the options read these, so setting them on every drawing
+        // would ask for another, without end.
+        if !hasShortcuts { loadShortcuts() }
         return AnyView(AppSwitcherSettings(
             module: self, options: options, canTakeCommandTab: takeover.isAvailable, canCapture: hub.system.canCapture()
         ))
