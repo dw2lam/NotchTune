@@ -172,7 +172,7 @@ public final class FanControlEngine {
         unlockTimeout: TimeInterval = 10,
         retryInterval: TimeInterval = 0.1,
         sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = FanHelperConstants.steadyNow
     ) {
         self.smc = smc
         self.floorStore = floorStore

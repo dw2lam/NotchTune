@@ -34,7 +34,7 @@ public final class FanCommandHandler: @unchecked Sendable {
     public init(
         engine: FanControlEngine,
         watchdogInterval: TimeInterval = FanHelperConstants.watchdogInterval,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = FanHelperConstants.steadyNow
     ) {
         self.engine = engine
         self.watchdogInterval = watchdogInterval

@@ -14,6 +14,12 @@ public enum FanHelperConstants {
     /// while a fan is manual. The app speaks every 2 s while in control.
     public static let watchdogInterval: TimeInterval = 15
 
+    /// Time that only runs forward, sleep included. By the date, setting the
+    /// Mac's clock back would hold the watchdog off for as long.
+    public static func steadyNow() -> Date {
+        Date(timeIntervalSinceReferenceDate: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9)
+    }
+
     /// The launchd label and mach service of the helper that serves the app
     /// with `bundleID`, so the dev and release apps each have their own.
     public static func label(forAppBundleID bundleID: String) -> String {
