@@ -376,7 +376,9 @@ final class LyricsModule: ToolModule {
         var hasOnlyPlain = false
         if case .ready(let sheet) = phase { hasOnlyPlain = !sheet.isSynced && !sheet.isInstrumental }
         let wantsTimed = old.showsPlain && !options.showsPlain && hasOnlyPlain
-        if (wantsMore || wantsTimed), isShowing { find() }
+        guard wantsMore || wantsTimed else { return }
+        // Off screen, it's looked up when the lyrics next show.
+        if isShowing { find() } else { phase = .idle }
     }
 
     // MARK: The cache
