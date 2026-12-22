@@ -325,13 +325,13 @@ struct QuickPanelSettingsView: View {
         }
         SettingsRowDivider()
         SettingsPickerRow(
-            "Columns", selection: Binding(get: { store.columns }, set: store.setColumns), style: .segmented,
+            "Columns", selection: Binding(get: { store.columns }, set: { store.setColumns($0) }), style: .segmented,
             segments: QuickPanelStore.columnChoices.map { SettingsSegment($0, "\($0)") }
         )
         SettingsRowDivider()
         SettingsToggleRow(
             "Recent apps", subtitle: "Adds the last \(QuickPanelStore.maxRecents) apps you used under your pins.",
-            isOn: Binding(get: { store.showsRecents }, set: store.setShowsRecents)
+            isOn: Binding(get: { store.showsRecents }, set: { store.setShowsRecents($0) })
         )
         SettingsRowDivider()
         pins

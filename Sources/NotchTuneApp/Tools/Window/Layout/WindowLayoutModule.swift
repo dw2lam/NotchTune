@@ -9,6 +9,8 @@ struct WindowLayoutOptions: WindowOptionSet {
     var snap = SnapMode.always
     var edges = SnapEdges()
     var restoresSize = true
+    /// A tap on the trackpad as a dragged window finds a place.
+    var taps = true
     /// Off at first: it takes clicks with these modifiers from every app.
     var gesture = false
     var modifiers = GestureModifiers.controlCommand
@@ -23,8 +25,9 @@ struct WindowLayoutOptions: WindowOptionSet {
         snap = store.choice("snap", .always)
         edges = SnapEdges(
             top: store.choice("edge.top", .maximize), bottom: store.choice("edge.bottom", .off),
-            corners: store.bool("edge.corners", true)
+            sides: store.choice("edge.sides", .half), corners: store.bool("edge.corners", true)
         )
+        taps = store.bool("snap.taps", true)
         restoresSize = store.bool("restoresSize", true)
         gesture = store.bool("gesture", false)
         modifiers = store.choice("gesture.modifiers", .controlCommand)
@@ -40,7 +43,9 @@ struct WindowLayoutOptions: WindowOptionSet {
         store.set("snap", snap.rawValue)
         store.set("edge.top", edges.top.rawValue)
         store.set("edge.bottom", edges.bottom.rawValue)
+        store.set("edge.sides", edges.sides.rawValue)
         store.set("edge.corners", edges.corners)
+        store.set("snap.taps", taps)
         store.set("restoresSize", restoresSize)
         store.set("gesture", gesture)
         store.set("gesture.modifiers", modifiers.rawValue)
@@ -64,19 +69,6 @@ enum SystemTiling {
     }
 
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
-}
-
-/// Apps that arrange windows with shortcuts of their own, many of them the
-/// suggested ones. macOS gives a shortcut to every app that asked for it.
-enum OtherArranger {
-    private static let known: Set<String> = [
-        "com.knollsoft.Rectangle", "com.knollsoft.Hookshot", "com.crowdcafe.windowmagnet", "com.manytricks.Moom",
-        "com.hegenberg.BetterSnapTool", "com.MrKai77.Loop", "com.divisiblebyzero.Spectacle",
-    ]
-
-    static func running(_ apps: [RunningApp]) -> String? {
-        apps.first { known.contains($0.bundleID ?? "") }?.name
-    }
 }
 
 @MainActor
@@ -140,6 +132,7 @@ final class WindowLayoutModule: ToolModule {
         dragger.excluded = engine.excluded
         snapper.edges = value.edges
         snapper.restoresSize = value.restoresSize
+        snapper.onPlace = value.taps ? { NotchHaptics.perform(.click) } : nil
         if value.snap == .off { watcher.stop() } else { watcher.start(needsOption: value.snap == .withOption) }
         dragger.snap = value.snap
         dragger.raises = value.gestureRaises
@@ -191,6 +184,26 @@ final class WindowLayoutModule: ToolModule {
         for name in Array(shortcuts.keys) { setShortcut(nil, for: name) }
     }
 
+    /// Works as the app it takes over from does: Rectangle's own setup, or
+    /// for the others the shortcuts they all come with.
+    func adopt(_ app: SimilarApp) -> Adoption? {
+        let (oldOptions, oldShortcuts) = (options.value, shortcuts)
+        let undo = { [weak self] in
+            guard let self else { return }
+            options.value = oldOptions
+            for action in LayoutAction.allCases { setShortcut(oldShortcuts[action.rawValue], for: action.rawValue) }
+        }
+        guard app.id == RectangleSetup.bundleID else {
+            useSuggestedShortcuts()
+            return Adoption(note: "The usual ⌃⌥ shortcuts are set.", undo: undo)
+        }
+        let setup = RectangleSetup { hub.system.otherAppsOption($0, RectangleSetup.bundleID) }
+        options.value = setup.applied(to: options.value)
+        // Its picker shortcut stays: Rectangle has none.
+        for action in LayoutAction.allCases { setShortcut(setup.shortcuts[action], for: action.rawValue) }
+        return Adoption(note: setup.summary, undo: undo)
+    }
+
     // MARK: Picker
 
     /// Only a click may ask for permission; the shortcut just says what's missing.
@@ -226,8 +239,7 @@ final class WindowLayoutModule: ToolModule {
     var settingsView: AnyView? {
         options.load()
         return AnyView(WindowLayoutSettings(
-            module: self, options: options, systemAlsoSnaps: SystemTiling.isOn(),
-            otherArranger: OtherArranger.running(hub.system.apps())
+            module: self, options: options, systemAlsoSnaps: SystemTiling.isOn()
         ))
     }
 }

@@ -440,7 +440,7 @@ struct SystemToolsTests {
     @Test
     func whatIsBuilt() async {
         await withSystemContext { context in
-            let modules = SystemTools.modules(context)
+            let modules = SystemTools.modules(context, audio: AudioHub(hardware: FakeAudioHardware()))
             #expect(modules.map(\.id) == [.displays, .bluetoothSleep, .systemAlerts, .menuBarReadouts, .notificationFeed])
             #expect(modules.allSatisfy { !$0.id.info.defaultOn && $0.closedActivity == nil && $0.settingsView != nil })
         }
@@ -450,7 +450,7 @@ struct SystemToolsTests {
     func rendersSettings() async throws {
         try await withSystemContext { context in
             context.defaults.set(true, forKey: "tools.systemAlerts.cpu")
-            for module in SystemTools.modules(context) where module.id != .displays {
+            for module in SystemTools.modules(context, audio: AudioHub(hardware: FakeAudioHardware())) where module.id != .displays {
                 let size = try renderToolView(
                     VStack(alignment: .leading, spacing: 0) { module.settingsView! }, name: "\(module.id.rawValue)-settings", width: 600
                 )

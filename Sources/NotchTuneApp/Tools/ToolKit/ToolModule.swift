@@ -25,6 +25,9 @@ protocol ToolModule: AnyObject {
     /// Why the feature can't work on this Mac ("Needs macOS 14.4 or later"),
     /// or nil. Its switch is disabled with this under it, and it never starts.
     var unavailableReason: String? { get }
+    /// Sets itself up as `app` is, which it's taking over from. Called with
+    /// the feature on, from a click. Nil when there was nothing to copy.
+    func adopt(_ app: SimilarApp) -> Adoption?
     /// The feature's options: `SettingsToggleRow`s and friends, separated by
     /// `SettingsRowDivider`s. Shown inside a card, under the feature's row.
     var settingsView: AnyView? { get }
@@ -35,6 +38,7 @@ extension ToolModule {
     func notchSection(isLive: Bool) -> AnyView? { nil }
     var tiles: [ToolTile] { [] }
     var closedActivity: ToolClosedActivity? { nil }
+    func adopt(_ app: SimilarApp) -> Adoption? { nil }
     var settingsView: AnyView? { nil }
     var unavailableReason: String? { nil }
 }
@@ -83,6 +87,8 @@ final class ToolContext {
     weak var model: AppModel?
     let store: ToolFeatureStore
     let permissions: PermissionCenter
+    /// Shows a level a key is changing, for a moment.
+    let gauge = NotchGauge()
 
     init(store: ToolFeatureStore, permissions: PermissionCenter) {
         self.store = store

@@ -60,6 +60,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
 
     /// Shortcuts something else has already.
     var takenShortcuts: Set<ToolShortcut> = []
+    /// Another app's saved options.
+    var otherOptions: [String: Any] = [:]
     @MainActor var taps: [FakeTap] = []
     /// NotchTune's Settings window, when open.
     @MainActor var ownWindow: CGRect?
@@ -202,7 +204,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
 
     @MainActor
     func system() -> WindowSystem {
-        WindowSystem(
+        var system = WindowSystem(
             access: self, dock: self,
             accessStatus: { _ in self.isTrusted ? (self.isLimited ? .limited : .allowed) : .denied }, canCapture: { self.canCapture },
             makeTap: { channel, events, onLost, handler in
@@ -251,6 +253,9 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
                 }
             )
         )
+        // Never this Mac's own.
+        system.otherAppsOption = { key, _ in self.otherOptions[key] }
+        return system
     }
 
     @MainActor

@@ -1,16 +1,21 @@
 import Foundation
 import Observation
 
-/// Which features are on. Saved as two lists, turned on and turned off, so a
-/// feature added later (or a default that changes) still gets its default.
+/// Which features are on, and the order their cards are in. Saved as two
+/// lists, turned on and turned off, so a feature added later (or a default
+/// that changes) still gets its default.
 @MainActor
 @Observable
 final class ToolFeatureStore {
     static let onKey = "tools.enabled"
     static let offKey = "tools.disabled"
+    static let cardOrderKey = "tools.cardOrder"
 
     @ObservationIgnored let defaults: UserDefaults
     private(set) var enabled: Set<ToolFeatureID>
+    /// The cards that were moved in the notch, in their new order. A feature
+    /// that isn't here comes after them, in catalog order.
+    private(set) var cardOrder: [ToolFeatureID]
     /// After a feature is turned on or off (the host starts or stops it).
     @ObservationIgnored var onChange: ((ToolFeatureID, Bool) -> Void)?
 
@@ -20,6 +25,7 @@ final class ToolFeatureStore {
             on: defaults.stringArray(forKey: Self.onKey) ?? [],
             off: defaults.stringArray(forKey: Self.offKey) ?? []
         )
+        cardOrder = (defaults.stringArray(forKey: Self.cardOrderKey) ?? []).compactMap(ToolFeatureID.init(rawValue:))
     }
 
     nonisolated static func resolve(on: [String], off: [String]) -> Set<ToolFeatureID> {
@@ -41,6 +47,20 @@ final class ToolFeatureStore {
         defaults.set(onList, forKey: Self.onKey)
         defaults.set(offList, forKey: Self.offKey)
         onChange?(id, on)
+    }
+
+    /// Puts one tab's cards in this order; the other tabs' keep theirs.
+    func setCardOrder(_ order: [ToolFeatureID]) {
+        guard let home = order.first?.home else { return }
+        let new = cardOrder.filter { $0.home != home } + order
+        guard new != cardOrder else { return }
+        cardOrder = new
+        defaults.set(new.map(\.rawValue), forKey: Self.cardOrderKey)
+    }
+
+    /// `ids` (in catalog order) as their cards were arranged.
+    func arranged(_ ids: [ToolFeatureID]) -> [ToolFeatureID] {
+        cardOrder.filter(ids.contains) + ids.filter { !cardOrder.contains($0) }
     }
 
     /// The permissions the features that are on need, in display order.

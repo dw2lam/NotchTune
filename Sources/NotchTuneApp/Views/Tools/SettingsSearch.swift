@@ -140,8 +140,13 @@ extension SettingsTab {
 }
 
 extension ToolFeatureID {
-    /// What people call it elsewhere, for the search.
+    /// What people call it elsewhere, for the search, and the apps that do
+    /// the same.
     var searchWords: String {
+        ([ownSearchWords] + SimilarApp.all.filter { $0.feature == self }.map { $0.name.lowercased() }).joined(separator: " ")
+    }
+
+    private var ownSearchWords: String {
         switch self {
         case .timers: "pomodoro alarm focus stopwatch"
         case .keepAwake: "caffeine caffeinate sleep lid closed clamshell"
@@ -167,7 +172,7 @@ extension ToolFeatureID {
         case .musicBlocker: "itunes apple play key"
         case .lyrics: "karaoke words sing"
         case .equalizer: "visualizer spectrum audio bars"
-        case .windowLayout: "snap tile resize halves thirds rectangle magnet"
+        case .windowLayout: "snap tile resize halves thirds"
         case .appSwitcher: "alt tab cmd command windows"
         case .dockPreview: "thumbnails hover"
         case .dockClicks: "minimise minimize hide"
@@ -199,7 +204,7 @@ extension ToolFeatureID {
         case .portManager: "localhost server kill process"
         case .diskImageInstaller: "dmg mount"
         case .messagingDownloads: "whatsapp telegram slack signal"
-        case .displays: "ddc screen external monitor dim"
+        case .displays: "ddc screen external monitor dim keys"
         case .extraBrightness: "xdr hdr nits"
         case .bluetoothSleep: "headphones airpods disconnect"
         case .systemAlerts: "warning notification temperature"

@@ -42,8 +42,10 @@ struct GadgetsPanelView: View {
                     modelSnapshot: modelSnapshot,
                     onSelectMode: { monitor.setListeningMode($0) }
                 )
+                .stepsBackWhileEditing()
                 if feature.showsMicAudio(for: airPods) {
                     MicAudioCard(controller: feature.highStereo, lang: lang)
+                        .stepsBackWhileEditing()
                 }
             }
 
@@ -56,14 +58,17 @@ struct GadgetsPanelView: View {
                     GadgetsSectionHeader(title: lang.t("island.gadgets.section.devices"))
                     devicesCard
                 }
+                .stepsBackWhileEditing()
             } else if monitor.airPods == nil, monitor.hasLoaded {
                 emptyState
+                    .stepsBackWhileEditing()
             }
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
         .padding(.bottom, 10)
         .fixedSize(horizontal: false, vertical: true)
+        .clickEndsEditing()
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: GadgetsContentHeightKey.self, value: geometry.size.height)

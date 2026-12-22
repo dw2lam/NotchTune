@@ -7,8 +7,10 @@ import Carbon.HIToolbox
 enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
     case leftHalf, rightHalf, topHalf, bottomHalf
     case topLeft, topRight, bottomLeft, bottomRight
-    case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
-    case maximize, almostMaximize, center
+    case leftThird, centerThird, rightThird, leftTwoThirds, centerTwoThirds, rightTwoThirds
+    case maximize, almostMaximize, maximizeHeight, center, larger, smaller
+    case firstFourth, secondFourth, thirdFourth, lastFourth
+    case topLeftSixth, topCenterSixth, topRightSixth, bottomLeftSixth, bottomCenterSixth, bottomRightSixth
     case nextDisplay, previousDisplay, restore
 
     var id: String { rawValue }
@@ -27,10 +29,24 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
         case .centerThird: "Center third"
         case .rightThird: "Right third"
         case .leftTwoThirds: "Left two thirds"
+        case .centerTwoThirds: "Center two thirds"
         case .rightTwoThirds: "Right two thirds"
         case .maximize: "Maximize"
         case .almostMaximize: "Almost maximize"
+        case .maximizeHeight: "Full height"
         case .center: "Center"
+        case .larger: "Larger"
+        case .smaller: "Smaller"
+        case .firstFourth: "First fourth"
+        case .secondFourth: "Second fourth"
+        case .thirdFourth: "Third fourth"
+        case .lastFourth: "Last fourth"
+        case .topLeftSixth: "Top left sixth"
+        case .topCenterSixth: "Top center sixth"
+        case .topRightSixth: "Top right sixth"
+        case .bottomLeftSixth: "Bottom left sixth"
+        case .bottomCenterSixth: "Bottom center sixth"
+        case .bottomRightSixth: "Bottom right sixth"
         case .nextDisplay: "Next display"
         case .previousDisplay: "Previous display"
         case .restore: "Restore"
@@ -54,10 +70,21 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
         case .centerThird: CGRect(x: third, y: 0, width: third, height: 1)
         case .rightThird: CGRect(x: 2 * third, y: 0, width: third, height: 1)
         case .leftTwoThirds: CGRect(x: 0, y: 0, width: 2 * third, height: 1)
+        case .centerTwoThirds: CGRect(x: third / 2, y: 0, width: 2 * third, height: 1)
         case .rightTwoThirds: CGRect(x: third, y: 0, width: 2 * third, height: 1)
         case .maximize: CGRect(x: 0, y: 0, width: 1, height: 1)
         case .almostMaximize: CGRect(x: 0.05, y: 0.05, width: 0.9, height: 0.9)
-        case .center, .nextDisplay, .previousDisplay, .restore: nil
+        case .firstFourth: CGRect(x: 0, y: 0, width: 0.25, height: 1)
+        case .secondFourth: CGRect(x: 0.25, y: 0, width: 0.25, height: 1)
+        case .thirdFourth: CGRect(x: 0.5, y: 0, width: 0.25, height: 1)
+        case .lastFourth: CGRect(x: 0.75, y: 0, width: 0.25, height: 1)
+        case .topLeftSixth: CGRect(x: 0, y: 0, width: third, height: 0.5)
+        case .topCenterSixth: CGRect(x: third, y: 0, width: third, height: 0.5)
+        case .topRightSixth: CGRect(x: 2 * third, y: 0, width: third, height: 0.5)
+        case .bottomLeftSixth: CGRect(x: 0, y: 0.5, width: third, height: 0.5)
+        case .bottomCenterSixth: CGRect(x: third, y: 0.5, width: third, height: 0.5)
+        case .bottomRightSixth: CGRect(x: 2 * third, y: 0.5, width: third, height: 0.5)
+        case .maximizeHeight, .center, .larger, .smaller, .nextDisplay, .previousDisplay, .restore: nil
         }
     }
 
@@ -76,12 +103,14 @@ enum LayoutAction: String, CaseIterable, Identifiable, Sendable {
         case .centerThird: kVK_ANSI_F
         case .rightThird: kVK_ANSI_G
         case .leftTwoThirds: kVK_ANSI_E
+        case .centerTwoThirds: kVK_ANSI_R
         case .rightTwoThirds: kVK_ANSI_T
         case .maximize: kVK_Return
-        case .almostMaximize: nil
         case .center: kVK_ANSI_C
-        case .nextDisplay, .previousDisplay: nil
+        case .larger: kVK_ANSI_Equal
+        case .smaller: kVK_ANSI_Minus
         case .restore: kVK_Delete
+        default: nil
         }
         if let key { return ToolShortcut(keyCode: UInt16(key), modifiers: [.control, .option]) }
         return switch self {
@@ -173,6 +202,17 @@ enum LayoutGeometry {
             let middle = WindowAnchor(x: 0.5, y: 0.5)
             return (LayoutPlacement(frame: middle.frame(for: size, in: area).integral, anchor: middle), 0)
 
+        case .maximizeHeight:
+            let area = frame(of: LayoutAction.maximize.part!, in: screen.visibleFrame, gaps: gaps)
+            return (LayoutPlacement(
+                frame: CGRect(x: current.minX, y: area.minY, width: current.width, height: area.height), anchor: .topLeft
+            ), 0)
+
+        case .larger, .smaller:
+            let area = frame(of: LayoutAction.maximize.part!, in: screen.visibleFrame, gaps: gaps)
+            let (target, anchor) = scaled(current, by: action == .larger ? growth : -growth, in: area)
+            return target == current ? nil : (LayoutPlacement(frame: target, anchor: anchor), 0)
+
         case .nextDisplay, .previousDisplay:
             guard screens.count > 1 else { return nil }
             let ordered = screens.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
@@ -199,6 +239,26 @@ enum LayoutGeometry {
         }
     }
 
+    /// How much one press of Larger or Smaller adds or takes, each way.
+    static let growth: CGFloat = 30
+
+    /// A little larger or smaller about its middle. A side that sits on the
+    /// area's edge stays there, so a window put in a half keeps its half's
+    /// edge; it never grows past the area nor under a quarter of it.
+    private static func scaled(_ frame: CGRect, by change: CGFloat, in area: CGRect) -> (CGRect, WindowAnchor) {
+        func along(_ low: CGFloat, _ length: CGFloat, _ start: CGFloat, _ span: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+            let target = min(max(length + change, min(length, span / 4)), max(length, span))
+            let (atLow, atHigh) = (low - start < 3, start + span - (low + length) < 3)
+            let anchor: CGFloat = atLow == atHigh ? 0.5 : (atLow ? 0 : 1)
+            let moved = low + (length - target) * anchor
+            // Growing in the open, it's kept on the screen.
+            return (min(max(moved, start), max(start, start + span - target)).rounded(), target.rounded(), anchor)
+        }
+        let (x, width, across) = along(frame.minX, frame.width, area.minX, area.width)
+        let (y, height, down) = along(frame.minY, frame.height, area.minY, area.height)
+        return (CGRect(x: x, y: y, width: width, height: height), WindowAnchor(x: across, y: down))
+    }
+
     /// Half, two thirds, one third, and around again.
     private static func resized(_ action: LayoutAction, step: Int) -> CGRect? {
         let size = [0.5, 2.0 / 3, 1.0 / 3][step % 3]
@@ -212,7 +272,7 @@ enum LayoutGeometry {
     }
 
     /// Pushing a left half further left lands on the right half of the
-    /// display over there.
+    /// display over there, and from the last one comes around to the first.
     private static func neighbor(
         _ action: LayoutAction, of screen: WindowScreen, in screens: [WindowScreen]
     ) -> (WindowScreen, LayoutAction)? {
@@ -222,11 +282,13 @@ enum LayoutGeometry {
         let others = screens.filter { $0 != screen }
         switch action {
         case .leftHalf:
-            return others.filter { $0.frame.maxX <= here.minX + 1 && overlapsY($0.frame) }
-                .max { $0.frame.maxX < $1.frame.maxX }.map { ($0, .rightHalf) }
+            let beside = others.filter { overlapsY($0.frame) }
+            return (beside.filter { $0.frame.maxX <= here.minX + 1 }.max { $0.frame.maxX < $1.frame.maxX }
+                ?? beside.max { $0.frame.maxX < $1.frame.maxX }).map { ($0, .rightHalf) }
         case .rightHalf:
-            return others.filter { $0.frame.minX >= here.maxX - 1 && overlapsY($0.frame) }
-                .min { $0.frame.minX < $1.frame.minX }.map { ($0, .leftHalf) }
+            let beside = others.filter { overlapsY($0.frame) }
+            return (beside.filter { $0.frame.minX >= here.maxX - 1 }.min { $0.frame.minX < $1.frame.minX }
+                ?? beside.min { $0.frame.minX < $1.frame.minX }).map { ($0, .leftHalf) }
         case .topHalf:
             return others.filter { $0.frame.maxY <= here.minY + 1 && overlapsX($0.frame) }
                 .max { $0.frame.maxY < $1.frame.maxY }.map { ($0, .bottomHalf) }
@@ -256,11 +318,17 @@ enum LayoutGeometry {
 // MARK: - Snapping at the screen's edges
 
 enum SnapTopEdge: String, CaseIterable, Sendable { case maximize, topHalf, off }
+/// `thirds` is the third under the pointer; dragged on from the first or the
+/// last to the middle, it becomes two thirds.
 enum SnapBottomEdge: String, CaseIterable, Sendable { case off, bottomHalf, thirds }
+/// `halves` is the left or right half, and near a corner the top or bottom
+/// one: the corners themselves are smaller then, as Rectangle has them.
+enum SnapSideEdge: String, CaseIterable, Sendable { case half, halves, off }
 
 struct SnapEdges: Equatable, Sendable {
     var top = SnapTopEdge.maximize
     var bottom = SnapBottomEdge.off
+    var sides = SnapSideEdge.half
     var corners = true
 }
 
@@ -269,8 +337,15 @@ enum SnapGeometry {
     /// Points per second. An edge between two displays snaps only when the
     /// pointer slows down there, so windows can still cross it.
     static let crossingSpeed: CGFloat = 400
+    /// With `SnapSideEdge.halves`: how far a corner reaches, and how far from
+    /// it a side means the top or bottom half.
+    static let tightCorner: CGFloat = 20
+    static let shortSide: CGFloat = 145
 
-    static func zone(at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges) -> LayoutAction? {
+    /// `previous` is the zone the same drag was just in.
+    static func zone(
+        at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges, after previous: LayoutAction? = nil
+    ) -> LayoutAction? {
         // The pointer stops exactly on the far edges, which `contains` leaves out.
         guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) && $0.frame.contains(CGPoint(
             x: min(point.x, $0.frame.maxX - 0.5), y: min(point.y, $0.frame.maxY - 0.5)
@@ -287,7 +362,9 @@ enum SnapGeometry {
         guard left || right || top || bottom else { return nil }
 
         if edges.corners {
-            let cornerX = min(120, frame.width * 0.12), cornerY = min(120, frame.height * 0.12)
+            let isTight = edges.sides == .halves
+            let cornerX = isTight ? tightCorner : min(120, frame.width * 0.12)
+            let cornerY = isTight ? tightCorner : min(120, frame.height * 0.12)
             let nearLeft = point.x - frame.minX <= cornerX, nearRight = frame.maxX - point.x <= cornerX
             let nearTop = point.y - frame.minY <= cornerY, nearBottom = frame.maxY - point.y <= cornerY
             if (left && nearTop) || (top && nearLeft) { return .topLeft }
@@ -295,8 +372,14 @@ enum SnapGeometry {
             if (left && nearBottom) || (bottom && nearLeft) { return .bottomLeft }
             if (right && nearBottom) || (bottom && nearRight) { return .bottomRight }
         }
-        if left { return .leftHalf }
-        if right { return .rightHalf }
+        if left || right, edges.sides != .off {
+            if edges.sides == .halves {
+                let short = min(shortSide, frame.height / 4)
+                if point.y - frame.minY <= short { return .topHalf }
+                if frame.maxY - point.y <= short { return .bottomHalf }
+            }
+            return left ? .leftHalf : .rightHalf
+        }
         if top {
             return switch edges.top {
             case .maximize: .maximize
@@ -304,12 +387,19 @@ enum SnapGeometry {
             case .off: nil
             }
         }
+        guard bottom else { return nil }
         switch edges.bottom {
         case .off: return nil
         case .bottomHalf: return .bottomHalf
         case .thirds:
             let across = (point.x - frame.minX) / frame.width
-            return across < 1.0 / 3 ? .leftThird : (across < 2.0 / 3 ? .centerThird : .rightThird)
+            if across < 1.0 / 3 { return .leftThird }
+            if across >= 2.0 / 3 { return .rightThird }
+            return switch previous {
+            case .leftThird, .leftTwoThirds: .leftTwoThirds
+            case .rightThird, .rightTwoThirds: .rightTwoThirds
+            default: .centerThird
+            }
         }
     }
 

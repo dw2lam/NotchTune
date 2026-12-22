@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Brightness (and a monitor's own speaker volume) for every display. Reads
-/// the displays when its card appears, when one comes or goes while the card
-/// is up, and at a shortcut; never on a timer.
+/// Brightness (and a monitor's own speaker volume) for every display, from
+/// the card, a shortcut or the keyboard's own keys. Reads the displays when
+/// its card appears, when one comes or goes, and at a key; never on a timer.
 @MainActor
 @Observable
 final class DisplaysModule: ToolModule {
-    /// Which display the shortcuts move.
+    /// Which display the keys and shortcuts move.
     enum Target: String, CaseIterable, Sendable {
         case pointer, main, all
     }
@@ -18,8 +18,7 @@ final class DisplaysModule: ToolModule {
         var hardware: any DisplayHardware = LiveDisplayHardware()
         var names: @MainActor () -> [UInt32: String] = {
             Dictionary(NSScreen.screens.compactMap { screen in
-                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
-                    .map { ($0.uint32Value, screen.localizedName) }
+                screen.displayID.map { ($0, screen.localizedName) }
             }, uniquingKeysWith: { first, _ in first })
         }
         var pointerDisplay: @MainActor () -> UInt32? = {
@@ -34,6 +33,12 @@ final class DisplaysModule: ToolModule {
         var didWake: SystemSignal = SystemSignals.didWake
         var shortcuts: @MainActor () -> ToolShortcutCenter = { .shared }
         var uptime: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        /// Starts listening for the keys; nil when macOS won't have it.
+        var watchKeys: @MainActor (LevelKeyGate, _ ordinaryKeys: Bool, _ onLost: @escaping @MainActor () -> Void) -> (() -> Void)? =
+            LevelKeyGate.watch
+        /// The user is back, perhaps from allowing it in System Settings.
+        var didReturn: SystemSignal = SystemSignals.didReturn
+        var tick: @MainActor () -> Void = VolumeTick.play
     }
 
     enum Action: String, CaseIterable {
@@ -49,14 +54,16 @@ final class DisplaysModule: ToolModule {
     }
 
     static let steps = [5, 6, 10, 20]
+    /// macOS's own: sixteen steps from dark to bright.
+    nonisolated static let systemStep = 6
     /// A level this fresh is stepped from without asking the display again.
     static let trustWindow: TimeInterval = 3
 
     let id = ToolFeatureID.displays
     private(set) var displays: [DisplayReading] = []
     private(set) var hasScanned = false
-    /// The level a shortcut just set, shown for a moment in the closed notch.
-    private(set) var flash: Double?
+    /// NotchTune is answering the keys it was asked to.
+    private(set) var hasKeys = false
 
     var movesTogether: Bool { didSet { options.set(movesTogether, "together") } }
     var step: Int { didSet { options.set(step, "step") } }
@@ -69,10 +76,14 @@ final class DisplaysModule: ToolModule {
             rescan()
         }
     }
+    var takesBrightnessKeys: Bool { didSet { options.set(takesBrightnessKeys, "brightnessKeys"); rewatchKeys() } }
+    var takesVolumeKeys: Bool { didSet { options.set(takesVolumeKeys, "volumeKeys"); rewatchKeys() } }
     private(set) var shortcuts: [Action: ToolShortcut] = [:]
 
     @ObservationIgnored private let context: ToolContext
     @ObservationIgnored private let system: System
+    /// Nil without any audio to move.
+    @ObservationIgnored private var volumeKeys: VolumeKeys?
     @ObservationIgnored private let options: SystemOptions
     @ObservationIgnored private let queue = DispatchQueue(label: "app.notchtune.displays", qos: .userInitiated)
     @ObservationIgnored private var tokens: [SystemSignalToken] = []
@@ -83,29 +94,42 @@ final class DisplaysModule: ToolModule {
     /// The screens there were at the last look.
     @ObservationIgnored private var scannedScreens: Set<UInt32> = []
     @ObservationIgnored private var changeTask: Task<Void, Never>?
-    @ObservationIgnored private var flashTask: Task<Void, Never>?
     @ObservationIgnored private var knownAt: [UInt32: TimeInterval] = [:]
     @ObservationIgnored private var pendingLevels: [UInt32: Double] = [:]
     @ObservationIgnored private var pendingVolumes: [UInt32: Double] = [:]
     /// What the user has moved since the last look began.
     @ObservationIgnored private var movedLevels: [UInt32: Double] = [:]
     @ObservationIgnored private var movedVolumes: [UInt32: Double] = [:]
+    /// Set by a key: the backlight glides there, as it does for macOS.
+    @ObservationIgnored private var gliding: Set<UInt32> = []
     @ObservationIgnored private var isWriting = false
-    @ObservationIgnored private var pendingSteps = 0
-    @ObservationIgnored private var isStepping = false
+    @ObservationIgnored private let steps = StepQueue()
+    @ObservationIgnored private var stopKeys: (() -> Void)?
+    @ObservationIgnored private lazy var gate = LevelKeyGate { [weak self] key, isFine, isRepeat in
+        DispatchQueue.main.async { self?.press(key, isFine: isFine, isRepeat: isRepeat) }
+    }
 
-    init(_ context: ToolContext, system: System? = nil) {
+    init(_ context: ToolContext, audio: AudioHub? = nil, system: System? = nil) {
         self.context = context
-        self.system = system ?? System()
+        let system = system ?? System()
+        self.system = system
         let options = SystemOptions(.displays, in: context.defaults)
         self.options = options
         movesTogether = options.bool("together", default: false)
-        step = options.int("step", oneOf: Self.steps, default: 6)
+        step = options.int("step", oneOf: Self.steps, default: Self.systemStep)
         target = options.string("target").flatMap(Target.init) ?? .pointer
         showsVolume = options.bool("volume", default: true)
         dimsUnsupported = options.bool("dims", default: false)
+        takesBrightnessKeys = options.bool("brightnessKeys", default: true)
+        takesVolumeKeys = options.bool("volumeKeys", default: true)
         for action in Action.allCases {
             shortcuts[action] = ToolShortcutCenter.saved(.displays, action.rawValue, in: context.defaults)
+        }
+        volumeKeys = audio.map {
+            VolumeKeys(
+                audio: $0, gauge: context.gauge, uptime: system.uptime, tick: system.tick,
+                displays: { [weak self] in self?.displays ?? [] }, setMonitor: { [weak self] in self?.setVolume($0, of: $1) }
+            )
         }
     }
 
@@ -117,8 +141,10 @@ final class DisplaysModule: ToolModule {
         tokens = [
             system.displaysChanged { [weak self] in self?.displaysChanged() },
             system.didWake { [weak self] in self?.macDidWake() },
+            system.didReturn { [weak self] in self?.watchKeys() },
         ]
         for action in Action.allCases { register(action) }
+        watchKeys()
     }
 
     func stop() {
@@ -127,11 +153,13 @@ final class DisplaysModule: ToolModule {
         tokens.forEach { $0.cancel() }
         tokens = []
         changeTask?.cancel()
-        flashTask?.cancel()
-        flash = nil
+        letGoOfKeys()
+        context.gauge.hide()
         pendingLevels = [:]
         pendingVolumes = [:]
-        pendingSteps = 0
+        gliding = []
+        steps.clear()
+        volumeKeys?.forgetMonitors()
         displays = []
         hasScanned = false
         knownAt = [:]
@@ -157,7 +185,8 @@ final class DisplaysModule: ToolModule {
     }
 
     /// macOS repeats this many times a second while HDR ramps, so wait for
-    /// quiet, and look again only if the card is up.
+    /// quiet, and look again only if the card is up or the keys need to know
+    /// what there is.
     private func displaysChanged() {
         changeTask?.cancel()
         changeTask = Task { [weak self] in
@@ -167,7 +196,7 @@ final class DisplaysModule: ToolModule {
             self.enqueue { $0.forgetConnections() }
             self.reapplyDimming()
             self.hasScanned = false
-            if self.isLive { await self.refresh() }
+            if self.isLive || self.hasKeys { await self.refresh() }
         }
     }
 
@@ -206,11 +235,12 @@ final class DisplaysModule: ToolModule {
             }
             if next != displays { displays = next }
             hasScanned = true
+            updateGate()
         } while needsScan
     }
 
     private func rescan() {
-        guard isRunning, isLive else { return hasScanned = false }
+        guard isRunning, isLive || hasKeys else { return hasScanned = false }
         Task { await refresh() }
     }
 
@@ -230,12 +260,13 @@ final class DisplaysModule: ToolModule {
         drain()
     }
 
-    private func put(_ level: Double, on id: UInt32) {
+    private func put(_ level: Double, on id: UInt32, glides: Bool = false) {
         guard isRunning, let index = displays.firstIndex(where: { $0.id == id }), displays[index].isAdjustable else { return }
         displays[index].level = level
         knownAt[id] = system.uptime()
         pendingLevels[id] = level
         movedLevels[id] = level
+        if glides { gliding.insert(id) } else { gliding.remove(id) }
         drain()
     }
 
@@ -248,7 +279,8 @@ final class DisplaysModule: ToolModule {
             while true {
                 if let (id, level) = pendingLevels.first {
                     pendingLevels[id] = nil
-                    _ = await perform { $0.setLevel(level, of: id) }
+                    let glides = gliding.remove(id) != nil
+                    _ = await perform { $0.setLevel(level, of: id, glides: glides) }
                 } else if let (id, volume) = pendingVolumes.first {
                     pendingVolumes[id] = nil
                     _ = await perform { $0.setVolume(volume, of: id) }
@@ -260,70 +292,64 @@ final class DisplaysModule: ToolModule {
         }
     }
 
-    /// `direction` is 1 or -1. Presses that arrive while a display is being
-    /// asked for its level add up instead of starting from the same one.
-    func step(_ direction: Int) {
+    /// `direction` is 1 or -1; a fine step is a quarter of one.
+    func step(_ direction: Int, isFine: Bool = false) {
         guard isRunning else { return }
-        pendingSteps += direction
-        guard !isStepping else { return }
-        isStepping = true
-        Task {
-            await takeSteps()
-            isStepping = false
-        }
+        steps.add(direction, isFine: isFine) { [weak self] in await self?.takeSteps() ?? false }
     }
 
-    private func takeSteps() async {
+    /// The next stop up or down, as macOS does it: the stops are fixed, so a
+    /// level between two lands on one, and the ends are always reached.
+    nonisolated static func stepped(_ level: Double, by quarters: Int, step: Int) -> Double {
+        guard quarters != 0 else { return DisplayDDC.clamp(level) }
+        let whole = quarters % 4 == 0
+        let size = (step == systemStep ? 1.0 / 16 : Double(step) / 100) / (whole ? 1 : 4)
+        let count = Double(whole ? quarters / 4 : quarters)
+        // A monitor rounds what it's given: a hair off a stop is on it.
+        let slack = 0.1
+        let stop = quarters > 0 ? (level / size + slack).rounded(.down) : (level / size - slack).rounded(.up)
+        return DisplayDDC.clamp((stop + count) * size)
+    }
+
+    private func takeSteps() async -> Bool {
         if !hasScanned { await refresh() }
-        while pendingSteps != 0, isRunning {
-            let ids = targets()
-            var current: [UInt32: Double] = [:]
-            for id in ids {
-                let shown = displays.first { $0.id == id }?.level
-                if let at = knownAt[id], system.uptime() - at < Self.trustWindow, let shown {
-                    current[id] = shown
-                } else {
-                    // The monitor has buttons of its own.
-                    current[id] = await perform { $0.level(of: id) } ?? shown ?? 0.5
-                }
-            }
-            let change = Double(pendingSteps * step) / 100
-            pendingSteps = 0
-            guard isRunning, !ids.isEmpty else { return }
-            // Kept in step, they move from the first one's level.
-            let shared = movesTogether ? ids.first.flatMap { current[$0] } : nil
-            for id in ids { put(DisplayDDC.clamp((shared ?? current[id] ?? 0.5) + change), on: id) }
-            show(displays.first { $0.id == ids[0] }?.level)
+        let ids = targets()
+        var current: [UInt32: Double] = [:]
+        for id in ids { current[id] = await currentLevel(of: id) }
+        let quarters = steps.take()
+        guard isRunning, let first = ids.first else { return false }
+        // Kept in step, they move from the first one's level.
+        let shared = movesTogether ? current[first] : nil
+        for id in ids {
+            put(Self.stepped(shared ?? current[id] ?? 0.5, by: quarters, step: step), on: id, glides: true)
         }
-        pendingSteps = 0
+        guard let shown = displays.first(where: { $0.id == first }), let level = shown.level else { return true }
+        let isAll = ids.count > 1
+        context.gauge.show(
+            NotchGauge.Reading(
+                kind: .brightness, level: level,
+                name: isAll ? "All displays" : displays.count > 1 ? shown.name : nil, display: isAll ? nil : first
+            ),
+            isAtLimit: abs(level - (current[first] ?? level)) < 0.001
+        )
+        return true
+    }
+
+    /// Asked again after a while: a monitor has buttons of its own.
+    private func currentLevel(of id: UInt32) async -> Double {
+        let shown = displays.first { $0.id == id }?.level
+        if let at = knownAt[id], system.uptime() - at < Self.trustWindow, let shown { return shown }
+        return await perform { $0.level(of: id) } ?? shown ?? 0.5
     }
 
     private func targets() -> [UInt32] {
-        let adjustable = displays.filter(\.isAdjustable).map(\.id)
-        if movesTogether { return adjustable }
-        switch target {
-        case .all: return adjustable
-        case .main: return adjustable.filter { $0 == system.mainDisplay() }
-        case .pointer: return adjustable.filter { $0 == system.pointerDisplay() }
-        }
-    }
-
-    private func show(_ level: Double?) {
-        flash = level
-        flashTask?.cancel()
-        flashTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { self?.flash = nil }
-        }
-    }
-
-    var closedActivity: ToolClosedActivity? {
-        flash.map {
-            ToolClosedActivity(
-                feature: id, symbol: $0 < 0.5 ? "sun.min.fill" : "sun.max.fill",
-                text: SystemMetricsFormat.percent($0), progress: $0, priority: .countdown
-            )
-        }
+        let adjustable = displays.filter(\.isAdjustable)
+        if movesTogether || target == .all { return adjustable.map(\.id) }
+        let wanted = target == .main ? system.mainDisplay() : system.pointerDisplay()
+        // One that takes no commands leaves the keys to one that does, as
+        // macOS does with the built-in display.
+        let display = adjustable.first { $0.id == wanted } ?? adjustable.first(where: \.isBuiltIn) ?? adjustable.first
+        return display.map { [$0.id] } ?? []
     }
 
     func sleepDisplays() { enqueue { $0.sleepDisplays() } }
@@ -343,6 +369,53 @@ final class DisplaysModule: ToolModule {
             case .dimmer: self?.step(-1)
             case .sleep: self?.sleepDisplays()
             }
+        }
+    }
+
+    // MARK: The brightness and volume keys
+
+    /// Starts answering the keys if that's wanted and allowed. Never asks;
+    /// tries again when the user comes back to NotchTune or to the Mac.
+    func watchKeys() {
+        guard isRunning, stopKeys == nil, takesBrightnessKeys || takesVolumeKeys else { return }
+        context.permissions.refresh()
+        // Allowed only for chosen apps, a key would work in some and not in
+        // others.
+        guard context.permissions.status(.accessibility) == .allowed,
+              let stop = system.watchKeys(gate, takesBrightnessKeys, { [weak self] in self?.letGoOfKeys() }) else { return }
+        stopKeys = stop
+        hasKeys = true
+        if takesVolumeKeys { volumeKeys?.start { [weak self] in self?.updateGate() } }
+        if hasScanned { updateGate() } else { Task { await refresh() } }
+    }
+
+    private func letGoOfKeys() {
+        stopKeys?()
+        stopKeys = nil
+        hasKeys = false
+        gate.keys = []
+        volumeKeys?.stop()
+    }
+
+    private func rewatchKeys() {
+        letGoOfKeys()
+        watchKeys()
+    }
+
+    /// Only the keys that would do something are taken from macOS.
+    private func updateGate() {
+        guard hasKeys else { return }
+        var keys: Set<LevelKey> = []
+        if takesBrightnessKeys, displays.contains(where: \.isAdjustable) { keys = LevelKey.brightness }
+        gate.keys = keys.union(volumeKeys?.answered ?? [])
+    }
+
+    private func press(_ key: LevelKey, isFine: Bool, isRepeat: Bool) {
+        guard isRunning else { return }
+        switch key {
+        case .brightnessUp: step(1, isFine: isFine)
+        case .brightnessDown: step(-1, isFine: isFine)
+        case .volumeUp, .volumeDown, .mute: volumeKeys?.press(key, isFine: isFine, isRepeat: isRepeat)
         }
     }
 

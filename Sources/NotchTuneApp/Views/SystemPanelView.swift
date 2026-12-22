@@ -24,6 +24,9 @@ struct SystemPanelView: View {
     var lang: LanguageManager = .shared
     /// Arrange mode; nil where widgets can't be arranged (renders).
     var arrange: VitalsArrangeControl? = nil
+    /// Draws just this widget, to look at: it reads nothing itself (the
+    /// library's cards).
+    var preview: VitalsWidget? = nil
 
     /// This view's claim on the sampler (see `SystemMetricsSampler.start(owner:)`).
     @State private var samplerOwner = UUID()
@@ -58,8 +61,16 @@ struct SystemPanelView: View {
     }
 
     var body: some View {
+        if let preview {
+            widgetView(preview)
+        } else {
+            tab
+        }
+    }
+
+    private var tab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, onClick: click) { widget in
+            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, isBare: isBare, onClick: click) { widget in
                 widgetView(widget)
             }
         }
@@ -129,8 +140,6 @@ struct SystemPanelView: View {
             sampler.stop(owner: samplerOwner)
             sampler.speedTest.viewWentAway()
             ejectFailureReset?.cancel()
-            // Arrange mode belongs to the tab on screen.
-            setArranging(false)
         }
     }
 
@@ -154,6 +163,16 @@ struct SystemPanelView: View {
         }
         guard let focus else { return }
         withAnimation(.easeInOut(duration: 0.18)) { sampler.vitalsDetail.toggle(focus) }
+    }
+
+    /// Its tile stands in for what this Mac hasn't got: no fans, or no
+    /// battery (known once it's been looked for).
+    private func isBare(_ widget: VitalsWidget) -> Bool {
+        switch widget {
+        case .fans: sampler.thermal?.fans.isEmpty == true
+        case .battery: sampler.hasReadSlowMetrics && sampler.battery == nil
+        default: false
+        }
     }
 
     @ViewBuilder

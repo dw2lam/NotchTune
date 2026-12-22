@@ -53,7 +53,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Windows and Dock',
     features: [
-      { id: 'windowLayout', name: 'Window Layout', line: 'Snap windows with a shortcut, a screen edge, or a drag from anywhere.' },
+      { id: 'windowLayout', name: 'Window Layout', line: 'Snap windows with a shortcut or at a screen edge. Copies your setup from Rectangle.' },
       { id: 'appSwitcher', name: 'App Switcher', line: 'Switch between windows, not only apps, with previews and search.' },
       { id: 'dockPreview', name: 'Dock Preview', line: 'Hover a Dock icon to see its windows and pick one.' },
       { id: 'dockClicks', name: 'Dock Clicks', line: 'Click the front app’s icon to minimize it, hide it, or go through its windows.' },
@@ -105,7 +105,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'System and displays',
     features: [
-      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors.' },
+      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors, with a gauge in the notch as you press the keys.' },
       { id: 'bluetoothSleep', name: 'Bluetooth on Sleep', line: 'Bluetooth goes off while your Mac sleeps and back on when it wakes.' },
       { id: 'systemAlerts', name: 'System Alerts', line: 'Hear about high CPU, heat, or a disk or battery running low.' },
       { id: 'menuBarReadouts', name: 'Menu Bar Readouts', line: 'Put the readings you choose in the menu bar.' },

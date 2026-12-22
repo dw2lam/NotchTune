@@ -10,6 +10,10 @@ final class ToolHost {
     let permissions: PermissionCenter
     @ObservationIgnored let context: ToolContext
     @ObservationIgnored private let modules: [ToolFeatureID: any ToolModule]
+    /// Draws `context.gauge`; there once the app has launched.
+    @ObservationIgnored private var gaugePresenter: NotchGaugePresenter?
+    /// Switching from other apps that do the same.
+    @ObservationIgnored let takeover: Takeover
     /// The features started and not yet stopped. Observed: the closed notch
     /// reads it on every redraw, so it must change when a feature stops.
     private(set) var running: Set<ToolFeatureID> = []
@@ -32,6 +36,7 @@ final class ToolHost {
         self.context = context
         let modules = Dictionary(makeModules(context).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.modules = modules
+        takeover = Takeover(context: context) { modules[$0] }
         available = ToolFeatureID.allCases.filter { modules[$0] != nil }
         store.onChange = { [weak self] id, on in self?.apply(id, on) }
         // Features work in every app; a jump only goes to terminals.
@@ -47,6 +52,7 @@ final class ToolHost {
         guard !isActive else { return }
         context.model = model
         isActive = true
+        gaugePresenter = NotchGaugePresenter(model: model)
         ControlAccess.log.info("control access: \(String(describing: ControlAccess.current()), privacy: .public), era: \(String(describing: ControlPermissionEra.current), privacy: .public)")
         // Modules ask what's allowed as they start; until someone looks,
         // everything counts as not asked.
@@ -69,6 +75,13 @@ final class ToolHost {
         }
     }
 
+    /// Looks for apps the features could take over from, as the library or
+    /// Settings opens. Only in the app itself: what's installed on this Mac
+    /// is nobody else's business.
+    func lookForSimilarApps() {
+        if isActive { takeover.refresh() }
+    }
+
     // MARK: What shows where
 
     /// The features that are on and that this Mac can run, in catalog order.
@@ -76,8 +89,9 @@ final class ToolHost {
         available.filter(store.isEnabled).compactMap { modules[$0] }.filter { $0.unavailableReason == nil }
     }
 
+    /// A tab's features, in the order their cards were arranged.
     func enabledModules(in home: ToolHome) -> [any ToolModule] {
-        usableModules.filter { $0.id.home == home }
+        store.arranged(usableModules.map(\.id).filter { $0.home == home }).compactMap { modules[$0] }
     }
 
     var tiles: [ToolTile] { usableModules.flatMap(\.tiles) }

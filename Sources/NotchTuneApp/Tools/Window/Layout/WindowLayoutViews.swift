@@ -34,6 +34,9 @@ struct LayoutGlyph: View {
         switch action {
         case .nextDisplay: "arrow.right"
         case .previousDisplay: "arrow.left"
+        case .maximizeHeight: "arrow.up.and.down"
+        case .larger: "plus"
+        case .smaller: "minus"
         default: "arrow.uturn.backward"
         }
     }
@@ -202,110 +205,5 @@ struct SnapPreviewView: View {
             .overlay(shape.strokeBorder(V6Palette.paper.opacity(0.7), lineWidth: 1.5))
             .padding(5)
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Settings
-
-struct WindowLayoutSettings: View {
-    var module: WindowLayoutModule
-    @Bindable var options: OptionBox<WindowLayoutOptions>
-    var systemAlsoSnaps = false
-    var otherArranger: String?
-    @State var showsShortcuts = false
-
-    var body: some View {
-        SettingsPickerRow("Snap at screen edges", selection: $options.value.snap, segments: [
-            SettingsSegment(.always, "Always"), SettingsSegment(.withOption, "While holding ⌥"),
-            SettingsSegment(.off, "Off"),
-        ])
-        if options.value.snap != .off {
-            if systemAlsoSnaps {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
-                    Text("macOS snaps windows at the edges too. Turn off its tiling in Desktop & Dock to use this instead.")
-                        .font(SettingsMetrics.rowSubtitleFont)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Button("Open…") { NSWorkspace.shared.open(SystemTiling.settingsURL) }
-                        .accessibilityLabel("Open Desktop & Dock settings")
-                }
-                .padding(.bottom, 10)
-            }
-            SettingsPickerRow("Top edge", selection: $options.value.edges.top, segments: [
-                SettingsSegment(.maximize, "Maximize"), SettingsSegment(.topHalf, "Top half"), SettingsSegment(.off, "Off"),
-            ])
-            SettingsPickerRow("Bottom edge", selection: $options.value.edges.bottom, segments: [
-                SettingsSegment(.off, "Off"), SettingsSegment(.bottomHalf, "Bottom half"), SettingsSegment(.thirds, "Thirds"),
-            ])
-            SettingsToggleRow("Quarters in the corners", isOn: $options.value.edges.corners)
-            SettingsToggleRow("Give back the old size when dragged away", isOn: $options.value.restoresSize)
-        }
-        SettingsRowDivider()
-        SettingsToggleRow(
-            "Drag windows from anywhere",
-            subtitle: "Hold \(options.value.modifiers.symbols) and drag to move. Add ⇧, or use the right button, to resize.",
-            isOn: $options.value.gesture
-        )
-        if options.value.gesture {
-            SettingsPickerRow("Hold", selection: $options.value.modifiers, style: .segmented, segments:
-                GestureModifiers.allCases.map { SettingsSegment($0, $0.symbols) })
-            SettingsToggleRow("Bring the window to the front", isOn: $options.value.gestureRaises)
-        }
-        SettingsRowDivider()
-        SettingsPickerRow("Same shortcut again", subtitle: "For the halves.", selection: $options.value.repeats, segments: [
-            SettingsSegment(.resize, "½, ⅔, ⅓"), SettingsSegment(.nextDisplay, "Next display"),
-            SettingsSegment(.nothing, "Does nothing"),
-        ])
-        gapRow("Gap between windows", $options.value.gaps.inner)
-        gapRow("Gap at screen edges", $options.value.gaps.outer)
-        SettingsRowDivider()
-        WindowAppListRow(title: "Except", subtitle: "These apps' windows stay where they are.", apps: $options.value.excluded)
-        SettingsRowDivider()
-        ToolShortcutRow(
-            title: "Show the picker", subtitle: "The same as Arrange in the Tools tab.",
-            name: "windowLayout.\(WindowLayoutModule.pickerAction)", shortcut: module.shortcuts[WindowLayoutModule.pickerAction]
-        ) { module.setShortcut($0, for: WindowLayoutModule.pickerAction) }
-        SettingsRow("Layout shortcuts", subtitle: shortcutSummary) {
-            Button(showsShortcuts ? "Done" : "Edit…") { showsShortcuts.toggle() }
-        }
-        if showsShortcuts {
-            HStack(spacing: 8) {
-                Button("Use Suggested", action: module.useSuggestedShortcuts)
-                    .help("⌃⌥ with the arrows, U I J K, D F G, Return and more")
-                Button("Clear All", action: module.clearShortcuts).disabled(module.shortcuts.isEmpty)
-            }
-            .padding(.bottom, 6)
-            if let otherArranger {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(IslandDesignPalette.Status.waitingAggregate)
-                        .accessibilityHidden(true)
-                    Text("\(otherArranger) is open too. A shortcut you set in both moves the window twice.")
-                        .font(SettingsMetrics.rowSubtitleFont)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.bottom, 6)
-            }
-            ForEach(LayoutAction.allCases) { action in
-                HStack(spacing: 12) {
-                    LayoutGlyph(action: action, width: 26)
-                    ToolShortcutRow(
-                        title: action.title, name: "windowLayout.\(action.rawValue)", shortcut: module.shortcuts[action.rawValue]
-                    ) { module.setShortcut($0, for: action.rawValue) }
-                }
-            }
-        }
-    }
-
-    private var shortcutSummary: String {
-        let count = LayoutAction.allCases.filter { module.shortcuts[$0.rawValue] != nil }.count
-        return count == 0 ? "None set." : "\(count) of \(LayoutAction.allCases.count) set."
-    }
-
-    private func gapRow(_ title: String, _ gap: Binding<CGFloat>) -> some View {
-        SettingsPickerRow(title, selection: Binding(
-            get: { WindowLayoutOptions.gapChoices.min { abs($0 - gap.wrappedValue) < abs($1 - gap.wrappedValue) } ?? 0 },
-            set: { gap.wrappedValue = $0 }
-        ), segments: WindowLayoutOptions.gapChoices.map { SettingsSegment($0, $0 == 0 ? "None" : "\(Int($0)) pt") })
     }
 }

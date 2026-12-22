@@ -27,7 +27,7 @@ struct IslandTabBarInteractionTests {
             let music = try #require(frames[.music])
             await click(window, at: CGPoint(x: music.midX, y: music.midY))
             #expect(model.islandActiveTab == .music)
-            #expect(!model.isArrangingIslandTabs)
+            #expect(!model.isArrangingNotch)
         }
     }
 
@@ -37,12 +37,44 @@ struct IslandTabBarInteractionTests {
             let music = try #require(frames[.music])
             let point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.25)
-            #expect(model.isArrangingIslandTabs)
+            await settle(seconds: HoldToEdit.duration + 0.25)
+            #expect(model.isArrangingNotch)
             send(.leftMouseUp, at: point, in: window)
             await settle(seconds: 0.1)
             #expect(model.islandActiveTab == .agents)
-            #expect(model.isArrangingIslandTabs)
+            #expect(model.isArrangingNotch)
+        }
+    }
+
+    /// While editing, a click still switches tabs: the next one's cards are
+    /// edited then. The plus beside Done opens the library, and there a click
+    /// on a tab rolls to what fits it.
+    @Test
+    func editingKeepsClicksAndThePlusOpensTheLibrary() async throws {
+        try await withHostedBar { model, window, _ in
+            model.beginEditingNotch()
+            await settle(seconds: 0.4)
+            let music = try #require(Self.liveTabFrames(framesBox)[.music])
+            await click(window, at: CGPoint(x: music.midX, y: music.midY))
+            #expect(model.islandActiveTab == .music)
+            #expect(model.isArrangingNotch)
+
+            let plus = CGPoint(x: Self.barSize.width - 72, y: Self.barSize.height / 2)
+            await click(window, at: plus)
+            let library = try #require(model.overlay.library)
+            #expect(library.currentPage == .music)
+            #expect(model.isEditingNotch && !model.isArrangingNotch)
+
+            let gadgets = try #require(Self.liveTabFrames(framesBox)[.gadgets])
+            await click(window, at: CGPoint(x: gadgets.midX, y: gadgets.midY))
+            #expect(model.islandActiveTab == .gadgets)
+            #expect(model.overlay.library === library)
+            // Nothing draws the wheel here: roll it by hand.
+            while library.wheel.advance(by: 0.016) {}
+            #expect(library.currentPage == .gadgets)
+
+            await click(window, at: plus)
+            #expect(model.overlay.library == nil && model.isArrangingNotch)
         }
     }
 
@@ -53,8 +85,8 @@ struct IslandTabBarInteractionTests {
             send(.leftMouseDown, at: CGPoint(x: music.midX, y: music.midY), in: window)
             await settle(seconds: 0.05)
             send(.leftMouseDragged, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.2)
-            #expect(!model.isArrangingIslandTabs)
+            await settle(seconds: HoldToEdit.duration + 0.2)
+            #expect(!model.isArrangingNotch)
             send(.leftMouseUp, at: CGPoint(x: music.midX, y: music.midY + 60), in: window)
             await settle(seconds: 0.1)
             #expect(model.islandActiveTab == .agents)
@@ -64,7 +96,7 @@ struct IslandTabBarInteractionTests {
     @Test
     func draggingInArrangeModeReorders() async throws {
         try await withHostedBar { model, window, frames in
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             await settle(seconds: 0.1)
             let agents = try #require(frames[.agents])
             let mirror = try #require(frames[.mirror])
@@ -80,7 +112,7 @@ struct IslandTabBarInteractionTests {
             await settle(seconds: 0.1)
             #expect(model.islandTabOrder.firstIndex(of: .agents)! >= 3)
             #expect(model.islandTabOrder.first == .music)
-            #expect(model.isArrangingIslandTabs)
+            #expect(model.isArrangingNotch)
         }
     }
 
@@ -91,8 +123,8 @@ struct IslandTabBarInteractionTests {
             let reminders = try #require(frames[.gadgets])
             var point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
-            await settle(seconds: IslandTabBar.holdDuration + 0.2)
-            #expect(model.isArrangingIslandTabs)
+            await settle(seconds: HoldToEdit.duration + 0.2)
+            #expect(model.isArrangingNotch)
             while point.x < reminders.midX {
                 point.x += 10
                 send(.leftMouseDragged, at: point, in: window)
@@ -108,13 +140,13 @@ struct IslandTabBarInteractionTests {
     @Test
     func theBadgesHideAndShowAndDoneLeaves() async throws {
         try await withHostedBar { model, window, frames in
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             await settle(seconds: 0.2)
             // The minus disc sits over the pill's top-left corner.
             let mirror = try #require(frames[.mirror])
             await click(window, at: CGPoint(x: mirror.minX + 3, y: mirror.maxY + 3))
             #expect(model.islandHiddenTabs == [.mirror])
-            #expect(model.isArrangingIslandTabs)
+            #expect(model.isArrangingNotch)
 
             // Mirror now waits, dimmed, after System; its plus brings it back.
             let system = try #require(frames[.system])
@@ -131,7 +163,7 @@ struct IslandTabBarInteractionTests {
 
             // Done sits at the right end of the bar.
             await click(window, at: CGPoint(x: Self.barSize.width - 20, y: Self.barSize.height / 2))
-            #expect(!model.isArrangingIslandTabs)
+            #expect(!model.isArrangingNotch)
         }
     }
 
@@ -158,7 +190,7 @@ struct IslandTabBarInteractionTests {
             await click(window, at: CGPoint(x: music.midX, y: music.midY))
             #expect(model.islandActiveTab == .music)
 
-            model.beginArrangingIslandTabs()
+            model.beginEditingNotch()
             await settle(seconds: 0.4)
             frames = Self.liveTabFrames(framesBox)
             let start = try #require(frames[.agents])
@@ -180,8 +212,8 @@ struct IslandTabBarInteractionTests {
             await settle(seconds: 0.1)
             #expect(model.islandTabOrder.first == .music)
             #expect(model.islandTabOrder.firstIndex(of: .agents)! >= 3)
-            #expect(model.isArrangingIslandTabs)
-            model.endArrangingIslandTabs()
+            #expect(model.isArrangingNotch)
+            model.endEditingNotch()
         }
     }
 
@@ -230,7 +262,7 @@ struct IslandTabBarInteractionTests {
         let windowSize = CGSize(width: Self.barSize.width, height: Self.barSize.height + 10)
         let box = framesBox
         let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: false)
-            .onPreferenceChange(IslandTabFramesKey.self) { frames in
+            .onPreferenceChange(FramesKey<IslandTab>.self) { frames in
                 MainActor.assumeIsolated { box.frames = frames }
             }
             .frame(width: Self.barSize.width, height: Self.barSize.height)

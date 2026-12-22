@@ -700,7 +700,7 @@
 "vitals.widgets.moveLater" = "Move Later";
 "vitals.widgets.done" = "Done";
 "vitals.widgets.arrange" = "Arrange Widgets";
-"vitals.widgets.arrangeHint" = "Drag to reorder. The minus hides a widget.";
+"vitals.widgets.arrangeHint" = "Click a widget to change it. Drag to move it.";
 "vitals.widgets.settings.title" = "Vitals Widgets";
 "vitals.widgets.settings.subtitle" = "What the Vitals tab shows, in this order. You can also press and hold a widget in the notch.";
 "vitals.widgets.settings.reset" = "Reset";

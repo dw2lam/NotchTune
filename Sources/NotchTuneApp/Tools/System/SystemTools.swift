@@ -6,9 +6,9 @@ enum SystemTools {
     /// need an overlay that redraws several times a second for as long as
     /// it's on.
     @MainActor
-    static func modules(_ context: ToolContext) -> [any ToolModule] {
+    static func modules(_ context: ToolContext, audio: AudioHub) -> [any ToolModule] {
         [
-            DisplaysModule(context), BluetoothSleepModule(context), SystemAlertsModule(context),
+            DisplaysModule(context, audio: audio), BluetoothSleepModule(context), SystemAlertsModule(context),
             MenuBarReadoutsModule(context), NotificationFeedModule(context),
         ]
     }

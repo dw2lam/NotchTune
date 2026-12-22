@@ -91,7 +91,7 @@ struct IslandPanelView: View {
     private var targetOverlayScreen: NSScreen? {
         let screens = NSScreen.screens
         if let targetScreenID = model.overlay.overlayPlacementDiagnostics?.targetScreenID,
-           let screen = screens.first(where: { screenID(for: $0) == targetScreenID }) {
+           let screen = screens.first(where: { $0.placementID == targetScreenID }) {
             return screen
         }
 
@@ -101,7 +101,7 @@ struct IslandPanelView: View {
         // screen than the one the panel lands on.
         let selectionID = model.overlayDisplaySelectionID
         if selectionID != OverlayDisplayOption.automaticID,
-           let screen = screens.first(where: { screenID(for: $0) == selectionID }) {
+           let screen = screens.first(where: { $0.placementID == selectionID }) {
             return screen
         }
 
@@ -932,16 +932,15 @@ struct IslandPanelView: View {
         VStack(spacing: 0) {
             openedHeaderContent
                 .frame(height: closedNotchHeight)
-                // A click up here is outside the tab bar: it leaves arrange
-                // mode (and still reaches the header's own buttons).
+                // A click up here is outside what's edited: it leaves the
+                // editor (and still reaches the header's own buttons).
                 .simultaneousGesture(
                     TapGesture().onEnded {
                         withAnimation(.smooth(duration: 0.25)) {
-                            model.endArrangingIslandTabs()
-                            model.endArrangingVitals()
+                            model.endEditingNotch()
                         }
                     },
-                    including: model.isArrangingIslandTabs || model.isArrangingVitals ? .all : .subviews
+                    including: model.isEditingNotch ? .all : .subviews
                 )
 
             openedContent
@@ -990,8 +989,10 @@ struct IslandPanelView: View {
                     // lane ends exactly at the physical notch's left edge
                     // (openedHeaderMetrics), so overflow fades out there and
                     // the chips scroll — swipe to move between them.
-                    usageLaneView(providers, alignment: .leading)
-                        .frame(width: metrics.leftUsageWidth, alignment: .leading)
+                    headerLane(maxWidth: metrics.leftUsageWidth) {
+                        usageLaneView(providers, alignment: .leading)
+                    }
+                    .frame(width: metrics.leftUsageWidth, alignment: .leading)
 
                     Color.clear
                         .frame(width: metrics.centerGapWidth)
@@ -1004,7 +1005,7 @@ struct IslandPanelView: View {
             }
         } else {
             HStack(spacing: 12) {
-                openedUsageSummary
+                headerLane(maxWidth: NotchGaugeLayout.contentWidth) { openedUsageSummary }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 openedHeaderButtons
@@ -1013,6 +1014,23 @@ struct IslandPanelView: View {
             .padding(.trailing, openedHeaderHorizontalPadding)
             .padding(.top, Self.headerTopPadding)
         }
+    }
+
+    /// The usage, or for a moment the level a brightness or volume key is
+    /// changing: open, the notch has no room to grow.
+    private func headerLane(maxWidth: CGFloat, @ViewBuilder usage: () -> some View) -> some View {
+        let gauge = model.tools.context.gauge
+        let reading = gauge.isShown ? gauge.reading : nil
+        return ZStack(alignment: .leading) {
+            usage()
+                .opacity(reading == nil ? 1 : 0)
+            if let reading {
+                NotchGaugeBar(reading: reading, push: gauge.push, isCompact: true)
+                    .frame(maxWidth: min(maxWidth, NotchGaugeLayout.contentWidth))
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: reading == nil)
     }
 
     private var openedHeaderButtons: some View {
@@ -1118,113 +1136,118 @@ struct IslandPanelView: View {
                             .padding(.bottom, OverlayPanelController.noticeBannerBottomInset)
                     }
 
-                    switch model.islandActiveTab {
-                    case .agents:
-                        agentsContent
-                            .frame(maxWidth: .infinity)
-                    case .music:
-                        VStack(spacing: 0) {
-                            MusicPanelView(
-                                playerManager: model.playerManager,
-                                horizontalPadding: toolHorizontalPadding
-                            )
-                            ToolSlot(host: model.tools, home: .music, isLive: model.notchStatus == .opened)
-                                .padding(.horizontal, toolHorizontalPadding)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                    model.measuredMusicSlotHeight = $0
-                                }
-                        }
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                    case .mirror:
-                        MirrorPanelView(
-                            camera: model.mirror,
-                            isLive: model.notchStatus == .opened,
-                            horizontalPadding: usesNotchAwareOpenedHeader
-                                ? Self.notchHeaderHorizontalPadding
-                                : 16,
-                            relayout: { model.overlay.refreshOverlayPlacementIfVisible() }
-                        )
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    case .system:
-                        // Scrolls only when a layout outgrows the panel's
-                        // height cap (a short screen, an odd widget order);
-                        // otherwise the panel is sized to fit it.
-                        ScrollView(.vertical) {
-                            SystemPanelView(
-                                sampler: model.systemMetrics,
-                                layoutStore: model.vitalsLayout,
-                                isLive: model.notchStatus == .opened,
-                                horizontalPadding: usesNotchAwareOpenedHeader
-                                    ? Self.notchHeaderHorizontalPadding
-                                    : 16,
-                                lang: lang,
-                                arrange: model.vitalsArrangeControl
-                            )
-                            .environment(model.fans)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                        .onPreferenceChange(SystemContentHeightKey.self) { height in
-                            if height > 0 {
-                                model.measuredSystemContentHeight = height
-                            }
-                        }
-                    case .gadgets:
-                        // Scrolls past the panel's height cap, like Vitals.
-                        ScrollView(.vertical) {
-                            GadgetsPanelView(
-                                feature: model.gadgets,
-                                tools: model.tools,
-                                isLive: model.notchStatus == .opened,
-                                horizontalPadding: usesNotchAwareOpenedHeader
-                                    ? Self.notchHeaderHorizontalPadding
-                                    : 16,
-                                lang: lang
-                            )
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                        .onPreferenceChange(GadgetsContentHeightKey.self) { height in
-                            if height > 0 {
-                                model.measuredGadgetsContentHeight = height
-                            }
-                        }
-                    case .tools, .shelf:
-                        let tab = model.islandActiveTab
-                        ScrollView(.vertical) {
-                            ToolHomePanelView(
-                                host: model.tools,
-                                home: tab == .shelf ? .shelf : .tools,
-                                isLive: model.notchStatus == .opened,
-                                horizontalPadding: toolHorizontalPadding
-                            )
-                        }
-                        .id(tab)
-                        .scrollBounceBehavior(.basedOnSize)
-                        .transition(Self.tabContentTransition)
-                        .frame(maxWidth: .infinity)
-                        .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
-                            if height > 0 {
-                                model.measuredToolContentHeights[tab] = height
-                            }
-                        }
+                    if let library = model.overlay.library, !isNotificationMode {
+                        NotchLibraryView(model: model, library: library, horizontalPadding: toolHorizontalPadding)
+                            .transition(.opacity.combined(with: .offset(y: 14)))
+                    } else {
+                        tabContent
                     }
                 }
-                .overlay(alignment: .top) {
-                    if model.isArrangingIslandTabs && !isNotificationMode {
-                        arrangeModeContentCover
-                    }
-                }
+                .environment(\.toolCardEditing, model.toolCardEditing)
                 .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: model.overlay.presentedOpenReason)
         .animation(.smooth(duration: 0.35, extraBounce: 0.1), value: model.islandActiveTab)
-        .animation(.smooth(duration: 0.25), value: model.isArrangingIslandTabs)
+        .animation(.smooth(duration: 0.25), value: model.isEditingNotch)
+    }
+
+    /// What's under the tab bar.
+    @ViewBuilder
+    private var tabContent: some View {
+        switch model.islandActiveTab {
+        case .agents:
+            agentsContent
+                .frame(maxWidth: .infinity)
+        case .music:
+            VStack(spacing: 0) {
+                MusicPanelView(
+                    playerManager: model.playerManager,
+                    horizontalPadding: toolHorizontalPadding
+                )
+                .stepsBackWhileEditing()
+                ToolSlot(host: model.tools, home: .music, isLive: model.notchStatus == .opened)
+                    .padding(.horizontal, toolHorizontalPadding)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        model.measuredMusicSlotHeight = $0
+                    }
+            }
+            .clickEndsEditing()
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+        case .mirror:
+            MirrorPanelView(
+                camera: model.mirror,
+                isLive: model.notchStatus == .opened,
+                horizontalPadding: toolHorizontalPadding,
+                relayout: { model.overlay.refreshOverlayPlacementIfVisible() }
+            )
+            .stepsBackWhileEditing()
+            .clickEndsEditing()
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        case .system:
+            // Scrolls only when a layout outgrows the panel's
+            // height cap (a short screen, an odd widget order);
+            // otherwise the panel is sized to fit it.
+            ScrollView(.vertical) {
+                SystemPanelView(
+                    sampler: model.systemMetrics,
+                    layoutStore: model.vitalsLayout,
+                    isLive: model.notchStatus == .opened,
+                    horizontalPadding: toolHorizontalPadding,
+                    lang: lang,
+                    arrange: model.vitalsArrangeControl
+                )
+                .environment(model.fans)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+            .onPreferenceChange(SystemContentHeightKey.self) { height in
+                if height > 0 {
+                    model.measuredSystemContentHeight = height
+                }
+            }
+        case .gadgets:
+            // Scrolls past the panel's height cap, like Vitals.
+            ScrollView(.vertical) {
+                GadgetsPanelView(
+                    feature: model.gadgets,
+                    tools: model.tools,
+                    isLive: model.notchStatus == .opened,
+                    horizontalPadding: toolHorizontalPadding,
+                    lang: lang
+                )
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+            .onPreferenceChange(GadgetsContentHeightKey.self) { height in
+                if height > 0 {
+                    model.measuredGadgetsContentHeight = height
+                }
+            }
+        case .tools, .shelf:
+            let tab = model.islandActiveTab
+            ScrollView(.vertical) {
+                ToolHomePanelView(
+                    host: model.tools,
+                    home: tab == .shelf ? .shelf : .tools,
+                    isLive: model.notchStatus == .opened,
+                    horizontalPadding: toolHorizontalPadding
+                )
+            }
+            .id(tab)
+            .scrollBounceBehavior(.basedOnSize)
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+            .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
+                if height > 0 {
+                    model.measuredToolContentHeights[tab] = height
+                }
+            }
+        }
     }
 
     private var toolHorizontalPadding: CGFloat {
@@ -1281,26 +1304,9 @@ struct IslandPanelView: View {
         .accessibilityLabel("Drop files to put them on the Shelf")
     }
 
-    /// The tab bar, with its press-and-hold arrange mode (`IslandTabBar`).
+    /// The tab bar; press and hold it to edit the notch (`IslandTabBar`).
     private var islandTabBar: some View {
         IslandTabBar(model: model, usesGlass: model.glassSettings.usesGlassControls)
-    }
-
-    /// While the tabs are being arranged, the tab's content below the bar
-    /// dims and stops taking clicks; a click there leaves arrange mode.
-    private var arrangeModeContentCover: some View {
-        VStack(spacing: 0) {
-            Color.clear
-                .frame(height: Self.openedTabBarTopPadding + Self.tabHitTargetHeight + Self.openedTabBarBottomPadding)
-                .allowsHitTesting(false)
-            Color.black.opacity(0.32)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
-                }
-                .accessibilityHidden(true)
-        }
-        .transition(.opacity)
     }
 
     private var showsInstallHooksHint: Bool {
@@ -1329,10 +1335,12 @@ struct IslandPanelView: View {
                 bridgeDownHint
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
+                    .stepsBackWhileEditing()
             } else if showsInstallHooksHint, !showsSessionRows {
                 installHooksHint
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
+                    .stepsBackWhileEditing()
             }
 
             if model.shouldShowSessionBootstrapPlaceholder {
@@ -1348,6 +1356,7 @@ struct IslandPanelView: View {
                             emptyState
                                 .padding(.horizontal, sessionListSideInset)
                                 .padding(.top, 8)
+                                .stepsBackWhileEditing()
                             if !isNotificationMode {
                                 agentsToolSlot
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
@@ -1356,6 +1365,7 @@ struct IslandPanelView: View {
                             }
                         }
                         .frame(minHeight: room.size.height)
+                        .clickEndsEditing()
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 }
@@ -1584,20 +1594,25 @@ struct IslandPanelView: View {
                            .padding(.horizontal, sessionListSideInset)
                            .padding(.top, 8)
                            .padding(.bottom, 8)
+                           .stepsBackWhileEditing()
                    } else if showsInstallHooksHint {
                        installHooksHint
                            .padding(.horizontal, sessionListSideInset)
                            .padding(.top, 8)
                            .padding(.bottom, 8)
+                           .stepsBackWhileEditing()
                    }
 
                    sessionPanelHeader(referenceDate: referenceDate)
+                       .stepsBackWhileEditing()
 
                    VStack(spacing: 0) {
                        sessionRowsContent(referenceDate: referenceDate)
                    }
+                   .stepsBackWhileEditing()
 
                    sessionPanelFooter
+                       .stepsBackWhileEditing()
 
                    if !isNotificationMode {
                        agentsToolSlot
@@ -2244,15 +2259,6 @@ struct IslandPanelView: View {
             rightUsageWidth: rightUsageWidth,
             rightLaneWidth: rightLaneWidth
         )
-    }
-
-    private func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-
-        return screen.localizedName
     }
 
     private enum UsageChipLeading {

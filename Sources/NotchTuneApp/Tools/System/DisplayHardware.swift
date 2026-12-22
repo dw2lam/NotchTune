@@ -35,7 +35,8 @@ struct DisplayReading: Equatable, Identifiable, Sendable {
 protocol DisplayHardware: Sendable {
     func scan(names: [UInt32: String], dimsUnsupported: Bool, readsVolume: Bool) -> [DisplayReading]
     func level(of id: UInt32) -> Double?
-    @discardableResult func setLevel(_ level: Double, of id: UInt32) -> Bool
+    /// `glides` takes a moment over it, where macOS itself would.
+    @discardableResult func setLevel(_ level: Double, of id: UInt32, glides: Bool) -> Bool
     @discardableResult func setVolume(_ volume: Double, of id: UInt32) -> Bool
     /// Displays came or went: look for their services again.
     func forgetConnections()
@@ -179,12 +180,14 @@ final class LiveDisplayHardware: DisplayHardware, @unchecked Sendable {
 
     // MARK: Writing
 
-    func setLevel(_ level: Double, of id: UInt32) -> Bool {
+    func setLevel(_ level: Double, of id: UInt32, glides: Bool) -> Bool {
         // A display number can be reused by another monitor.
         guard let route = routes[id], route.fingerprint == Self.fingerprint(id) else { return false }
         let level = DisplayDDC.clamp(level)
         switch route.method {
-        case .system: return DisplaySymbols.setBrightness?(id, Float(level)) == 0
+        case .system:
+            if glides, let now = DisplaySymbols.systemLevel(id) { glide(id, from: now, to: level) }
+            return DisplaySymbols.setBrightness?(id, Float(level)) == 0
         case .ddc:
             lastLevel[route.fingerprint] = level
             return write(DisplayDDC.luminance, DisplayDDC.value(level, maximum: route.maximum), id, route)
@@ -192,6 +195,19 @@ final class LiveDisplayHardware: DisplayHardware, @unchecked Sendable {
         case .unsupported: return false
         }
     }
+
+    /// All but the last of the way: five frames, over before a held key
+    /// repeats, so the light swells instead of jumping.
+    private func glide(_ id: UInt32, from start: Double, to end: Double) {
+        guard abs(end - start) > 0.01 else { return }
+        for frame in 1..<Self.glideFrames {
+            let part = Double(frame) / Double(Self.glideFrames)
+            _ = DisplaySymbols.setBrightness?(id, Float(start + (end - start) * part * (2 - part)))
+            Thread.sleep(forTimeInterval: 0.008)
+        }
+    }
+
+    private static let glideFrames = 6
 
     func setVolume(_ volume: Double, of id: UInt32) -> Bool {
         guard let route = routes[id], let maximum = route.volumeMaximum, route.fingerprint == Self.fingerprint(id) else { return false }

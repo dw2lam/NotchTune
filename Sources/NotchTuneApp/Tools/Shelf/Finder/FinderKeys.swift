@@ -116,7 +116,7 @@ final class FinderKeys: @unchecked Sendable {
     }
 
     func action(for event: CGEvent) -> Action? {
-        let (options, cutAt, cuttingFrom) = lock.withLock { (options, self.cutAt, self.cuttingFrom) }
+        let (options, cutAt, cuttingFrom) = lock.withLock { (self.options, self.cutAt, self.cuttingFrom) }
         let flags = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
         if Int(event.getIntegerValueField(.keyboardEventKeycode)) == kVK_F2 {
             return options.renames && flags.isEmpty && focus() == .files ? .rename : nil

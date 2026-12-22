@@ -165,7 +165,12 @@ struct SiteCaptureTests {
             await musicToolsSettle()
             try card(LyricsSection(module: lyrics, isLive: true), "lyrics")
             lyrics.setTabShowing(false)
-            let pose = (0..<48).map { Float(max(0.06, (0.55 + 0.45 * sin(Double($0) * 1.7)) * (1 - 0.6 * Double($0) / 48))) }
+            let pose = (0..<48).map { index -> Float in
+                let place = Double(index)
+                let wave = 0.55 + 0.45 * sin(place * 1.7)
+                let falloff = 1 - 0.6 * place / 48
+                return Float(max(0.06, wave * falloff))
+            }
             let bars = EqualizerBars(module: equalizer, isActive: false, count: 48, color: equalizer.barColor, pose: pose)
                 .frame(height: EqualizerSection.height)
             try await capture("music", tab: .music, [lyrics, Shown(.equalizer, ToolCard { bars })] + Self.otherTabs, defaults, closed: "pill-lyrics", closedSessions: 0)

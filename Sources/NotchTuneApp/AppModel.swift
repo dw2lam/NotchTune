@@ -103,7 +103,7 @@ final class AppModel {
     /// The System tab's live metrics; samples only while that tab is open.
     var systemMetrics = SystemMetricsSampler()
     /// Which Vitals widgets show, in what order (`AppModel+VitalsArrangement`).
-    let vitalsLayout = VitalsLayoutStore(defaults: .standard)
+    var vitalsLayout = VitalsLayoutStore(defaults: .standard)
     /// Fan control through the privileged helper. Idle in Automatic.
     let fans = FanController.live(
         bundleID: Bundle.main.bundleIdentifier ?? "app.notchtune.dev",

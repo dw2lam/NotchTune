@@ -24,8 +24,8 @@ struct IslandTabBarRenderTests {
             let normal = try render(model, name: "tab-bar-normal")
             let normalWidth = try fittingWidth(model)
 
-            model.beginArrangingIslandTabs()
-            #expect(model.isArrangingIslandTabs)
+            model.beginEditingNotch()
+            #expect(model.isArrangingNotch)
             model.arrangeIslandTabs { $0.hide(.shelf) }
             let arranging = try render(model, name: "tab-bar-arranging")
             let arrangingWidth = try fittingWidth(model)
@@ -41,7 +41,7 @@ struct IslandTabBarRenderTests {
             // Every tab plus Done.
             #expect(arrangingWidth <= Self.barWidth, "\(arrangingWidth) > \(Self.barWidth)")
 
-            model.endArrangingIslandTabs()
+            model.endEditingNotch()
             model.notchStatus = .closed
         }
     }
@@ -67,10 +67,10 @@ struct IslandTabBarRenderTests {
                     let name = "tab-bar-\(layout.rawValue)-\(count)"
 
                     let normal = try render(model, name: name)
-                    model.beginArrangingIslandTabs()
+                    model.beginEditingNotch()
                     let arranging = try render(model, name: "\(name)-arranging")
                     let arrangingWidth = try fittingWidth(model)
-                    model.endArrangingIslandTabs()
+                    model.endEditingNotch()
 
                     #expect(abs(arranging.height - normal.height) < 0.5, "\(name)")
                     #expect(abs(normal.width - (Self.barWidth + 32)) < 0.5, "\(name)")

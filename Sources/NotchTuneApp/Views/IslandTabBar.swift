@@ -2,22 +2,22 @@ import SwiftUI
 
 /// The open notch's tab bar.
 ///
-/// A click switches tabs. Pressing and holding a tab (`holdDuration`) puts
-/// the bar in arrange mode, like the iOS home screen: the tabs jiggle (an
-/// outline only, with Reduce Motion), drag one sideways to reorder, a minus
-/// badge turns a tab off and turned-off tabs wait dimmed at the end with a
-/// plus badge. Done, Esc, a click outside the bar or the notch closing
+/// A click switches tabs. Pressing and holding a tab (`HoldPress`) edits
+/// the notch (`AppModel+NotchEditing`), like the iOS home screen: the tabs
+/// and the cards under them jiggle (an outline only, with Reduce Motion),
+/// drag a tab sideways to reorder, a minus badge turns one off and
+/// turned-off tabs wait dimmed at the end with a plus badge. A click still
+/// switches tabs, to edit the next one's cards, and the plus beside Done
+/// opens the library. Done, Esc, a click on empty space or the notch closing
 /// leave it. Every edit saves to the same order / hidden state Settings uses.
 ///
 /// One press gesture per tab tells the three apart:
 /// - released before the hold fires → a click (if released over the tab);
-/// - moved more than `dragSlop` before the hold fires → neither (the hold is
+/// - moved before the hold fires → neither (the hold is
 ///   cancelled, like a button the pointer slid off);
-/// - the hold fires → arrange mode, never a tab switch; keep dragging and
+/// - the hold fires → editing, never a tab switch; keep dragging and
 ///   the same press moves the tab.
 struct IslandTabBar: View {
-    nonisolated static let holdDuration: TimeInterval = 0.5
-    nonisolated static let dragSlop: CGFloat = 4
     nonisolated static let spacing: CGFloat = 4
     /// From this many tabs (on and off) the pills tighten their insets, so
     /// every icon and name, plus arrange mode's Done, stays on one line at
@@ -43,18 +43,11 @@ struct IslandTabBar: View {
     @Namespace private var indicatorNamespace
     /// Each pill's frame in the bar, for drag reflow and click hit tests.
     @State private var frames: [IslandTab: CGRect] = [:]
-    @State private var press: Press?
+    @State private var press = HoldPress<IslandTab>()
     @State private var drag: Drag?
     /// Set while a press is down; resets on its own if SwiftUI cancels the
     /// gesture without an end.
     @GestureState private var pressingTab: IslandTab?
-
-    private struct Press {
-        let tab: IslandTab
-        var hold: DispatchWorkItem?
-        var holdFired = false
-        var moved = false
-    }
 
     private struct Drag {
         let tab: IslandTab
@@ -67,14 +60,15 @@ struct IslandTabBar: View {
 
     var body: some View {
         let arrangement = model.islandTabArrangement
-        let arranging = model.isArrangingIslandTabs
+        let arranging = model.isArrangingNotch
+        let editing = model.isEditingNotch
 
-        let tabs = arranging ? arrangement.bar : arrangement.shown
+        let tabs = editing ? arrangement.bar : arrangement.shown
         let crowded = arrangement.bar.count >= Self.crowdedCount
         let layout = model.islandTabBarLayout
 
         let container = layout == .centered
-            ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: arranging))
+            ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: editing))
             : AnyLayout(HStackLayout(spacing: Self.spacing))
 
         container {
@@ -88,32 +82,25 @@ struct IslandTabBar: View {
                 Spacer(minLength: 0)
             }
 
-            if arranging {
-                doneButton(crowded: crowded)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            if editing {
+                HStack(spacing: 6) {
+                    libraryButton
+                    doneButton(crowded: crowded)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
         .coordinateSpace(.named(Self.space))
-        .onPreferenceChange(IslandTabFramesKey.self) { frames = $0 }
+        .onPreferenceChange(FramesKey<IslandTab>.self) { frames = $0 }
         // One container so the sliding glass pill samples and blends as a
         // single native control while it travels between tabs.
         .islandGlassContainer(enabled: usesGlass, spacing: Self.spacing)
         .animation(.smooth(duration: 0.25), value: arranging)
+        .animation(.smooth(duration: 0.25), value: editing)
         .onChange(of: arranging) { _, isArranging in
             if !isArranging { drag = nil }
         }
-        .onChange(of: pressingTab) { _, tab in
-            // A press SwiftUI cancelled (no end): drop it once any end that
-            // is still coming has had its turn.
-            guard tab == nil else { return }
-            DispatchQueue.main.async {
-                press?.hold?.cancel()
-                press = nil
-                if drag != nil {
-                    withAnimation(.smooth(duration: 0.25)) { drag = nil }
-                }
-            }
-        }
+        .dropsCancelled(press, isDown: pressingTab != nil, drop: putDown)
     }
 
     // MARK: - Tab
@@ -141,14 +128,7 @@ struct IslandTabBar: View {
             packed: arrangement.bar.count >= Self.packedCount,
             fills: layout == .fullWidth
         )
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.preference(
-                        key: IslandTabFramesKey.self,
-                        value: [tab: geometry.frame(in: .named(Self.space))]
-                    )
-                }
-            }
+            .reportsFrame(of: tab, in: .named(Self.space))
             .gesture(pressGesture(tab))
             .overlay(alignment: .topLeading) {
                 if arranging {
@@ -174,11 +154,7 @@ struct IslandTabBar: View {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("island-tab-\(tab.rawValue)")
             .accessibilityAction {
-                if arranging {
-                    if isOff { edit { $0.show(tab) } }
-                } else {
-                    select(tab)
-                }
+                if model.isEditingNotch, isOff { edit { $0.show(tab) } } else { select(tab) }
             }
             .accessibilityActions {
                 if arranging {
@@ -195,9 +171,9 @@ struct IslandTabBar: View {
                             Button(lang.t("settings.appearance.tabs.hide")) { edit { $0.hide(tab) } }
                         }
                     }
-                    Button(lang.t("island.tabs.done")) { model.endArrangingIslandTabs() }
+                    Button(lang.t("island.tabs.done")) { model.endEditingNotch() }
                 } else {
-                    Button(lang.t("island.tabs.arrange")) { model.beginArrangingIslandTabs() }
+                    Button(lang.t("island.tabs.arrange")) { model.beginEditingNotch() }
                 }
             }
     }
@@ -319,7 +295,7 @@ struct IslandTabBar: View {
     private func doneButton(crowded: Bool) -> some View {
         Button {
             NotchHaptics.play(.confirm)
-            withAnimation(.smooth(duration: 0.25)) { model.endArrangingIslandTabs() }
+            withAnimation(.smooth(duration: 0.25)) { model.endEditingNotch() }
         } label: {
             Text(lang.t("island.tabs.done"))
                 .font(.system(size: 11, weight: .semibold))
@@ -335,6 +311,29 @@ struct IslandTabBar: View {
         .accessibilityIdentifier("island-tabs-done")
     }
 
+    /// Opens the library; while it's open, the same plus turned into a cross
+    /// goes back.
+    private var libraryButton: some View {
+        let isOpen = model.overlay.editorPage == .library
+        return Button {
+            NotchHaptics.play(.switches)
+            withAnimation(.smooth(duration: 0.3)) { model.toggleNotchLibrary() }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .rotationEffect(.degrees(isOpen ? 45 : 0))
+                .frame(width: 24, height: 24)
+                .modifier(DonePillBackground(usesGlass: usesGlass))
+                .frame(minHeight: IslandPanelView.tabHitTargetHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isOpen ? "Back to the cards" : "Add to the notch")
+        .accessibilityLabel(isOpen ? "Back to the cards" : "Add to the notch")
+        .accessibilityIdentifier("island-library")
+    }
+
     // MARK: - Press, hold and drag
 
     private func pressGesture(_ tab: IslandTab) -> some Gesture {
@@ -345,27 +344,8 @@ struct IslandTabBar: View {
     }
 
     private func pressChanged(_ tab: IslandTab, _ value: DragGesture.Value) {
-        if press?.tab != tab {
-            press?.hold?.cancel()
-            var newPress = Press(tab: tab)
-            if !model.isArrangingIslandTabs {
-                let hold = DispatchWorkItem { holdFired(tab) }
-                newPress.hold = hold
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuration, execute: hold)
-            }
-            press = newPress
-        }
-
-        let travel = hypot(value.translation.width, value.translation.height)
-        if travel > Self.dragSlop, press?.moved == false {
-            press?.moved = true
-            if press?.holdFired == false {
-                press?.hold?.cancel()
-                press?.hold = nil
-            }
-        }
-
-        guard model.isArrangingIslandTabs, press?.moved == true else { return }
+        press.change(tab, by: value.translation, onHold: model.isEditingNotch ? nil : { model.beginEditingNotch() })
+        guard model.isArrangingNotch, press.hasMoved else { return }
         if drag == nil {
             let arrangement = model.islandTabArrangement
             guard arrangement.shown.contains(tab), let frame = frames[tab] else { return }
@@ -379,43 +359,34 @@ struct IslandTabBar: View {
     }
 
     private func pressEnded(_ tab: IslandTab, _ value: DragGesture.Value) {
-        let ended = press
-        press?.hold?.cancel()
-        press = nil
-
-        if drag?.tab == tab {
-            withAnimation(.smooth(duration: 0.25)) { drag = nil }
-            return
-        }
-        // A hold is never also a click.
-        guard let ended, ended.tab == tab, !ended.holdFired else { return }
+        let ended = press.end()
+        guard drag?.tab != tab else { return putDown() }
+        guard let ended, ended.id == tab, !ended.wasHeld else { return }
         let isOver = frames[tab].map { $0.insetBy(dx: -2, dy: -4).contains(value.location) } ?? true
         guard isOver else { return }
 
-        if model.isArrangingIslandTabs {
-            if model.islandTabArrangement.isOff(tab) {
-                edit { $0.show(tab) }
-            }
+        if model.isEditingNotch, model.islandTabArrangement.isOff(tab) {
+            edit { $0.show(tab) }
         } else {
             select(tab)
         }
     }
 
-    private func holdFired(_ tab: IslandTab) {
-        guard press?.tab == tab, press?.holdFired == false, press?.moved == false else { return }
-        press?.holdFired = true
-        press?.hold = nil
-        NotchHaptics.play(.switches)
-        withAnimation(.smooth(duration: 0.25)) {
-            model.beginArrangingIslandTabs()
-        }
+    private func putDown() {
+        if drag != nil { withAnimation(.smooth(duration: 0.25)) { drag = nil } }
     }
 
     private func select(_ tab: IslandTab) {
         if model.islandActiveTab != tab {
             NotchHaptics.play(.tabs)
         }
-        withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) { model.islandActiveTab = tab }
+        withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) {
+            if model.isEditingNotch {
+                model.selectTabWhileEditing(tab)
+            } else {
+                model.islandActiveTab = tab
+            }
+        }
     }
 
     private func edit(_ change: (inout IslandTabArrangement) -> Void) {
@@ -472,7 +443,7 @@ struct IslandTabBar: View {
 // MARK: - Pieces
 
 /// The centred tab bar: the tabs as one group in the middle of the bar, and
-/// in arrange mode Done (the last subview) at the trailing edge. The group
+/// while editing the plus and Done (the last subview) at the trailing edge. The group
 /// stays on the bar's centre when Done appears, so a long press doesn't
 /// slide the tab under the pointer; it only shifts left when it would run
 /// into Done.
@@ -531,14 +502,6 @@ struct IslandCenteredTabRowLayout: Layout {
     }
 }
 
-/// Each pill's frame in the bar (internal so tests can read the laid-out
-/// tabs).
-struct IslandTabFramesKey: PreferenceKey {
-    static let defaultValue: [IslandTab: CGRect] = [:]
-    static func reduce(value: inout [IslandTab: CGRect], nextValue: () -> [IslandTab: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
 
 /// The arrange-mode wobble: a small rotation on a per-tab rhythm so the bar
 /// doesn't sway in lockstep. Driven by a paused-when-idle timeline, so

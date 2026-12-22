@@ -58,11 +58,9 @@ final class OverlayPanelController {
     /// would yank the morph's start out from under it. The coordinator sets
     /// this and places the panel once the close has settled.
     var isHoldingFrameForClose = false
-    /// The opened content height arrange mode holds the window at.
-    private var arrangeHeldContentHeight: CGFloat?
-    /// The tallest opened content height seen while arranging the Vitals
-    /// widgets.
-    private var vitalsArrangeHeldContentHeight: CGFloat?
+    /// The tallest opened content height seen while this tab's cards are
+    /// being edited.
+    private var editingHeldContentHeight: (tab: IslandTab, height: CGFloat)?
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
     /// Finger travel of the current two-finger swipe over the closed notch,
@@ -394,25 +392,29 @@ final class OverlayPanelController {
             // Local monitors run on the main thread.
             nonisolated(unsafe) let keyEvent = event
             let consumed = MainActor.assumeIsolated {
-                (self?.consumeArrangeEscape(keyEvent) ?? false)
+                (self?.consumeEditorKey(keyEvent) ?? false)
                     || (self?.consumeNotificationCardKey(keyEvent) ?? false)
             }
             return consumed ? nil : event
         }
     }
 
-    /// Esc leaves the tab bar's or the Vitals widgets' arrange mode (and
-    /// goes no further).
-    private func consumeArrangeEscape(_ event: NSEvent) -> Bool {
-        guard let panel,
-              event.window === panel,
-              event.keyCode == 53, // kVK_Escape
-              let model,
-              model.overlay.isArrangingTabs || model.overlay.isArrangingVitals else {
-            return false
+    /// The notch editor's keys: Esc steps back out of it, and in the library
+    /// the arrows roll the wheel and Return adds what's in the middle.
+    private func consumeEditorKey(_ event: NSEvent) -> Bool {
+        guard let panel, event.window === panel, let model, model.isEditingNotch else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53 { // kVK_Escape
+            withAnimation(.smooth(duration: 0.25)) { model.stepBackInNotchEditor() }
+            return true
         }
-        model.endArrangingIslandTabs()
-        model.endArrangingVitals()
+        guard modifiers.isEmpty, let library = model.overlay.library else { return false }
+        switch event.keyCode {
+        case 123, 126: library.wheel.step(by: -1) // kVK_LeftArrow, kVK_UpArrow
+        case 124, 125: library.wheel.step(by: 1) // kVK_RightArrow, kVK_DownArrow
+        case 36, 76: library.addCentered() // kVK_Return, kVK_ANSI_KeypadEnter
+        default: return false
+        }
         return true
     }
 
@@ -546,7 +548,7 @@ final class OverlayPanelController {
         guard let screen = resolveTargetScreen(preferredScreenID: targetID) else {
             return nil
         }
-        placedScreenID = screenID(for: screen)
+        placedScreenID = screen.placementID
         // Harness runs and tests size the notch the same on any display.
         let isSmall = !HarnessHeadless.isActive && !HarnessHeadless.isRunningTests
             && AppModel.isSmallDisplay(screen.frame.size)
@@ -617,12 +619,17 @@ final class OverlayPanelController {
         guard panel != nil, let placedScreenID,
               let target = resolveTargetScreen(preferredScreenID: targetScreenID(preferredScreenID: preferredScreenID))
         else { return false }
-        return screenID(for: target) != placedScreenID
+        return target.placementID != placedScreenID
     }
 
-    private var placedScreen: NSScreen? {
+    /// The display the notch is on.
+    var placedScreen: NSScreen? {
         resolveTargetScreen(preferredScreenID: placedScreenID)
     }
+
+    /// False while a full-screen app has its display.
+    var isShowing: Bool { panel?.isVisible == true }
+    var windowNumber: Int? { panel.map(\.windowNumber) }
 
     /// The window during a close: its height stays, since the morph starts
     /// from it, but it widens at once. A notification card's window is
@@ -725,19 +732,11 @@ final class OverlayPanelController {
         guard !screens.isEmpty else { return nil }
 
         if let preferredScreenID,
-           let screen = screens.first(where: { screenID(for: $0) == preferredScreenID }) {
+           let screen = screens.first(where: { $0.placementID == preferredScreenID }) {
             return screen
         }
 
         return NSScreen.main ?? screens[0]
-    }
-
-    private func screenID(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            return "display-\(number.uint32Value)"
-        }
-        return screen.localizedName
     }
 
     // MARK: - Mouse event monitoring
@@ -1433,8 +1432,7 @@ final class OverlayPanelController {
             : openedPanelWidth(for: screen)
         let closedHeight = screen.closedIslandHeight(density: model.islandDensity)
         var contentHeight = openedContentHeight(for: model, on: screen)
-        contentHeight = heldContentHeightWhileArranging(contentHeight, isArranging: model.overlay.isArrangingTabs)
-        contentHeight = heldContentHeightWhileArrangingVitals(contentHeight, isArranging: model.overlay.isArrangingVitals)
+        contentHeight = heldContentHeightWhileEditing(contentHeight, model: model)
         if !isNotification {
             // The window hangs from the top edge: a long session list must
             // not push it past the bottom of the screen (notifications have
@@ -1461,33 +1459,24 @@ final class OverlayPanelController {
         )
     }
 
-    /// While the tabs are being arranged the window keeps the height it had
-    /// when arrange mode began: hiding the tab on screen swaps in another
-    /// tab's content, and the panel mustn't jump mid-drag. Arrange mode
-    /// ending re-places the panel at the new tab's height.
-    private func heldContentHeightWhileArranging(_ height: CGFloat, isArranging: Bool) -> CGFloat {
-        guard isArranging else {
-            arrangeHeldContentHeight = nil
-            return height
-        }
-        if let held = arrangeHeldContentHeight {
-            return held
-        }
-        arrangeHeldContentHeight = height
-        return height
+    /// The tallest a tab of cards gets: 600, a little more while it's edited
+    /// (the way into the library is under the cards), if the screen has room.
+    private func cardsHeightCap(on screen: NSScreen) -> CGFloat {
+        max(520, min(model?.isEditingNotch == true ? 670 : 600, screen.visibleFrame.height - 120))
     }
 
-    /// While the Vitals widgets are being arranged the window only grows:
-    /// arrange mode adds the hidden widgets (and Done) below the rest, and a
-    /// reorder can add or drop a row, but the panel mustn't shrink under a
-    /// drag. Leaving arrange mode re-places it at the new height.
-    private func heldContentHeightWhileArrangingVitals(_ height: CGFloat, isArranging: Bool) -> CGFloat {
-        guard isArranging else {
-            vitalsArrangeHeldContentHeight = nil
+    /// While a tab's cards are being edited the window only grows: taking a
+    /// card away or moving one can drop a row, but the panel mustn't shrink
+    /// under a drag. Another tab, the library or a widget's options start
+    /// over at their own height, and so does leaving the editor.
+    private func heldContentHeightWhileEditing(_ height: CGFloat, model: AppModel) -> CGFloat {
+        guard model.isArrangingNotch else {
+            editingHeldContentHeight = nil
             return height
         }
-        let held = max(height, vitalsArrangeHeldContentHeight ?? 0)
-        vitalsArrangeHeldContentHeight = held
+        let tab = model.islandActiveTab
+        let held = editingHeldContentHeight.flatMap { $0.tab == tab ? max(height, $0.height) : nil } ?? height
+        editingHeldContentHeight = (tab, held)
         return held
     }
 
@@ -1605,6 +1594,10 @@ final class OverlayPanelController {
             return min(cap, 160)
         }
 
+        if model.isEditingNotch, model.overlay.editorPage == .library {
+            return NotchLibraryView.height + Self.agentsTabChromeHeight
+        }
+
         if model.islandActiveTab == .mirror {
             // Worked out, not measured: the picture fills whatever height the
             // window gives it, so Expand animates as one window resize.
@@ -1631,7 +1624,7 @@ final class OverlayPanelController {
             if model.measuredSystemContentHeight > 0 {
                 // Vitals is a dashboard: let it grow past the other tabs' cap
                 // when the screen has room for it.
-                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                let cap = cardsHeightCap(on: screen)
                 return min(cap, model.measuredSystemContentHeight + Self.agentsTabChromeHeight)
             }
             // First open, before SwiftUI has measured it: the usual layout
@@ -1642,7 +1635,7 @@ final class OverlayPanelController {
         if model.islandActiveTab == .gadgets {
             if model.measuredGadgetsContentHeight > 0 {
                 // Vitals' cap: a desk full of devices can use a tall screen.
-                let cap = max(520, min(600, screen.visibleFrame.height - 120))
+                let cap = cardsHeightCap(on: screen)
                 return min(cap, model.measuredGadgetsContentHeight + Self.agentsTabChromeHeight)
             }
             // First open, before SwiftUI has measured it: the AirPods card,
@@ -1652,7 +1645,7 @@ final class OverlayPanelController {
 
         if model.islandActiveTab == .tools || model.islandActiveTab == .shelf {
             guard let height = model.measuredToolContentHeights[model.islandActiveTab], height > 0 else { return 300 }
-            let cap = max(520, min(600, screen.visibleFrame.height - 120))
+            let cap = cardsHeightCap(on: screen)
             return min(cap, height + Self.agentsTabChromeHeight)
         }
 
@@ -2108,6 +2101,14 @@ final class PointerMoveThrottle {
 // MARK: - NSScreen notch size helper
 
 extension NSScreen {
+    /// What CoreGraphics calls it; nil for one that's going away.
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    /// How the display the user picked for the notch is saved.
+    var placementID: String { displayID.map { "display-\($0)" } ?? localizedName }
+
     var isNotchedScreen: Bool {
         safeAreaInsets.top > 0
             || auxiliaryTopLeftArea?.isEmpty == false

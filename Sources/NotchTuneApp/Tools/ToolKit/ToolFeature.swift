@@ -101,6 +101,9 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The same, for what an optional permission adds to it.
+    var extrasNeedAllApps: Bool { self == .displays }
+
     var info: Info {
         switch self {
         case .timers:
@@ -290,8 +293,8 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "tray.2", home: .background)
 
         case .displays:
-            Info(title: "Displays", summary: "Brightness and volume for every monitor.",
-                 symbol: "display.2", home: .tools)
+            Info(title: "Displays", summary: "Brightness and volume for every monitor, on your keyboard's own keys and shown in the notch.",
+                 symbol: "display.2", home: .tools, optionalPermissions: [.accessibility: "the brightness and volume keys"])
         case .extraBrightness:
             Info(title: "Extra Brightness", summary: "Go past normal maximum brightness on an XDR display.",
                  symbol: "sun.max", home: .background)

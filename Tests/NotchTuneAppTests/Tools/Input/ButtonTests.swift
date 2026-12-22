@@ -425,7 +425,9 @@ struct MiddleClickTests {
 
     private func tap(_ fingers: Int = 3, lasting: TimeInterval = 0.12, moving: Float = 0, spreading: Float = 0, extra: Bool = false,
                      clicked: Bool = false, typed: TimeInterval = 10, drag: Bool = false, wants: Int = 3) -> Bool {
-        var tracker = MiddleClick.Tracker(tapFingers: wants, isThreeFingerDragOn: drag)
+        var tracker = MiddleClick.Tracker()
+        tracker.tapFingers = wants
+        tracker.isThreeFingerDragOn = drag
         _ = tracker.frame(1, { touch() }, at: 0.98) { typed }
         _ = tracker.frame(fingers, { touch() }, at: 1) { typed }
         if extra { _ = tracker.frame(5, { touch() }, at: 1.02) { typed } }
