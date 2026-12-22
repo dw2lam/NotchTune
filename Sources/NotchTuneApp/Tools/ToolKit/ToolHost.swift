@@ -83,9 +83,12 @@ final class ToolHost {
     var tiles: [ToolTile] { usableModules.flatMap(\.tiles) }
 
     /// Opens the notch where the feature lives: its tab, or the Tools tab
-    /// for one that works in the background.
+    /// for one that works in the background. A tab that's turned off stays
+    /// off: the notch opens where it usually does.
     func openHome(of id: ToolFeatureID) {
-        context.openNotch(id.home.islandTab ?? .tools)
+        guard let model = context.model else { return }
+        let tab = id.home.islandTab ?? .tools
+        context.openNotch(model.isTabVisible(tab) ? tab : model.fallbackTab)
     }
 
     /// The busiest feature, for the closed notch.
