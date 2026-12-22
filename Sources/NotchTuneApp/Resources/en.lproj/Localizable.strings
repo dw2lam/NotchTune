@@ -511,7 +511,7 @@
 "doctor.finding.binaryNotExecutable" = "The NotchTune hook helper can't be run.";
 "doctor.finding.staleCommand" = "Its hooks point at a helper that's no longer there.";
 "doctor.finding.pluginMissing" = "The NotchTune plugin is missing.";
-"doctor.finding.pluginOutdated" = "This plugin version doesn't load on OpenCode 2. Update it, then restart OpenCode.";
+"doctor.finding.pluginOutdated" = "This plugin is out of date. Update it, then restart OpenCode.";
 "doctor.finding.claudeHooksDisabled" = "Claude Code's disableAllHooks setting is on, so no hooks run.";
 "doctor.finding.claudeManagedHooksOnly" = "Your organization only allows managed hooks, so Claude Code skips NotchTune's.";
 "doctor.finding.codexHooksOff" = "Hooks are turned off in Codex's config.toml.";
