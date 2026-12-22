@@ -13,10 +13,17 @@ final class MusicScriptingHandle {
     private let bundleID: String
     private let watch = MusicResponseWatch()
     private var application: SBApplication?
+    private let defaults: UserDefaults
+    /// It has answered once, in this run or an earlier one.
+    private(set) var hasAnswered: Bool
 
-    init(bundleID: String) {
+    init(bundleID: String, defaults: UserDefaults = .standard) {
         self.bundleID = bundleID
+        self.defaults = defaults
+        hasAnswered = defaults.bool(forKey: Self.answeredKey(bundleID))
     }
+
+    private static func answeredKey(_ bundleID: String) -> String { "music.answered.\(bundleID)" }
 
     /// `nil` while the app isn't installed; looked for again each time, so
     /// installing it later is enough.
@@ -24,6 +31,7 @@ final class MusicScriptingHandle {
         if application == nil {
             application = SBApplication(bundleIdentifier: bundleID)
             application?.delegate = watch
+            if hasAnswered { application?.timeout = Self.answerTimeout }
         }
         return application
     }
@@ -35,8 +43,12 @@ final class MusicScriptingHandle {
 
     /// The first answer means the Automation question is behind us. Before
     /// that, an event may be waiting for the user and keeps the full minute.
+    /// Remembered, or a player hung at launch would hold the notch that long.
     func noteAnswer() {
+        guard !hasAnswered else { return }
+        hasAnswered = true
         application?.timeout = Self.answerTimeout
+        defaults.set(true, forKey: Self.answeredKey(bundleID))
     }
 }
 
