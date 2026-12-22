@@ -90,6 +90,8 @@ public enum FanControlError: Error, Sendable, Equatable, CustomStringConvertible
     case notReturned(fan: Int)
     /// `Ftst` doesn't read 0 again (yet).
     case stillUnlocked
+    /// The helper is on its way out and takes no more fans.
+    case stopping
 
     public var description: String {
         switch self {
@@ -104,6 +106,7 @@ public enum FanControlError: Error, Sendable, Equatable, CustomStringConvertible
             "Fan \(fan + 1) didn't take \(Int(wrote)) rpm (reads \(readBack.map { String(Int($0)) } ?? "nothing"))"
         case .notReturned(let fan): "Fan \(fan + 1) didn't go back to automatic"
         case .stillUnlocked: "The fans stayed unlocked (Ftst)"
+        case .stopping: "The fan helper is stopping"
         }
     }
 
@@ -160,6 +163,8 @@ public final class FanControlEngine {
     /// Each fan's last good range. It doesn't change, and a fan held at a low
     /// speed has to be able to go faster when a read fails.
     private var knownRanges: [Int: (min: Double, max: Double)] = [:]
+    private let stopLock = NSLock()
+    private var hasStopped = false
 
     public init(
         smc: SMCTransport,
@@ -279,6 +284,7 @@ public final class FanControlEngine {
         let profile = profile
         guard profile.strategy.canControl else { throw .notSupported(profile.strategy) }
         guard fan >= 0, fan < profile.fanCount else { throw .noSuchFan(fan) }
+        guard !isStopping else { throw .stopping }
         switch profile.strategy {
         case .modeKey:
             try setModeKeyManual(fan: fan, profile: profile)
@@ -323,6 +329,10 @@ public final class FanControlEngine {
             }
             let readBack = smc.value(key)
             if readBack == 1 { return }
+            if isStopping {
+                relockIfIdle()
+                throw .stopping
+            }
             if now() >= deadline {
                 relockIfIdle()
                 if profile.needsUnlock { throw .unlockTimedOut(fan: fan) }
@@ -455,6 +465,24 @@ public final class FanControlEngine {
             }
         }
         return errors
+    }
+
+    /// No fan is taken from here on, and one waiting for its unlock gives up.
+    /// The one call that may come from any thread.
+    public func stop() {
+        stopLock.withLock { hasStopped = true }
+    }
+
+    private var isStopping: Bool { stopLock.withLock { hasStopped } }
+
+    /// `resetAll()` until it took, for when nobody comes after to try again.
+    public func resetForGood(within limit: TimeInterval = 3) -> [FanControlError] {
+        let deadline = now().addingTimeInterval(limit)
+        while true {
+            let errors = resetAll()
+            guard holdsFans, now() < deadline else { return errors }
+            sleep(retryInterval)
+        }
     }
 
     /// Drops the `Ftst` unlock once no fan needs it. Does nothing otherwise,

@@ -85,6 +85,50 @@ struct FanCommandHandlerTests {
         #expect(smc.value("Ftst") == 0)
     }
 
+    /// No watchdog comes after an uninstall, and the app may still be talking.
+    @Test
+    func shuttingDownKeepsTryingAndTakesNoMoreFans() {
+        let smc = FakeSMC.appleSilicon()
+        let clock = FakeClock()
+        let handler = handler(smc, clock: clock)
+        let app = UUID()
+        _ = handler.setTarget(from: app, fan: 0, rpm: 3000)
+        smc.failWrite = { $0 == "F0md" ? .smc(SMCError.badCommand) : nil }
+        clock.onSleep = { if clock.sleeps == 12 { smc.failWrite = nil } }
+        let start = clock.now
+        handler.shutDown()
+        #expect(smc.value("F0md") == 0)
+        #expect(clock.now.timeIntervalSince(start) < 4)
+
+        #expect(handler.setTarget(from: app, fan: 1, rpm: 3000).error != nil)
+        #expect(handler.setMode(from: app, fan: 1, manual: true).error != nil)
+        #expect(smc.value("F1md") == 0)
+        #expect(!handler.isManual)
+    }
+
+    /// launchd gives a helper 5 s to stop, and a first unlock can take 10.
+    @Test
+    func shuttingDownDoesntWaitForAnUnlock() {
+        let smc = FakeSMC.appleSilicon(lowercaseMode: false, ftst: true)
+        smc.modeWritesIgnoredAfterUnlock = .max
+        let clock = FakeClock()
+        let handler = handler(smc, clock: clock)
+        let done = DispatchSemaphore(value: 0)
+        clock.onSleep = {
+            guard clock.sleeps == 3 else { return }
+            Thread.detachNewThread {
+                handler.shutDown()
+                done.signal()
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        #expect(handler.setTarget(from: UUID(), fan: 0, rpm: 3000).error != nil)
+        #expect(done.wait(timeout: .now() + 5) == .success)
+        #expect(clock.sleeps < 10)
+        #expect(smc.value("Ftst") == 0)
+        #expect(!handler.isManual)
+    }
+
     /// The SMC can refuse the write that hands a fan back.
     @Test(arguments: ["disconnect", "reset", "automatic"])
     func aFanThatCouldntBeHandedBackIsTriedAgain(way: String) {

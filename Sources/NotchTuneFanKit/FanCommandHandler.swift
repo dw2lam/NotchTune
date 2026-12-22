@@ -114,18 +114,21 @@ public final class FanCommandHandler: @unchecked Sendable {
         reset(reason: "startup")
     }
 
-    /// On SIGTERM (bootout, uninstall, shutdown).
+    /// On SIGTERM (bootout, uninstall, shutdown). launchd kills a helper that
+    /// takes more than 5 s: less than an unlock may wait, so that ends first.
+    /// After an uninstall nothing would ever hand the fans back.
     public func shutDown() {
-        reset(reason: "shutdown")
+        engine.stop()
+        reset(reason: "shutdown", forGood: true)
     }
 
     /// With `client`, only while it owns the fans: another one may have just
     /// taken over.
-    private func reset(reason: String, ownedBy client: ClientID? = nil) {
+    private func reset(reason: String, ownedBy client: ClientID? = nil, forGood: Bool = false) {
         let result = lock.withLock { () -> (errors: [FanControlError], wasHolding: Bool)? in
             guard client == nil || owner == client else { return nil }
             let wasHolding = engine.holdsFans
-            let errors = engine.resetAll()
+            let errors = forGood ? engine.resetForGood() : engine.resetAll()
             owner = nil
             reportChange(since: wasHolding)
             return (errors, wasHolding)

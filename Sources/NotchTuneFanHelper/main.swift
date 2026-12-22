@@ -81,8 +81,6 @@ let handler = FanCommandHandler(engine: engine)
 let watchdog = Watchdog(handler: handler)
 handler.log = { message in logger.notice("\(message, privacy: .public)") }
 handler.onManualChange = { manual in watchdog.set(armed: manual) }
-// A crash (or kill) while a fan was manual left it that way: undo it.
-handler.startUp()
 
 // launchd sends SIGTERM on bootout (uninstall, update) and at shutdown.
 signal(SIGTERM, SIG_IGN)
@@ -96,6 +94,9 @@ let terminationSources = [SIGTERM, SIGINT].map { number in
     source.resume()
     return source
 }
+// A crash (or kill) while a fan was manual left it that way: undo it. Only
+// now, so a SIGTERM waits for it instead of cutting it short.
+handler.startUp()
 
 let service = FanHelperService(handler: handler, clientRequirement: requirement)
 let listener = NSXPCListener(machServiceName: label)
