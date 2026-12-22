@@ -167,13 +167,14 @@ public final class BridgeServer: @unchecked Sendable {
     private func bindListener(at url: URL) throws -> Listener {
         let parentURL = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: url)
+        try removeStaleSocket(at: url)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd != -1 else {
             throw BridgeTransportError.systemCallFailed("socket", errno)
         }
 
+        var isBound = false
         do {
             var reuseAddress: Int32 = 1
             guard setsockopt(
@@ -188,6 +189,7 @@ public final class BridgeServer: @unchecked Sendable {
                     throw BridgeTransportError.systemCallFailed("bind", errno)
                 }
             }
+            isBound = true
 
             guard listen(fd, 16) != -1 else {
                 throw BridgeTransportError.systemCallFailed("listen", errno)
@@ -196,7 +198,9 @@ public final class BridgeServer: @unchecked Sendable {
             try makeSocketNonBlocking(fd)
         } catch {
             close(fd)
-            try? FileManager.default.removeItem(at: url)
+            if isBound {
+                unlink(url.path)
+            }
             throw error
         }
 
@@ -210,6 +214,19 @@ public final class BridgeServer: @unchecked Sendable {
         source.resume()
 
         return Listener(fileDescriptor: fd, acceptSource: source, socketURL: url)
+    }
+
+    /// The last run leaves its socket behind. Anything else at that path, a
+    /// link included, isn't ours to delete.
+    private func removeStaleSocket(at url: URL) throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            return
+        }
+        guard info.st_mode & S_IFMT == S_IFSOCK else {
+            throw BridgeTransportError.listenerFailed("\(url.path) isn't a socket. Move it away, then try again.")
+        }
+        unlink(url.path)
     }
 
     public func stop() {
