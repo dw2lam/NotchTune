@@ -320,6 +320,7 @@ struct HookConfigSafetyTests {
         func folder(_ name: String) -> URL { root.appendingPathComponent(name) }
         let codex = CodexHookInstallationManager(codexDirectory: folder("codex"), managedHooksBinaryURL: binary, featureKeyProvider: { .current })
         let claude = ClaudeHookInstallationManager(claudeDirectory: folder("claude"), managedHooksBinaryURL: binary)
+        let qoder = ClaudeHookInstallationManager(claudeDirectory: folder("qoder"), managedHooksBinaryURL: binary, hookSource: "qoder")
         let cursor = CursorHookInstallationManager(cursorDirectory: folder("cursor"), managedHooksBinaryURL: binary)
         let gemini = GeminiHookInstallationManager(geminiDirectory: folder("gemini"), managedHooksBinaryURL: binary)
         let kimi = KimiHookInstallationManager(kimiDirectory: folder("kimi"), managedHooksBinaryURL: binary)
@@ -327,6 +328,7 @@ struct HookConfigSafetyTests {
         let cases: [(String, () throws -> Bool, () throws -> Bool)] = [
             ("codex", { try codex.install(hooksBinaryURL: source).managedHooksPresent }, { try codex.uninstall().managedHooksPresent }),
             ("claude", { try claude.install(hooksBinaryURL: source).managedHooksPresent }, { try claude.uninstall().managedHooksPresent }),
+            ("qoder", { try qoder.install(hooksBinaryURL: source).managedHooksPresent }, { try qoder.uninstall().managedHooksPresent }),
             ("cursor", { try cursor.install(hooksBinaryURL: source).managedHooksPresent }, { try cursor.uninstall().managedHooksPresent }),
             ("gemini", { try gemini.install(hooksBinaryURL: source).managedHooksPresent }, { try gemini.uninstall().managedHooksPresent }),
             ("kimi", { try kimi.install(hooksBinaryURL: source).managedHooksPresent }, { try kimi.uninstall().managedHooksPresent }),
