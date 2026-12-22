@@ -81,7 +81,7 @@ public final class GeminiHookInstallationManager: @unchecked Sendable {
         )
 
         if mutation.changed, fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
         if let contents = mutation.contents {
@@ -109,7 +109,7 @@ public final class GeminiHookInstallationManager: @unchecked Sendable {
         )
 
         if mutation.changed, fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
         if let contents = mutation.contents {
@@ -145,19 +145,5 @@ public final class GeminiHookInstallationManager: @unchecked Sendable {
         }
 
         return managedHooksBinaryURL
-    }
-
-    private func backupFile(at url: URL) throws {
-        guard fileManager.fileExists(atPath: url.path) else { return }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let timestamp = formatter.string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let backupURL = url.appendingPathExtension("backup.\(timestamp)")
-        if fileManager.fileExists(atPath: backupURL.path) {
-            try fileManager.removeItem(at: backupURL)
-        }
-        // A copied link would lead to the file about to be changed.
-        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backupURL)
     }
 }

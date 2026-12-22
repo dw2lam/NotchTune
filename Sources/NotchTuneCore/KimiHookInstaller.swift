@@ -52,7 +52,7 @@ public enum KimiHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String) -> String {
-        "\(shellQuote(binaryPath)) --source kimi"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source kimi"
     }
 
     public static func installConfigTOML(
@@ -168,7 +168,7 @@ public enum KimiHookInstaller {
                 return true
             }
 
-            if isLegacyNotchTuneHookCommand(value) {
+            if ManagedHooksBinary.isOurs(value, for: "kimi") {
                 return true
             }
         }
@@ -193,18 +193,6 @@ public enum KimiHookInstaller {
         return value
     }
 
-    private static func isLegacyNotchTuneHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        guard normalized.contains("--source kimi") else {
-            return false
-        }
-
-        return normalized.contains("notchtunehooks") || normalized.contains("openislandhooks")
-            || normalized.contains("vibeislandhooks")
-            || normalized.contains("open-island-bridge")
-            || normalized.contains("vibe-island-bridge")
-    }
-
     private static func renderManagedBlock(event: String, matcher: String?, command: String) -> String {
         var lines: [String] = [
             markerComment,
@@ -224,10 +212,5 @@ public enum KimiHookInstaller {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return "\"\(escaped)\""
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else { return "''" }
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }

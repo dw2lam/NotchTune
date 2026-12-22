@@ -45,7 +45,7 @@ public enum GeminiHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String) -> String {
-        "\(shellQuote(binaryPath)) --source gemini"
+        "\(ManagedHooksBinary.shellQuote(binaryPath)) --source gemini"
     }
 
     public static func installSettingsJSON(
@@ -157,7 +157,7 @@ public enum GeminiHookInstaller {
         if let managedCommand, command == managedCommand {
             return true
         }
-        return isNotchTuneGeminiHookCommand(command)
+        return ManagedHooksBinary.isOurs(command, for: "gemini")
     }
 
     /// Nil when the group held nothing but our hooks. Others in it are the user's.
@@ -172,16 +172,5 @@ public enum GeminiHookInstaller {
         var remaining = group
         remaining["hooks"] = others
         return remaining
-    }
-
-    private static func isNotchTuneGeminiHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        return (normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks"))
-            && normalized.contains("gemini")
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else { return "''" }
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }

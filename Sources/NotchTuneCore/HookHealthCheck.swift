@@ -214,7 +214,7 @@ public enum HookHealthCheck {
                     // Only ones an install replaces, or the repair never ends.
                     let staleCommands = findStaleCommandPaths(
                         in: data,
-                        isOurs: CodexHookInstaller.isLegacyNotchTuneHookCommand,
+                        isOurs: { ManagedHooksBinary.isOurs($0) },
                         fileManager: fileManager
                     )
                     for cmd in staleCommands {

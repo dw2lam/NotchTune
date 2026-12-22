@@ -85,10 +85,6 @@ public enum CodexHookInstaller {
     private static let currentFeatureKey = CodexHooksFeatureFlagKey.current.rawValue
     private static let legacyFeatureKey = CodexHooksFeatureFlagKey.legacy.rawValue
 
-    private static let legacyProgramNames: Set = [
-        "notchtunehooks", "openislandhooks", "vibeislandhooks", "open-island-bridge", "vibe-island-bridge",
-    ]
-
     // Keep the managed Codex install aligned with the original app's low-noise footprint.
     // PermissionRequest is first-class and low-noise; per-command Bash hooks
     // remain opt-in because they produce terminal log spam.
@@ -100,7 +96,7 @@ public enum CodexHookInstaller {
     ]
 
     public static func hookCommand(for binaryPath: String) -> String {
-        shellQuote(binaryPath)
+        ManagedHooksBinary.shellQuote(binaryPath)
     }
 
     public static func installHooksJSON(
@@ -474,12 +470,7 @@ public enum CodexHookInstaller {
             return false
         }
 
-        return isLegacyNotchTuneHookCommand(command)
-    }
-
-    static func isLegacyNotchTuneHookCommand(_ command: String) -> Bool {
-        let program = ManagedHooksBinary.program(ofHookCommand: command)
-        return program.runsAlone && legacyProgramNames.contains(program.name)
+        return ManagedHooksBinary.isOurs(command)
     }
 
     private enum FeatureStyle {
@@ -722,13 +713,5 @@ public enum CodexHookInstaller {
         }
 
         return output.text
-    }
-
-    private static func shellQuote(_ string: String) -> String {
-        guard !string.isEmpty else {
-            return "''"
-        }
-
-        return "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }

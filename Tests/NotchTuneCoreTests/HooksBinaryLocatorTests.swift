@@ -73,3 +73,32 @@ private func makeExecutable(at url: URL, contents: String) throws {
     try Data(contents.utf8).write(to: url)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
 }
+
+struct ManagedHookCommandTests {
+    @Test(arguments: ["claude", "gemini", "cursor", "kimi", "antigravity"])
+    func aHookOfOursIsKnownUnderEveryName(source: String) {
+        for name in ["NotchTuneHooks", "OpenIslandHooks", "VibeIslandHooks", "open-island-bridge", "vibe-island-bridge"] {
+            #expect(ManagedHooksBinary.isOurs("'/Users/o'\\''neil/My Apps/\(name)' --source \(source)", for: source))
+            #expect(!ManagedHooksBinary.isOurs("/usr/local/bin/\(name) --source other", for: source))
+        }
+    }
+
+    /// The user's own hooks that merely mention ours stay theirs.
+    @Test
+    func aHookOfTheUsersIsLeftAlone() {
+        for command in [
+            "/usr/bin/tee ~/notchtunehooks.log --source claude",
+            "python3 wrap.py /opt/NotchTuneHooks --source claude",
+            "/opt/NotchTuneHooks --source claude | tee log",
+            "",
+        ] {
+            #expect(!ManagedHooksBinary.isOurs(command, for: "claude"))
+        }
+    }
+
+    @Test
+    func codexHooksNameNoAgent() {
+        #expect(ManagedHooksBinary.isOurs("'/opt/NotchTuneHooks'"))
+        #expect(!ManagedHooksBinary.isOurs("'/opt/other'"))
+    }
+}

@@ -151,7 +151,7 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
 
         let settingsData = try serializeSettings(mutatedSettings)
         if fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
         try HookConfigFile.write(settingsData, to: settingsURL)
@@ -202,7 +202,7 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
 
         let settingsData = try serializeSettings(mutatedSettings)
         if fileManager.fileExists(atPath: settingsURL.path) {
-            try backupFile(at: settingsURL)
+            try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
         }
 
         try HookConfigFile.write(settingsData, to: settingsURL)
@@ -241,7 +241,7 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
                 settings.removeValue(forKey: "statusLine")
             }
             if fileManager.fileExists(atPath: settingsURL.path) {
-                try backupFile(at: settingsURL)
+                try HookConfigFile.backUp(settingsURL, fileManager: fileManager)
             }
             let settingsData = try serializeSettings(settings)
             try HookConfigFile.write(settingsData, to: settingsURL)
@@ -284,22 +284,6 @@ public final class ClaudeStatusLineInstallationManager: @unchecked Sendable {
             "command": scriptURL.path,
             "padding": 2,
         ]
-    }
-
-    private func backupFile(at url: URL) throws {
-        guard fileManager.fileExists(atPath: url.path) else {
-            return
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let timestamp = formatter.string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let backupURL = url.appendingPathExtension("backup.\(timestamp)")
-        if fileManager.fileExists(atPath: backupURL.path) {
-            try fileManager.removeItem(at: backupURL)
-        }
-        // A copied link would lead to the file about to be changed.
-        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backupURL)
     }
 
     /// The wrapper script executed as Claude Code's `statusLine.command` in wrap mode.

@@ -78,6 +78,26 @@ public enum ManagedHooksBinary {
         return true
     }
 
+    private static let bridgeNames: Set = ["open-island-bridge", "vibe-island-bridge"]
+    private static let programNames: Set = ["notchtunehooks", "openislandhooks", "vibeislandhooks"]
+
+    /// Whether a hook command was written by this app, under any of its
+    /// names, for the agent `source` (nil for Codex, whose hooks name none).
+    static func isOurs(_ command: String, for source: String? = nil) -> Bool {
+        let program = program(ofHookCommand: command), text = command.lowercased()
+        guard program.runsAlone else {
+            return false
+        }
+        if programNames.contains(program.name) {
+            return source.map { text.contains("--source \($0)") } ?? true
+        }
+        return bridgeNames.contains(program.name) && source.map(text.contains) ?? true
+    }
+
+    static func shellQuote(_ string: String) -> String {
+        "'\(string.replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
+
     /// The program a hook command starts with, as a lowercased file name, and
     /// whether it's all the command runs. A script of the user's can have our
     /// name in its own, or in its arguments.
