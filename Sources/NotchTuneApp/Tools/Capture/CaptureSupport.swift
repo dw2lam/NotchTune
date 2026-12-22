@@ -32,12 +32,15 @@ struct CaptureDefaults {
         (defaults.object(forKey: key(name)) as? String).flatMap(C.init(rawValue:)) ?? fallback
     }
 
-    /// A saved folder that still exists; nil otherwise.
+    /// A saved folder that still exists, or will once its disk is back; nil
+    /// otherwise.
     func folder(_ name: String) -> URL? {
         let path = text(name, "")
+        guard !path.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard CaptureFiles.reachable(url) != nil else { return url }
         var isFolder: ObjCBool = false
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else { return nil }
-        return URL(fileURLWithPath: path, isDirectory: true)
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue ? url : nil
     }
 
     func set(_ name: String, _ value: Any?) {
@@ -93,6 +96,14 @@ enum CaptureFiles {
         while clean.utf8.count > limit { clean.removeLast() }
         clean = clean.trimmingCharacters(in: trim)
         return clean.isEmpty ? "Untitled" : clean
+    }
+
+    /// Nil when it's on a disk that isn't there now.
+    static func reachable(_ folder: URL?) -> URL? {
+        guard let folder else { return nil }
+        let parts = folder.pathComponents
+        guard parts.count > 2, parts[1] == "Volumes" else { return folder }
+        return FileManager.default.fileExists(atPath: "/Volumes/" + parts[2]) ? folder : nil
     }
 
     /// "2026-12-21 at 17.26.31", the way macOS names screenshots.

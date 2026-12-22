@@ -290,7 +290,7 @@ final class RecordingModule: ToolModule {
     func begin(_ target: CaptureTarget) {
         guard !isBusy else { return }
         let options = options
-        let folder = options.folder ?? RecordingOptions.defaultFolder
+        let folder = CaptureFiles.reachable(options.folder) ?? RecordingOptions.defaultFolder
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
