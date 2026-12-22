@@ -112,6 +112,8 @@ public final class BridgeServer: @unchecked Sendable {
     /// Subagents that already sent `SubagentStop`, so a late event from one
     /// can't re-register it and pin the session live.
     private var stoppedClaudeSubagents: [String: Date] = [:]
+    /// What each session was doing when its conversation began compacting.
+    private var phasesBeforeCompacting: [String: SessionPhase] = [:]
     /// Sessions with a pending stale-subagent sweep scheduled.
     private var scheduledSubagentSweeps: Set<String> = []
     /// Maps toolUseID → temporary task ID for TaskCreate, so postToolUse can update with real ID.
@@ -752,6 +754,25 @@ public final class BridgeServer: @unchecked Sendable {
         cleanUpStaleSubagents(forSession: payload.sessionID)
 
         switch payload.hookEventName {
+        case .sessionStart where payload.source == .compact && hasLiveSession(id: payload.sessionID):
+            // Compacting starts the context over, not the session: the turn,
+            // its prompt and its subagents carry on where they were.
+            synchronizeClaudeJumpTarget(for: payload)
+            synchronizeClaudeMetadata(for: payload)
+            let phase = phasesBeforeCompacting.removeValue(forKey: payload.sessionID)
+                ?? localState.session(id: payload.sessionID)?.phase
+            emit(
+                .activityUpdated(
+                    SessionActivityUpdated(
+                        sessionID: payload.sessionID,
+                        summary: payload.implicitStartSummary,
+                        phase: phase == .completed ? .completed : .running,
+                        timestamp: .now
+                    )
+                )
+            )
+            send(.response(.acknowledged), to: clientID)
+
         case .sessionStart:
             clearStaleClaudeInteractionIfNeeded(for: payload.sessionID)
             emit(
@@ -1144,6 +1165,7 @@ public final class BridgeServer: @unchecked Sendable {
             ensureClaudeSessionExists(for: payload)
             synchronizeClaudeJumpTarget(for: payload)
             synchronizeClaudeMetadata(for: payload)
+            phasesBeforeCompacting[payload.sessionID] = localState.session(id: payload.sessionID)?.phase
 
             emit(
                 .activityUpdated(
@@ -1165,6 +1187,7 @@ public final class BridgeServer: @unchecked Sendable {
 
             // Session is ending — clean up any lingering subagents.
             deferredClaudeCompletions.removeValue(forKey: payload.sessionID)
+            phasesBeforeCompacting.removeValue(forKey: payload.sessionID)
             taskActivity.endSession(payload.sessionID)
             clearAllActiveSubagents(fromSession: payload.sessionID)
             dropPendingClaudeContexts(forSession: payload.sessionID)
@@ -3399,6 +3422,10 @@ public final class BridgeServer: @unchecked Sendable {
     private func emit(_ event: AgentEvent) {
         localState.apply(event)
         broadcast([.event(event)])
+    }
+
+    private func hasLiveSession(id: String) -> Bool {
+        localState.session(id: id).map { $0.isHookManaged && !$0.isSessionEnded } ?? false
     }
 
     private func hasSession(id: String) -> Bool {
