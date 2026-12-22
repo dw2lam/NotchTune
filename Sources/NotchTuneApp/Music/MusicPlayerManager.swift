@@ -52,9 +52,14 @@ final class MusicPlayerManager {
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var timerCancellable: AnyCancellable?
     @ObservationIgnored private var userDefaultsObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var appQuitObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var albumArtFetchGeneration: UInt64 = 0
 
-    init(harness: MusicHarnessOverride? = .current) {
+    init(
+        harness: MusicHarnessOverride? = .current,
+        provider: MusicPlayerAppProvider? = nil,
+        workspaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter
+    ) {
         self.harness = harness
         let store: MusicLibraryStore
         let makeBackend: (MusicPlayerKind) -> any MusicLibraryBackend
@@ -79,8 +84,19 @@ final class MusicPlayerManager {
                 library.updateQuery(query)
             }
         }
-        playerAppProvider = MusicPlayerAppProvider(notificationSubject: notificationSubject, harness: harness)
+        playerAppProvider = provider
+            ?? MusicPlayerAppProvider(notificationSubject: notificationSubject, harness: harness)
         setupMusicApp()
+        // A player that crashes or is force quit never says "Stopped".
+        appQuitObserver = workspaceNotifications.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.dropTrackIfThePlayerQuit()
+            }
+        }
         playStateOrTrackDidChange(nil)
     }
 
@@ -144,6 +160,11 @@ final class MusicPlayerManager {
     }
 
     // MARK: - Notification handlers
+
+    private func dropTrackIfThePlayerQuit() {
+        guard !track.isEmpty(), !musicApp.isRunning() else { return }
+        playStateOrTrackDidChange(nil)
+    }
 
     @objc func playStateOrTrackDidChange(_ sender: NSNotification?) {
         let musicAppKilled = sender?.userInfo?["Player State"] as? String == "Stopped"
