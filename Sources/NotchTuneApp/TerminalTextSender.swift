@@ -62,11 +62,16 @@ struct TerminalTextSender {
         }
 
         // Send the literal text (no Enter yet).
-        let textResult = runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "-l", text])
-        guard textResult else { return false }
+        guard runProcess(tmuxPath, arguments: baseArgs + tmuxTypeArguments(text, target: tmuxTarget)) else { return false }
 
         // Send Enter as a separate command.
         return runProcess(tmuxPath, arguments: baseArgs + ["send-keys", "-t", tmuxTarget, "Enter"])
+    }
+
+    /// tmux reads a leading "-" as an option and a ";" at the end as the end
+    /// of its own command.
+    static func tmuxTypeArguments(_ text: String, target: String) -> [String] {
+        ["send-keys", "-t", target, "-l", "--", text.hasSuffix(";") ? text.dropLast() + "\\;" : text]
     }
 
     // MARK: - Ghostty

@@ -40,6 +40,18 @@ struct TerminalReplySafetyTests {
         #expect(!script.contains("/tmp/repo"))
     }
 
+    /// tmux read a reply starting with "-" as an option and refused it, and
+    /// took a ";" at the end as the end of its own command.
+    @Test
+    func tmuxGetsTheReplyExactlyAsTyped() {
+        func typed(_ text: String) -> [String] {
+            TerminalTextSender.tmuxTypeArguments(text, target: "main:1.0")
+        }
+        #expect(typed("- fix the tests") == ["send-keys", "-t", "main:1.0", "-l", "--", "- fix the tests"])
+        #expect(typed("let a = 1;").last == "let a = 1\\;")
+        #expect(typed("a; b").last == "a; b")
+    }
+
     @Test
     func aGhosttySessionWithoutAnIDIsNeverSentTo() {
         for missing in [nil, ""] as [String?] {
