@@ -3227,8 +3227,8 @@ final class AppModel {
             }
         }
 
-        // Reconcile attachments and start monitoring (requires sessions to be loaded).
-        monitoring.reconcileSessionAttachments()
+        // Requires sessions to be loaded. The first tick reconciles them, asking
+        // the terminals off the main thread: one may not be answering.
         monitoring.startMonitoringIfNeeded()
     }
 
