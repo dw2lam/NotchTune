@@ -37,16 +37,16 @@ final class SessionDiscoveryCoordinator {
     var onStateChanged: (() -> Void)?
 
     @ObservationIgnored
-    private let codexSessionStore = CodexSessionStore()
+    private let codexSessionStore: CodexSessionStore
 
     @ObservationIgnored
-    private let claudeSessionRegistry = ClaudeSessionRegistry()
+    private let claudeSessionRegistry: ClaudeSessionRegistry
 
     @ObservationIgnored
-    private let openCodeSessionRegistry = OpenCodeSessionRegistry()
+    private let openCodeSessionRegistry: OpenCodeSessionRegistry
 
     @ObservationIgnored
-    private let cursorSessionRegistry = CursorSessionRegistry()
+    private let cursorSessionRegistry: CursorSessionRegistry
 
     @ObservationIgnored
     let codexRolloutWatcher = CodexRolloutWatcher()
@@ -75,6 +75,22 @@ final class SessionDiscoveryCoordinator {
             stateUpdater?(newValue)
             onStateChanged?()
         }
+    }
+
+    /// Tests save beside themselves, never over the sessions of the app
+    /// that's running on this Mac.
+    nonisolated static var defaultDirectory: URL {
+        HarnessHeadless.isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("NotchTuneTests-\(getpid())", isDirectory: true)
+            : CodexSessionStore.defaultDirectoryURL
+    }
+
+    init(directory: URL = SessionDiscoveryCoordinator.defaultDirectory) {
+        func file(_ defaultURL: URL) -> URL { directory.appendingPathComponent(defaultURL.lastPathComponent) }
+        codexSessionStore = CodexSessionStore(fileURL: file(CodexSessionStore.defaultFileURL))
+        claudeSessionRegistry = ClaudeSessionRegistry(fileURL: file(ClaudeSessionRegistry.defaultFileURL))
+        openCodeSessionRegistry = OpenCodeSessionRegistry(fileURL: file(OpenCodeSessionRegistry.defaultFileURL))
+        cursorSessionRegistry = CursorSessionRegistry(fileURL: file(CursorSessionRegistry.defaultFileURL))
     }
 
     // MARK: - Startup discovery
