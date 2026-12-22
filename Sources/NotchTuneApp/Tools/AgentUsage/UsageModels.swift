@@ -23,8 +23,6 @@ enum UsageAgent: String, CaseIterable, Identifiable, Codable, Sendable {
 
     /// Writes token counts this Mac can read.
     var hasLogs: Bool { self != .gemini }
-    /// NotchTune already follows its plan limits.
-    var hasLimits: Bool { self == .claude || self == .codex || self == .gemini }
 
     /// Stable number for the saved cache; never reordered.
     var code: UInt8 {

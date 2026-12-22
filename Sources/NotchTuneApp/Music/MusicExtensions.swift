@@ -70,20 +70,6 @@ extension CGImage {
     }
 }
 
-// MARK: - NSError
-
-extension NSError {
-    static func musicCheckOSStatus(_ closure: () -> OSStatus) throws {
-        guard let error = NSError(musicOsstatus: closure()) else { return }
-        throw error
-    }
-
-    convenience init?(musicOsstatus osstatus: OSStatus) {
-        guard osstatus != 0 else { return nil }
-        self.init(domain: NSOSStatusErrorDomain, code: Int(osstatus), userInfo: nil)
-    }
-}
-
 // MARK: - DateComponentsFormatter
 
 extension DateComponentsFormatter {

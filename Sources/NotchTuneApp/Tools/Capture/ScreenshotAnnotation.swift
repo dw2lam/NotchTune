@@ -278,7 +278,6 @@ final class ScreenshotEditorModel {
     var imageSize: CGSize { CGSize(width: picture.image.width, height: picture.image.height) }
     var visible: [ScreenshotAnnotation] { annotations + (draft.map { [$0] } ?? []) }
     var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
     var needsMosaic: Bool { visible.contains { $0.kind == .blur } }
 
     func begin(at point: CGPoint) {
