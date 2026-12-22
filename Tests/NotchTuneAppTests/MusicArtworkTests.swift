@@ -53,4 +53,24 @@ struct MusicArtworkTests {
         #expect(try !cover(side: 128, points: 64, fill: .whiteBottomHalf).musicIsEmpty())
         #expect(try !cover(side: 64, points: 128, fill: .whiteBottomHalf).musicIsEmpty())
     }
+
+    /// Covers in a music library can be 3000 pixels wide (36 MB once
+    /// decoded); the notch never shows one wider than 332.
+    @Test
+    func aHugeCoverIsKeptSmall() throws {
+        let harness = try #require(MusicHarnessOverride(environment: [
+            "NOTCHTUNE_HARNESS_SCENARIO": "unit-tests",
+            "NOTCHTUNE_HARNESS_MUSIC_STATE": "noart",
+        ]))
+        let manager = MusicPlayerManager(harness: harness)
+        let huge = try cover(side: 2000)
+        manager.updateAlbumArt(newAlbumArt: MusicFetchedAlbumArt(image: Image(nsImage: huge), nsImage: huge))
+        let kept = try #require(manager.track.nsAlbumArt.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #expect(kept.width == 640)
+        #expect(kept.height == 640)
+
+        let small = try cover(side: 300)
+        manager.updateAlbumArt(newAlbumArt: MusicFetchedAlbumArt(image: Image(nsImage: small), nsImage: small))
+        #expect(manager.track.nsAlbumArt === small)
+    }
 }

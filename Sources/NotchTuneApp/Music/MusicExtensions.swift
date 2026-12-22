@@ -22,6 +22,14 @@ extension NSImage {
         return true
     }
 
+    /// The cover at most `maxSide` pixels a side; itself when it already is.
+    func musicScaled(toFit maxSide: Int) -> NSImage {
+        guard let cgImage = cgImage(forProposedRect: nil, context: nil, hints: nil),
+              max(cgImage.width, cgImage.height) > maxSide,
+              let small = cgImage.musicDrawn(maxSide: maxSide)?.makeImage() else { return self }
+        return NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
+    }
+
     var musicAverageColor: NSColor? {
         guard isValid else { return nil }
         var imageRect = CGRect(x: 0, y: 0, width: size.width, height: size.height)

@@ -296,11 +296,16 @@ final class MusicPlayerManager {
         }
     }
 
+    /// Twice the widest cover the notch shows (166 points) and some to spare.
+    /// A cover from a music library can be 3000 pixels wide, 36 MB decoded.
+    static let albumArtMaxPixels = 640
+
     func updateAlbumArt(newAlbumArt: MusicFetchedAlbumArt) {
+        let cover = newAlbumArt.nsImage.musicScaled(toFit: Self.albumArtMaxPixels)
         withAnimation {
-            track.avgAlbumColor = Color(nsColor: newAlbumArt.nsImage.musicAverageColor ?? .gray)
-            track.nsAlbumArt = newAlbumArt.nsImage
-            track.albumArt = newAlbumArt.image
+            track.avgAlbumColor = Color(nsColor: cover.musicAverageColor ?? .gray)
+            track.nsAlbumArt = cover
+            track.albumArt = cover === newAlbumArt.nsImage ? newAlbumArt.image : Image(nsImage: cover)
             track.artworkVersion &+= 1
         }
         onAlbumArtUpdated?(track)
