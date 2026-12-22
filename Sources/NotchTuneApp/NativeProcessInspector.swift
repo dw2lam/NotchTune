@@ -24,6 +24,9 @@ enum NativeProcessInspector {
         var ttyDevice: dev_t
         /// Controlling terminal as `ps` reports it, normalised to `/dev/ttysNNN`.
         var terminalTTY: String?
+        /// Whether what is typed in its terminal reaches it (`+` in `ps`'s
+        /// `stat`): a shell isn't while a command runs, nor is a stopped job.
+        var isForeground: Bool = false
         /// Kernel short name (`p_comm`, at most 16 bytes).
         var shortName: String
     }
@@ -87,6 +90,7 @@ enum NativeProcessInspector {
                     parentPID: procs[index].kp_eproc.e_ppid,
                     ttyDevice: device,
                     terminalTTY: tty,
+                    isForeground: tty != nil && procs[index].kp_eproc.e_pgid == procs[index].kp_eproc.e_tpgid,
                     shortName: shortName
                 ))
             }
