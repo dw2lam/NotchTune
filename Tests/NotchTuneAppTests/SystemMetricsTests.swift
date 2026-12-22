@@ -50,6 +50,25 @@ struct SystemMetricsMathTests {
     }
 
     @Test
+    func networkSharesAndHiddenVolumesAreNotAsked() {
+        let local = UInt32(MNT_LOCAL), hidden = UInt32(MNT_DONTBROWSE)
+        #expect(SystemMetricsMath.isLocalUserVolume(mountFlags: local | UInt32(MNT_RDONLY)))
+        #expect(!SystemMetricsMath.isLocalUserVolume(mountFlags: local | hidden))
+        // A share: a stalled server would keep every figure waiting.
+        #expect(!SystemMetricsMath.isLocalUserVolume(mountFlags: 0))
+    }
+
+    @Test
+    func theLocalVolumesAreTheOnesFinderShows() throws {
+        let shown = try #require(FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]
+        )).filter { (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true }
+        let paths = SystemMetricsReader.localVolumePaths()
+        #expect(paths.contains("/"))
+        #expect(paths.sorted() == shown.map(\.path).sorted())
+    }
+
+    @Test
     func memoryUsedIsAppMemoryPlusWiredPlusCompressed() {
         let pages = VMPageCounts(pageSize: 16_384, internal: 500_000, purgeable: 20_000, wired: 100_000, compressed: 50_000)
         let total: UInt64 = 24 * 1_073_741_824

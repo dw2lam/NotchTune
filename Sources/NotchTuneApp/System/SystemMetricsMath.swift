@@ -68,6 +68,11 @@ enum SystemMetricsMath {
         ["utun", "ipsec", "ppp", "tun", "tap"].contains { name.hasPrefix($0) }
     }
 
+    /// A mounted volume on this Mac that Finder shows, by its `statfs` flags.
+    static func isLocalUserVolume(mountFlags: UInt32) -> Bool {
+        mountFlags & UInt32(MNT_LOCAL) != 0 && mountFlags & UInt32(MNT_DONTBROWSE) == 0
+    }
+
     /// The IPv6 address worth showing: a global one, else a unique-local
     /// one; link-local (`fe80::`, only valid on the wire) never.
     static func preferredIPv6(_ candidates: [String]) -> String? {
