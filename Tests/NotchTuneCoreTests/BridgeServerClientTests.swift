@@ -126,4 +126,63 @@ struct BridgeServerClientTests {
             #expect(response == .acknowledged)
         }
     }
+
+    @Test
+    func anAnswerNobodyReadsIsGivenUpOn() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let stopped = try RawClient(socketURL: socketURL)
+        defer { stopped.close() }
+        let bigInput = ClaudeHookJSONValue.object(["content": .string(String(repeating: "x", count: 2_000_000))])
+        try stopped.send(.processClaudeHook(ClaudeHookPayload(
+            cwd: "/tmp/worktree",
+            hookEventName: .permissionRequest,
+            sessionID: "claude-1",
+            toolName: "Write",
+            toolInput: .object(["content": .string("small")])
+        )))
+        usleep(200_000)
+
+        let answering = Thread {
+            _ = try? BridgeCommandClient(socketURL: socketURL).send(
+                .resolvePermission(sessionID: "claude-1", resolution: .allowOnce(updatedInput: bigInput)),
+                timeout: 10
+            )
+        }
+        answering.start()
+        usleep(500_000)
+
+        let response = try BridgeCommandClient(socketURL: socketURL)
+            .send(.processClaudeHook(toolFinished(sessionID: "claude-2")), timeout: 6)
+        #expect(response == .acknowledged)
+    }
+
+    /// An app that's stopped still has a socket that accepts connections.
+    @Test
+    func aHookGivesUpOnAnAppThatNeverReads() async throws {
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        try FileManager.default.createDirectory(at: socketURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        try withUnixSocketAddress(path: socketURL.path) { address, length in
+            #expect(bind(listener, address, length) == 0)
+        }
+        #expect(listen(listener, 4) == 0)
+        defer {
+            Darwin.close(listener)
+            try? FileManager.default.removeItem(at: socketURL)
+        }
+
+        let payload = toolFinished(String(repeating: "x", count: 3_000_000))
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = try? BridgeCommandClient(socketURL: socketURL).send(.processClaudeHook(payload), timeout: 1)
+            finished.signal()
+        }
+        let result = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: finished.wait(timeout: .now() + 5))
+            }
+        }
+        #expect(result == .success)
+    }
 }

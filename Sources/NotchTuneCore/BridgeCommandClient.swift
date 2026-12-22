@@ -55,7 +55,7 @@ public final class BridgeCommandClient: @unchecked Sendable {
             }
 
             let data = try BridgeCodec.encodeLine(.command(command))
-            try writeAll(data, to: fileDescriptor)
+            try writeAll(data, to: fileDescriptor, timeout: timeout)
         } catch {
             throw error
         }

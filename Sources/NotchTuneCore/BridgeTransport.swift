@@ -437,7 +437,10 @@ func disableSocketSigPipe(_ fileDescriptor: Int32) throws {
     }
 }
 
-func writeAll(_ data: Data, to fileDescriptor: Int32) throws {
+/// Gives up after `timeout`: a stopped process keeps its socket open and never
+/// reads, and the bridge has every other agent waiting behind this write.
+func writeAll(_ data: Data, to fileDescriptor: Int32, timeout: TimeInterval = 2) throws {
+    let deadline = DispatchTime.now() + timeout
     var remaining = data[...]
 
     while !remaining.isEmpty {
@@ -451,11 +454,19 @@ func writeAll(_ data: Data, to fileDescriptor: Int32) throws {
             continue
         }
 
-        if bytesWritten == -1 && (errno == EAGAIN || errno == EWOULDBLOCK) {
-            usleep(1_000)
+        let failure = errno
+        if bytesWritten == -1, failure == EAGAIN || failure == EWOULDBLOCK || failure == EINTR {
+            let now = DispatchTime.now()
+            guard now < deadline else {
+                throw BridgeTransportError.responseTimedOut
+            }
+
+            var descriptor = pollfd(fd: fileDescriptor, events: Int16(POLLOUT), revents: 0)
+            let milliseconds = (deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000 + 1
+            _ = poll(&descriptor, 1, Int32(clamping: milliseconds))
             continue
         }
 
-        throw BridgeTransportError.systemCallFailed("write", errno)
+        throw BridgeTransportError.systemCallFailed("write", failure)
     }
 }
