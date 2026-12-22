@@ -6,7 +6,8 @@ import ScriptingBridge
 import SwiftUI
 
 class MusicAppleMusicManager: MusicPlayerProtocol {
-    var app: MusicApplication = SBApplication(bundleIdentifier: MusicConstants.AppleMusic.bundleID)!
+    private let player = MusicScriptingHandle(bundleID: MusicConstants.AppleMusic.bundleID)
+    private var app: MusicApplication? { player.app }
     var notificationSubject: PassthroughSubject<MusicAlertItem, Never>
 
     var bundleId: String { MusicConstants.AppleMusic.bundleID }
@@ -15,11 +16,11 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
     var appNotification: String { "\(bundleId).playerInfo" }
     var defaultAlbumArt: NSImage { MusicAppIcons().getIcon(bundleID: bundleId) ?? NSImage() }
 
-    var playerPosition: Double? { app.playerPosition }
-    var isPlaying: Bool { app.playerState == .playing }
-    var volume: CGFloat { CGFloat(app.soundVolume ?? 50) }
+    var playerPosition: Double? { app?.playerPosition }
+    var isPlaying: Bool { app?.playerState == .playing }
+    var volume: CGFloat { CGFloat(app?.soundVolume ?? 50) }
     var isLikeAuthorized: Bool = true
-    var shuffleIsOn: Bool { app.shuffleEnabled ?? false }
+    var shuffleIsOn: Bool { app?.shuffleEnabled ?? false }
     var shuffleContextEnabled: Bool = true
     var repeatContextEnabled: Bool = true
     var playbackSeekerEnabled: Bool = true
@@ -29,7 +30,7 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
     }
 
     func getAlbumArt(completion: @escaping @Sendable (MusicFetchedAlbumArt?) -> Void) {
-        guard let currentTrack = app.currentTrack else {
+        guard let currentTrack = app?.currentTrack else {
             completion(nil)
             return
         }
@@ -46,7 +47,7 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
             completion(nil)
             return
         }
-        guard let liveTrack = app.currentTrack,
+        guard let liveTrack = app?.currentTrack,
               liveTrack.name == expectedTitle,
               liveTrack.artist == expectedArtist,
               liveTrack.album == expectedAlbum else {
@@ -58,29 +59,29 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
 
     func getTrackInfo() -> PlayerTrack {
         var track = PlayerTrack()
-        let name = app.currentTrack?.name
-        let artist = app.currentTrack?.artist
+        let name = app?.currentTrack?.name
+        let artist = app?.currentTrack?.artist
         // Music running with nothing loaded: no current track at all. Report
         // an empty track (→ the "Nothing playing" state), not "Unknown Title".
         guard name != nil || artist != nil else { return track }
         track.title = name ?? "Unknown Title"
         track.artist = artist ?? "Unknown Artist"
-        track.album = app.currentTrack?.album ?? "Unknown Album"
+        track.album = app?.currentTrack?.album ?? "Unknown Album"
         track.isLoved = getIsLoved()
-        track.duration = CGFloat(app.currentTrack?.duration ?? 0)
+        track.duration = CGFloat(app?.currentTrack?.duration ?? 0)
         return track
     }
 
-    func playPause() { app.playpause?() }
-    func previousTrack() { app.backTrack?() }
-    func nextTrack() { app.nextTrack?() }
+    func playPause() { app?.playpause?() }
+    func previousTrack() { app?.backTrack?() }
+    func nextTrack() { app?.nextTrack?() }
 
     func toggleLoveTrack() -> Bool {
-        if let loved = app.currentTrack?.loved {
-            app.currentTrack?.setLoved?(!loved)
+        if let loved = app?.currentTrack?.loved {
+            app?.currentTrack?.setLoved?(!loved)
             return !loved
-        } else if let favorited = app.currentTrack?.favorited {
-            app.currentTrack?.setFavorited?(!favorited)
+        } else if let favorited = app?.currentTrack?.favorited {
+            app?.currentTrack?.setFavorited?(!favorited)
             return !favorited
         }
         sendNotification(title: "Error", message: "Could not save track to favorites")
@@ -88,25 +89,25 @@ class MusicAppleMusicManager: MusicPlayerProtocol {
     }
 
     func setShuffle(shuffleIsOn: Bool) -> Bool {
-        app.setShuffleEnabled?(!shuffleIsOn)
+        app?.setShuffleEnabled?(!shuffleIsOn)
         return !shuffleIsOn
     }
 
     func setRepeat(repeatIsOn: Bool) -> Bool {
         let mode: MusicERpt = repeatIsOn ? .off : .all
-        app.setSongRepeat?(mode)
+        app?.setSongRepeat?(mode)
         return !repeatIsOn
     }
 
-    func getCurrentSeekerPosition() -> Double { Double(app.playerPosition ?? 0) }
-    func seekTrack(seekerPosition: CGFloat) { app.setPlayerPosition?(seekerPosition) }
-    func setVolume(volume: Int) { app.setSoundVolume?(volume) }
+    func getCurrentSeekerPosition() -> Double { Double(app?.playerPosition ?? 0) }
+    func seekTrack(seekerPosition: CGFloat) { app?.setPlayerPosition?(seekerPosition) }
+    func setVolume(volume: Int) { app?.setSoundVolume?(volume) }
 
     func isRunning() -> Bool { MusicRunningPlayers.shared.contains(.appleMusic) }
 
     private func getIsLoved() -> Bool {
-        if let loved = app.currentTrack?.loved { return loved }
-        if let favorited = app.currentTrack?.favorited { return favorited }
+        if let loved = app?.currentTrack?.loved { return loved }
+        if let favorited = app?.currentTrack?.favorited { return favorited }
         return false
     }
 }
