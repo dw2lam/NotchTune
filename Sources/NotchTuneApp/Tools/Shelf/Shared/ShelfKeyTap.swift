@@ -5,12 +5,14 @@ import AppKit
 protocol ShelfTap: AnyObject {
     func start() -> Bool
     func stop()
+    var isRunning: Bool { get }
 }
 
 extension ToolEventTap: ShelfTap {}
 
 /// Listens to keys once macOS allows it. Never asks: tries again, once each
-/// time, when the permission changes or NotchTune comes forward.
+/// time, when the permission changes or NotchTune comes forward. Lets go of
+/// the keys while another user has the screen.
 @MainActor
 final class ShelfKeyTap {
     typealias Factory = @MainActor (_ events: [CGEventType], _ handler: @escaping ToolEventTap.Handler) -> any ShelfTap
@@ -20,13 +22,18 @@ final class ShelfKeyTap {
     private let make: () -> any ShelfTap
     private var tap: (any ShelfTap)?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private let workspace: NotificationCenter
     private var isWanted = false
 
-    init(_ factory: @escaping Factory, events: [CGEventType], handler: @escaping ToolEventTap.Handler) {
+    init(
+        _ factory: @escaping Factory, events: [CGEventType], workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        handler: @escaping ToolEventTap.Handler
+    ) {
         make = { factory(events, handler) }
+        self.workspace = workspace
     }
 
-    var isRunning: Bool { tap != nil }
+    var isRunning: Bool { tap?.isRunning == true }
 
     func start() {
         guard !isWanted else { return retry() }
@@ -34,19 +41,29 @@ final class ShelfKeyTap {
         observe(.default, NSApplication.didBecomeActiveNotification)
         // Posted when the user allows or refuses an app this.
         observe(DistributedNotificationCenter.default(), .init("com.apple.accessibility.api"))
+        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification)
+        observers.append((workspace, workspace.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.letGo() } }))
         retry()
     }
 
     func stop() {
         isWanted = false
-        tap?.stop()
-        tap = nil
+        letGo()
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
     }
 
+    private func letGo() {
+        tap?.stop()
+        tap = nil
+    }
+
     func retry() {
-        guard isWanted, tap == nil else { return }
+        // One that macOS turned off for good is there, but doesn't run.
+        guard isWanted, !isRunning else { return }
+        letGo()
         let tap = make()
         if tap.start() { self.tap = tap }
     }

@@ -43,6 +43,9 @@ final class CleaningModule: ToolModule {
         guard context.permissions.status(.accessibility) == .allowed else {
             return context.notice("Cleaning Mode needs \(PermissionKind.accessibility.title) for all apps.")
         }
+        guard !controller.isKeyboardHidden else {
+            return context.notice("An app is keeping the keyboard private, as for a password. Leave it, then try again.")
+        }
         if !controller.start() {
             context.notice("macOS didn't let NotchTune lock the keyboard. Check \(PermissionKind.accessibility.title).")
         }

@@ -11,6 +11,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         var spaces: [UInt64] = [1]
         /// Smallest size the "app" accepts.
         var minimum = CGSize.zero
+        /// Largest size the "app" accepts.
+        var maximum = CGSize(width: 100_000, height: 100_000)
         /// Left out of the app's own list, as on another Space.
         var isListed = true
         var zoomButton: CGRect?
@@ -112,7 +114,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func setFrame(_ frame: CGRect, anchor: WindowAnchor, of window: WindowHandle) -> CGRect? {
         var ended: CGRect?
         change(window, "frame \(window.id)") {
-            let size = CGSize(width: max(frame.width, $0.minimum.width), height: max(frame.height, $0.minimum.height))
+            let size = CGSize(
+                width: min(max(frame.width, $0.minimum.width), $0.maximum.width),
+                height: min(max(frame.height, $0.minimum.height), $0.maximum.height)
+            )
             $0.info.frame = anchor.frame(for: size, in: frame)
             ended = $0.info.frame
         }
@@ -194,8 +199,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         WindowSystem(
             access: self, dock: self,
             accessStatus: { _ in self.isTrusted ? .allowed : .denied }, canCapture: { self.canCapture },
-            makeTap: { channel, events, handler in
-                let tap = FakeTap(channel: channel, events: events, handler: handler, isAllowed: { self.isTrusted })
+            makeTap: { channel, events, onLost, handler in
+                let tap = FakeTap(
+                    channel: channel, events: events, handler: handler, onLost: onLost, isAllowed: { self.isTrusted }
+                )
                 self.taps.append(tap)
                 return tap
             },
@@ -303,11 +310,16 @@ final class FakeTap: WindowTap {
     let channel: WindowTapChannel
     let events: [CGEventType]
     let handler: ToolEventTap.Handler
+    let onLost: @Sendable () -> Void
     let isAllowed: @Sendable () -> Bool
     nonisolated(unsafe) private(set) var isRunning = false
 
-    init(channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler, isAllowed: @escaping @Sendable () -> Bool) {
+    init(
+        channel: WindowTapChannel, events: [CGEventType], handler: @escaping ToolEventTap.Handler,
+        onLost: @escaping @Sendable () -> Void, isAllowed: @escaping @Sendable () -> Bool
+    ) {
         self.isAllowed = isAllowed
+        self.onLost = onLost
         self.channel = channel
         self.events = events
         self.handler = handler
@@ -315,6 +327,12 @@ final class FakeTap: WindowTap {
 
     nonisolated func start() -> Bool { isRunning = isAllowed(); return isRunning }
     nonisolated func stop() { isRunning = false }
+
+    /// macOS turned it off for good.
+    nonisolated func lose() {
+        isRunning = false
+        onLost()
+    }
 }
 
 @MainActor

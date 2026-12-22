@@ -67,7 +67,8 @@ final class AppSwitcherModule: ToolModule {
         let trigger: ToolShortcut
         let front: pid_t?
         let display: WindowScreen?
-        let pointer: CGPoint
+        /// Where the pointer rested when the list last changed.
+        var pointer: CGPoint
         /// Nil while the windows are being listed.
         var model: SwitcherModel?
         /// Presses that came before the list did.
@@ -131,7 +132,11 @@ final class AppSwitcherModule: ToolModule {
         ]
         tokens = centers.map { center, name, recheck in
             (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateCommandTab(recheck: recheck) }
+                guard recheck else { return MainActor.assumeIsolated { self?.updateCommandTab() } }
+                // The answer changes a moment after the notification.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    MainActor.assumeIsolated { self?.updateCommandTab(recheck: true) }
+                }
             })
         }
         for name in Self.suggested.keys { register(name) }
@@ -296,7 +301,11 @@ final class AppSwitcherModule: ToolModule {
     private func listen() {
         shared.withLock { $0 = Shared(isOpen: true) }
         let shared = shared
-        hub.taps.add(.switcher, to: .keys, events: [.keyDown, .keyUp, .flagsChanged]) { [weak self] type, event in
+        hub.taps.add(.switcher, to: .keys, events: [.keyDown, .keyUp, .flagsChanged], onLost: { [weak self] in
+            // Nothing steers it any more, and its keys reach the front app.
+            self?.cancel()
+            self?.updateCommandTab(recheck: true)
+        }) { [weak self] type, event in
             let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             switch type {
             case .keyDown:
@@ -371,8 +380,12 @@ final class AppSwitcherModule: ToolModule {
         change { $0.move(steps, wraps: wraps) }
     }
 
-    private func change(_ body: (inout SwitcherSession) -> Void) {
+    private func change(byPointer: Bool = false, _ body: (inout SwitcherSession) -> Void) {
         guard let model = hold?.model else { return }
+        if !byPointer {
+            hold?.hasPointed = false
+            hold?.pointer = hub.system.pointer()
+        }
         let old = model.session.selected
         body(&model.session)
         if model.session.selected != old, hold?.isShown == true, let name = model.session.selection?.spokenLabel {
@@ -408,14 +421,14 @@ final class AppSwitcherModule: ToolModule {
     }
 
     /// Only once the pointer really moves: the list often opens right
-    /// under it.
+    /// under it, and can scroll under it.
     private func point(at window: AppWindow) {
         guard let hold, options.value.followsPointer else { return }
         if !hold.hasPointed {
             guard hold.pointer.distance(to: hub.system.pointer()) > 3 else { return }
             self.hold?.hasPointed = true
         }
-        change { $0.select(window.id) }
+        change(byPointer: true) { $0.select(window.id) }
     }
 
     // MARK: Acting on a window

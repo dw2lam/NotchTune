@@ -69,8 +69,12 @@ final class SideButtonNavigator: @unchecked Sendable {
             // app's menu acts on the window behind them.
             if Self.isFileDialog(app) { return postKeys(press) }
 
-            guard let bar = AXMenuElement(app).attribute(kAXMenuBarAttribute, as: AXUIElement.self) else { return }
-            let result = MenuSearch.run(AXMenuElement(bar), keys: candidates(press.button), isOutOfTime: isLate)
+            let bar: AXUIElement?
+            do { bar = try AXMenuElement(app).read(kAXMenuBarAttribute) } catch { return }
+            // An app without a menu bar has no such command either.
+            let result = bar.map {
+                MenuSearch.run(AXMenuElement($0), keys: candidates(press.button), isOutOfTime: isLate)
+            } ?? .absent
             guard !isLate(), frontmost() == press.pid else { return }
             switch result {
             case let .found(item, keys):
@@ -125,7 +129,7 @@ private struct AXMenuElement: MenuElement {
     func attribute<T>(_ name: String, as type: T.Type) -> T? { try? read(name) }
 
     /// Nil when the element has none; throws when it didn't say.
-    private func read<T>(_ name: String) throws -> T? {
+    func read<T>(_ name: String) throws -> T? {
         AXUIElementSetMessagingTimeout(element, 0.35)
         var value: CFTypeRef?
         switch AXUIElementCopyAttributeValue(element, name as CFString, &value) {

@@ -303,3 +303,39 @@ struct SnippetTypingTests {
         }
     }
 }
+
+@MainActor
+struct ShelfKeyTapTests {
+    @Test
+    func aTapThatMacOSTakesAwayIsMadeAgain() async {
+        await withShelfRig { rig in
+            let tap = ShelfKeyTap(rig.services.makeTap, events: [.keyDown], workspace: NotificationCenter()) { _, event in event }
+            tap.start()
+            #expect(tap.isRunning && rig.taps.count == 1)
+            rig.isAllowed = false
+            rig.taps[0].isRunning = false
+            #expect(!tap.isRunning)
+            tap.retry()
+            #expect(!tap.isRunning)
+            rig.isAllowed = true
+            tap.retry()
+            #expect(tap.isRunning && rig.taps.last?.isRunning == true)
+            tap.stop()
+            #expect(rig.taps.allSatisfy { !$0.isRunning })
+        }
+    }
+
+    @Test
+    func anotherUsersSessionIsLeftAlone() async {
+        await withShelfRig { rig in
+            let workspace = NotificationCenter()
+            let tap = ShelfKeyTap(rig.services.makeTap, events: [.keyDown], workspace: workspace) { _, event in event }
+            tap.start()
+            workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+            #expect(rig.taps.allSatisfy { !$0.isRunning })
+            workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+            #expect(await rig.wait { tap.isRunning })
+            tap.stop()
+        }
+    }
+}

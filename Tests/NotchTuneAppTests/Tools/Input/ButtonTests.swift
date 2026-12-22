@@ -590,4 +590,17 @@ struct SideButtonTests {
         NavigationKeys.read(nil) { read = $0 }
         #expect(read?.isEmpty == true)
     }
+
+    /// At launch the menu bar may be put together again meanwhile.
+    @Test @MainActor
+    func aMenuEmptiedMeanwhileIsNoTrouble() async {
+        let menu = NSMenu()
+        await withCheckedContinuation { done in
+            NavigationKeys.read(menu) { _ in done.resume() }
+            menu.removeAllItems()
+        }
+        #expect(menu.items.isEmpty)
+        await withCheckedContinuation { done in NavigationKeys.read(menu) { _ in done.resume() } }
+        #expect(menu.items.isEmpty)
+    }
 }

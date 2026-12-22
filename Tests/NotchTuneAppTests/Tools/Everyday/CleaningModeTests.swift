@@ -125,7 +125,10 @@ struct CleaningModeTests {
         let uptime = EverydayBox<TimeInterval>(500)
         let abandoned = EverydayBox(0)
         var canLock = true
+        var isSecure = false
+        var changeApp: (@MainActor () -> Void)?
         var gate: CleaningGate?
+        var lose: (@Sendable () -> Void)?
         var locksGestures: Bool?
         var isLocked = false, isShown = false
         var watchers = 0
@@ -139,9 +142,11 @@ struct CleaningModeTests {
         var system: CleaningSystem {
             CleaningSystem(
                 now: { self.clock.now }, uptime: { [uptime] in uptime.value }, heldModifiers: { 0 },
-                lock: { gate, gestures in
+                isSecureInputOn: { self.isSecure },
+                lock: { gate, gestures, onLost in
                     guard self.canLock else { return nil }
                     self.gate = gate
+                    self.lose = onLost
                     self.locksGestures = gestures
                     self.isLocked = true
                     return { self.isLocked = false }
@@ -157,6 +162,11 @@ struct CleaningModeTests {
                 observeLeaving: {
                     self.watchers += 1
                     self.leave = $0
+                    return { self.watchers -= 1 }
+                },
+                observeFrontApp: {
+                    self.watchers += 1
+                    self.changeApp = $0
                     return { self.watchers -= 1 }
                 },
                 abandon: { [abandoned] in abandoned.value += 1 }
@@ -278,6 +288,50 @@ struct CleaningModeTests {
         try await withRig { rig, _ in
             rig.controller.start()
             rig.leave?()
+            #expect(rig.isFree)
+        }
+    }
+
+    /// Keys typed with a password field open still reach it, and Escape
+    /// wouldn't be counted.
+    @Test
+    func aPasswordFieldKeepsItFromStarting() async throws {
+        try await withRig { rig, defaults in
+            rig.isSecure = true
+            #expect(!rig.controller.start())
+            #expect(rig.isFree && rig.gate == nil)
+            let module = CleaningModule(everydayContext(defaults), shortcuts: quietShortcuts(taken: EverydayBox(0))) { rig.system }
+            module.toggle()
+            #expect(rig.isFree && rig.gate == nil)
+            rig.isSecure = false
+            module.toggle()
+            #expect(rig.isLocked)
+            rig.isSecure = true
+            module.toggle()
+            #expect(!rig.isLocked, "ending it always works")
+        }
+    }
+
+    @Test
+    func anAppThatOpensAPasswordFieldEndsIt() async throws {
+        try await withRig { rig, _ in
+            rig.controller.start()
+            rig.changeApp?()
+            #expect(rig.controller.phase == .locked)
+            rig.isSecure = true
+            rig.changeApp?()
+            #expect(rig.isFree)
+        }
+    }
+
+    /// Permission withdrawn, or a tap macOS wouldn't keep on.
+    @Test
+    func aLockThatMacOSTakesAwayEndsIt() async throws {
+        try await withRig { rig, _ in
+            rig.controller.start()
+            let lose = try #require(rig.lose)
+            await Task.detached { lose() }.value
+            await settleTasks { rig.controller.phase == .off }
             #expect(rig.isFree)
         }
     }

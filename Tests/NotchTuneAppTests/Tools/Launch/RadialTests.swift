@@ -199,10 +199,12 @@ struct RadialTests {
             let shortcuts = FakeShortcuts(), rig = Rig(), recorder = LaunchRecorder()
             var watched: [Set<Int>] = []
             var handler: RadialMouseTrigger.Handler?
+            var lose: (() -> Void)?
             let module = RadialMenuModule(launchContext(defaults, control: .allowed), environment: .init(
                 shortcuts: shortcuts.center, system: recorder.system, session: rig.environment, makePresenter: { _ in rig.presenter },
-                makeMouseTrigger: { given in
+                makeMouseTrigger: { onLost, given in
                     handler = given
+                    lose = onLost
                     return { watched.append($0); return true }
                 }
             ))
@@ -225,6 +227,16 @@ struct RadialTests {
             handler?(3, false)
             #expect(recorder.log == ["media playPause"])
 
+            // macOS took the tap away: nobody will see the button let go.
+            handler?(3, true)
+            #expect(module.session?.isHeld == true)
+            lose?()
+            #expect(module.session?.isOpen == false && !module.isWatchingButtons)
+            rig.modifiers = starter.flags
+            shortcuts.press(starter)
+            #expect(module.isWatchingButtons && watched == [[3], [3]])
+            shortcuts.press(starter)
+
             ring.mouseButton = nil
             module.options.update(ring)
             #expect(watched.last == [] && !module.isWatchingButtons)
@@ -232,6 +244,22 @@ struct RadialTests {
             module.options.update(ring)
             module.stop()
             #expect(watched.last == [] && shortcuts.held.isEmpty && rig.tracking == 0 && rig.presenter.log.last == "close")
+        }
+    }
+
+    @Test
+    func aMouseButtonAsksOnlyForWhatIsMissing() async {
+        await withLaunchDefaults { defaults in
+            for (status, asks) in [(PermissionStatus.allowed, 0), (.limited, 0), (.denied, 1)] {
+                let context = launchContext(defaults, control: status)
+                var asked = 0
+                context.permissions.requester = .init(
+                    control: { _, _ in asked += 1 }, screenRecording: {}, inputMonitoring: {}, open: { _ in }
+                )
+                RadialMenuModule(context).askForPermission()
+                #expect(asked == asks, "\(status)")
+                #expect((context.permissions.guideShown == .accessibility) == (asks == 1))
+            }
         }
     }
 

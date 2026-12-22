@@ -237,6 +237,25 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// Two quick presses: the second starts from where the first ends.
+    @Test
+    func actionsRunOneAfterAnother() async {
+        await run { desktop, module, _, _, _ in
+            await module.engine.perform(.leftHalf)
+            await module.engine.perform(.leftHalf)
+            let second = desktop.frame(1)
+            await module.engine.perform(.restore)
+            #expect(desktop.frame(1) == original && second != leftHalf)
+
+            async let first = module.engine.perform(.leftHalf)
+            async let next = module.engine.perform(.leftHalf)
+            #expect(await [first, next] == [true, true])
+            #expect(desktop.frame(1) == second)
+            await module.engine.perform(.restore)
+            #expect(desktop.frame(1) == original)
+        }
+    }
+
     @Test
     func leavesExcludedAppsFullScreenWindowsAndNotchTuneAlone() async {
         await run { desktop, module, _, _, _ in
@@ -321,6 +340,38 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// At the very top macOS would open Mission Control instead.
+    @Test
+    func theTopEdgeOfADisplayAddedLaterIsGuardedToo() async {
+        await run { desktop, _, _, _, _ in
+            desktop.screens.append(WindowScreen(
+                id: 2, frame: CGRect(x: 1600, y: -200, width: 1600, height: 1000),
+                visibleFrame: CGRect(x: 1600, y: -170, width: 1600, height: 970)
+            ))
+            @MainActor func top(_ x: CGFloat) -> CGFloat? {
+                let event = CGEvent(
+                    mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: CGPoint(x: x, y: -200), mouseButton: .left
+                )!
+                return desktop.runningTaps.last?.handler(.leftMouseDragged, event)?.location.y
+            }
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 1700, y: -100))
+            await eventually { top(1700) == -199 }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 1700, y: -100))
+        }
+    }
+
+    @Test
+    func aDragThatIsLostPlacesNothing() async {
+        await run { desktop, _, _, preview, _ in
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500))
+            await eventually { preview.frame == leftHalf }
+            desktop.taps.last?.lose()
+            await eventually { preview.frame == nil }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(desktop.log.isEmpty)
+        }
+    }
+
     @Test
     func onlyRealWindowMovesSnapAndOptionCanBeRequired() async {
         await run { desktop, module, _, preview, _ in
@@ -364,6 +415,40 @@ struct WindowLayoutModuleTests {
             #expect(desktop.send(.rightMouseUp, at: CGPoint(x: 990, y: 740), flags: hold))
             await eventually { desktop.frame(1) == CGRect(x: 160, y: 130, width: 850, height: 630) }
             #expect(desktop.posted.isEmpty)
+        }
+    }
+
+    /// The app needs the press itself to answer a drag of its own.
+    @Test
+    func aModifierDragWithNothingToMoveBelongsToTheApp() async {
+        await run { desktop, module, _, _, _ in
+            module.options.value.snap = .off
+            module.options.value.gesture = true
+            let hold: CGEventFlags = [.maskControl, .maskCommand], inside = CGPoint(x: 400, y: 300)
+            @MainActor func isKept(_ point: CGPoint) -> [Bool] {
+                [
+                    desktop.send(.leftMouseDown, at: point, flags: hold),
+                    desktop.send(.leftMouseDragged, at: CGPoint(x: point.x + 50, y: point.y), flags: hold),
+                    desktop.send(.leftMouseUp, at: CGPoint(x: point.x + 50, y: point.y), flags: hold),
+                ]
+            }
+            #expect(isKept(CGPoint(x: 1500, y: 900)) == [false, false, false], "the desktop")
+            module.options.value.excluded = ["test.notes"]
+            #expect(isKept(inside) == [false, false, false], "an excluded app")
+            module.options.value.excluded = []
+            desktop.addApp(FakeDesktop.ownPID, "NotchTune")
+            desktop.addWindow(2, of: FakeDesktop.ownPID, "Settings", CGRect(x: 1000, y: 100, width: 400, height: 400))
+            #expect(isKept(CGPoint(x: 1100, y: 300)) == [false, false, false], "NotchTune's own window")
+
+            // Only the app can say that a window is full screen: it gets the
+            // press back, and the rest of the drag.
+            desktop.windows[0].info.isFullscreen = true
+            #expect(desktop.send(.leftMouseDown, at: inside, flags: hold))
+            await eventually { desktop.posted.map(\.type) == [.leftMouseDown] }
+            #expect(desktop.posted.allSatisfy { $0.flags.contains(hold) })
+            #expect(!desktop.send(.leftMouseDragged, at: CGPoint(x: 450, y: 300), flags: hold))
+            #expect(!desktop.send(.leftMouseUp, at: CGPoint(x: 450, y: 300), flags: hold))
+            #expect(desktop.log.isEmpty && desktop.frame(1) == original)
         }
     }
 

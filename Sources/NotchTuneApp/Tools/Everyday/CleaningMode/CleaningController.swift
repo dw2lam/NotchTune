@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint. Modified for NotchTune.
 
 import AppKit
+import Carbon.HIToolbox
 import Observation
 
 enum CleaningScreen: String, Sendable { case black, note }
@@ -34,9 +35,13 @@ struct CleaningSystem {
     /// Seconds that only go forward, whatever happens to the clock.
     var uptime: @Sendable () -> TimeInterval
     var heldModifiers: () -> UInt64
+    /// While a password field has the keyboard, macOS hides the keys from
+    /// everyone else: they can't be locked.
+    var isSecureInputOn: () -> Bool
     /// Locks the keyboard behind the gate. Returns how to unlock it, or nil
-    /// if macOS refused, in which case nothing is locked.
-    var lock: (_ gate: CleaningGate, _ gestures: Bool) -> EverydayCancel?
+    /// if macOS refused, in which case nothing is locked. `onLost` runs on
+    /// any thread, once macOS has given the keys back by itself.
+    var lock: (_ gate: CleaningGate, _ gestures: Bool, _ onLost: @escaping @Sendable () -> Void) -> EverydayCancel?
     /// Runs away from the main thread, so it fires even if that has hung.
     var afterOffMain: (TimeInterval, @escaping @Sendable () -> Void) -> EverydayCancel
     var schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> EverydayCancel
@@ -44,6 +49,8 @@ struct CleaningSystem {
     var hideScreen: () -> Void
     /// Calls back when the user leaves: sleep, screen lock, another account.
     var observeLeaving: (@escaping @MainActor () -> Void) -> EverydayCancel
+    /// Calls back shortly after another app comes forward.
+    var observeFrontApp: (@escaping @MainActor () -> Void) -> EverydayCancel
     /// The last resort when the main thread is stuck under a covered screen.
     var abandon: @Sendable () -> Void
 
@@ -53,10 +60,11 @@ struct CleaningSystem {
             now: { Date() },
             uptime: { ProcessInfo.processInfo.systemUptime },
             heldModifiers: { CGEventSource.flagsState(.hidSystemState).rawValue },
-            lock: { gate, gestures in
+            isSecureInputOn: { IsSecureEventInputEnabled() },
+            lock: { gate, gestures, onLost in
                 var events: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, CleaningInput.systemDefined]
                 if gestures { events += [.scrollWheel, CleaningInput.gesture] }
-                let tap = ToolEventTap(events: events, location: .cghidEventTap) { type, event in
+                let tap = ToolEventTap(events: events, location: .cghidEventTap, onLost: onLost) { type, event in
                     guard let input = CleaningInput(type, event) else { return event }
                     return gate.swallows(input) ? nil : event
                 }
@@ -92,6 +100,16 @@ struct CleaningSystem {
                     tokens.forEach(workspace.removeObserver)
                     distributed.removeObserver(locked)
                 }
+            },
+            observeFrontApp: { changed in
+                let workspace = NSWorkspace.shared.notificationCenter
+                let token = workspace.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+                ) { _ in
+                    // The app puts the keyboard in its field only after this.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated(changed) }
+                }
+                return { workspace.removeObserver(token) }
             },
             abandon: { _exit(1) }
         )
@@ -137,10 +155,13 @@ final class CleaningController {
 
     var now: Date { system.now() }
 
+    var isKeyboardHidden: Bool { system.isSecureInputOn() }
+
     /// False if macOS wouldn't let the keyboard be locked.
     @discardableResult
     func start() -> Bool {
         guard phase == .off else { return true }
+        guard !isKeyboardHidden else { return false }
         let timeout = TimeInterval(options.timeout)
         let progress: @Sendable (Int) -> Void = { [weak self] count in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.escapes = count } }
@@ -152,7 +173,11 @@ final class CleaningController {
             deadline: system.uptime() + timeout, heldModifiers: system.heldModifiers(),
             clock: system.uptime, onProgress: progress, onEnd: ended
         )
-        guard let unlock = system.lock(gate, options.locksGestures) else { return false }
+        // Typing reaches the Mac again: the screen mustn't say otherwise.
+        let lost: @Sendable () -> Void = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.end() } }
+        }
+        guard let unlock = system.lock(gate, options.locksGestures, lost) else { return false }
         self.gate = gate
         unlockKeyboard = unlock
         escapes = 0
@@ -164,6 +189,9 @@ final class CleaningController {
             system.afterOffMain(timeout) { gate.expire() },
             system.afterOffMain(timeout + Self.hangLimit) { abandon() },
             system.observeLeaving { [weak self] in self?.end() },
+            system.observeFrontApp { [weak self] in
+                if let self, self.isKeyboardHidden { self.end() }
+            },
         ]
         system.showScreen(self)
         return true
