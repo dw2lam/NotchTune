@@ -104,36 +104,25 @@ public enum KimiHookInstaller {
     /// entries that were installed before the marker existed or by a prior
     /// Open Island / Vibe Island build.
     private static func stripManagedBlocks(from contents: String, managedCommand: String?) -> String {
-        let lines = contents.components(separatedBy: "\n")
+        let document = CodexTOMLDocument(contents)
+        let lines = document.rawLines
+        let classified = document.lines
         var result: [String] = []
         var index = 0
 
         while index < lines.count {
-            let line = lines[index]
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            if trimmed == markerComment {
-                var lookahead = index + 1
-                while lookahead < lines.count, lines[lookahead].trimmingCharacters(in: .whitespaces).isEmpty {
-                    lookahead += 1
+            let isMarked = lines[index].trimmingCharacters(in: .whitespaces) == markerComment
+            var header = index
+            if isMarked {
+                header += 1
+                while header < lines.count, lines[header].trimmingCharacters(in: .whitespaces).isEmpty {
+                    header += 1
                 }
-                if lookahead < lines.count, isHooksHeader(lines[lookahead]) {
-                    let blockEnd = endOfTomlBlock(startingAt: lookahead, in: lines)
-                    index = blockEnd
-                    if index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
-                        index += 1
-                    }
-                    continue
-                }
-                result.append(line)
-                index += 1
-                continue
             }
 
-            if isHooksHeader(line) {
-                let blockEnd = endOfTomlBlock(startingAt: index, in: lines)
-                let block = Array(lines[index..<blockEnd])
-                if blockMatchesManagedCommand(block, managedCommand: managedCommand) {
+            if header < lines.count, classified[header] == .header(path: ["hooks"], isArrayTable: true) {
+                let blockEnd = endOfTomlBlock(startingAt: header, in: document)
+                if isMarked || blockMatchesManagedCommand(Array(lines[header..<blockEnd]), managedCommand: managedCommand) {
                     index = blockEnd
                     if index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
                         index += 1
@@ -142,27 +131,27 @@ public enum KimiHookInstaller {
                 }
             }
 
-            result.append(line)
+            result.append(lines[index])
             index += 1
         }
 
-        return result.joined(separator: "\n")
+        return result.joined(separator: document.lineEnding)
     }
 
-    private static func isHooksHeader(_ line: String) -> Bool {
-        line.trimmingCharacters(in: .whitespacesAndNewlines) == "[[hooks]]"
-    }
-
-    private static func endOfTomlBlock(startingAt start: Int, in lines: [String]) -> Int {
-        var cursor = start + 1
-        while cursor < lines.count {
-            let trimmed = lines[cursor].trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
-                return cursor
-            }
-            cursor += 1
+    /// Blank lines and comments after the last value belong to what follows.
+    private static func endOfTomlBlock(startingAt start: Int, in document: CodexTOMLDocument) -> Int {
+        let classified = document.lines
+        var end = start + 1
+        while end < classified.count {
+            if case .header = classified[end] { break }
+            end += 1
         }
-        return lines.count
+        while end > start + 1 {
+            let last = document.rawLines[end - 1].trimmingCharacters(in: .whitespaces)
+            guard last.isEmpty || last.hasPrefix("#") else { break }
+            end -= 1
+        }
+        return end
     }
 
     private static func blockMatchesManagedCommand(_ block: [String], managedCommand: String?) -> Bool {
