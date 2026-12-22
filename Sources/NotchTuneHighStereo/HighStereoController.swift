@@ -177,6 +177,8 @@ public final class HighStereoController {
         static let pauseOnScreenLock = "gadgets.highStereo.pauseOnScreenLock"
         static let deferReleaseWhilePlaying = "gadgets.highStereo.deferReleaseWhilePlaying"
         static let idleTimeout = "gadgets.highStereo.idleMinutes"
+        /// The headset's UID while it's engaged; still there at launch after a crash.
+        static let engagedDevice = "gadgets.highStereo.engagedDevice"
     }
 
     /// Stereo HFP's High Stereo exists on Apple silicon Macs running macOS 26 or later.
@@ -202,7 +204,15 @@ public final class HighStereoController {
 
     // Transition bookkeeping (main actor). The engine owns the hardware truth on its queue.
     @ObservationIgnored private var opGeneration: UInt64 = 0
-    @ObservationIgnored private var activeBtfoDeviceID: AudioDeviceID = 0
+    @ObservationIgnored private var activeBtfoDeviceID: AudioDeviceID = 0 {
+        didSet {
+            if activeBtfoDeviceID == 0, oldValue != 0 { defaults.removeObject(forKey: Keys.engagedDevice) }
+        }
+    }
+    /// The headset a crashed run left in High Stereo; nothing else will ever
+    /// switch it back. Only good for the first scan: after that, 'tsco' is
+    /// another app's.
+    @ObservationIgnored private var leftEngagedUID: String?
     @ObservationIgnored private var activeInputDeviceID: AudioDeviceID = 0
     @ObservationIgnored private var engageInFlight = false
     @ObservationIgnored private var releasesInFlight = 0
@@ -276,6 +286,7 @@ public final class HighStereoController {
         self.pauseOnScreenLock = defaults.bool(forKey: Keys.pauseOnScreenLock)
         self.deferReleaseWhilePlaying = defaults.bool(forKey: Keys.deferReleaseWhilePlaying)
         self.idleTimeout = HighStereoIdleTimeout(rawValue: defaults.integer(forKey: Keys.idleTimeout)) ?? .tenMinutes
+        self.leftEngagedUID = defaults.string(forKey: Keys.engagedDevice)
 
         let hwQueue = DispatchQueue(label: "app.notchtune.highStereo.hardwareOps", qos: .userInitiated)
         let volume = StereoHFPVolumeController(hardware: hardware, config: volumeConfig)
@@ -448,6 +459,7 @@ public final class HighStereoController {
     private func finishDiscovery(_ discovered: [BluetoothHeadsetDevice]) {
         discoveryInFlight = false
         applyDiscovery(discovered)
+        leftEngagedUID = nil
         if discoveryPending {
             discoveryPending = false
             refreshDevices()
@@ -596,9 +608,11 @@ public final class HighStereoController {
             disengage(reason: "switching devices")
         }
 
+        let takesOver = headset.isHighStereo && leftEngagedUID == headset.outputUID
+
         // Apple only upgrades to 48 kHz High Stereo when output IO is idle at btfo=1
         // (BTUnifiedAudioDevice::SetFormat checks the virtual output device's IO count).
-        if headset.isOutputRunning {
+        if headset.isOutputRunning, !takesOver {
             if pendingAudioPauseDeviceID != outputID {
                 HighStereoLog.log(
                     "Audio is playing on \(headset.name); waiting for playback to pause before btfo=1 so it lands in 48 kHz instead of 24 kHz"
@@ -617,6 +631,7 @@ public final class HighStereoController {
         let inputID = headset.inputDeviceID ?? 0
         activeBtfoDeviceID = outputID
         activeInputDeviceID = inputID
+        defaults.set(headset.outputUID, forKey: Keys.engagedDevice)
         engageInFlight = true
         keeperDeferredUntilSCO = false
         state = .enabling
@@ -628,7 +643,9 @@ public final class HighStereoController {
 
         HighStereoLog.log("Engaging High Stereo HFP on \(headset.name) (output=\(outputID), input=\(inputID))")
 
-        engine.engage(outputID: outputID, inputID: inputID, holdInput: holdInput, generation: gen) { [weak self] outcome in
+        engine.engage(
+            outputID: outputID, inputID: inputID, holdInput: holdInput, takesOver: takesOver, generation: gen
+        ) { [weak self] outcome in
             Self.onMain {
                 self?.handleEngageOutcome(outcome, outputID: outputID, generation: gen, wantedKeeper: holdInput)
             }
