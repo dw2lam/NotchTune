@@ -4,7 +4,7 @@ import Testing
 
 /// A module that counts what the host does to it.
 @MainActor
-private final class FakeModule: ToolModule {
+final class FakeToolModule: ToolModule {
     let id: ToolFeatureID
     var starts = 0, stops = 0, quits = 0
     var closedActivity: ToolClosedActivity?
@@ -28,7 +28,7 @@ func withScratchDefaults(_ body: @MainActor (UserDefaults) throws -> Void) rethr
 struct ToolKitTests {
     private let probe = PermissionProbe(status: { _ in .denied }, notifications: { .allowed })
 
-    private func host(_ defaults: UserDefaults, _ modules: [FakeModule]) -> ToolHost {
+    private func host(_ defaults: UserDefaults, _ modules: [FakeToolModule]) -> ToolHost {
         ToolHost(defaults: defaults, permissions: PermissionCenter(probe: probe)) { _ in modules }
     }
 
@@ -69,7 +69,7 @@ struct ToolKitTests {
     @Test
     func modulesRunOnlyWhileActiveAndOn() {
         withScratchDefaults { defaults in
-            let timers = FakeModule(.timers), snippets = FakeModule(.snippets)
+            let timers = FakeToolModule(.timers), snippets = FakeToolModule(.snippets)
             let host = host(defaults, [timers, snippets])
             host.store.setEnabled(.snippets, true)
             #expect(timers.starts == 0 && snippets.starts == 0)
@@ -88,10 +88,12 @@ struct ToolKitTests {
     @Test
     func theNotchShowsOnlyEnabledFeatures() {
         withScratchDefaults { defaults in
-            let timers = FakeModule(.timers), snippets = FakeModule(.snippets)
+            let timers = FakeToolModule(.timers), snippets = FakeToolModule(.snippets)
             timers.closedActivity = ToolClosedActivity(feature: .timers, symbol: "timer", priority: .countdown)
             snippets.closedActivity = ToolClosedActivity(feature: .snippets, symbol: "x", priority: .alert)
             let host = host(defaults, [timers, snippets])
+            #expect(host.closedActivity == nil)
+            host.activate(model: AppModel())
             #expect(host.tiles.map(\.id) == ["timers.tile"])
             #expect(host.closedActivity?.feature == .timers)
             #expect(host.enabledModules(in: .shelf).isEmpty)
@@ -151,7 +153,7 @@ struct ToolKitTests {
     @Test
     func theToolsTabRendersTilesAndTheEmptyShelf() throws {
         try withScratchDefaults { defaults in
-            let host = host(defaults, ToolFeatureID.allCases.map(FakeModule.init))
+            let host = host(defaults, ToolFeatureID.allCases.map(FakeToolModule.init))
             let tools = try renderToolView(ToolHomePanelView(host: host, home: .tools, isLive: false), name: "tools-tab")
             #expect(tools.height > 60)
             let shelf = try renderToolView(ToolHomePanelView(host: host, home: .shelf, isLive: false), name: "shelf-empty")

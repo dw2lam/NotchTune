@@ -126,7 +126,8 @@ final class AppModel {
     /// the tab shows), plus Better mic audio (off unless turned on).
     let gadgets = GadgetsFeature()
     /// The optional features (Settings › Features). Inert until launch.
-    let tools = ToolHost(defaults: .standard)
+    /// Replaceable in tests only, before anything reads it.
+    var tools = ToolHost(defaults: .standard)
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -733,6 +734,7 @@ final class AppModel {
         /// asked only when the rest says a chip may show).
         var musicMayBePlaying: Bool
         var meeting: CalendarEventSnapshot?
+        var tool: ToolClosedActivity?
     }
 
     @ObservationIgnored
@@ -756,7 +758,8 @@ final class AppModel {
             musicMayBePlaying: playerManager.isMusicEnabled
                 && playerManager.isPlaying
                 && !playerManager.track.isEmpty(),
-            meeting: calendar.headsUp
+            meeting: calendar.headsUp,
+            tool: tools.closedActivity
         )
         if let cache = islandLiveActivityCache, cache.inputs == inputs {
             return cache.activity
@@ -775,6 +778,9 @@ final class AppModel {
         // single-minded.
         if activity?.kind == .working, inputs.musicMayBePlaying, playerManager.isRunning {
             activity?.showsMusicChip = true
+        }
+        if activity?.kind == .working, let tool = inputs.tool, tool.joinsLiveActivity {
+            activity?.toolActivity = tool
         }
         islandLiveActivityCache = (inputs, activity)
         return activity
@@ -1486,6 +1492,7 @@ final class AppModel {
     /// (or was paused moments ago).
     var shouldShowCompactMusicView: Bool {
         notchStatus != .opened && agentsAreIdle && hasClosedMusicPresence
+            && tools.closedActivity?.outranksMusic != true
     }
 
     /// Album art for the live activity's music chip (agents working while
@@ -1496,7 +1503,7 @@ final class AppModel {
 
     var isIslandInactive: Bool {
         agentsAreIdle && !shouldShowCompactMusicView && calendar.headsUp == nil
-            && finishedPeekSessionID == nil
+            && finishedPeekSessionID == nil && tools.closedActivity?.keepsNotchVisible != true
     }
 
     /// Collapse the closed notch when nothing needs the surface: no running or
@@ -1513,6 +1520,7 @@ final class AppModel {
             && agentsAreIdle
             && calendar.headsUp == nil
             && finishedPeekSessionID == nil
+            && tools.closedActivity?.keepsNotchVisible != true
     }
 
     var shouldAutoHideIsland: Bool {
@@ -1850,6 +1858,10 @@ final class AppModel {
     /// is `.none` or there's nothing meaningful to show.
     func islandClosedRightSlotContent() -> IslandRightSlotContent? {
         let sessions = surfacedSessions
+        // A running timer or download says more than how many sessions there
+        // are; an ambient mark only fills an empty slot.
+        let tool = tools.closedActivity
+        if let tool, tool.keepsNotchVisible || agentsAreIdle { return .tool(tool) }
         switch islandRightSlot {
         case .none:
             return nil

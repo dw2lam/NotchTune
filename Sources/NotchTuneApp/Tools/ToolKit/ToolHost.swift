@@ -71,7 +71,8 @@ final class ToolHost {
 
     /// The busiest feature, for the closed notch.
     var closedActivity: ToolClosedActivity? {
-        available.filter(store.isEnabled).compactMap { modules[$0]?.closedActivity }
+        guard isActive else { return nil }
+        return available.filter(store.isEnabled).compactMap { modules[$0]?.closedActivity }
             .max { $0.priority < $1.priority }
     }
 }

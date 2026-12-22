@@ -25,6 +25,7 @@ enum AgentGridCell: Equatable {
 enum IslandRightSlotContent: Equatable {
     case count(Int)              // "×N" badge
     case agents([AgentGridCell]) // balanced grid, one tile per session
+    case tool(ToolClosedActivity) // a running timer, download, … (Settings › Features)
 }
 
 // MARK: - Right-slot renderers
@@ -42,6 +43,8 @@ struct V6RightSlotView: View {
                 .foregroundStyle(V6Palette.paper.opacity(0.72))
         case .agents(let cells):
             AgentsGridBody(cells: cells)
+        case .tool(let activity):
+            ToolClosedActivityView(activity: activity)
         }
     }
 
@@ -62,6 +65,8 @@ struct V6RightSlotView: View {
             let maxRow = rows.max() ?? 0
             let geom = cellGeometry(rowCount: rows.count)
             return CGFloat(maxRow) * geom.cell + CGFloat(max(0, maxRow - 1)) * geom.gap
+        case .tool(let activity):
+            return activity.intrinsicWidth()
         }
     }
 
@@ -979,11 +984,13 @@ private struct MusicWaveformBar: View {
 private enum RightSlotKey: Hashable {
     case count(Int)
     case agents(Int)
+    case tool(ToolFeatureID)
 
     init(_ content: IslandRightSlotContent) {
         switch content {
         case .count(let n):    self = .count(n)
         case .agents(let cs):  self = .agents(cs.count)
+        case .tool(let activity): self = .tool(activity.feature)
         }
     }
 }
@@ -1143,6 +1150,8 @@ private struct LiveActivityTrailingView: View {
             }
 
             switch activity.kind {
+            case .working where activity.toolActivity != nil:
+                if let tool = activity.toolActivity { ToolClosedActivityView(activity: tool) }
             case .finished:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13, weight: .semibold))
