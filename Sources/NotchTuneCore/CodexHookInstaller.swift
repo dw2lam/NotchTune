@@ -35,11 +35,15 @@ public struct CodexHookFileMutation: Equatable, Sendable {
     public var contents: Data?
     public var changed: Bool
     public var hasRemainingHooks: Bool
+    /// Whether the file had hooks of ours. `changed` alone can mean no more
+    /// than a different layout.
+    public var managedHooksPresent: Bool
 
-    public init(contents: Data?, changed: Bool, hasRemainingHooks: Bool) {
+    public init(contents: Data?, changed: Bool, hasRemainingHooks: Bool, managedHooksPresent: Bool = false) {
         self.contents = contents
         self.changed = changed
         self.hasRemainingHooks = hasRemainingHooks
+        self.managedHooksPresent = managedHooksPresent
     }
 }
 
@@ -80,6 +84,10 @@ public enum CodexHookInstaller {
     private static let versionProbeDeadline: TimeInterval = 3
     private static let currentFeatureKey = CodexHooksFeatureFlagKey.current.rawValue
     private static let legacyFeatureKey = CodexHooksFeatureFlagKey.legacy.rawValue
+
+    private static let legacyProgramNames: Set = [
+        "notchtunehooks", "openislandhooks", "vibeislandhooks", "open-island-bridge", "vibe-island-bridge",
+    ]
 
     // Keep the managed Codex install aligned with the original app's low-noise footprint.
     // PermissionRequest is first-class and low-noise; per-command Bash hooks
@@ -123,7 +131,7 @@ public enum CodexHookInstaller {
         rootObject["hooks"] = hooksObject
         let data = try serialize(rootObject)
         let changed = data != existingData
-        return CodexHookFileMutation(contents: data, changed: changed, hasRemainingHooks: true)
+        return CodexHookFileMutation(contents: data, changed: changed, hasRemainingHooks: true, managedHooksPresent: true)
     }
 
     public static func uninstallHooksJSON(
@@ -137,12 +145,16 @@ public enum CodexHookInstaller {
         var rootObject = try loadRootObject(from: existingData)
         var hooksObject = rootObject["hooks"] as? [String: Any] ?? [:]
         var mutated = false
+        var managedHooksPresent = false
 
         for spec in eventSpecs {
             let existingGroups = hooksObject[spec.name] as? [Any] ?? []
             let cleanedGroups = sanitize(groups: existingGroups, managedCommand: managedCommand)
 
-            if cleanedGroups.count != existingGroups.count || containsManagedHook(in: existingGroups, managedCommand: managedCommand) {
+            if containsManagedHook(in: existingGroups, managedCommand: managedCommand) {
+                managedHooksPresent = true
+                mutated = true
+            } else if cleanedGroups.count != existingGroups.count {
                 mutated = true
             }
 
@@ -156,16 +168,31 @@ public enum CodexHookInstaller {
         if hooksObject.isEmpty {
             rootObject.removeValue(forKey: "hooks")
             guard !rootObject.isEmpty else {
-                return CodexHookFileMutation(contents: nil, changed: mutated, hasRemainingHooks: false)
+                return CodexHookFileMutation(
+                    contents: nil,
+                    changed: mutated,
+                    hasRemainingHooks: false,
+                    managedHooksPresent: managedHooksPresent
+                )
             }
             // Keys beside `hooks` aren't ours to take with it.
             let data = try serialize(rootObject)
-            return CodexHookFileMutation(contents: data, changed: mutated || data != existingData, hasRemainingHooks: false)
+            return CodexHookFileMutation(
+                contents: data,
+                changed: mutated || data != existingData,
+                hasRemainingHooks: false,
+                managedHooksPresent: managedHooksPresent
+            )
         }
 
         rootObject["hooks"] = hooksObject
         let data = try serialize(rootObject)
-        return CodexHookFileMutation(contents: data, changed: mutated || data != existingData, hasRemainingHooks: true)
+        return CodexHookFileMutation(
+            contents: data,
+            changed: mutated || data != existingData,
+            hasRemainingHooks: true,
+            managedHooksPresent: managedHooksPresent
+        )
     }
 
     /// Enables the current Codex hooks feature flag and migrates the legacy flag when present.
@@ -211,7 +238,10 @@ public enum CodexHookInstaller {
         case let .inline(index, value):
             // Left alone, the edit fails its check and the user is told.
             if let entries = inlineEntries(value) {
-                let kept = entries.filter { $0.key != featureKey && $0.key != alternateFeatureKey }
+                let kept = entries.filter {
+                    !CodexTOMLDocument.isSameKey($0.key, featureKey)
+                        && !CodexTOMLDocument.isSameKey($0.key, alternateFeatureKey)
+                }
                 writeInline(kept + [(featureKey, "true")], replacing: value, at: index, in: &document)
             }
 
@@ -447,13 +477,9 @@ public enum CodexHookInstaller {
         return isLegacyNotchTuneHookCommand(command)
     }
 
-    private static func isLegacyNotchTuneHookCommand(_ command: String) -> Bool {
-        let normalized = command.lowercased()
-        if normalized.contains("notchtunehooks") || normalized.contains("openislandhooks") || normalized.contains("vibeislandhooks") {
-            return true
-        }
-
-        return normalized.contains("open-island-bridge") || normalized.contains("vibe-island-bridge")
+    static func isLegacyNotchTuneHookCommand(_ command: String) -> Bool {
+        let program = ManagedHooksBinary.program(ofHookCommand: command)
+        return program.runsAlone && legacyProgramNames.contains(program.name)
     }
 
     private enum FeatureStyle {
@@ -516,7 +542,7 @@ public enum CodexHookInstaller {
             }
         case let .inline(index, value):
             if let entries = inlineEntries(value) {
-                writeInline(entries.filter { $0.key != key }, replacing: value, at: index, in: &document)
+                writeInline(entries.filter { !CodexTOMLDocument.isSameKey($0.key, key) }, replacing: value, at: index, in: &document)
             }
         case .absent:
             break
@@ -541,7 +567,7 @@ public enum CodexHookInstaller {
                 return nil
             }
         case let .inline(_, inlineValue):
-            value = inlineEntries(inlineValue)?.first { $0.key == key }?.value
+            value = inlineEntries(inlineValue)?.first { CodexTOMLDocument.isSameKey($0.key, key) }?.value
         case .absent:
             value = nil
         }
@@ -594,11 +620,10 @@ public enum CodexHookInstaller {
 
         var entries: [(key: String, value: String)] = []
         for part in parts where !part.allSatisfy(\.isWhitespace) {
-            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard pair.count == 2 else {
+            guard let entry = CodexTOMLDocument.assignment(in: part) else {
                 return nil
             }
-            entries.append((pair[0], pair[1]))
+            entries.append(entry)
         }
         return entries
     }

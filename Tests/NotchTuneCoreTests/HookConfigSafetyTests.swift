@@ -266,6 +266,105 @@ struct HookConfigSafetyTests {
         #expect(try String(contentsOf: hooks, encoding: .utf8).contains("mine"))
     }
 
+    /// A script named after ours, or one our binary is only a part of, is the
+    /// user's, whichever event it's on.
+    @Test
+    func installingTheCodexHooksKeepsScriptsNamedAfterThem() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let binary = root.appendingPathComponent("managed/NotchTuneHooks")
+        let directory = root.appendingPathComponent("codex")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let mine = [
+            "~/bin/audit-NotchTuneHooks.sh",
+            "python3 '/x/watch.py' --log /x/NotchTuneHooks",
+            "'/x/NotchTuneHooks' | tee ~/hooks.log",
+        ]
+        let old = [
+            "'/x y/OpenIslandHooks'",
+            "/x\\ y/VibeIslandHooks",
+            "~/.vibe-island/bin/vibe-island-bridge --source codex",
+            "\"/x y/NotchTuneHooks\" --source codex",
+        ]
+        let groups = [["hooks": (mine + old).map { ["type": "command", "command": $0] }]]
+        let hooks = directory.appendingPathComponent("hooks.json")
+        try JSONSerialization.data(withJSONObject: ["hooks": ["Stop": groups, "PostToolUse": groups]]).write(to: hooks)
+
+        let manager = CodexHookInstallationManager(codexDirectory: directory, managedHooksBinaryURL: binary, featureKeyProvider: { .current })
+        func commands(_ event: String) throws -> [String] {
+            let object = try JSONSerialization.jsonObject(with: Data(contentsOf: hooks)) as? [String: Any]
+            let groups = (object?["hooks"] as? [String: Any])?[event] as? [[String: Any]] ?? []
+            return groups.flatMap { $0["hooks"] as? [[String: Any]] ?? [] }.compactMap { $0["command"] as? String }
+        }
+
+        try manager.install(hooksBinaryURL: source)
+        #expect(try commands("Stop") == mine + ["'\(binary.path)'"])
+        #expect(try commands("PostToolUse") == mine)
+        #expect(HookHealthCheck.checkCodex(codexDirectory: directory, managedHooksBinaryURL: binary).errors.isEmpty)
+
+        try manager.uninstall()
+        #expect(try commands("Stop") == mine)
+        #expect(try commands("PostToolUse") == mine)
+    }
+
+    /// Reading the file means laying it out our way, which changes one that
+    /// was written by hand.
+    @Test
+    func codexHooksAreOnlyInstalledWhenOursAreThere() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let directory = root.appendingPathComponent("codex")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let hooks = directory.appendingPathComponent("hooks.json")
+        let manager = CodexHookInstallationManager(
+            codexDirectory: directory,
+            managedHooksBinaryURL: root.appendingPathComponent("managed/NotchTuneHooks"),
+            featureKeyProvider: { .current }
+        )
+
+        for contents in [
+            #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}"#,
+            #"{"hooks":{"Stop":[{"hooks":[]}]}}"#,
+        ] {
+            try Data(contents.utf8).write(to: hooks)
+            #expect(try !manager.status().managedHooksPresent, "\(contents)")
+        }
+
+        #expect(try manager.install(hooksBinaryURL: source).managedHooksPresent)
+        let installed = try JSONSerialization.jsonObject(with: Data(contentsOf: hooks))
+        try JSONSerialization.data(withJSONObject: installed).write(to: hooks)
+        #expect(try manager.status().managedHooksPresent)
+    }
+
+    @Test
+    func reinstallingTheCodexHooksRemembersWhoTurnedTheFlagOn() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let cases = [("ours", "model = \"x\"\n", false), ("theirs", "[features]\nhooks = true\n", true)]
+        for (folder, contents, isLeftOn) in cases {
+            let directory = root.appendingPathComponent(folder)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let config = directory.appendingPathComponent("config.toml")
+            try Data(contents.utf8).write(to: config)
+            let manager = CodexHookInstallationManager(
+                codexDirectory: directory,
+                managedHooksBinaryURL: root.appendingPathComponent("managed/NotchTuneHooks"),
+                featureKeyProvider: { .current }
+            )
+
+            try manager.install(hooksBinaryURL: source)
+            #expect(try manager.install(hooksBinaryURL: source).featureFlagEnabled, "\(folder)")
+            #expect(try manager.uninstall().featureFlagEnabled == isLeftOn, "\(folder)")
+            #expect(try String(contentsOf: config, encoding: .utf8).contains(contents), "\(folder)")
+        }
+    }
+
     /// Synced dotfiles bring our hooks along without the note we keep about them.
     @Test
     func uninstallWorksWithoutItsManifest() throws {
@@ -277,6 +376,7 @@ struct HookConfigSafetyTests {
         func folder(_ name: String) -> URL { root.appendingPathComponent(name) }
         let codex = CodexHookInstallationManager(codexDirectory: folder("codex"), managedHooksBinaryURL: binary, featureKeyProvider: { .current })
         let claude = ClaudeHookInstallationManager(claudeDirectory: folder("claude"), managedHooksBinaryURL: binary)
+        let qoder = ClaudeHookInstallationManager(claudeDirectory: folder("qoder"), managedHooksBinaryURL: binary, hookSource: "qoder")
         let cursor = CursorHookInstallationManager(cursorDirectory: folder("cursor"), managedHooksBinaryURL: binary)
         let gemini = GeminiHookInstallationManager(geminiDirectory: folder("gemini"), managedHooksBinaryURL: binary)
         let kimi = KimiHookInstallationManager(kimiDirectory: folder("kimi"), managedHooksBinaryURL: binary)
@@ -284,6 +384,7 @@ struct HookConfigSafetyTests {
         let cases: [(String, () throws -> Bool, () throws -> Bool)] = [
             ("codex", { try codex.install(hooksBinaryURL: source).managedHooksPresent }, { try codex.uninstall().managedHooksPresent }),
             ("claude", { try claude.install(hooksBinaryURL: source).managedHooksPresent }, { try claude.uninstall().managedHooksPresent }),
+            ("qoder", { try qoder.install(hooksBinaryURL: source).managedHooksPresent }, { try qoder.uninstall().managedHooksPresent }),
             ("cursor", { try cursor.install(hooksBinaryURL: source).managedHooksPresent }, { try cursor.uninstall().managedHooksPresent }),
             ("gemini", { try gemini.install(hooksBinaryURL: source).managedHooksPresent }, { try gemini.uninstall().managedHooksPresent }),
             ("kimi", { try kimi.install(hooksBinaryURL: source).managedHooksPresent }, { try kimi.uninstall().managedHooksPresent }),

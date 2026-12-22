@@ -520,6 +520,73 @@ struct SessionStateTests {
         #expect(response == .openCodeHookDirective(.answer(text: "Inline choices")))
     }
 
+    /// OpenCode wants a list for every question. All of them in one string
+    /// answered only the first.
+    @Test
+    func openCodeGetsAnAnswerForEachQuestion() async throws {
+        let socketURL = BridgeSocketLocation.uniqueTestURL()
+        let server = BridgeServer(socketURL: socketURL)
+        try server.start()
+        defer { server.stop() }
+
+        let observer = LocalBridgeClient(socketURL: socketURL)
+        let stream = try observer.connect()
+        defer { observer.disconnect() }
+        try await observer.send(.registerClient(role: .observer))
+
+        func question(_ text: String, _ labels: [String], multiSelect: Bool = false) -> OpenCodeQuestionPayload {
+            OpenCodeQuestionPayload(
+                question: text,
+                header: "",
+                options: labels.map { OpenCodeQuestionOptionPayload(label: $0) },
+                multiSelect: multiSelect
+            )
+        }
+        let payload = OpenCodeHookPayload(
+            hookEventName: .questionAsked,
+            sessionID: "opencode-question-2",
+            cwd: "/tmp/worktree",
+            questions: [
+                question("Which database? ", ["Postgres", "SQLite, in a file"]),
+                question("Which checks?", ["Lint", "Unit, fast", "Unit", "Deploy"], multiSelect: true),
+                question("Anything else?", ["No"]),
+            ]
+        )
+
+        async let responseTask = sendOnGCDThread(.processOpenCodeHook(payload), socketURL: socketURL)
+        var iterator = stream.makeAsyncIterator()
+        _ = try await nextEvent(from: &iterator)
+        _ = try await nextEvent(from: &iterator)
+
+        let chosen = QuestionPromptResponse(answers: [
+            "Which database?": "SQLite, in a file",
+            "Which checks?": "Lint, Unit, fast, Deploy",
+        ])
+        try await observer.send(.answerQuestion(sessionID: "opencode-question-2", response: chosen))
+
+        #expect(try await responseTask == .openCodeHookDirective(.answer(
+            text: chosen.displaySummary,
+            answers: [["SQLite, in a file"], ["Lint", "Unit, fast", "Deploy"], []]
+        )))
+        // A label the card didn't offer, and a reply no question owns.
+        #expect(payload.answerLists(from: QuestionPromptResponse(answers: ["Which checks?": "Lint, by hand"])) == [[], ["Lint, by hand"], []])
+        #expect(payload.answerLists(from: QuestionPromptResponse(answer: "Lint")) == nil)
+        #expect(payload.answerLists(from: QuestionPromptResponse(answers: ["Another question": "Lint"])) == nil)
+    }
+
+    /// An app and a plugin of different ages still understand each other.
+    @Test
+    func openCodeAnswersKeepTheirOldShape() throws {
+        let old = Data(#"{"type":"answer","text":"Inline choices"}"#.utf8)
+        #expect(try JSONDecoder().decode(OpenCodeHookDirective.self, from: old) == .answer(text: "Inline choices"))
+
+        let sent = try JSONEncoder().encode(OpenCodeHookDirective.answer(text: "A, B", answers: [["A", "B"]]))
+        let object = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(object["type"] as? String == "answer")
+        #expect(object["text"] as? String == "A, B")
+        #expect(object["answers"] as? [[String]] == [["A", "B"]])
+    }
+
     @Test
     func codexPreToolUseWaitsForApprovalAndReturnsDenyDirective() async throws {
         let socketURL = BridgeSocketLocation.uniqueTestURL()

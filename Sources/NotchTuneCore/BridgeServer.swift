@@ -130,13 +130,16 @@ public final class BridgeServer: @unchecked Sendable {
 
     /// Nil outside the real app, so tests and the harness never touch it.
     private let activityStore: HookActivityStore?
+    private let geminiUsageCacheURL: URL
 
     public init(
         socketURL: URL = BridgeSocketLocation.defaultURL,
-        activityStore: HookActivityStore? = nil
+        activityStore: HookActivityStore? = nil,
+        geminiUsageCacheURL: URL = GeminiUsageLoader.defaultCacheURL
     ) {
         self.socketURL = socketURL
         self.activityStore = activityStore
+        self.geminiUsageCacheURL = geminiUsageCacheURL
         queue.setSpecific(key: queueKey, value: ())
     }
 
@@ -167,13 +170,14 @@ public final class BridgeServer: @unchecked Sendable {
     private func bindListener(at url: URL) throws -> Listener {
         let parentURL = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: url)
+        try removeStaleSocket(at: url)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd != -1 else {
             throw BridgeTransportError.systemCallFailed("socket", errno)
         }
 
+        var isBound = false
         do {
             var reuseAddress: Int32 = 1
             guard setsockopt(
@@ -188,6 +192,7 @@ public final class BridgeServer: @unchecked Sendable {
                     throw BridgeTransportError.systemCallFailed("bind", errno)
                 }
             }
+            isBound = true
 
             guard listen(fd, 16) != -1 else {
                 throw BridgeTransportError.systemCallFailed("listen", errno)
@@ -196,7 +201,9 @@ public final class BridgeServer: @unchecked Sendable {
             try makeSocketNonBlocking(fd)
         } catch {
             close(fd)
-            try? FileManager.default.removeItem(at: url)
+            if isBound {
+                unlink(url.path)
+            }
             throw error
         }
 
@@ -210,6 +217,19 @@ public final class BridgeServer: @unchecked Sendable {
         source.resume()
 
         return Listener(fileDescriptor: fd, acceptSource: source, socketURL: url)
+    }
+
+    /// The last run leaves its socket behind. Anything else at that path, a
+    /// link included, isn't ours to delete.
+    private func removeStaleSocket(at url: URL) throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            return
+        }
+        guard info.st_mode & S_IFMT == S_IFSOCK else {
+            throw BridgeTransportError.listenerFailed("\(url.path) isn't a socket. Move it away, then try again.")
+        }
+        unlink(url.path)
     }
 
     public func stop() {
@@ -1613,19 +1633,12 @@ public final class BridgeServer: @unchecked Sendable {
         }
     }
 
+    /// Best effort: a usage shape we don't know leaves the last one in place.
     private func writeGeminiUsageCache(_ usage: CodexHookJSONValue) {
-        do {
-            let data = try JSONEncoder().encode(usage)
-            // Validate that it matches the GeminiUsageSnapshot format
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let snapshot = try decoder.decode(GeminiUsageSnapshot.self, from: data)
-            
-            let encodedData = try JSONEncoder().encode(snapshot)
-            try encodedData.write(to: GeminiUsageLoader.defaultCacheURL, options: .atomic)
-        } catch {
-            // Ignore usage write errors
+        guard let data = try? JSONEncoder().encode(usage) else {
+            return
         }
+        try? GeminiUsageLoader.cache(data, to: geminiUsageCacheURL)
     }
 
     private func handleAntigravityHook(_ payload: AntigravityHookPayload, from clientID: UUID) {
@@ -1980,9 +1993,13 @@ public final class BridgeServer: @unchecked Sendable {
     }
 
     private func clearStaleOpenCodeInteractionIfNeeded(for sessionID: String) {
-        guard pendingOpenCodeInteractions.removeValue(forKey: sessionID) != nil else {
+        guard let settled = pendingOpenCodeInteractions.removeValue(forKey: sessionID) else {
             return
         }
+
+        // The plugin lives as long as OpenCode does, so nothing else would
+        // end its wait.
+        release(clientID: settled.clientID, requestID: settled.requestID)
 
         emit(
             .actionableStateResolved(
@@ -2237,8 +2254,12 @@ public final class BridgeServer: @unchecked Sendable {
             )
         )
 
+        var answers: [[String]]?
+        if case let .question(payload) = pendingInteraction.kind {
+            answers = payload.answerLists(from: response)
+        }
         send(
-            .response(.openCodeHookDirective(.answer(text: answerText))),
+            .response(.openCodeHookDirective(.answer(text: answerText, answers: answers))),
             to: pendingInteraction.clientID
         )
     }

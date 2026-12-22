@@ -77,7 +77,7 @@ public enum OpenCodePluginInstallationError: Error, LocalizedError, Equatable {
 public final class OpenCodePluginInstallationManager: @unchecked Sendable {
     public static let pluginFileName = "open-island.js"
     /// Keep in step with `notchtune-plugin-revision` in notchtune-opencode.js.
-    public static let currentPluginRevision = 4
+    public static let currentPluginRevision = 5
 
     public let openCodeConfigDirectory: URL
     private let fileManager: FileManager

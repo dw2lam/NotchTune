@@ -1,4 +1,4 @@
-// notchtune-plugin-revision: 4
+// notchtune-plugin-revision: 5
 // NotchTune plugin for OpenCode
 // Bridges OpenCode events to the NotchTune app via Unix socket.
 // Install: copy to ~/.config/opencode/plugins/open-island.js
@@ -186,8 +186,16 @@ function normalizeQuestion(question, index) {
     question: String(questionText),
     header: question.header || question.label || `Question ${index + 1}`,
     options,
-    multi_select: Boolean(question.multiSelect || question.multi_select),
+    multi_select: Boolean(question.multiple || question.multiSelect || question.multi_select),
   };
+}
+
+// `answers` has a list of labels for each question the card showed, in order.
+// A typed reply, and any answer from an app older than this file, is `text`.
+function answersV1(directive, shown) {
+  if (!Array.isArray(directive.answers)) return [[directive.text]];
+  const lists = directive.answers.values();
+  return shown.map((wasShown) => (wasShown && lists.next().value) || []);
 }
 
 async function serverV1({ client, serverUrl }) {
@@ -319,14 +327,13 @@ async function serverV1({ client, serverUrl }) {
 
     // question.asked
     if (t === "question.asked" && p.id && p.sessionID) {
-      const questions = Array.isArray(p.questions)
-        ? p.questions.map(normalizeQuestion).filter(Boolean)
-        : [];
+      const questions = Array.isArray(p.questions) ? p.questions.map(normalizeQuestion) : [];
       return makePayload("QuestionAsked", p.sessionID, sessionCwd.get(p.sessionID), {
         question_id: p.id,
         question_text: (p.questions || []).map(q => q.question).join("; ") || "OpenCode has a question",
-        questions,
+        questions: questions.filter(Boolean),
         _opencode_request_id: p.id,
+        _opencode_shown: questions.map(Boolean),
       });
     }
 
@@ -367,6 +374,7 @@ async function serverV1({ client, serverUrl }) {
         // Question — hold connection for answer
         if (mapped.openCodeHook.hook_event_name === "QuestionAsked" && internalFetch) {
           const requestId = mapped.openCodeHook._opencode_request_id;
+          const shown = mapped.openCodeHook._opencode_shown;
           sendAndWaitResponse(mapped).then(async (response) => {
             if (!response) return;
             const directive = response?.response?.directive;
@@ -376,7 +384,7 @@ async function serverV1({ client, serverUrl }) {
                 await internalFetch(new Request(`http://localhost:${serverPort}/question/${requestId}/reply`, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ answers: [[directive.text]] }),
+                  body: JSON.stringify({ answers: answersV1(directive, shown) }),
                 }));
               } catch {}
             }
@@ -408,6 +416,25 @@ function preview(value) {
   return typeof value === "string" ? value : JSON.stringify(value || {}).slice(0, 200);
 }
 
+function takesSeveral(field) {
+  return field.type === "multiselect" || Boolean(field.multiple);
+}
+
+// V2 refuses the whole form for one string where it wants a list, or for a
+// label where it wants the option's value.
+function answerV2(directive, fields) {
+  const lists = Array.isArray(directive.answers) ? directive.answers : [[directive.text]];
+  const answer = {};
+  fields.forEach((field, index) => {
+    const values = (lists[index] || []).map((label) => {
+      const option = field.options.find((o) => normalizeQuestionOption(o)?.label.trim() === label);
+      return option?.value ?? label;
+    });
+    if (values.length > 0) answer[field.key] = takesSeveral(field) ? values : values[0];
+  });
+  return answer;
+}
+
 // V2 forms are field lists; a question card can show the ones with options.
 function questionFromField(field, index) {
   const options = Array.isArray(field?.options)
@@ -419,7 +446,7 @@ function questionFromField(field, index) {
     question: String(field.title || field.label || field.key || `Question ${index + 1}`),
     header: field.key || `Question ${index + 1}`,
     options,
-    multi_select: field.type === "multiselect" || Boolean(field.multiple),
+    multi_select: takesSeveral(field),
   };
 }
 
@@ -538,7 +565,7 @@ async function setupV2(ctx) {
           question_text: form.title || questions.map((q) => q.question).join("; "),
           questions,
           _opencode_request_id: form.id,
-          _opencode_field_key: fields.find((f) => questionFromField(f, 0))?.key,
+          _opencode_fields: fields.filter((f) => questionFromField(f, 0)),
         });
       }
 
@@ -571,11 +598,11 @@ async function setupV2(ctx) {
     if (hook.hook_event_name === "QuestionAsked") {
       const response = await sendAndWaitResponse(mapped);
       const directive = response?.response?.directive;
-      if (directive?.type !== "answer" || !hook._opencode_field_key) return;
+      if (directive?.type !== "answer") return;
       await ctx.session.form?.reply?.({
         sessionID,
         formID: hook._opencode_request_id,
-        answer: { [hook._opencode_field_key]: directive.text },
+        answer: answerV2(directive, hook._opencode_fields),
       });
       return;
     }

@@ -121,6 +121,7 @@ public final class ClaudeHookInstallationManager: @unchecked Sendable {
         let mutation = try ClaudeHookInstaller.uninstallSettingsJSON(
             existingData: existingSettings,
             managedCommand: manifest?.hookCommand
+                ?? ClaudeHookInstaller.hookCommand(for: managedHooksBinaryURL.path, source: hookSource)
         )
 
         if mutation.changed, fileManager.fileExists(atPath: settingsURL.path) {

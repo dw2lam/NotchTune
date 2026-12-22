@@ -62,7 +62,7 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
         let managedHooksPresent = ((try? CodexHookInstaller.uninstallHooksJSON(
             existingData: hooksData,
             managedCommand: managedCommand
-        ))?.changed) == true
+        ))?.managedHooksPresent) == true
 
         return CodexHookInstallationStatus(
             codexDirectory: codexDirectory,
@@ -122,9 +122,12 @@ public final class CodexHookInstallationManager: @unchecked Sendable {
             try HookConfigFile.write(hooksData, to: hooksURL)
         }
 
+        // A reinstall finds the flag we set already on. It's still ours to remove.
+        let previousManifest = try? loadManifest(at: resolvedManifestURL())
         let manifest = CodexHookInstallerManifest(
             hookCommand: command,
             enabledCodexHooksFeature: featureMutation.featureEnabledByInstaller
+                || previousManifest?.enabledCodexHooksFeature == true
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

@@ -109,6 +109,21 @@ struct CodexTOMLDocument {
         }
     }
 
+    /// `key = value` split at the `=` outside any quotes; the key as written.
+    static func assignment(in text: String) -> (key: String, value: String)? {
+        guard let equals = Scanner.topLevelEquals(in: text) else {
+            return nil
+        }
+        let key = text[..<equals].trimmingCharacters(in: .whitespaces)
+        let value = text[text.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+        return key.isEmpty || value.isEmpty ? nil : (key, value)
+    }
+
+    /// `"hooks"` and `hooks` are one key.
+    static func isSameKey(_ raw: String, _ key: String) -> Bool {
+        Scanner.keyPath(raw) == [key]
+    }
+
     private struct Scanner {
         private var openString: String?
         private var depth = 0
@@ -226,7 +241,7 @@ struct CodexTOMLDocument {
             return nil
         }
 
-        private static func topLevelEquals(in line: String) -> String.Index? {
+        static func topLevelEquals(in line: String) -> String.Index? {
             var quote: Character?
             for index in line.indices {
                 let character = line[index]

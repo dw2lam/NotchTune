@@ -501,15 +501,12 @@ public struct WarpSQLiteReader: Sendable {
     public func tabCountInActiveWindow() -> Int {
         guard let db = openReadOnly() else { return 0 }
         defer { sqlite3_close(db) }
-
-        let sql = """
-        SELECT COUNT(*) FROM tabs
-        WHERE window_id = (SELECT active_window_id FROM app LIMIT 1);
-        """
+        guard let windowID = fetchActiveWindowID(db: db) else { return 0 }
 
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM tabs WHERE window_id = ?", -1, &stmt, nil) == SQLITE_OK else { return 0 }
         defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, windowID)
 
         guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
         return Int(sqlite3_column_int(stmt, 0))

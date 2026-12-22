@@ -87,6 +87,42 @@ struct BridgeServerClientTests {
         )
     }
 
+    /// The path is usually the last run's socket. Whatever else is there is
+    /// the user's.
+    @Test
+    func startingReplacesOnlyAnOldSocket() throws {
+        let fileManager = FileManager.default
+        let root = URL(fileURLWithPath: "/tmp/notchtune-socket-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let folder = root.appendingPathComponent("folder.sock", isDirectory: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let note = folder.appendingPathComponent("note.txt")
+        try Data("mine".utf8).write(to: note)
+        let file = root.appendingPathComponent("file.sock")
+        try Data("mine".utf8).write(to: file)
+        let link = root.appendingPathComponent("link.sock")
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: file)
+
+        for url in [folder, file, link] {
+            #expect(throws: BridgeTransportError.self) { try BridgeServer(socketURL: url).start() }
+        }
+        #expect(try String(contentsOf: note, encoding: .utf8) == "mine")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "mine")
+        #expect(try fileManager.destinationOfSymbolicLink(atPath: link.path) == file.path)
+
+        let socketURL = root.appendingPathComponent("bridge.sock")
+        let crashed = BridgeServer(socketURL: socketURL)
+        try crashed.start()
+        crashed.stop()
+        #expect(fileManager.fileExists(atPath: socketURL.path))
+        let server = BridgeServer(socketURL: socketURL)
+        try server.start()
+        defer { server.stop() }
+        #expect(try BridgeCommandClient(socketURL: socketURL).send(.doctorPing(nonce: "n"), timeout: 3) == .doctorPong(nonce: "n"))
+    }
+
     /// The OpenCode plugin takes the line after the hello as its answer, so
     /// an event in between cost the user the approval they gave.
     @Test
@@ -108,6 +144,30 @@ struct BridgeServerClientTests {
               case .response(.openCodeHookDirective(.allow))? = received.dropFirst().first else {
             Issue.record("expected hello then the answer, got \(received)")
             return
+        }
+    }
+
+    /// OpenCode keeps running after an answer in its own window, so a
+    /// connection left waiting would pile up with every request.
+    @Test
+    func answeringInOpenCodeEndsTheWait() throws {
+        let (server, socketURL) = try startServer()
+        defer { server.stop() }
+        let client = BridgeCommandClient(socketURL: socketURL)
+        let question = OpenCodeHookPayload(hookEventName: .questionAsked, sessionID: "opencode-1", cwd: "/tmp/worktree", questionText: "Which?")
+
+        for request in [openCodePermission("rm -rf build"), question] {
+            let plugin = try RawClient(socketURL: socketURL)
+            defer { plugin.close() }
+            try plugin.send(.processOpenCodeHook(request))
+            usleep(200_000)
+
+            let replied = OpenCodeHookPayload(hookEventName: .postToolUse, sessionID: "opencode-1", cwd: "/tmp/worktree")
+            #expect(try client.send(.processOpenCodeHook(replied), timeout: 3) == .acknowledged)
+
+            let received = try plugin.envelopes()
+            #expect(received.count == 2)
+            #expect(received.last == .response(.acknowledged))
         }
     }
 
