@@ -26,7 +26,7 @@ const LAYERS: { id: LayerId; src: string; w: number; h: number; top?: number; dx
   { id: 'mirror', src: 'mirror', w: 650, h: 475, alt: 'The island on its Mirror tab: a black-and-white picture across the full width, flipped like a mirror, of a woman with windswept curly hair in front of a city skyline, with a FaceTime HD Camera drop-down and zoom, flip and expand buttons underneath.' },
   { id: 'pill-meeting', src: 'pill-meeting', w: 484, h: 38, dx: -17, alt: 'The closed notch four minutes before Design review, 09:45 to 10:15.' },
   { id: 'meeting', src: 'meeting', w: 650, h: 418, alt: 'The island with the Design review banner above the agent list: in 4 minutes, 09:45 to 10:15, with Join.' },
-  { id: 'settings', src: 'settings', w: 960, h: 690, top: 52, alt: 'NotchTune Settings on Appearance: a live preview of the notch on a MacBook, and the first of twenty pixel characters. The sidebar lists every page, with the notch’s seven tabs under Tab Bar.' },
+  { id: 'settings', src: 'settings', w: 960, h: 690, top: 52, alt: 'NotchTune Settings on Appearance: a live preview of the notch on a MacBook, and the first of twenty pixel characters. The sidebar has a search field, the notch’s seven tabs under Your Notch, and a page for each kind of feature.' },
 ];
 
 type CamId = 'full' | 'notch' | 'pill' | 'window';

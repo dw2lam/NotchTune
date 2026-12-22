@@ -1,4 +1,4 @@
-/* Every optional feature, in the order Settings lists them. `id` is the
+/* Every optional feature, grouped by what it's for. `id` is the
    feature's own name in the app and its picture in assets/features. Left out:
    Extra Brightness, which the app doesn't have yet, and Notifications, which
    newer versions of macOS don't allow. */

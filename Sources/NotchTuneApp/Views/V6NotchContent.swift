@@ -25,7 +25,7 @@ enum AgentGridCell: Equatable {
 enum IslandRightSlotContent: Equatable {
     case count(Int)              // "×N" badge
     case agents([AgentGridCell]) // balanced grid, one tile per session
-    case tool(ToolClosedActivity) // a running timer, download, … (Settings › Features)
+    case tool(ToolClosedActivity) // a running timer, download, …
 }
 
 // MARK: - Right-slot renderers

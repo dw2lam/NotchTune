@@ -190,7 +190,7 @@ struct ShelfSuggestions: View {
     }
 
     static func features(_ host: ToolHost) -> [ToolFeatureID] {
-        let extras = host.available.filter { $0.home == .shelf && $0.group == .shelf && !$0.info.defaultOn }
+        let extras = host.available.filter { [.clipboardHistory, .downloads, .snippets].contains($0) }
         guard !extras.contains(where: host.store.isEnabled) else { return [] }
         return extras.filter { host.module($0)?.unavailableReason == nil }
     }

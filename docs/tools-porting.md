@@ -1,4 +1,4 @@
-# Building an optional feature (Settings › Features)
+# Building an optional feature
 
 Read these first, all short: `Sources/NotchTuneApp/Tools/ToolKit/*.swift`,
 `Views/Tools/*.swift`, `Tests/NotchTuneAppTests/Tools/*.swift`. For house style of
@@ -6,6 +6,8 @@ settings rows see `Views/SettingsComponents.swift`; for notch cards see `ToolCar
 
 ## Contract
 - One `ToolModule` per `ToolFeatureID`, returned from your folder's `<Group>Tools.modules`.
+- Its switch and options are on exactly one Settings page: add it to `SettingsTab.featureSections`, with the other
+  words people know it by in `ToolFeatureID.searchWords`.
 - `init` does nothing. `start()` begins, `stop()` undoes everything (observers, taps, timers,
   shortcuts via `ToolShortcutCenter.shared.removeAll(for:)`, system settings you changed).
   `prepareForQuit()` must also put back anything system-wide, fast and synchronously.

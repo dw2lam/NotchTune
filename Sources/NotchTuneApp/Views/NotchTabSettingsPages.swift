@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A notch tab's page in Settings: the tab's hero, its Show in Notch switch,
-/// then whatever options belong to that tab alone. A tab with no options
-/// still gets its page, so every tab can be found and turned on or off.
+/// the features that belong with it, then the tab's own options. Every tab
+/// gets a page, so each can be found and turned on or off.
 struct NotchTabSettingsPage: View {
     var model: AppModel
     /// One of the notch tab pages (`SettingsTab.islandTab != nil`).
@@ -20,12 +20,15 @@ struct NotchTabSettingsPage: View {
             NotchTabVisibilityCard(model: model, tab: tab)
                 .id(SettingsAnchor.notchTabs)
 
+            FeatureSectionCards(model: model, page: page)
+
             switch page {
             case .agents:
                 SessionListSettingsCard(model: model)
                 // The meeting heads-up shows above the Agents list, and
                 // quiet-during-meetings holds the agents' pop-ups.
                 CalendarSettingsCard(model: model)
+                    .id(SettingsAnchor.meetings)
             case .music:
                 MusicPlayerSettingsCard(model: model)
                     .id(SettingsAnchor.music)
@@ -33,12 +36,9 @@ struct NotchTabSettingsPage: View {
                 VitalsSettingsContent(model: model)
             case .gadgets:
                 GadgetsSettingsContent(feature: model.gadgets, lang: lang)
-            case .mirror, .tools, .shelf,
-                 .general, .setup, .appearance, .tabBar, .display, .sound, .features, .permissions:
+            default:
                 EmptyView()
             }
-
-            ToolHomeSettingsCard(host: model.tools, tab: tab)
         }
     }
 }
@@ -46,7 +46,7 @@ struct NotchTabSettingsPage: View {
 /// "Show in Notch": the tab's on/off switch, over the same state the
 /// sidebar dims and the notch's press-and-hold arranging edits. Fixed on for
 /// Agents, where approval cards open. The bar as a whole (layout, every
-/// tab's order) is Settings › Tab Bar.
+/// tab's order) is behind Arrange, on the sidebar's Your Notch heading.
 struct NotchTabVisibilityCard: View {
     var model: AppModel
     let tab: IslandTab

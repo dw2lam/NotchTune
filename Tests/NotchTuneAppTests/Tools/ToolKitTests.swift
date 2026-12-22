@@ -167,9 +167,9 @@ struct ToolKitTests {
 
     @Test
     func featureSearchMatchesEveryWord() {
-        #expect(FeaturesSettingsPane.matches(.windowLayout, "snap window"))
-        #expect(!FeaturesSettingsPane.matches(.windowLayout, "snap lyrics"))
-        #expect(FeaturesSettingsPane.matches(.timers, ""))
+        #expect(SettingsSearch.matches(.windowLayout, "snap window"))
+        #expect(!SettingsSearch.matches(.windowLayout, "snap lyrics"))
+        #expect(SettingsSearch.matches(.timers, ""))
     }
 
     @Test
@@ -177,7 +177,7 @@ struct ToolKitTests {
         for id in ToolFeatureID.allCases {
             #expect(NSImage(systemSymbolName: id.info.symbol, accessibilityDescription: nil) != nil, "\(id.info.symbol)")
         }
-        for symbol in ToolGroup.allCases.map(\.symbol) + PermissionKind.allCases.map(\.symbol) {
+        for symbol in SettingsTab.allCases.map(\.icon) + PermissionKind.allCases.map(\.symbol) {
             #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)")
         }
     }

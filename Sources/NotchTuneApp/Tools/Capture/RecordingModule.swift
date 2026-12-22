@@ -286,7 +286,7 @@ final class RecordingModule: ToolModule {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            return context.notice("The recording folder can't be used. Pick another in Settings › Features.")
+            return context.notice("The recording folder can't be used. Pick another in Settings › Capture & Media.")
         }
         if let free = surroundings.freeBytes(folder), free < Self.bytesToStart {
             return context.notice("There isn't enough free disk space to record.")

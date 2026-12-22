@@ -66,7 +66,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Parts of NotchTune outside Settings › Features that use it.
+    /// Parts of NotchTune besides the optional features that use it.
     var builtInUses: [String] {
         switch self {
         case .accessibility: ["Jump to session"]

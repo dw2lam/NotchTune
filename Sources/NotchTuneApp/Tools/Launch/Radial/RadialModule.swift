@@ -213,7 +213,7 @@ final class RadialMenuModule: ToolModule {
     func open(_ ring: RadialRing, _ trigger: RadialTrigger) {
         guard let session else { return }
         let opened = session.begin(ring, trigger: trigger, activation: options.activation, atPointer: options.isAtPointer)
-        if !opened { context.notice("This ring is empty. Add to it in Settings › Features.") }
+        if !opened { context.notice("This ring is empty. Add to it in Settings › Tools.") }
     }
 
     // MARK: Slices

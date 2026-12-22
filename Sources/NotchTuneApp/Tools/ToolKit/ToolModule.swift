@@ -102,9 +102,9 @@ final class ToolContext {
         model.notchClose()
     }
 
-    /// Opens Settings › Features at a feature.
+    /// Opens Settings at a feature, on the page it lives on.
     func openSettings(_ feature: ToolFeatureID) {
-        model?.performWhatsNewAction(.openSettings(.features, anchor: feature.rawValue))
+        model?.performWhatsNewAction(.openSettings(feature.settingsPage, anchor: feature.rawValue))
     }
 
     /// Opens Settings › Permissions.

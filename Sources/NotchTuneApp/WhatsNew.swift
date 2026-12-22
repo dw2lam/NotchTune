@@ -91,7 +91,7 @@ enum WhatsNew {
                 id: "features",
                 visual: .symbol("puzzlepiece.extension.fill", .answer),
                 title: "Fifty more, all optional",
-                body: "Lyrics, a command bar, screenshots, window snapping, per-app volume and more. One that's off runs nothing.",
+                body: "Lyrics, screenshots, window snapping, per-app volume and more. Search Settings to find any of them. One that's off runs nothing.",
                 button: .init(title: "Browse Features", action: .openSettings(.features))
             ),
             WhatsNewPage(
@@ -139,7 +139,7 @@ enum WhatsNew {
                 visual: .tabs,
                 title: "Arrange your tab bar",
                 body: "Keep your tabs on the left, center them, or stretch them across the notch. Drag them into any order.",
-                button: .init(title: "Open Tab Bar", action: .openSettings(.tabBar, anchor: SettingsAnchor.tabLayout))
+                button: .init(title: "Arrange Tabs", action: .openSettings(.tabBar, anchor: SettingsAnchor.tabLayout))
             ),
         ]),
         WhatsNewEntry(version: "2.4.0", pages: [

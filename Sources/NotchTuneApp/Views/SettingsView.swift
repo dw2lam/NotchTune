@@ -5,21 +5,18 @@ import UniformTypeIdentifiers
 
 // MARK: - Settings tabs
 
-/// The Settings pages, in sidebar order: the app-wide pages, then one page
-/// per notch tab (shown in the notch's own order, `SettingsSidebar`).
-/// Retired names (About, Updates, Fans, Personalization) still land on the
-/// page that holds them now (`resolving(_:)`, `anchor(for:)`).
+/// The Settings pages, in sidebar order: General and Features, a page per
+/// notch tab (shown in the notch's own order), a page per area of features
+/// that work away from the notch, then the app's own pages. Every feature is
+/// on one of them, once (`featureSections`). Retired names (About, Updates,
+/// Fans, Personalization) still land on the page that holds them now
+/// (`resolving(_:)`, `anchor(for:)`).
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general
-    case setup
-    case appearance
-    case display
-    case sound
-    /// Every optional feature and its options.
+    /// What's on, and the way to everything that isn't.
     case features
-    case permissions
-    /// The Notch Tabs section's own page, at its head: the tab bar's
-    /// layout, and every tab's order and switch.
+    /// Your Notch's own page, behind its Arrange button: the tab bar's
+    /// layout and the tabs' order.
     case tabBar
     // One page per notch tab. Raw values match `IslandTab`'s, except
     // Vitals (`IslandTab.system`).
@@ -30,16 +27,27 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case shelf
     case gadgets
     case tools
+    // Features that work across the Mac.
+    case windows
+    case input
+    case capture
+    case apps
+    case setup
+    case appearance
+    case display
+    case sound
+    case permissions
 
     var id: String { rawValue }
 
-    /// The app-wide pages, above the Notch Tabs section.
-    static let appPages: [SettingsTab] = [.general, .setup, .appearance, .display, .sound, .features, .permissions]
+    /// The sidebar's parts, besides the notch tabs.
+    static let topPages: [SettingsTab] = [.general, .features]
+    static let areaPages: [SettingsTab] = [.windows, .input, .capture, .apps]
+    static let appPages: [SettingsTab] = [.setup, .appearance, .display, .sound, .permissions]
 
-    /// The notch tab this page configures, `nil` for an app-wide page.
+    /// The notch tab this page configures, `nil` for the others.
     var islandTab: IslandTab? {
         switch self {
-        case .general, .setup, .appearance, .tabBar, .display, .sound, .features, .permissions: nil
         case .agents: .agents
         case .music: .music
         case .mirror: .mirror
@@ -47,6 +55,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .gadgets: .gadgets
         case .tools: .tools
         case .shelf: .shelf
+        case .general, .features, .tabBar, .windows, .input, .capture, .apps,
+             .setup, .appearance, .display, .sound, .permissions: nil
         }
     }
 
@@ -84,8 +94,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     /// Where a `.notchTuneSelectSettingsTab` target lands: `"<tab>"` or
     /// `"<tab>#<anchor>"`, old names and old sections included (Sound's
-    /// music card is the Music page now, Appearance's tabs card the
-    /// Show in Notch card that tops every notch tab's page).
+    /// music card is the Music page now, Appearance's tabs card is Arrange
+    /// Tabs, and a feature once listed under Features is on its own page).
     static func route(_ target: String) -> (tab: SettingsTab, anchor: String?)? {
         let parts = target.split(separator: "#", maxSplits: 1).map(String.init)
         guard let name = parts.first, let tab = resolving(name) else { return nil }
@@ -95,6 +105,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
             return (.music, nil)
         case (.appearance, SettingsAnchor.notchTabs?):
             return (.tabBar, SettingsAnchor.notchTabs)
+        case let (.features, anchor?):
+            return (ToolFeatureID(rawValue: anchor)?.settingsPage ?? .features, anchor)
         default:
             return (tab, anchor ?? Self.anchor(for: name))
         }
@@ -110,6 +122,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .sound:      lang.t("settings.tab.sound")
         case .features:   lang.t("settings.tab.features")
         case .permissions: lang.t("settings.tab.permissions")
+        case .windows:    lang.t("settings.tab.windows")
+        case .input:      lang.t("settings.tab.input")
+        case .capture:    lang.t("settings.tab.capture")
+        case .apps:       lang.t("settings.tab.apps")
         case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
             islandTab?.title ?? rawValue
         }
@@ -127,6 +143,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .sound:      "speaker.wave.2"
         case .features:   "puzzlepiece.extension"
         case .permissions: "hand.raised"
+        case .windows:    "macwindow.on.rectangle"
+        case .input:      "computermouse"
+        case .capture:    "camera.viewfinder"
+        case .apps:       "square.grid.2x2"
         case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
             islandTab?.systemImage ?? "circle"
         }
@@ -151,6 +171,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .shelf:      .grass
         case .features:   .violet
         case .permissions: .indigo
+        case .windows:    .indigo
+        case .input:      .teal
+        case .capture:    .rose
+        case .apps:       .ember
         }
     }
 }
@@ -160,26 +184,33 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     var model: AppModel
     @State private var selectedTab: SettingsTab = .general
-    /// A section to bring into view on the selected page (`SettingsAnchor`).
+    /// A section to bring into view on the selected page (`SettingsAnchor`,
+    /// or a feature's name).
     @State private var scrollAnchor: String?
+    /// The sidebar's search: while there's something to look for, what it
+    /// finds takes the page's place.
+    @State private var query: String
     @State private var isWindowOnScreen = true
 
     /// The window's smallest size: the sidebar plus a pane wide enough for
     /// the cards' tile rows and segmented pickers.
     static let minimumSize = CGSize(width: 860, height: 560)
-    static let idealSize = CGSize(width: 960, height: 660)
+    /// Tall enough for the whole sidebar.
+    static let idealSize = CGSize(width: 960, height: 700)
+
+    init(model: AppModel, query: String = "") {
+        self.model = model
+        _query = State(initialValue: query)
+    }
 
     var body: some View {
         // One glass surface: the sidebar on the left (System Settings'
         // layout), the selected page beside it.
         HStack(spacing: 0) {
             SettingsSidebar(model: model, selection: Binding(
-                get: { selectedTab },
-                set: { tab in
-                    scrollAnchor = nil
-                    withAnimation(.smooth(duration: 0.25)) { selectedTab = tab }
-                }
-            ))
+                get: { isSearching ? nil : selectedTab },
+                set: { if let tab = $0 { show(tab) } }
+            ), query: $query)
             .frame(width: SettingsSidebar.width)
 
             detailView
@@ -189,7 +220,7 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             GeometryReader { proxy in
-                SettingsPaneGlowClock(selectedTab: selectedTab, isLive: isWindowOnScreen, window: proxy)
+                SettingsPaneGlowClock(selectedTab: isSearching ? nil : selectedTab, isLive: isWindowOnScreen, window: proxy)
             }
             .ignoresSafeArea()
         }
@@ -201,6 +232,7 @@ struct SettingsView: View {
             minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height
         )
         .onReceive(NotificationCenter.default.publisher(for: .notchTuneSelectSetupTab)) { _ in
+            query = ""
             scrollAnchor = nil
             selectedTab = .setup
         }
@@ -208,8 +240,19 @@ struct SettingsView: View {
             // A page name, a retired one ("music", "fans"), or
             // "<tab>#<anchor>" to land on a section of it.
             guard let raw = note.object as? String, let route = SettingsTab.route(raw) else { return }
+            query = ""
             scrollAnchor = route.anchor
             selectedTab = route.tab
+        }
+    }
+
+    private var isSearching: Bool { SettingsSearch.isQuery(query) }
+
+    private func show(_ tab: SettingsTab, at anchor: String? = nil) {
+        scrollAnchor = anchor
+        withAnimation(.smooth(duration: 0.25)) {
+            query = ""
+            selectedTab = tab
         }
     }
 
@@ -218,6 +261,22 @@ struct SettingsView: View {
     @ViewBuilder
     private var detailView: some View {
         ZStack {
+            if isSearching {
+                SettingsSearchPane(model: model, query: query)
+                    .transition(.opacity)
+            } else {
+                page
+                    .id(selectedTab)
+                    .transition(.opacity)
+            }
+        }
+        .environment(\.settingsTint, isSearching ? .graphite : selectedTab.tint)
+        .environment(\.settingsScrollAnchor, isSearching ? nil : scrollAnchor)
+        .environment(\.settingsNavigate) { tab, anchor in show(tab, at: anchor) }
+    }
+
+    private var page: some View {
+        Group {
             switch selectedTab {
             case .general:
                 GeneralSettingsPane(model: model)
@@ -237,12 +296,10 @@ struct SettingsView: View {
                 PermissionsSettingsPane(model: model)
             case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
                 NotchTabSettingsPage(model: model, page: selectedTab)
+            case .windows, .input, .capture, .apps:
+                FeatureAreaPane(model: model, page: selectedTab)
             }
         }
-        .environment(\.settingsTint, selectedTab.tint)
-        .environment(\.settingsScrollAnchor, scrollAnchor)
-        .id(selectedTab)
-        .transition(.opacity)
     }
 }
 
@@ -1575,7 +1632,8 @@ struct RemoteConnectionSection: View {
 /// colour for the hour (and changes with it), every other pane wears its
 /// own. The clock runs only while the window can be seen.
 private struct SettingsPaneGlowClock: View {
-    let selectedTab: SettingsTab
+    /// `nil` while search results are up.
+    let selectedTab: SettingsTab?
     let isLive: Bool
     let window: GeometryProxy
 
@@ -1590,6 +1648,6 @@ private struct SettingsPaneGlowClock: View {
     }
 
     private func tint(at date: Date) -> SettingsTint {
-        selectedTab == .general ? SettingsWelcome.dayPart(at: date).tint : selectedTab.tint
+        selectedTab == .general ? SettingsWelcome.dayPart(at: date).tint : selectedTab?.tint ?? .graphite
     }
 }

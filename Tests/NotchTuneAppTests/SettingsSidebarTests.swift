@@ -3,8 +3,9 @@ import SwiftUI
 import Testing
 @testable import NotchTuneApp
 
-/// The Settings sidebar: app-wide pages, then one page per notch tab in the
-/// notch's order, and the routing that still lands old links and names.
+/// The Settings sidebar: General and Features, a page per notch tab in the
+/// notch's order, a page per area, the app's pages; and the routing that
+/// still lands old links and names.
 @MainActor
 struct SettingsSidebarTests {
     private static let orderKey = "island.tabOrder"
@@ -30,10 +31,12 @@ struct SettingsSidebarTests {
     // MARK: - Pages
 
     @Test
-    func theSidebarListsTheAppPagesThenANotchTabPagePerTab() {
-        #expect(SettingsTab.appPages == [.general, .setup, .appearance, .display, .sound, .features, .permissions])
-        // Tab Bar heads the Notch Tabs section instead.
-        #expect(SettingsTab.allCases.filter { $0.islandTab == nil } == SettingsTab.appPages + [.tabBar])
+    func theSidebarListsEveryPageOnce() {
+        // Arrange Tabs is the Your Notch heading's button, not a row.
+        let rows = SettingsTab.topPages + SettingsSidebar.notchTabPages(order: IslandTab.allCases)
+            + SettingsTab.areaPages + SettingsTab.appPages
+        #expect(Set(rows).count == rows.count)
+        #expect(Set(rows) == Set(SettingsTab.allCases).subtracting([.tabBar]))
         // Every notch tab has exactly one page, and back.
         for tab in IslandTab.allCases {
             #expect(SettingsTab(islandTab: tab).islandTab == tab)
@@ -98,10 +101,10 @@ struct SettingsSidebarTests {
         #expect(SettingsTab.route("sound")?.tab == .sound)
     }
 
-    /// The tabs card left Appearance: its old link opens the Tab Bar page
-    /// at its list of tabs.
+    /// The tabs card left Appearance: its old link opens Arrange Tabs at the
+    /// tabs' order.
     @Test
-    func theOldTabsCardLinkOpensTheTabBarPage() {
+    func theOldTabsCardLinkOpensArrangeTabs() {
         #expect(SettingsTab.route("appearance#tabs")?.tab == .tabBar)
         #expect(SettingsTab.route("personalization#tabs")?.tab == .tabBar)
         #expect(SettingsTab.route("tabBar#tab-layout")?.anchor == SettingsAnchor.tabLayout)

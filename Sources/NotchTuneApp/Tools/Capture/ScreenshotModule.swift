@@ -268,7 +268,7 @@ final class ScreenshotModule: ToolModule {
         var file: URL?
         if options.savesFile {
             file = await save(picture, options: options)
-            if file == nil { context.notice("The screenshot couldn't be saved. Check the folder in Settings › Features.") }
+            if file == nil { context.notice("The screenshot couldn't be saved. Check the folder in Settings › Capture & Media.") }
         }
         if options.needsThumbnail {
             showThumbnail(picture, file: file)
@@ -349,7 +349,7 @@ final class ScreenshotModule: ToolModule {
 
     private func saveAndTell(_ picture: CaptureImage) async {
         let url = await save(picture, options: options)
-        context.notice(url == nil ? "The screenshot couldn't be saved. Check the folder in Settings › Features." : "Screenshot saved.")
+        context.notice(url == nil ? "The screenshot couldn't be saved. Check the folder in Settings › Capture & Media." : "Screenshot saved.")
     }
 
     private func annotate(_ picture: CaptureImage) {

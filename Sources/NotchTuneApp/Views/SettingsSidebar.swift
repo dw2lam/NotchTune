@@ -1,22 +1,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Settings window's sidebar, laid out like System Settings': the
-/// app-wide pages, then a Notch Tabs section: Tab Bar first (the whole
-/// row's layout and order, with Reset), then one row per notch tab in the
-/// notch's own order. Drag a tab's row to move the tab; a tab that's
-/// off is dimmed. Both edit `islandTabOrder` / `islandHiddenTabs`, the
-/// state the notch's press-and-hold arranging edits, so the two agree.
+/// The Settings window's sidebar: a search over everything, General and
+/// Features, then three parts. Your Notch has a row per notch tab in the
+/// notch's own order (drag one to move the tab, off ones are dimmed) and
+/// its Arrange button; More Features has a page per area; App has the rest.
+/// Rows and notch edit the same `islandTabOrder` / `islandHiddenTabs`.
 struct SettingsSidebar: View {
     var model: AppModel
-    @Binding var selection: SettingsTab
+    /// `nil` while search results are up.
+    @Binding var selection: SettingsTab?
+    @Binding var query: String
 
     static let width: CGFloat = 212
-    /// Under the centre of the Tab Bar row's tile (row inset 7 + half of
-    /// the 22pt tile), where the guide line to its tabs runs.
-    static let guideX: CGFloat = 17.5
-    /// How far a notch tab's row sits in from Tab Bar's.
-    static let childIndent: CGFloat = 26
 
     @State private var dragged: IslandTab?
 
@@ -33,38 +29,37 @@ struct SettingsSidebar: View {
     }
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(SettingsTab.appPages) { page in
-                    row(page)
-                }
+        VStack(spacing: 0) {
+            SettingsSearchField(query: $query)
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+                .padding(.bottom, 10)
 
-                // Tab Bar wraps the notch's tabs: its row, then each tab
-                // indented under it on a guide line, in the notch's order.
-                row(.tabBar)
-                    .padding(.top, 14)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 1) {
+                    rows(SettingsTab.topPages)
 
-                HStack(alignment: .top, spacing: 0) {
-                    RoundedRectangle(cornerRadius: 0.5)
-                        .fill(SettingsTheme.paper.opacity(0.14))
-                        .frame(width: 1)
-                        .padding(.leading, Self.guideX)
-                        .padding(.trailing, Self.childIndent - Self.guideX - 1)
-                        .padding(.vertical, 4)
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(Self.notchTabPages(order: model.islandTabOrder)) { page in
-                            notchTabRow(page)
-                        }
+                    heading(lang.t("settings.sidebar.notch")) {
+                        SettingsSidebarHeadingButton(
+                            title: lang.t("settings.sidebar.arrange"), isSelected: selection == .tabBar
+                        ) { selection = .tabBar }
+                            .help(lang.t("settings.hero.tabBar"))
                     }
+                    ForEach(Self.notchTabPages(order: model.islandTabOrder)) { page in
+                        notchTabRow(page)
+                    }
+
+                    heading(lang.t("settings.sidebar.more")) { EmptyView() }
+                    rows(SettingsTab.areaPages)
+
+                    heading(lang.t("settings.sidebar.app")) { EmptyView() }
+                    rows(SettingsTab.appPages)
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(lang.t("settings.sidebar.notchTabs"))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-            .padding(.bottom, 16)
+            .scrollIndicators(.never)
         }
-        .scrollIndicators(.never)
         .background {
             // A shade darker than the pane, up under the traffic lights.
             Rectangle()
@@ -82,18 +77,28 @@ struct SettingsSidebar: View {
 
     // MARK: Rows
 
-    private func row(_ page: SettingsTab) -> some View {
-        SettingsSidebarRow(
-            title: page.label(lang),
-            systemImage: page.icon,
-            tint: page.tint,
-            isSelected: selection == page,
-            isOff: false,
-            isDraggable: false,
-            offLabel: ""
-        )
-        .onTapGesture { selection = page }
-        .accessibilityAction { selection = page }
+    private func heading(_ title: String, @ViewBuilder accessory: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(SettingsTheme.paper.opacity(0.45))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            accessory()
+        }
+        .padding(.leading, 7)
+        .frame(height: 20)
+        .padding(.top, 9)
+    }
+
+    private func rows(_ pages: [SettingsTab]) -> some View {
+        ForEach(pages) { page in
+            SettingsSidebarRow(
+                title: page.label(lang), systemImage: page.icon, tint: page.tint, isSelected: selection == page
+            )
+            .onTapGesture { selection = page }
+            .accessibilityAction { selection = page }
+        }
     }
 
     private func notchTabRow(_ page: SettingsTab) -> some View {
@@ -104,10 +109,8 @@ struct SettingsSidebar: View {
             systemImage: page.icon,
             tint: page.tint,
             isSelected: selection == page,
-            isOff: isOff,
-            isDraggable: true,
-            offLabel: lang.t("settings.sidebar.off"),
-            isChild: true
+            offLabel: isOff ? lang.t("settings.sidebar.off") : nil,
+            isDraggable: true
         )
         .onTapGesture { selection = page }
         .onDrag {
@@ -150,25 +153,25 @@ private struct SettingsSidebarRow: View {
     let systemImage: String
     let tint: SettingsTint
     let isSelected: Bool
-    let isOff: Bool
-    let isDraggable: Bool
-    let offLabel: String
-    /// A notch tab under Tab Bar: a smaller tile and type.
-    var isChild = false
+    /// "Off", for a notch tab that is.
+    var offLabel: String?
+    var isDraggable = false
 
     @State private var isHovered = false
 
+    private var isOff: Bool { offLabel != nil }
+
     var body: some View {
         HStack(spacing: 9) {
-            SettingsGlyphTile(systemName: systemImage, size: isChild ? 18 : 22, tint: tint)
+            SettingsGlyphTile(systemName: systemImage, size: 20, tint: tint)
                 .saturation(isOff ? 0 : 1)
                 .opacity(isOff ? 0.5 : 1)
             Text(title)
-                .font(.system(size: isChild ? 12.5 : 13, weight: isSelected ? .semibold : .regular))
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(SettingsTheme.paper.opacity(isOff ? 0.42 : (isSelected ? 1 : 0.86)))
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if isOff {
+            if let offLabel {
                 Text(offLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(SettingsTheme.paper.opacity(0.36))
@@ -180,9 +183,9 @@ private struct SettingsSidebarRow: View {
             }
         }
         .padding(.horizontal, 7)
-        .frame(height: isChild ? 28 : 32)
+        .frame(height: 27)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             if isSelected {
                 shape.fill(SettingsTheme.paper.opacity(0.12))
                     .overlay(shape.strokeBorder(SettingsTheme.paper.opacity(0.06), lineWidth: 0.5))
@@ -190,13 +193,84 @@ private struct SettingsSidebarRow: View {
                 shape.fill(SettingsTheme.paper.opacity(0.05))
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(isOff ? offLabel : "")
+        .accessibilityValue(offLabel ?? "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A small button on a sidebar heading's line, for the part as a whole.
+private struct SettingsSidebarHeadingButton: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(SettingsTheme.paper.opacity(isSelected ? 1 : isHovered ? 0.9 : 0.62))
+                .padding(.horizontal, 8)
+                .frame(height: 19)
+                .background(Capsule().fill(SettingsTheme.paper.opacity(isSelected ? 0.18 : isHovered ? 0.12 : 0.07)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The search at the top of the sidebar. ⌘F puts the cursor in it, Escape
+/// clears it.
+struct SettingsSearchField: View {
+    @Binding var query: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(SettingsTheme.paper.opacity(0.45))
+                .accessibilityHidden(true)
+            TextField("Search", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($isFocused)
+                .onExitCommand { query = "" }
+                .accessibilityLabel("Search settings and features")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(SettingsTheme.paper.opacity(0.45))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            shape.fill(SettingsTheme.paper.opacity(0.07))
+                .overlay(shape.strokeBorder(SettingsTheme.paper.opacity(isFocused ? 0.28 : 0.08), lineWidth: 1))
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
+        .background {
+            Button("") { isFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 }
 

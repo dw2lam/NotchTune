@@ -124,7 +124,7 @@ final class AppModel {
     /// The Gadgets tab: AirPods and other Bluetooth devices (reads only while
     /// the tab shows), plus Better mic audio (off unless turned on).
     let gadgets = GadgetsFeature()
-    /// The optional features (Settings › Features). Inert until launch.
+    /// The optional features (`ToolFeatureID`). Inert until launch.
     /// Replaceable in tests only, before anything reads it.
     var tools = ToolHost(defaults: .standard)
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
