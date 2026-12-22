@@ -78,6 +78,45 @@ public enum ManagedHooksBinary {
         return true
     }
 
+    /// The program a hook command starts with, as a lowercased file name, and
+    /// whether it's all the command runs. A script of the user's can have our
+    /// name in its own, or in its arguments.
+    static func program(ofHookCommand command: String) -> (name: String, runsAlone: Bool) {
+        var path = ""
+        var isInPath = true
+        var runsAlone = true
+        var quote: Character?
+        var isEscaped = false
+
+        for character in command.trimmingCharacters(in: .whitespacesAndNewlines) {
+            if isEscaped {
+                isEscaped = false
+            } else if character == "\\", quote != "'" {
+                isEscaped = true
+                continue
+            } else if let open = quote {
+                if character == open {
+                    quote = nil
+                    continue
+                }
+            } else if character == "'" || character == "\"" {
+                quote = character
+                continue
+            } else if "|&;<>()`\n".contains(character) {
+                runsAlone = false
+                break
+            } else if character.isWhitespace {
+                isInPath = false
+            }
+
+            if isInPath {
+                path.append(character)
+            }
+        }
+
+        return ((path as NSString).lastPathComponent.lowercased(), runsAlone)
+    }
+
     /// Copies beside the destination, then renames over it. Agents run this
     /// path on every event, so it must never be missing or half written, and
     /// a failed copy has to leave the old binary working.

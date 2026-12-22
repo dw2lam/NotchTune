@@ -45,10 +45,7 @@ public enum CodexHookTrustProbe {
 
         let ours = layers
             .flatMap { $0["hooks"] as? [[String: Any]] ?? [] }
-            .filter { hook in
-                let command = (hook["command"] as? String ?? "").lowercased()
-                return command.contains("notchtunehooks") || command.contains("openislandhooks")
-            }
+            .filter { HookHealthCheck.isOurCommand($0["command"] as? String ?? "") }
 
         guard !ours.isEmpty else {
             return .unknown

@@ -266,6 +266,49 @@ struct HookConfigSafetyTests {
         #expect(try String(contentsOf: hooks, encoding: .utf8).contains("mine"))
     }
 
+    /// A script named after ours, or one our binary is only a part of, is the
+    /// user's, whichever event it's on.
+    @Test
+    func installingTheCodexHooksKeepsScriptsNamedAfterThem() throws {
+        let root = try scratchDirectory()
+        defer { try? fileManager.removeItem(at: root) }
+
+        let source = try fakeBinary(in: root)
+        let binary = root.appendingPathComponent("managed/NotchTuneHooks")
+        let directory = root.appendingPathComponent("codex")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let mine = [
+            "~/bin/audit-NotchTuneHooks.sh",
+            "python3 '/x/watch.py' --log /x/NotchTuneHooks",
+            "'/x/NotchTuneHooks' | tee ~/hooks.log",
+        ]
+        let old = [
+            "'/x y/OpenIslandHooks'",
+            "/x\\ y/VibeIslandHooks",
+            "~/.vibe-island/bin/vibe-island-bridge --source codex",
+            "\"/x y/NotchTuneHooks\" --source codex",
+        ]
+        let groups = [["hooks": (mine + old).map { ["type": "command", "command": $0] }]]
+        let hooks = directory.appendingPathComponent("hooks.json")
+        try JSONSerialization.data(withJSONObject: ["hooks": ["Stop": groups, "PostToolUse": groups]]).write(to: hooks)
+
+        let manager = CodexHookInstallationManager(codexDirectory: directory, managedHooksBinaryURL: binary, featureKeyProvider: { .current })
+        func commands(_ event: String) throws -> [String] {
+            let object = try JSONSerialization.jsonObject(with: Data(contentsOf: hooks)) as? [String: Any]
+            let groups = (object?["hooks"] as? [String: Any])?[event] as? [[String: Any]] ?? []
+            return groups.flatMap { $0["hooks"] as? [[String: Any]] ?? [] }.compactMap { $0["command"] as? String }
+        }
+
+        try manager.install(hooksBinaryURL: source)
+        #expect(try commands("Stop") == mine + ["'\(binary.path)'"])
+        #expect(try commands("PostToolUse") == mine)
+        #expect(HookHealthCheck.checkCodex(codexDirectory: directory, managedHooksBinaryURL: binary).errors.isEmpty)
+
+        try manager.uninstall()
+        #expect(try commands("Stop") == mine)
+        #expect(try commands("PostToolUse") == mine)
+    }
+
     /// Synced dotfiles bring our hooks along without the note we keep about them.
     @Test
     func uninstallWorksWithoutItsManifest() throws {
