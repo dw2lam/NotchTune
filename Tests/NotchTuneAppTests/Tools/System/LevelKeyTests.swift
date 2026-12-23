@@ -254,9 +254,10 @@ struct LevelKeyModuleTests {
             await waitUntilTrue { hardware[\.volumes]["speakers"] == 0.4 && hardware[\.mutes]["speakers"] == false }
             context.gauge.adjust(to: -1)
             #expect(context.gauge.reading?.level == 0 && context.gauge.reading?.isOff == true)
-            await waitUntilTrue { hardware[\.mutes]["speakers"] == true }
+            await waitUntilTrue { hardware[\.mutes]["speakers"] == true && hardware[\.volumes]["speakers"] == 0 }
+            await hub.settle()
             // Moved in Control Center since: the next press starts from there.
-            await waitUntilTrue { hub.state.outputLevel.isMuted == true }
+            #expect(hub.state.outputLevel == AudioLevel(volume: 0, isMuted: true))
             hardware.world.withLock { $0.volumes["speakers"] = 0.25; $0.mutes["speakers"] = false }
             world.uptime += 5
             #expect(world.press(.volumeDown))

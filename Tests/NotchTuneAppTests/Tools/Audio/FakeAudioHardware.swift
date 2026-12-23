@@ -35,6 +35,9 @@ final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
         /// Makes building one wait, as a busy audio daemon does.
         var engineGate: DispatchSemaphore?
         var buildsStarted = 0
+        /// Holds a read back once it has its answer.
+        var readGate: DispatchSemaphore?
+        var readsHeld = 0
         /// Every change made, in order.
         var log: [String] = []
         var requests = 0
@@ -66,16 +69,23 @@ final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
     }
 
     func readState() -> AudioState {
-        world.withLock { world in
-            var state = AudioState(outputs: world.outputs, inputs: world.inputs, outputUID: world.outputUID, inputUID: world.inputUID)
-            if let uid = world.outputUID { state.outputLevel = AudioLevel(volume: world.volumes[uid], isMuted: world.mutes[uid]) }
-            if let uid = world.inputUID, let mic = world.mics[uid] {
-                state.inputLevel = AudioLevel(
-                    volume: mic.controls.first { $0.kind == .gain }.map { Double($0.value) },
-                    isMuted: mic.controls.first { $0.kind == .mute }.map { $0.value != 0 })
-            }
-            return state
+        let (state, gate) = world.withLock { world in
+            if world.readGate != nil { world.readsHeld += 1 }
+            return (Self.state(of: world), world.readGate)
         }
+        gate?.wait()
+        return state
+    }
+
+    private static func state(of world: World) -> AudioState {
+        var state = AudioState(outputs: world.outputs, inputs: world.inputs, outputUID: world.outputUID, inputUID: world.inputUID)
+        if let uid = world.outputUID { state.outputLevel = AudioLevel(volume: world.volumes[uid], isMuted: world.mutes[uid]) }
+        if let uid = world.inputUID, let mic = world.mics[uid] {
+            state.inputLevel = AudioLevel(
+                volume: mic.controls.first { $0.kind == .gain }.map { Double($0.value) },
+                isMuted: mic.controls.first { $0.kind == .mute }.map { $0.value != 0 })
+        }
+        return state
     }
 
     func use(_ device: AudioDevice, as direction: AudioDirection) -> Bool {
