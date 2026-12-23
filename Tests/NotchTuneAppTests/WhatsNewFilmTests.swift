@@ -76,6 +76,8 @@ struct FilmSet {
 private struct FilmDesktop<Wallpaper: View, Notch: View>: View {
     /// How much of DotStudio's own icon is there.
     var icon: Double = 0
+    /// How much of the menu bar is, less of it up close.
+    var bar: Double = 1
     @ViewBuilder let wallpaper: Wallpaper
     @ViewBuilder let notch: Notch
 
@@ -100,6 +102,7 @@ private struct FilmDesktop<Wallpaper: View, Notch: View>: View {
             .shadow(color: .black.opacity(0.35), radius: 2)
             .padding(.horizontal, 16)
             .frame(height: 32)
+            .opacity(bar)
             notch
         }
         .frame(width: WhatsNewFilm.size.width, height: WhatsNewFilm.size.height, alignment: .top)
@@ -145,13 +148,25 @@ private struct FilmPointer: View {
         }
         let isDown = stops.contains { $0.presses && time > $0.arrives + 0.1 && time < $0.arrives + 0.24 }
         let shown = min(1, max(0, (time - shows.lowerBound) * 5)) * min(1, max(0, (shows.upperBound - time) * 5))
-        return Image(nsImage: NSCursor.arrow.image)
-            .resizable().scaledToFit().frame(height: 26)
+        return Arrow().fill(.black)
+            .overlay { Arrow().stroke(.white, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round)) }
+            .frame(width: 17, height: 25)
             .scaleEffect(isDown ? 0.84 : 1, anchor: .topLeading)
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
             .opacity(shown)
             .offset(x: place.x, y: place.y)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct Arrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.addLines([(0, 0), (0, 0.83), (0.27, 0.65), (0.45, 1), (0.65, 0.93), (0.48, 0.59), (0.98, 0.59)].map {
+                CGPoint(x: $0.0 * rect.width, y: $0.1 * rect.height)
+            })
+            path.closeSubpath()
+        }
     }
 }
 
@@ -183,7 +198,7 @@ private struct DotStudioFilm: View {
             FilmIsland(open: spring(Self.opens) - spring(Self.closes), size: size) {
                 ZStack {
                     Image(nsImage: set.first)
-                    Image(nsImage: set.second).opacity(ramp(Self.second + 0.2, 0.2) - ramp(Self.first + 0.2, 0.2))
+                    Image(nsImage: set.second).opacity(ramp(Self.second + 0.2, 0.12) - ramp(Self.first + 0.2, 0.12))
                     Image(nsImage: set.paused).opacity(ramp(Self.pauses + 0.2, 0.15) - ramp(Self.first + 0.2, 0.2))
                 }
             }
@@ -231,11 +246,11 @@ private struct DialFilm: View {
 
     var body: some View {
         let open = spring(Self.opens) - spring(Self.closes), swap = min(1, max(0, spring(Self.switches)))
-        let timer = CGSize(width: set.tools.size.width, height: 252), other = set.first.size
+        let timer = CGSize(width: set.tools.size.width, height: WhatsNewFilm.mix(230, 190, min(1, max(0, spring(Self.starts + 0.1))))), other = set.first.size
         let size = CGSize(width: timer.width, height: WhatsNewFilm.mix(timer.height, other.height, swap))
         // Close to the notch while that's all there is.
         let near = WhatsNewFilm.mix(1.75, 1.3, min(1, max(0, open))), zoom = WhatsNewFilm.mix(near, 1, swap * min(1, max(0, open)))
-        FilmDesktop {
+        FilmDesktop(bar: max(0, 1 - (zoom - 1) * 6)) {
             ZStack {
                 set.scene("a", at: 3 + (time > 8 ? time - Self.length : time * 0.6))
                 if time > Self.picks { set.scene("b", at: 1 + time - Self.picks).opacity(ramp(Self.picks + 0.25, 0.7) - ramp(Self.closes, 0.6)) }
@@ -254,7 +269,7 @@ private struct DialFilm: View {
                         .opacity(1 - min(1, swap * 2))
                         ZStack {
                             Image(nsImage: set.first)
-                            Image(nsImage: set.second).opacity(ramp(Self.picks + 0.2, 0.2))
+                            Image(nsImage: set.second).opacity(ramp(Self.picks + 0.2, 0.12))
                         }
                         .opacity(max(0, swap * 2 - 1))
                     }
@@ -280,39 +295,71 @@ private struct DialFilm: View {
         }
     }
 
+    /// Turned by hand to 25 and started: the setter goes, and its row counts.
     private var timers: some View {
-        // Turned by hand to 25, started, then a second at a time.
         let turn = WhatsNewFilm.spring(time, from: Self.turns, response: 1.5, damping: 0.86)
         let minutes = WhatsNewFilm.mix(5, 25, turn), isHeld = time > Self.turns && time < Self.turns + 1.3
-        let runs = min(1, max(0, spring(Self.starts))), left = 1500 - max(0, floor(time - Self.starts))
+        let runs = min(1, max(0, spring(Self.starts + 0.1))), left = 1500 - max(0, floor(time - Self.starts))
         return ToolCard("Timers", symbol: "timer") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    TimerDial(value: minutes * 60, scale: .minutes, isHeld: isHeld)
-                    Text(TimerText.countdown(minutes.rounded() * 60))
-                        .font(.system(size: 24, weight: .light)).monospacedDigit().foregroundStyle(EverydayStyle.paper(0.95))
-                        .frame(width: 84, alignment: .trailing)
-                    EverydayIconButton(symbol: "play.fill", help: "", size: 34, isProminent: true) {}
-                        .scaleEffect(abs(time - Self.starts) < 0.1 ? 0.88 : 1)
-                }
-                .frame(height: TimerRuler.height)
-                Rectangle().fill(EverydayStyle.paper(0.08)).frame(height: 0.5).opacity(runs)
-                HStack(spacing: 10) {
-                    EverydayIconButton(symbol: "pause.fill", help: "", size: 28) {}
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Deep work").font(.system(size: 12, weight: .semibold)).foregroundStyle(EverydayStyle.paper(0.92))
-                        Text("Ends at 10:06 AM").font(.system(size: 11)).foregroundStyle(EverydayStyle.paper(0.5))
-                    }
-                    Spacer(minLength: 8)
-                    TimerDial(value: left, scale: .counting(down: 1500), isCompact: true).frame(width: 168)
-                    Text(TimerText.countdown(left))
-                        .font(.system(size: 24, weight: .light)).monospacedDigit().foregroundStyle(EverydayStyle.paper(0.95))
-                }
-                .frame(height: 34)
-                .opacity(runs)
-                .offset(y: 10 * (1 - runs))
+            ZStack(alignment: .trailing) {
+                EverydayModePicker(
+                    label: "", modes: [(0, "Timer"), (1, "Focus"), (2, "Stopwatch")], selection: .constant(0)
+                )
+                .opacity(1 - runs)
+                EverydayIconButton(symbol: "plus", help: "", size: 20) {}.opacity(runs)
             }
+            .frame(height: 20)
+        } content: {
+            ZStack(alignment: .top) {
+                setter(minutes, isHeld: isHeld).opacity(max(0, 1 - runs * 2))
+                running(left).opacity(max(0, runs * 2 - 1)).offset(y: 8 * (1 - runs))
+            }
+            .frame(height: WhatsNewFilm.mix(TimerRuler.height + 8 + EverydayStyle.controlHeight, 34, runs), alignment: .top)
         }
+    }
+
+    private func setter(_ minutes: Double, isHeld: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                TimerDial(value: minutes * 60, scale: .minutes, isHeld: isHeld)
+                time(minutes.rounded() * 60).frame(width: 100, alignment: .trailing)
+                EverydayIconButton(symbol: "play.fill", help: "", size: 34, isProminent: true) {}
+                    .scaleEffect(abs(time - Self.starts) < 0.1 ? 0.88 : 1)
+            }
+            .frame(height: TimerRuler.height)
+            HStack(spacing: 6) {
+                ForEach([5, 10, 15, 25, 45, 60], id: \.self) { EverydayChip(title: TimerText.short($0 * 60), help: "") {} }
+                Spacer(minLength: 8)
+                Text("Deep work")
+                    .font(.system(size: 11.5)).foregroundStyle(EverydayStyle.paper(0.9))
+                    .padding(.horizontal, 10)
+                    .frame(width: 132, height: EverydayStyle.controlHeight, alignment: .leading)
+                    .background(Capsule().fill(EverydayStyle.paper(0.04)))
+                    .overlay(Capsule().strokeBorder(EverydayStyle.paper(0.08), lineWidth: 0.5))
+            }
+            .frame(height: EverydayStyle.controlHeight)
+        }
+    }
+
+    private func running(_ left: Double) -> some View {
+        HStack(spacing: 10) {
+            EverydayIconButton(symbol: "pause.fill", help: "", size: 28) {}
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Deep work").font(.system(size: 12, weight: .semibold)).foregroundStyle(EverydayStyle.paper(0.92))
+                Text("Ends at 10:06 AM").font(.system(size: 11)).foregroundStyle(EverydayStyle.paper(0.5))
+            }
+            Spacer(minLength: 8)
+            TimerDial(value: left, scale: .counting(down: 1500), isCompact: true).frame(width: 168)
+            time(left)
+            EverydayChip(title: "+1m", help: "") {}
+            EverydayIconButton(symbol: "xmark", help: "", size: 26) {}
+        }
+        .frame(height: 34)
+    }
+
+    private func time(_ seconds: Double) -> some View {
+        Text(TimerText.countdown(seconds))
+            .font(.system(size: 24, weight: .light)).monospacedDigit().foregroundStyle(EverydayStyle.paper(0.95))
     }
 }
 
