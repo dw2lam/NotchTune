@@ -13,7 +13,6 @@ import Testing
 struct WhatsNewFilmTests {
     @Test func dials() throws { try film("notchtune", seconds: DialFilm.length) { DialFilm(time: $0, set: $1) } }
     @Test func hand() throws { try film("hand", seconds: HandFilm.length) { HandFilm(time: $0, set: $1) } }
-    @Test func tabs() throws { try film("tabs", seconds: TabsFilm.length) { TabsFilm(time: $0, set: $1) } }
     @Test func dotStudio() throws { try film("dotstudio", seconds: DotStudioFilm.length) { DotStudioFilm(time: $0, set: $1) } }
 
     private func film(_ name: String, seconds: Double, _ content: (Double, FilmSet) -> some View) throws {
@@ -65,13 +64,6 @@ struct FilmSet {
               let tools = picture("film-tools") else { return nil }
         (self.first, self.second, self.paused, self.tools) = (first, second, paused, tools)
         self.folder = folder
-    }
-
-    /// A page of the notch, as wide as it is, without the ears.
-    func page(_ name: String) -> some View {
-        let image = NSImage(contentsOf: folder.appendingPathComponent("page-\(name).png")) ?? NSImage()
-        image.size = CGSize(width: 620, height: 620 * image.size.height / max(1, image.size.width))
-        return Image(nsImage: image)
     }
 
     /// Scene `a` or `b`, so many seconds in.
@@ -371,166 +363,6 @@ private struct HandFilm: View {
                     .position(place)
             }
         }
-    }
-}
-
-/// A tab picked up, held, slid along and let go over another; and back.
-private struct TabsFilm: View {
-    static let length = 9.6
-    private static let opens = 0.4, closes = 8.8, zoom = 1.25
-    private static let tabs: [IslandTab] = [.agents, .music, .mirror, .system, .shelf, .gadgets, .tools]
-    private static let pages: [IslandTab: (name: String, height: CGFloat)] = [.system: ("vitals", 432), .tools: ("tools", 462), .shelf: ("shelf", 470)]
-
-    private struct Slide {
-        let from, to: IslandTab
-        let presses: Double, moves: Double, stops: Double
-        var lets: Double { stops + 0.35 }
-    }
-
-    private static let slides = [
-        Slide(from: .system, to: .tools, presses: 2.0, moves: 2.7, stops: 4.1),
-        Slide(from: .tools, to: .shelf, presses: 5.7, moves: 6.3, stops: 7.3),
-    ]
-
-    let time: Double
-    let set: FilmSet
-
-    private static func name(_ tab: IslandTab) -> some View {
-        HStack(spacing: IslandTabBar.iconGap(crowded: true)) {
-            Image(systemName: tab.systemImage).font(.system(size: 10, weight: .semibold))
-            Text(tab.title).font(.system(size: 11, weight: .medium)).fixedSize()
-        }
-        .padding(.horizontal, IslandTabBar.pillPadding(crowded: true))
-        .frame(height: IslandPanelView.tabHitTargetHeight)
-    }
-
-    private static let spans: [IslandTabGlide.Span] = {
-        var x: CGFloat = 0
-        return tabs.map { tab in
-            let width = NSHostingView(rootView: name(tab)).fittingSize.width
-            defer { x += width + IslandTabBar.spacing }
-            return .init(minX: x, maxX: x + width)
-        }
-    }()
-
-    private static func span(_ tab: IslandTab) -> IslandTabGlide.Span { spans[tabs.firstIndex(of: tab)!] }
-
-    /// The hand's place along the bar in a slide.
-    private func hand(_ slide: Slide, at time: Double) -> CGFloat {
-        let share = min(1, max(0, (time - slide.moves) / (slide.stops - slide.moves)))
-        return WhatsNewFilm.mix(Self.span(slide.from).midX, Self.span(slide.to).midX, share * share * (3 - 2 * share))
-    }
-
-    private var glide: IslandTabGlide? {
-        guard let slide = Self.slides.last(where: { time > $0.presses }) else { return nil }
-        let from = Self.span(slide.from)
-        let held = IslandTabGlide(liftingFrom: from, at: slide.presses)
-            .carried(to: IslandTabGlide.span(at: hand(slide, at: min(time, slide.lets)), among: Self.spans)!)
-        guard time > slide.lets else { return held }
-        let landing = held.landing(on: Self.span(slide.to), at: slide.lets)
-        return time < landing.end ? landing : nil
-    }
-
-    private var isHeld: Bool { Self.slides.contains { time > $0.presses && time < $0.lets } }
-
-    /// The page that's open, and the tab that's lit.
-    private var page: IslandTab { Self.slides.last { time > $0.lets }?.to ?? Self.slides[0].from }
-    private var lit: IslandTab {
-        guard let slide = Self.slides.first(where: { time > $0.presses && time < $0.lets }) else { return page }
-        return Self.tabs[IslandTabGlide.index(at: hand(slide, at: time), among: Self.spans)!]
-    }
-
-    /// How much of a page is there.
-    private func share(_ tab: IslandTab) -> Double {
-        func came(_ start: Double) -> Double { min(1, max(0, (time - start) / 0.2)) }
-        return switch tab {
-        case .system: 1 - came(Self.slides[0].lets)
-        case .tools: came(Self.slides[0].lets) - came(Self.slides[1].lets)
-        default: came(Self.slides[1].lets)
-        }
-    }
-
-    private var height: Double {
-        let turns = Self.slides.map { WhatsNewFilm.spring(time, from: $0.lets, damping: 0.9) }
-        let (vitals, tools, shelf) = (Self.pages[.system]!.height, Self.pages[.tools]!.height, Self.pages[.shelf]!.height)
-        return WhatsNewFilm.mix(WhatsNewFilm.mix(vitals, tools, turns[0]), shelf, turns[1])
-    }
-
-    var body: some View {
-        let open = WhatsNewFilm.spring(time, from: Self.opens) - WhatsNewFilm.spring(time, from: Self.closes)
-        FilmDesktop(bar: 0) {
-            // There and back, so the loop goes on where it began.
-            set.scene("a", at: 3 + 1.6 * (1 - cos(time / Self.length * 2 * .pi)))
-        } notch: {
-            FilmIsland(open: open, size: CGSize(width: 620, height: height)) {
-                ZStack(alignment: .topLeading) {
-                    ForEach([IslandTab.system, .tools, .shelf], id: \.self) { tab in
-                        let page = Self.pages[tab]!
-                        // Up to the end of a card.
-                        set.page(page.name).frame(width: 620, height: page.height - 9, alignment: .top).clipped().opacity(share(tab))
-                    }
-                    Color.black.frame(width: 620, height: 40).offset(y: 43)
-                    bar.offset(x: 16, y: 48)
-                }
-            }
-        }
-        .overlay { pointer }
-        .scaleEffect(Self.zoom, anchor: .top)
-        .clipped()
-    }
-
-    private func names(growing: Bool) -> some View {
-        HStack(spacing: IslandTabBar.spacing) {
-            ForEach(Self.tabs) { tab in
-                Self.name(tab)
-                    .foregroundStyle(.white.opacity(tab == lit ? 1 : 0.5))
-                    .scaleEffect(growing && tab == lit && isHeld ? IslandTabGlide.nameGrowth : 1)
-            }
-        }
-    }
-
-    private var bar: some View {
-        let size = CGSize(width: Self.spans.last!.maxX, height: IslandPanelView.tabHitTargetHeight)
-        return names(growing: true)
-            .background(alignment: .topLeading) {
-                if let glide {
-                    IslandTabGlideFloor(glide: glide, now: time, pillHeight: size.height, usesGlass: false)
-                } else {
-                    let span = Self.span(page)
-                    IslandTabRestingPill(usesGlass: false).frame(width: span.width, height: size.height).offset(x: span.minX)
-                }
-            }
-            .overlay {
-                if let glide {
-                    let frame = glide.frame(at: time, barHeight: size.height, pillHeight: size.height), lift = min(1, max(0, glide.lift(at: time)))
-                    ZStack {
-                        // A picture has no Liquid Glass: what it does to the names, drawn.
-                        ZStack {
-                            Capsule().fill(Color(white: 0.13)).frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY)
-                            names(growing: false)
-                                .scaleEffect(1 + 0.16 * lift, anchor: UnitPoint(x: frame.midX / size.width, y: 0.5))
-                        }
-                        .mask { Capsule().frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY) }
-                        .opacity(min(1, lift * 2.5))
-                        IslandTabLens(glide: glide, now: time, pillHeight: size.height, usesGlass: false)
-                    }
-                }
-            }
-            .frame(width: size.width, height: size.height)
-    }
-
-    private var pointer: some View {
-        let left = (WhatsNewFilm.size.width - 620) / 2 + 16, y = 48 + 22.0
-        let away = CGPoint(x: left + 420, y: 330), first = Self.slides[0], second = Self.slides[1]
-        func on(_ slide: Slide, _ time: Double) -> CGPoint { CGPoint(x: left + hand(slide, at: time), y: y) }
-        let comes = WhatsNewFilm.spring(time, from: first.presses - 0.8, response: 0.55, damping: 1)
-        let goes = WhatsNewFilm.spring(time, from: second.lets + 0.3, response: 0.6, damping: 1)
-        let bar = time < second.presses ? on(first, time) : on(second, time), share = comes - goes
-        let shown = min(1, max(0, (time - first.presses + 0.9) * 5)) * min(1, max(0, (second.lets + 1.0 - time) * 5))
-        return FilmArrow(
-            place: CGPoint(x: WhatsNewFilm.mix(away.x, bar.x, share), y: WhatsNewFilm.mix(away.y, bar.y, share)), isDown: isHeld
-        )
-        .opacity(shown)
     }
 }
 
