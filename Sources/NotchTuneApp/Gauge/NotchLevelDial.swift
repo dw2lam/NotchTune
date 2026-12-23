@@ -100,7 +100,8 @@ struct NotchLevelRow: View {
 
 /// A wheel seen from the front: its ticks turn past the needle, close up
 /// towards the sides, and stand taller the nearer they are to it. What's
-/// behind the needle is lit.
+/// behind the needle is lit, and glows: each tick by itself, more the nearer
+/// it is to the needle, on plain black.
 struct LevelDial: View {
     let level: Double
     let tint: Color
@@ -108,22 +109,46 @@ struct LevelDial: View {
     var squish: CGFloat = 0
 
     var body: some View {
+        let below = DialTicks(level: level, squish: squish, side: .below)
+        let above = DialTicks(level: level, squish: squish, side: .above)
+        let dim = V6Palette.paper.opacity(0.24)
         ZStack {
-            DialTicks(level: level, squish: squish, side: .above).fill(V6Palette.paper.opacity(0.24))
-            DialTicks(level: level, squish: squish, side: .below).fill(isOff ? V6Palette.paper.opacity(0.24) : tint)
-        }
-        .mask {
-            LinearGradient(
-                stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.3),
-                        .init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
-                startPoint: .leading, endPoint: .trailing
-            )
-        }
-        .overlay {
-            Capsule()
+            if !isOff {
+                // Close around each tick; any wider and they'd run together
+                // into a lit patch.
+                ZStack {
+                    below.fill(tint).blur(radius: 3.4).opacity(0.5 + squish * 0.3)
+                    below.fill(tint).blur(radius: 1.3).opacity(0.75)
+                    above.fill(V6Palette.paper).blur(radius: 2).opacity(0.2 + squish * 0.1)
+                }
+                .mask { fade(solid: 0.02, clear: 0.34) }
+            }
+            ZStack {
+                above.fill(dim)
+                below.fill(isOff ? dim : tint)
+            }
+            .mask { fade(solid: 0.2, clear: 0.5) }
+            if !isOff {
+                needle.fill(tint).frame(width: 4, height: 23 + squish * 5).blur(radius: 4).opacity(0.7 + squish * 0.3)
+                needle.fill(.white).frame(width: 3, height: 23 + squish * 5).blur(radius: 1.6).opacity(0.6)
+            }
+            needle
                 .fill(.white.opacity(isOff ? 0.7 : 1))
                 .frame(width: 3, height: 23 + squish * 5)
         }
+    }
+
+    private var needle: Capsule { Capsule() }
+
+    /// Whole up to `solid` of the width from the middle, gone at `clear`.
+    private func fade(solid: CGFloat, clear: CGFloat) -> some View {
+        LinearGradient(
+            stops: [.init(color: .clear, location: 0.5 - clear), .init(color: .black, location: 0.5 - solid),
+                    .init(color: .black, location: 0.5 + solid), .init(color: .clear, location: 0.5 + clear)],
+            startPoint: .leading, endPoint: .trailing
+        )
+        // The glow reaches past the ticks.
+        .padding(.vertical, -10)
     }
 }
 
