@@ -529,7 +529,7 @@ struct AppearanceSettingsPane: View {
                                 NotchHaptics.perform(feel)
                             }
                         ),
-                        segments: HapticFeel.allCases.map {
+                        segments: event.feels.map {
                             SettingsSegment($0, lang.t("settings.appearance.haptics.feel.\($0.rawValue)"))
                         }
                     )

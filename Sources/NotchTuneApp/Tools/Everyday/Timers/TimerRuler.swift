@@ -74,7 +74,8 @@ private struct TimerRulerInput: NSViewRepresentable {
         @objc func changed(_ sender: NSSlider) {
             guard parent.minutes != sender.integerValue else { return }
             parent.minutes = sender.integerValue
-            NotchHaptics.play(.buttons)
+            // As firm as it gets from an hour up.
+            NotchHaptics.tick(at: Double(parent.minutes) / 60)
         }
     }
 }

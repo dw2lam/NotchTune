@@ -138,7 +138,10 @@ struct LevelKeyModuleTests {
     ) async rethrows {
         let defaults = UserDefaults(suiteName: scratchSuite("notchtune.tests.\(UUID().uuidString)"))!
         let probe = PermissionProbe(status: { $0 == .accessibility ? status.withLock { $0 } : .denied }, notifications: { .denied })
-        try await body(ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: PermissionCenter(probe: probe)))
+        let context = ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: PermissionCenter(probe: probe))
+        // However long a busy Mac takes from one press to the next.
+        context.gauge.linger = .seconds(600)
+        try await body(context)
     }
 
     @Test
@@ -155,7 +158,11 @@ struct LevelKeyModuleTests {
             await waitUntilTrue { module.displays[0].level == 0.5625 }
             await waitUntilTrue { world.hardware.log.last == "set 1 56" && world.hardware.glided == [1] }
             #expect(context.gauge.isShown && context.gauge.reading?.kind == .brightness)
+            // By hand, in the notch: that display, wherever the pointer is.
             world.pointer = 2
+            context.gauge.adjust(to: 0.3)
+            #expect(context.gauge.reading?.level == 0.3 && module.displays[0].level == 0.3)
+            await waitUntilTrue { world.hardware.log.last == "set 1 30" }
             #expect(world.press(.brightnessDown, [.maskAlternate, .maskShift]))
             await waitUntilTrue { context.gauge.reading?.display == 2 }
             #expect(world.ticks == 0, "brightness is silent")
@@ -241,6 +248,13 @@ struct LevelKeyModuleTests {
             #expect(context.gauge.reading?.level == 0.625 && context.gauge.reading?.name == nil && world.ticks == 1)
             #expect(world.press(.mute))
             await waitUntilTrue { hardware[\.mutes]["speakers"] == true && context.gauge.reading?.isMuted == true }
+            // By hand it's heard again, and muted at the bottom.
+            context.gauge.adjust(to: 0.4)
+            #expect(context.gauge.reading?.isOff == false)
+            await waitUntilTrue { hardware[\.volumes]["speakers"] == 0.4 && hardware[\.mutes]["speakers"] == false }
+            context.gauge.adjust(to: -1)
+            #expect(context.gauge.reading?.level == 0 && context.gauge.reading?.isOff == true)
+            await waitUntilTrue { hardware[\.mutes]["speakers"] == true }
             // Moved in Control Center since: the next press starts from there.
             await waitUntilTrue { hub.state.outputLevel.isMuted == true }
             hardware.world.withLock { $0.volumes["speakers"] = 0.25; $0.mutes["speakers"] = false }
@@ -274,7 +288,10 @@ struct LevelKeyModuleTests {
             #expect(context.gauge.reading?.isOff == true)
             #expect(world.press(.mute))
             await waitUntilTrue { world.hardware.log.last == "volume 2 56" }
+            context.gauge.adjust(to: 0.8)
+            await waitUntilTrue { world.hardware.log.last == "volume 2 80" }
             module.stop()
+            #expect(!context.gauge.isAdjustable)
         }
     }
 }
@@ -310,6 +327,33 @@ struct NotchGaugeTests {
         #expect(gone == 2 && gauge.reading == nil && !gauge.isShown)
         gauge.hide()
         #expect(gone == 2)
+    }
+
+    @Test
+    func itStaysUnderAHand() async throws {
+        let gauge = NotchGauge()
+        gauge.linger = .milliseconds(40)
+        var moved: [Double] = [], turnouts: [Bool] = []
+        gauge.onTurnout = { [unowned gauge] in turnouts.append(gauge.isShown) }
+        gauge.show(reading(0.4), move: { moved.append($0) })
+        gauge.take(.pressed)
+        gauge.point(true)
+        gauge.take(.away)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(gauge.isShown && gauge.isAdjustable, "the pointer is still on it")
+        // A key pressed meanwhile doesn't start the clock.
+        gauge.show(reading(0.5), move: { moved.append($0) })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(gauge.isShown)
+        gauge.adjust(to: 0.7)
+        gauge.adjust(to: 0.7)
+        gauge.adjust(to: .nan)
+        #expect(moved == [0.7] && gauge.reading?.level == 0.7)
+        gauge.letGo()
+        await waitUntilTrue { gauge.reading == nil }
+        #expect(turnouts == [true, false] && !gauge.isAdjustable)
+        gauge.adjust(to: 0.1)
+        #expect(moved == [0.7])
     }
 
     @Test

@@ -32,8 +32,17 @@ enum HapticEvent: String, CaseIterable, Identifiable, Sendable {
     case hoverOpen
     /// An agent finishing its task.
     case agentFinished
+    /// A level moved by hand: a dial or bar for brightness, volume or a
+    /// timer. A pulse at every step.
+    case levels
 
     var id: String { rawValue }
+
+    /// The ones to pick from: only a level can grow, and a sequence at every
+    /// step would run into the next.
+    var feels: [HapticFeel] {
+        self == .levels ? [.off, .grow, .tap, .click, .bump] : HapticFeel.allCases.filter { $0 != .grow }
+    }
 }
 
 /// One trackpad pulse, faintest to firmest.
@@ -44,6 +53,12 @@ enum HapticStrength: Int, CaseIterable, Sendable {
     case soft
     case medium
     case strong
+
+    /// Firmer the higher a level is, 0 to 1.
+    init(level: Double) {
+        let level = level.isFinite ? min(1, max(0, level)) : 0
+        self = Self(rawValue: 1 + Int(level * 6)) ?? .strong
+    }
 
     /// MultitouchSupport actuation IDs 1 (faintest) to 6 (firmest), the
     /// scale HapticKey and friends use.
@@ -94,6 +109,8 @@ enum HapticFeel: String, CaseIterable, Identifiable, Sendable {
     case knock
     /// Three quick pulses climbing, off to somewhere else.
     case swoosh
+    /// One pulse, as firm as the level is high.
+    case grow
 
     var id: String { rawValue }
 
@@ -110,7 +127,14 @@ enum HapticFeel: String, CaseIterable, Identifiable, Sendable {
         case .rise: [(0, .light), (0.07, .medium)]
         case .knock: [(0, .medium), (0.11, .medium)]
         case .swoosh: [(0, .faint), (0.04, .light), (0.08, .medium)]
+        // Picking it plays the whole way up.
+        case .grow: HapticStrength.allCases.enumerated().map { (Double($0.offset) * 0.09, $0.element) }
         }
+    }
+
+    /// At a level moved by hand.
+    func pulses(at level: Double) -> [(offset: TimeInterval, strength: HapticStrength)] {
+        self == .grow ? [(0, HapticStrength(level: level))] : pulses
     }
 
     /// "doo dooo dooooo doo do": five pulses that swell to a peak and settle,
@@ -132,6 +156,7 @@ struct HapticSettings: Equatable, Sendable {
         .skip: .flick,
         .hoverOpen: .click,
         .agentFinished: .nudge,
+        .levels: .grow,
     ]
 
     var feels: [HapticEvent: HapticFeel] = Self.defaultFeels
@@ -173,9 +198,37 @@ enum NotchHaptics {
         perform(settings.feel(for: event))
     }
 
+    /// macOS's own keys have as many steps.
+    nonisolated private static let steps = 16.0
+    private static var lastTick: TimeInterval = 0
+
+    /// Whether a level going from `old` to `new` passes a step, or reaches
+    /// an end.
+    nonisolated static func passesStep(from old: Double, to new: Double) -> Bool {
+        guard old.isFinite, new.isFinite, old != new else { return false }
+        return (old * steps).rounded(.down) != (new * steps).rounded(.down) || new <= 0 || new >= 1
+    }
+
+    /// A level moved by hand, 0 to 1.
+    static func turn(from old: Double, to new: Double) {
+        if passesStep(from: old, to: new) { tick(at: new) }
+    }
+
+    /// One step of it. A quick turn passes several at once, which would only
+    /// buzz; the ends are always felt.
+    static func tick(at level: Double) {
+        guard isEnabled else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastTick > 0.02 || level <= 0 || level >= 1 else { return }
+        lastTick = now
+        perform(settings.feel(for: .levels).pulses(at: level))
+    }
+
     /// Plays `feel` regardless of the settings: the preview when picking one.
-    static func perform(_ feel: HapticFeel) {
-        for pulse in feel.pulses {
+    static func perform(_ feel: HapticFeel) { perform(feel.pulses) }
+
+    private static func perform(_ pulses: [(offset: TimeInterval, strength: HapticStrength)]) {
+        for pulse in pulses {
             if pulse.offset == 0 {
                 fire(pulse.strength)
             } else {

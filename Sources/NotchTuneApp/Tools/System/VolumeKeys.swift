@@ -153,8 +153,22 @@ final class VolumeKeys {
         show(speakers)
     }
 
+    /// By hand, on the level in the notch.
+    private func move(_ speakers: Speakers, of output: String, to level: Double) {
+        // Another output may have come since, with a level of its own.
+        guard isOn, audio.state.output?.uid == output, speakers == self.speakers else { return }
+        switch speakers {
+        case .mac:
+            audio.setVolume(level, .output)
+        case let .monitor(id):
+            mutedLevels[id] = nil
+            setMonitor(level, id)
+        }
+    }
+
     private func show(_ speakers: Speakers, isAtLimit: Bool = false) {
         guard let output = audio.state.output else { return }
+        let move: @MainActor (Double) -> Void = { [weak self] in self?.move(speakers, of: output.uid, to: $0) }
         switch speakers {
         case .mac:
             let level = audio.state.outputLevel
@@ -162,10 +176,10 @@ final class VolumeKeys {
             gauge.show(NotchGauge.Reading(
                 kind: .volume, level: volume, isMuted: level.isMuted ?? false,
                 name: output.transport == .builtIn ? nil : output.name
-            ), isAtLimit: isAtLimit)
+            ), isAtLimit: isAtLimit, move: move)
         case let .monitor(id):
             guard let monitor = displays().first(where: { $0.id == id }), let volume = monitor.volume else { return }
-            gauge.show(NotchGauge.Reading(kind: .volume, level: volume, name: monitor.name, display: id), isAtLimit: isAtLimit)
+            gauge.show(NotchGauge.Reading(kind: .volume, level: volume, name: monitor.name, display: id), isAtLimit: isAtLimit, move: move)
         }
     }
 }
