@@ -321,6 +321,8 @@ struct TimerRow: View {
                     .font(.system(size: 24, weight: .light))
                     .monospacedDigit()
                     .fixedSize()
+                    // As wide as "25:00", so the dials line up.
+                    .frame(minWidth: 72, alignment: .trailing)
                     .foregroundStyle(item.isPaused ? EverydayStyle.paper(0.5) : EverydayStyle.paper(0.95))
                     .accessibilityLabel(item.countsUp ? "Elapsed" : "Time left")
                     .accessibilityValue(TimerText.spoken(Int(item.reading(at: now))))
