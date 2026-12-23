@@ -53,6 +53,12 @@ struct BoundedProcessTests {
     }
 
     @Test
+    func outputComesBackWhileSomethingLeftRunningHoldsThePipe() {
+        let output = BoundedProcess.run(executablePath: "/bin/sh", arguments: ["-c", "echo hello; sleep 2 &"], deadline: 60)
+        #expect(output?.text == "hello\n")
+    }
+
+    @Test
     func outputLargerThanThePipeBufferDoesNotDeadlock() {
         let output = BoundedProcess.run(
             executablePath: "/bin/sh",

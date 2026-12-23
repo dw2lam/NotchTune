@@ -5,10 +5,6 @@ struct ActiveAgentProcessDiscovery {
     private static let processCommandTimeout: TimeInterval = 0.5
     private static let lsofCommandTimeout: TimeInterval = 0.2
 
-    private final class OutputBox: @unchecked Sendable {
-        var data = Data()
-    }
-
     struct ProcessSnapshot: Equatable, Sendable {
         var tool: AgentTool
         var sessionID: String?
@@ -879,54 +875,17 @@ struct ActiveAgentProcessDiscovery {
     }
 
     static func commandOutput(executablePath: String, arguments: [String]) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-
-        let outputPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = Pipe()
-        let completionGroup = DispatchGroup()
-        completionGroup.enter()
-        process.terminationHandler = { _ in
-            completionGroup.leave()
-        }
-        let outputGroup = DispatchGroup()
-        outputGroup.enter()
-        let outputBox = OutputBox()
-        DispatchQueue.global(qos: .utility).async {
-            outputBox.data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-            outputGroup.leave()
-        }
-        let timeout: TimeInterval = executablePath.hasSuffix("/lsof")
-            ? Self.lsofCommandTimeout
-            : Self.processCommandTimeout
-
-        do {
-            try process.run()
-            MonitorInstrumentation.recordSpawn(executablePath: executablePath)
-        } catch {
-            return nil
-        }
-
-        let waitResult = completionGroup.wait(timeout: .now() + timeout)
-        if waitResult == .timedOut {
-            process.terminate()
-            _ = completionGroup.wait(timeout: .now() + 0.1)
-            return nil
-        }
-
-        guard process.terminationStatus == 0 else {
-            return nil
-        }
-
-        _ = outputGroup.wait(timeout: .now() + 0.1)
-        guard let output = String(data: outputBox.data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
+        MonitorInstrumentation.recordSpawn(executablePath: executablePath)
+        let result = BoundedProcess.run(
+            executablePath: executablePath,
+            arguments: arguments,
+            deadline: executablePath.hasSuffix("/lsof") ? lsofCommandTimeout : processCommandTimeout
+        )
+        guard let result, result.status == 0,
+              let output = result.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !output.isEmpty else {
             return nil
         }
-
         return output
     }
 
