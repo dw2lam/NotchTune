@@ -183,6 +183,7 @@ private struct WhatsNewVisual: View {
         case .vitals: VitalsMock()
         case .tabs: TabsMock()
         case .fans: FansMock()
+        case .dotStudio: DotStudioIcon(url: DotStudioIcon.app).frame(width: 84, height: 84)
         case let .symbol(name, tint): SymbolMock(systemName: name, tint: tint.color)
         }
     }

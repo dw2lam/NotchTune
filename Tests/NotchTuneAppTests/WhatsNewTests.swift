@@ -144,6 +144,19 @@ struct WhatsNewTests {
         #expect(entry.pages.first?.button?.action == .openIslandTab(.system))
     }
 
+    /// The one of the app here, or the picture that comes with NotchTune.
+    @Test
+    func dotStudiosCardHasItsOwnIcon() throws {
+        let entry = try #require(WhatsNew.entry(for: "2.6.2"))
+        #expect(entry.pages.first?.visual == .dotStudio)
+        let picture = try #require(Bundle.appResources.url(forResource: "dotstudio-icon", withExtension: "png"))
+        #expect(NSImage(contentsOf: picture)?.isValid == true)
+        try renderToolView(HStack(spacing: 20) {
+            DotStudioIcon(url: DotStudioIcon.app).frame(width: 84, height: 84)
+            DotStudioIcon(url: nil).frame(width: 84, height: 84)
+        }.padding(14), name: "dotstudio-icons")
+    }
+
     // MARK: - Delivery
 
     private func canPresent(

@@ -11,6 +11,8 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case vitals
         case tabs
         case fans
+        /// DotStudio's own icon.
+        case dotStudio
         case symbol(String, Tint)
     }
 
@@ -47,6 +49,7 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case .vitals: IslandTab.system.systemImage
         case .tabs: "rectangle.3.group"
         case .fans: "fan"
+        case .dotStudio: IslandTab.dotStudio.systemImage
         case let .symbol(name, _): name
         }
     }
@@ -68,9 +71,9 @@ enum WhatsNew {
         WhatsNewEntry(version: "2.6.2", pages: [
             WhatsNewPage(
                 id: "dotstudio",
-                visual: .symbol("circle.grid.3x3.fill", .answer),
+                visual: .dotStudio,
                 title: "DotStudio, in the notch",
-                body: "Run your screensaver, wallpaper and lyrics from here, without DotStudio's menu bar icon. Update DotStudio to connect it."
+                body: "Pause your wallpaper, change styles and set lyrics here, without DotStudio's menu bar icon. Update DotStudio to connect it."
             ),
             WhatsNewPage(
                 id: "level-dial",
@@ -121,7 +124,7 @@ enum WhatsNew {
                 id: "library",
                 visual: .symbol("plus.circle.fill", .completed),
                 title: "Find something to add",
-                body: "The + beside Done opens everything the notch can have. Roll through it, or type what you're looking for."
+                body: "The + beside the check mark opens everything the notch can have. Roll through it, or type what you're looking for."
             ),
             WhatsNewPage(
                 id: "gauge",
