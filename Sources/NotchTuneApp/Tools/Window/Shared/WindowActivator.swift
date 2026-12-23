@@ -76,8 +76,8 @@ final class WindowActivator {
             return await bring(handle, isMinimized: false)
         }
         // Raised before its app comes forward, the window is the one macOS
-        // follows; raised once more in front, it's followed even where
-        // macOS is set not to go after apps.
+        // follows. Raising it once more in the front app may do where macOS
+        // is set not to go after apps; if not, the trip goes there itself.
         let found = await WindowWork.inOrder { [system] in
             let found = system.access.find(handle.id, of: pid)
             if let found { system.access.raise(found) }
