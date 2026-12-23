@@ -14,18 +14,20 @@ on:
       - 'release/**'
 
 jobs:
-  # Temporary: which clicks and drags reach the notch editor's wheels on
-  # each macOS.
+  # Temporary: do the notch editor's wheels take clicks on macOS 26, in an
+  # app and in the tests.
   gestures:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: swiftc -swift-version 5 scripts/probe-gestures.swift -o /tmp/probe && perl -e 'alarm 120; exec "/tmp/probe"'
+      - name: The real wheels
+        run: |
+          E=Sources/NotchTuneApp/Editor
+          swiftc -swift-version 5 scripts/probe-wheels/main.swift $E/DrumWheel.swift $E/RollDial.swift $E/WheelInput.swift $E/WheelModel.swift $E/WheelMotion.swift -o /tmp/wheels 2>/dev/null
+          for mode in app bare; do perl -e 'alarm 120; exec @ARGV' /tmp/wheels $mode 60000 -20000 100 || true; done
+      - name: The two tests by themselves
+        run: swift test --filter 'clickingAndTypingInTheLibrary|aClickTunesAWidgetAndItsDialChangesIt'
 
   harness:
     runs-on: macos-26
