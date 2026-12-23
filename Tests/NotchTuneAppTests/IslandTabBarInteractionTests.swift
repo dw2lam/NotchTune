@@ -21,9 +21,9 @@ struct IslandTabBarInteractionTests {
 
     private let framesBox = FramesBox()
 
-    @Test
-    func aClickSwitchesTabs() async throws {
-        try await withHostedBar { model, window, frames in
+    @Test(arguments: [false, true])
+    func aClickSwitchesTabs(usesGlass: Bool) async throws {
+        try await withHostedBar(usesGlass: usesGlass) { model, window, frames in
             let music = try #require(frames[.music])
             await click(window, at: CGPoint(x: music.midX, y: music.midY))
             #expect(model.islandActiveTab == .music)
@@ -31,9 +31,9 @@ struct IslandTabBarInteractionTests {
         }
     }
 
-    @Test
-    func aHoldEntersArrangeModeWithoutSwitching() async throws {
-        try await withHostedBar { model, window, frames in
+    @Test(arguments: [false, true])
+    func aHoldEntersArrangeModeWithoutSwitching(usesGlass: Bool) async throws {
+        try await withHostedBar(usesGlass: usesGlass) { model, window, frames in
             let music = try #require(frames[.music])
             let point = CGPoint(x: music.midX, y: music.midY)
             send(.leftMouseDown, at: point, in: window)
@@ -93,9 +93,9 @@ struct IslandTabBarInteractionTests {
         }
     }
 
-    @Test
-    func draggingInArrangeModeReorders() async throws {
-        try await withHostedBar { model, window, frames in
+    @Test(arguments: [false, true])
+    func draggingInArrangeModeReorders(usesGlass: Bool) async throws {
+        try await withHostedBar(usesGlass: usesGlass) { model, window, frames in
             model.beginEditingNotch()
             await settle(seconds: 0.1)
             let agents = try #require(frames[.agents])
@@ -214,93 +214,6 @@ struct IslandTabBarInteractionTests {
             #expect(model.islandTabOrder.firstIndex(of: .agents)! >= 3)
             #expect(model.isArrangingNotch)
             model.endEditingNotch()
-        }
-    }
-
-    // MARK: On glass
-
-    private func middle(of tab: IslandTab) throws -> CGPoint {
-        let frame = try #require(Self.liveTabFrames(framesBox)[tab])
-        return CGPoint(x: frame.midX, y: frame.midY)
-    }
-
-    private func slide(_ window: NSWindow, from start: CGPoint, to end: CGPoint) async {
-        var point = start
-        while point != end {
-            point.x += min(20, max(-20, end.x - point.x))
-            point.y += min(20, max(-20, end.y - point.y))
-            send(.leftMouseDragged, at: point, in: window)
-            await settle(seconds: 0.01)
-        }
-    }
-
-    /// Picked up, held as long as one likes and slid along; the tab is the
-    /// one it's let go over. Holding it doesn't edit the notch.
-    @Test(arguments: IslandTabBarLayout.allCases)
-    func theGlassTabIsPickedUpAndSlidAlong(layout: IslandTabBarLayout) async throws {
-        try await withHostedBar(layout: layout, usesGlass: true) { model, window, _ in
-            await click(window, at: try middle(of: .music))
-            #expect(model.islandActiveTab == .music)
-
-            let (music, mirror, agents) = (try middle(of: .music), try middle(of: .mirror), try middle(of: .agents))
-            send(.leftMouseDown, at: music, in: window)
-            await settle(seconds: HoldToEdit.duration + 0.3)
-            #expect(!model.isEditingNotch && model.islandActiveTab == .music)
-            await slide(window, from: music, to: mirror)
-            // The rest of the notch changing meanwhile doesn't take it away.
-            model.notchOpenReason = .hover
-            await settle(seconds: 0.1)
-            #expect(model.islandActiveTab == .music, "only once it's let go")
-            send(.leftMouseUp, at: mirror, in: window)
-            await settle(seconds: 0.2)
-            #expect(model.islandActiveTab == .mirror && !model.isEditingNotch)
-
-            // Past the end of the bar it's the last one there.
-            send(.leftMouseDown, at: mirror, in: window)
-            await slide(window, from: mirror, to: CGPoint(x: -40, y: agents.y))
-            send(.leftMouseUp, at: CGPoint(x: -40, y: agents.y), in: window)
-            await settle(seconds: 0.2)
-            #expect(model.islandActiveTab == .agents)
-        }
-    }
-
-    /// Pressing another tab brings the pill over; it's that tab's once it's
-    /// let go, and nothing changes when that's well off the bar.
-    @Test
-    func anotherGlassTabIsTakenWhenItsLetGo() async throws {
-        try await withHostedBar(usesGlass: true) { model, window, _ in
-            let music = try middle(of: .music)
-            send(.leftMouseDown, at: music, in: window)
-            await settle(seconds: HoldToEdit.duration + 0.2)
-            #expect(model.islandActiveTab == .agents && !model.isEditingNotch)
-            send(.leftMouseUp, at: music, in: window)
-            await settle(seconds: 0.2)
-            #expect(model.islandActiveTab == .music)
-
-            let away = CGPoint(x: try middle(of: .mirror).x, y: music.y - 90)
-            send(.leftMouseDown, at: music, in: window)
-            await slide(window, from: music, to: away)
-            send(.leftMouseUp, at: away, in: window)
-            await settle(seconds: 0.2)
-            #expect(model.islandActiveTab == .music && !model.isEditingNotch)
-        }
-    }
-
-    /// Edited, it's the same bar: a hold and a drag move a tab.
-    @Test
-    func editingOnGlassStillReorders() async throws {
-        try await withHostedBar(usesGlass: true) { model, window, _ in
-            model.beginEditingNotch()
-            await settle(seconds: 0.4)
-            let (agents, mirror) = (try middle(of: .agents), try middle(of: .mirror))
-            send(.leftMouseDown, at: agents, in: window)
-            await slide(window, from: agents, to: mirror)
-            send(.leftMouseUp, at: mirror, in: window)
-            await settle(seconds: 0.2)
-            #expect(model.islandTabOrder.first == .music && model.islandActiveTab == .agents && model.isArrangingNotch)
-            await click(window, at: CGPoint(x: Self.barSize.width - 12, y: Self.barSize.height / 2))
-            await settle(seconds: 0.4)
-            #expect(!model.isEditingNotch)
         }
     }
 

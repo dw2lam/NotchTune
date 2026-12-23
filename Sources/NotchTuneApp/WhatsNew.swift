@@ -15,8 +15,6 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case dotStudio
         /// The dials, turning as the card comes up.
         case dials
-        /// A tab picked up and set down on another.
-        case glassTabs
         case symbol(String, Tint)
     }
 
@@ -55,7 +53,6 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case .fans: "fan"
         case .dotStudio: IslandTab.dotStudio.systemImage
         case .dials: "dial.medium.fill"
-        case .glassTabs: "hand.tap.fill"
         case let .symbol(name, _): name
         }
     }
@@ -74,12 +71,12 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(version: "2.6.4", pages: [
+        WhatsNewEntry(version: "2.6.5", pages: [
             WhatsNewPage(
-                id: "round-tabs",
-                visual: .glassTabs,
-                title: "Round glass tabs",
-                body: "The tabs are round glass again. Press one to pick it up, hold it, and slide it to another, on macOS 26 too."
+                id: "tabs-as-before",
+                visual: .tabs,
+                title: "Your old tabs are back",
+                body: "The tabs look and work as they did before 2.6.2. Hold one to edit the notch, or click the pencil at the top."
             ),
         ]),
         WhatsNewEntry(version: "2.6.3", pages: [
@@ -106,10 +103,10 @@ enum WhatsNew {
                 body: "Pause your wallpaper, change styles and set lyrics here, without DotStudio's menu bar icon. Update DotStudio to connect it."
             ),
             WhatsNewPage(
-                id: "glass-tabs",
-                visual: .glassTabs,
-                title: "Tabs you can pick up",
-                body: "Press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
+                id: "pencil",
+                visual: .tabs,
+                title: "A pencil to edit with",
+                body: "Click the pencil at the top of the notch to move your tabs and cards, take them away, or add more."
             ),
             WhatsNewPage(
                 id: "level-dial",
