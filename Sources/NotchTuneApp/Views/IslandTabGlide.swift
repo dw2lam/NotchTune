@@ -2,7 +2,12 @@ import SwiftUI
 
 /// The selected tab's pill on its way to another tab, the way Apple's own
 /// tabs do it: it lifts off as a lens of Liquid Glass, glides across with its
-/// front edge ahead of its back one, and is laid down flat again.
+/// front edge ahead of its back one, and is laid down flat again. Held, it
+/// stays up and goes along with the pointer.
+///
+/// Not `NSSegmentedControl`'s own tabs (macOS 27): those are drawn as Liquid
+/// Glass only in an app linked for the new design. The package is linked for
+/// macOS 14, and there they're square segments in a tray.
 ///
 /// Worked out from the clock alone: it can be turned around midway, and
 /// nothing runs once it's down.
@@ -42,6 +47,36 @@ struct IslandTabGlide: Equatable {
     /// On to another place from wherever it is now, and down there.
     func landing(on span: Span, at now: TimeInterval) -> IslandTabGlide {
         IslandTabGlide(from: self.span(at: now), to: span, speed: speeds(at: now), liftFrom: lift(at: now), start: now, isHeld: false)
+    }
+
+    /// Off to another place, and up there for as long as it's held.
+    func held(over span: Span, at now: TimeInterval) -> IslandTabGlide {
+        IslandTabGlide(from: self.span(at: now), to: span, speed: speeds(at: now), liftFrom: lift(at: now), start: now, isHeld: true)
+    }
+
+    /// Along with the pointer, at once; what was left of the way to it still
+    /// closes at its own pace.
+    func carried(to span: Span) -> IslandTabGlide {
+        guard isHeld else { return self }
+        let from = from == to ? span : Span(minX: from.minX + span.minX - to.minX, maxX: from.maxX + span.maxX - to.maxX)
+        return IslandTabGlide(from: from, to: span, speed: speed, liftFrom: liftFrom, start: start, isHeld: true)
+    }
+
+    /// The pill with its middle at `midX`: as wide as the tabs it's between,
+    /// and never past the first or the last. `tabs` are in order.
+    static func span(at midX: CGFloat, among tabs: [Span]) -> Span? {
+        guard let first = tabs.first, let last = tabs.last else { return nil }
+        guard midX > first.midX else { return first }
+        guard midX < last.midX, let next = tabs.firstIndex(where: { $0.midX > midX }), next > 0 else { return last }
+        let (a, b) = (tabs[next - 1], tabs[next])
+        let width = a.width + (b.width - a.width) * (midX - a.midX) / (b.midX - a.midX)
+        return Span(minX: midX - width / 2, maxX: midX + width / 2)
+    }
+
+    /// Which of the tabs `midX` is over, or nearest to.
+    static func index(at midX: CGFloat, among tabs: [Span]) -> Int? {
+        guard let last = tabs.indices.last else { return nil }
+        return tabs.indices.first { $0 == last || midX < (tabs[$0].maxX + tabs[$0 + 1].minX) / 2 }
     }
 
     func isFar(from span: Span) -> Bool {
@@ -105,23 +140,32 @@ struct IslandTabGlide: Equatable {
     /// The pill as drawn, in a bar this high.
     func frame(at now: TimeInterval, barHeight: CGFloat, pillHeight: CGFloat) -> CGRect {
         let span = span(at: now)
-        let rise = Self.rise * lift(at: now)
+        let lift = lift(at: now)
+        let rise = CGSize(width: Self.rise.width * lift, height: Self.rise.height * lift)
         // What it gains in length it loses in height.
         let stretch = max(0, span.width / max(1, max(from.width, to.width)) - 1)
-        let height = (pillHeight + 2 * rise) * (1 - min(0.14, stretch * 0.14))
-        return CGRect(x: span.minX - rise, y: (barHeight - height) / 2, width: max(1, span.width + 2 * rise), height: height)
+        let height = (pillHeight + 2 * rise.height) * (1 - min(0.14, stretch * 0.14))
+        return CGRect(x: span.minX - rise.width, y: (barHeight - height) / 2, width: max(1, span.width + 2 * rise.width), height: height)
     }
 
-    /// How far it grows each way when it's up.
-    static let rise: CGFloat = 4
+    /// How far it grows each way when it's up, and how much the name under it
+    /// does: as measured on Apple's.
+    static let rise = CGSize(width: 5, height: 4)
+    static let nameGrowth: CGFloat = 1.1
 }
 
 // MARK: - Drawing
 
-/// The pill lying on the bar, under its tab's name.
+/// The pill lying on the bar, under its tab's name: glass on a glass notch.
 struct IslandTabRestingPill: View {
+    let usesGlass: Bool
+
     var body: some View {
-        Capsule().fill(Color.white.opacity(0.13))
+        if usesGlass, #available(macOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.13))
+        }
     }
 }
 
@@ -131,6 +175,7 @@ struct IslandTabGlideFloor: View {
     let glide: IslandTabGlide
     let now: TimeInterval
     let pillHeight: CGFloat
+    let usesGlass: Bool
 
     var body: some View {
         GeometryReader { bar in
@@ -138,7 +183,7 @@ struct IslandTabGlideFloor: View {
             let lift = min(1, max(0, glide.lift(at: now)))
             ZStack {
                 Capsule().fill(.black.opacity(0.34 * lift)).blur(radius: 5).offset(y: 3)
-                IslandTabRestingPill().opacity(1 - 0.75 * lift)
+                IslandTabRestingPill(usesGlass: usesGlass).opacity(1 - (usesGlass ? 1 : 0.75) * lift)
             }
             .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)

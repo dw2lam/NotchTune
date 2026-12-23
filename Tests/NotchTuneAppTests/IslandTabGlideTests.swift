@@ -62,6 +62,36 @@ struct IslandTabGlideTests {
         #expect(second.span(at: second.end) == here)
     }
 
+    /// In hand it's under the pointer at once, and closes what was left of the
+    /// way to it on top of that.
+    @Test
+    func inHandItGoesAlongWithThePointer() {
+        let lifted = IslandTabGlide(liftingFrom: here, at: 0)
+        let along = Span(minX: 33, maxX: 95)
+        #expect(lifted.held(over: here, at: 0).carried(to: along).span(at: 0) == along)
+        #expect(lifted.held(over: here, at: 0).carried(to: along).end == .infinity)
+
+        let coming = lifted.held(over: there, at: 0)
+        let carried = coming.carried(to: Span(minX: 210, maxX: 290))
+        #expect(abs(carried.span(at: 0.1).minX - coming.span(at: 0.1).minX - 10) < 0.001)
+        #expect(abs(carried.span(at: 1.5).minX - 210) < 0.1 && carried.lift(at: 1.5) > 0.99)
+
+        let down = carried.landing(on: here, at: 1.5)
+        #expect(down.span(at: 1.5) == carried.span(at: 1.5) && down.span(at: down.end) == here && down.lift(at: down.end) == 0)
+        #expect(down.carried(to: there) == down, "not in hand any more")
+    }
+
+    @Test
+    func betweenTwoTabsItsAsWideAsBoth() throws {
+        let tabs = [Span(minX: 0, maxX: 60), Span(minX: 64, maxX: 144), Span(minX: 148, maxX: 188)]
+        for tab in tabs { #expect(IslandTabGlide.span(at: tab.midX, among: tabs) == tab) }
+        let between = try #require(IslandTabGlide.span(at: 67, among: tabs))
+        #expect(between.midX == 67 && between.width == 70)
+        #expect(IslandTabGlide.span(at: -50, among: tabs) == tabs[0] && IslandTabGlide.span(at: 900, among: tabs) == tabs[2])
+        #expect([-50, 61, 63, 145, 147, 900].map { IslandTabGlide.index(at: $0, among: tabs) } == [0, 0, 1, 1, 2, 2])
+        #expect(IslandTabGlide.span(at: 5, among: []) == nil && IslandTabGlide.index(at: 5, among: []) == nil)
+    }
+
     /// A jiggling tab's frame wavers; that mustn't send it off again.
     @Test
     func onlyARealMoveIsFollowed() {
@@ -95,7 +125,7 @@ struct IslandTabGlideTests {
                             .frame(width: 80, height: 30)
                     }
                 }
-                .background { IslandTabGlideFloor(glide: now < 0.06 ? IslandTabGlide(liftingFrom: span(1), at: 0) : glide, now: now, pillHeight: 30) }
+                .background { IslandTabGlideFloor(glide: now < 0.06 ? IslandTabGlide(liftingFrom: span(1), at: 0) : glide, now: now, pillHeight: 30, usesGlass: false) }
                 .overlay { IslandTabLens(glide: now < 0.06 ? IslandTabGlide(liftingFrom: span(1), at: 0) : glide, now: now, pillHeight: 30, usesGlass: false) }
             }
         }

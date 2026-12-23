@@ -217,82 +217,90 @@ struct IslandTabBarInteractionTests {
         }
     }
 
-    // MARK: macOS's own tabs
+    // MARK: On glass
 
-    private func nativeTabs(in window: NSWindow) -> IslandNativeTabs.Control? {
-        func find(_ view: NSView) -> IslandNativeTabs.Control? {
-            (view as? IslandNativeTabs.Control) ?? view.subviews.lazy.compactMap(find).first
-        }
-        return window.contentView.flatMap(find)
+    private func middle(of tab: IslandTab) throws -> CGPoint {
+        let frame = try #require(Self.liveTabFrames(framesBox)[tab])
+        return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    /// The middle of a tab in the window, where they all have equal shares.
-    private func middle(of tab: IslandTab, in control: IslandNativeTabs.Control) throws -> CGPoint {
-        let index = try #require(control.tabs.firstIndex(of: tab))
-        let share = control.bounds.width / CGFloat(control.tabs.count)
-        return control.convert(CGPoint(x: share * (CGFloat(index) + 0.5), y: control.bounds.midY), to: nil)
+    private func slide(_ window: NSWindow, from start: CGPoint, to end: CGPoint) async {
+        var point = start
+        while point != end {
+            point.x += min(20, max(-20, end.x - point.x))
+            point.y += min(20, max(-20, end.y - point.y))
+            send(.leftMouseDragged, at: point, in: window)
+            await settle(seconds: 0.01)
+        }
     }
 
     /// Picked up, held as long as one likes and slid along; the tab is the
     /// one it's let go over. Holding it doesn't edit the notch.
-    @Test(.enabled(if: IslandNativeTabs.isSupported))
-    func theGlassTabIsPickedUpAndSlidAlong() async throws {
-        try await withHostedBar(layout: .fullWidth, usesGlass: true) { model, window, _ in
-            let control = try #require(nativeTabs(in: window))
-            #expect(control.tabs == model.islandVisibleTabs && abs(control.frame.width - Self.barSize.width) < 1)
-            await click(window, at: try middle(of: .music, in: control))
+    @Test(arguments: IslandTabBarLayout.allCases)
+    func theGlassTabIsPickedUpAndSlidAlong(layout: IslandTabBarLayout) async throws {
+        try await withHostedBar(layout: layout, usesGlass: true) { model, window, _ in
+            await click(window, at: try middle(of: .music))
             #expect(model.islandActiveTab == .music)
 
-            var point = try middle(of: .music, in: control)
-            let target = try middle(of: .mirror, in: control)
-            send(.leftMouseDown, at: point, in: window)
+            let (music, mirror, agents) = (try middle(of: .music), try middle(of: .mirror), try middle(of: .agents))
+            send(.leftMouseDown, at: music, in: window)
             await settle(seconds: HoldToEdit.duration + 0.3)
             #expect(!model.isEditingNotch && model.islandActiveTab == .music)
-            while point.x < target.x {
-                point.x = min(point.x + 20, target.x)
-                send(.leftMouseDragged, at: point, in: window)
-                await settle(seconds: 0.01)
-            }
+            await slide(window, from: music, to: mirror)
             // The rest of the notch changing meanwhile doesn't take it away.
             model.notchOpenReason = .hover
             await settle(seconds: 0.1)
             #expect(model.islandActiveTab == .music, "only once it's let go")
-            send(.leftMouseUp, at: point, in: window)
+            send(.leftMouseUp, at: mirror, in: window)
             await settle(seconds: 0.2)
             #expect(model.islandActiveTab == .mirror && !model.isEditingNotch)
 
-            // Changed from elsewhere, it's the one shown too.
-            model.islandActiveTab = .shelf
-            await settle(seconds: 0.1)
-            #expect(control.tabs.indices.contains(control.selectedSegment) && control.tabs[control.selectedSegment] == .shelf)
+            // Past the end of the bar it's the last one there.
+            send(.leftMouseDown, at: mirror, in: window)
+            await slide(window, from: mirror, to: CGPoint(x: -40, y: agents.y))
+            send(.leftMouseUp, at: CGPoint(x: -40, y: agents.y), in: window)
+            await settle(seconds: 0.2)
+            #expect(model.islandActiveTab == .agents)
         }
     }
 
-    @Test(.enabled(if: IslandNativeTabs.isSupported))
-    func aRightClickOnTheGlassTabsEditsTheNotch() async throws {
+    /// Pressing another tab brings the pill over; it's that tab's once it's
+    /// let go, and nothing changes when that's well off the bar.
+    @Test
+    func anotherGlassTabIsTakenWhenItsLetGo() async throws {
         try await withHostedBar(usesGlass: true) { model, window, _ in
-            let control = try #require(nativeTabs(in: window))
-            let menu = try #require(control.menu)
-            #expect(menu.items.map(\.title) == ["Edit Notch"])
-            menu.performActionForItem(at: 0)
-            await settle(seconds: 0.5)
-            #expect(model.isArrangingNotch && nativeTabs(in: window) == nil)
-            #expect(Self.liveTabFrames(framesBox)[.agents] != nil, "the bar with the badges and the check mark")
-            await click(window, at: CGPoint(x: Self.barSize.width - 12, y: Self.barSize.height / 2))
-            await settle(seconds: 0.5)
-            #expect(!model.isEditingNotch && nativeTabs(in: window) != nil)
+            let music = try middle(of: .music)
+            send(.leftMouseDown, at: music, in: window)
+            await settle(seconds: HoldToEdit.duration + 0.2)
+            #expect(model.islandActiveTab == .agents && !model.isEditingNotch)
+            send(.leftMouseUp, at: music, in: window)
+            await settle(seconds: 0.2)
+            #expect(model.islandActiveTab == .music)
+
+            let away = CGPoint(x: try middle(of: .mirror).x, y: music.y - 90)
+            send(.leftMouseDown, at: music, in: window)
+            await slide(window, from: music, to: away)
+            send(.leftMouseUp, at: away, in: window)
+            await settle(seconds: 0.2)
+            #expect(model.islandActiveTab == .music && !model.isEditingNotch)
         }
     }
 
-    /// Every tab at once, and with icons as long as there are icons.
-    @Test(.enabled(if: IslandNativeTabs.isSupported))
-    func theGlassTabsFitTheBar() {
-        let all = IslandTab.allCases
-        for count in 1...all.count {
-            let control = IslandNativeTabs.Control()
-            control.show(Array(all.suffix(count)), showsIcons: count < IslandTabBar.packedCount, fills: false)
-            #expect(control.fittingSize.width <= Self.barSize.width, "\(count) tabs need \(control.fittingSize.width)")
-            #expect(control.fittingSize.height <= Self.barSize.height)
+    /// Edited, it's the same bar: a hold and a drag move a tab.
+    @Test
+    func editingOnGlassStillReorders() async throws {
+        try await withHostedBar(usesGlass: true) { model, window, _ in
+            model.beginEditingNotch()
+            await settle(seconds: 0.4)
+            let (agents, mirror) = (try middle(of: .agents), try middle(of: .mirror))
+            send(.leftMouseDown, at: agents, in: window)
+            await slide(window, from: agents, to: mirror)
+            send(.leftMouseUp, at: mirror, in: window)
+            await settle(seconds: 0.2)
+            #expect(model.islandTabOrder.first == .music && model.islandActiveTab == .agents && model.isArrangingNotch)
+            await click(window, at: CGPoint(x: Self.barSize.width - 12, y: Self.barSize.height / 2))
+            await settle(seconds: 0.4)
+            #expect(!model.isEditingNotch)
         }
     }
 

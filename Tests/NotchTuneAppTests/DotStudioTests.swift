@@ -60,7 +60,12 @@ final class FakeDotStudio: @unchecked Sendable {
         }
         let listening = queue.sync { self.server }
         Thread.detachNewThread { [weak self] in
-            while true {
+            // Only this thread closes it: closing it elsewhere waits for good
+            // when this one has just gone back to `accept`.
+            defer { close(listening) }
+            while self?.isListening(on: listening) == true {
+                var waits = pollfd(fd: listening, events: Int16(POLLIN), revents: 0)
+                guard poll(&waits, 1, 50) > 0 else { continue }
                 let client = accept(listening, nil, nil)
                 guard client >= 0 else { return }
                 var on: Int32 = 1
@@ -70,6 +75,8 @@ final class FakeDotStudio: @unchecked Sendable {
             }
         }
     }
+
+    private func isListening(on socket: Int32) -> Bool { queue.sync { server == socket } }
 
     private static func read(_ client: Int32, _ line: (Data) -> Void) {
         var pending = Data(), buffer = [UInt8](repeating: 0, count: 4096)
@@ -131,7 +138,6 @@ final class FakeDotStudio: @unchecked Sendable {
     func quit() {
         queue.sync {
             if client >= 0 { shutdown(client, SHUT_RDWR); close(client) }
-            if server >= 0 { shutdown(server, SHUT_RDWR); close(server) }
             client = -1
             server = -1
             unlink(path)
