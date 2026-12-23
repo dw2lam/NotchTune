@@ -59,7 +59,7 @@ struct IslandTabBarInteractionTests {
             #expect(model.islandActiveTab == .music)
             #expect(model.isArrangingNotch)
 
-            let plus = CGPoint(x: Self.barSize.width - 72, y: Self.barSize.height / 2)
+            let plus = CGPoint(x: Self.barSize.width - 42, y: Self.barSize.height / 2)
             await click(window, at: plus)
             let library = try #require(model.overlay.library)
             #expect(library.currentPage == .music)

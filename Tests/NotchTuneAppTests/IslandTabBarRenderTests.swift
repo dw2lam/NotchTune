@@ -46,6 +46,36 @@ struct IslandTabBarRenderTests {
         }
     }
 
+    /// With DotStudio's too, the most tabs there can be: the plus and the
+    /// check mark are still on the bar.
+    @Test
+    func everyTabAtOnceStillFits() throws {
+        try withTabDefaults {
+            let model = AppModel()
+            var system = DotStudioLink.System()
+            system.installed = { .init(url: URL(fileURLWithPath: "/System/Applications/Clock.app"), remote: 1) }
+            system.isRunning = { false }
+            system.cameOrWent = { _ in SystemSignalToken {} }
+            model.dotStudio = DotStudioLink(system: system)
+            model.dotStudio.start(isOn: false)
+            defer { model.dotStudio.stop() }
+            model.notchStatus = .opened
+            model.notchOpenReason = .click
+            model.islandHiddenTabs = []
+            #expect(model.islandVisibleTabs.count == IslandTab.allCases.count)
+            for layout in IslandTabBarLayout.allCases {
+                model.islandTabBarLayout = layout
+                _ = try render(model, name: "tab-bar-\(layout.rawValue)-every")
+                model.beginEditingNotch()
+                _ = try render(model, name: "tab-bar-\(layout.rawValue)-every-arranging")
+                let width = try fittingWidth(model)
+                model.endEditingNotch()
+                #expect(width <= Self.barWidth, "\(layout.rawValue): \(width) > \(Self.barWidth)")
+            }
+            model.notchStatus = .closed
+        }
+    }
+
     /// Every tab bar layout (leading, centred, full width) with all six tabs
     /// and with three, normal and in arrange mode. Arrange mode keeps the
     /// bar's height in each, and nothing outgrows the bar.
