@@ -123,14 +123,30 @@ struct TimersTests {
     }
 
     @Test
-    func theRulerStaysFilledAtBothEnds() {
-        #expect(TimerRulerScale.selectionX(selected: 1, width: 400) == 14)
-        #expect(TimerRulerScale.selectionX(selected: 90, width: 400) == 200)
-        #expect(TimerRulerScale.selectionX(selected: 180, width: 400) == 386)
+    func theWheelTurnsWithTheHand() {
+        let wheel = TimerWheel(width: 400, spacing: 9)
+        // True to size under the needle, closer together at the sides.
+        #expect(abs(wheel.x(9) - 9) < 0.1)
+        #expect(wheel.x(209) - wheel.x(200) < 8)
+        #expect(abs(wheel.x(wheel.reach) - 200) < 0.01)
+        for x in [-199.0, -40, 0, 3, 150] { #expect(abs(wheel.x(wheel.along(x)) - x) < 0.01) }
         #expect(TimerRulerScale.moving(10, by: -18) == 12)
         #expect(TimerRulerScale.moving(1, by: 900) == 1)
         #expect(TimerRulerScale.moving(.nan, by: 1) == 1)
         #expect(TimerRulerScale.label(75) == "1h15")
+    }
+
+    @Test
+    func theDialHasANumberInSightForAnyLength() {
+        #expect(TimerDialScale.minutes.number(at: 75) == "1h15")
+        #expect(TimerDialScale.counting(down: 90).number(at: 6) == "0:30")
+        #expect(TimerDialScale.counting(down: 90).number(at: 12) == "1")
+        for duration in [1.0, 60, 90, 180, 181, 1200, 1500, 7200, 86_400] {
+            let scale = TimerDialScale.counting(down: duration)
+            // On the narrowest dial there is, half of it holds one.
+            #expect(CGFloat(scale.major) * 7 <= TimerWheel(width: 84, spacing: 7).reach, "\(duration)")
+            #expect(Double(scale.last ?? 0) * scale.unit >= duration)
+        }
     }
 
     @Test

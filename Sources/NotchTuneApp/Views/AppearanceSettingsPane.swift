@@ -49,6 +49,8 @@ struct AppearanceSettingsPane: View {
                 .id("character")
             notchCard
             liquidGlassCard
+            levelsCard
+                .id(SettingsAnchor.levels)
             hapticsCard
                 .id("haptics")
         }
@@ -471,6 +473,27 @@ struct AppearanceSettingsPane: View {
 
             }
             .disabled(glassControlsDisabled)
+        }
+    }
+
+    // MARK: - Levels
+
+    private var levelsCard: some View {
+        SettingsCard(title: "Levels and progress") {
+            SettingsTileRow(
+                title: "They look like", detail: "Brightness, volume, batteries, storage, limits, songs and everything else that fills up."
+            ) {
+                ForEach(NotchLevelLook.allCases, id: \.self) { look in
+                    SettingsTile(title: look.title, isSelected: model.levelLook == look) {
+                        model.levelLook = look
+                    } thumbnail: {
+                        NotchLevelRow(reading: .init(kind: .brightness, level: 0.7))
+                            .environment(\.levelLook, look)
+                            .scaleEffect(0.62)
+                            .frame(width: NotchLevelRow.width * 0.62, height: 44)
+                    }
+                }
+            }
         }
     }
 

@@ -316,22 +316,6 @@ enum TimerRulerScale {
 
     static func minute(_ value: Double) -> Int { Int(moving(value, by: 0).rounded()) }
 
-    static func offset(of minute: Int, selected: Int) -> Double { (Double(minute) - Double(selected)) * spacing }
-
-    /// Where the chosen minute sits. Near either end the ruler stays filled
-    /// instead of centering a short time over an empty half.
-    static func selectionX(selected: Int, width: Double) -> Double {
-        guard width.isFinite, width > 0 else { return 0 }
-        let inset = min(14, width / 2)
-        let selected = min(range.upperBound, max(range.lowerBound, selected))
-        let leading = Double(selected - 1) * spacing
-        let trailing = Double(range.upperBound - selected) * spacing
-        if leading + trailing <= width - 2 * inset {
-            return (width - leading - trailing) / 2 + leading
-        }
-        return min(inset + leading, max(width / 2, width - inset - trailing))
-    }
-
     /// "45", then "1h", "1h15": never "1:15", which beside a clock would
     /// pass for a minute and fifteen seconds.
     static func label(_ minute: Int) -> String {

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// How a level looks in the notch.
+/// How a level looks: every bar and ring in the app, and the one a key
+/// brings out of the notch.
 enum NotchLevelLook: String, CaseIterable, Sendable {
     /// A knurled wheel that turns under a needle.
     case dial
@@ -13,6 +14,19 @@ enum NotchLevelLook: String, CaseIterable, Sendable {
         case .bar: "Plush bar"
         }
     }
+
+    private static let defaultsKey = "island.levelLook"
+
+    static func saved(in defaults: UserDefaults = .standard) -> NotchLevelLook {
+        defaults.string(forKey: defaultsKey).flatMap(NotchLevelLook.init) ?? .dial
+    }
+
+    func save(in defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.defaultsKey) }
+}
+
+extension EnvironmentValues {
+    /// `AppModel.levelLook`, for everything under it.
+    @Entry var levelLook = NotchLevelLook.dial
 }
 
 /// What a press does to it before it springs back: 0 at rest, 1 pressed in.
@@ -25,13 +39,13 @@ struct LevelGive: Equatable {
 /// The level itself: what it is, how much, and the figure.
 struct NotchLevelRow: View {
     let reading: NotchGauge.Reading
-    var look = NotchLevelLook.dial
     var give = LevelGive()
 
     static let width: CGFloat = 260
     static let height: CGFloat = 48
     static let namedHeight: CGFloat = 60
 
+    @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func height(for reading: NotchGauge.Reading) -> CGFloat { reading.name == nil ? height : namedHeight }
@@ -214,9 +228,12 @@ struct PlushBar: View {
     }
 }
 
-private struct PlushFill: Shape {
+/// The soft bar itself, in a track `thickness` tall; the bead stands out of
+/// it.
+struct PlushFill: Shape {
     var level: Double
     var squish: CGFloat
+    var thickness: CGFloat = 14
 
     var animatableData: AnimatablePair<Double, CGFloat> {
         get { AnimatablePair(level, squish) }
@@ -224,12 +241,12 @@ private struct PlushFill: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        let level = CGFloat(min(max(level, 0), 1.04)), y = rect.midY
+        let level = CGFloat(min(max(level, 0), 1.04)), y = rect.midY, scale = thickness / 14
         guard level > 0.002 else { return Path() }
         // The bead grows as it leaves the start, so a low level is a dot.
-        let half: CGFloat = 7 + squish * 0.8, bead = half + (2.6 + squish * 3) * min(1, level * 8)
+        let half = (7 + squish * 0.8) * scale, bead = half + (2.6 + squish * 3) * scale * min(1, level * 8)
         // Full, the bead sits flush with the end of the track.
-        let start = rect.minX + 7, end = start + (rect.width - 16.6) * level
+        let start = rect.minX + 7 * scale, end = start + (rect.width - 16.6 * scale) * level
         let neck = max(start, end - bead * 1.7), curve = neck + (end - neck) * 0.55
         return Path { p in
             p.move(to: CGPoint(x: start, y: y - half))

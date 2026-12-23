@@ -79,7 +79,7 @@ struct SystemThermalCard: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.62))
                 .fixedSize()
-            MetricBar(fraction: fan.fraction, tint: .white.opacity(0.55), height: 3)
+            LevelMeter(level: fan.fraction, tint: .white.opacity(0.55), height: 4)
                 .overlay {
                     if let target {
                         targetMarker(FanLevel.level(rpm: target, minRPM: fan.minRPM, maxRPM: fan.maxRPM))

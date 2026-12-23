@@ -130,11 +130,10 @@ struct NotchDropTests {
     private func picture(_ scene: Scene) -> some View {
         let gauge = NotchGauge(), contents = NotchDropPresenter.Contents()
         gauge.linger = .seconds(60)
-        gauge.look = scene.look
         if let reading = scene.reading { gauge.show(reading) }
         contents.preview(level: scene.reading != nil, peek: scene.peek)
         let surface = NotchDropSurface(
-            gauge: gauge, contents: contents, outline: { scene.outline }, cutout: scene.cutout, bareHeight: scene.cutout > 0 ? 32 : 0,
+            gauge: gauge, contents: contents, outline: { scene.outline }, look: { scene.look }, cutout: scene.cutout, bareHeight: scene.cutout > 0 ? 32 : 0,
             earRadius: 6, isLevelOut: scene.reading != nil, isPeekOut: scene.peek != nil
         )
         return ZStack(alignment: .top) {
@@ -312,8 +311,9 @@ struct NotchDropTests {
     func theDialsUpClose() throws {
         func row(_ kind: NotchGauge.Reading.Kind, _ level: Double, _ look: NotchLevelLook, squish: CGFloat = 0, muted: Bool = false) -> some View {
             NotchLevelRow(
-                reading: .init(kind: kind, level: level, isMuted: muted), look: look, give: LevelGive(squish: squish)
+                reading: .init(kind: kind, level: level, isMuted: muted), give: LevelGive(squish: squish)
             )
+            .environment(\.levelLook, look)
             .scaleEffect(2)
             .frame(width: NotchLevelRow.width * 2, height: NotchLevelRow.height * 2)
         }
@@ -330,6 +330,63 @@ struct NotchDropTests {
                 }
             }
         }.padding(30).frame(width: 1180).background(.black), name: "dials")
+    }
+
+    /// Every bar and ring in the app, both ways.
+    @Test
+    func theBarsAndRings() throws {
+        let tints = [IslandDesignPalette.Status.completed, IslandDesignPalette.Status.running, IslandDesignPalette.Status.waitingAggregate]
+        let sheet = HStack(alignment: .top, spacing: 40) {
+            ForEach(NotchLevelLook.allCases, id: \.self) { look in
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach([0, 0.04, 0.37, 0.72, 1, .nan], id: \.self) { level in
+                        HStack(spacing: 16) {
+                            LevelMeter(level: level, tint: tints[0])
+                            LevelMeter(level: level, tint: tints[1], height: 4)
+                        }
+                    }
+                    LevelMeter(level: 0.6, height: 8)
+                    LevelMeter(level: 0.6, height: 8, isHeld: true)
+                    LevelMeter(level: 0.75, height: 8, limit: 0.5)
+                    LevelMeter(level: 0.3, height: 8, limit: 0.5)
+                    StackedLevelMeter(parts: [(0.34, tints[0]), (0.16, tints[1]), (0.1, tints[2])])
+                    HStack(spacing: 16) {
+                        ForEach([0, 0.18, 0.64, 1], id: \.self) { LevelRing(level: $0, size: 46, depth: 4.5) }
+                        LevelRing(level: 0.4, tint: tints[2], size: 11, depth: 2)
+                    }
+                }
+                .frame(width: 320)
+                .environment(\.levelLook, look)
+            }
+        }
+        try renderBlurred(sheet.padding(30).background(.black), name: "bars")
+    }
+
+    @Test
+    func theLookIsKept() throws {
+        let defaults = try #require(UserDefaults(suiteName: "level-look-\(UUID().uuidString)"))
+        #expect(NotchLevelLook.saved(in: defaults) == .dial)
+        NotchLevelLook.bar.save(in: defaults)
+        #expect(NotchLevelLook.saved(in: defaults) == .bar)
+    }
+
+    /// What's lit and what isn't never share a tick, and none is left out but
+    /// the one the needle is on.
+    @Test
+    func theNeedleDividesTheTicks() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 8)
+        func count(_ level: Double, _ side: DialTicks.Side) -> Int {
+            var ticks = 0
+            ScaleTicks(from: 0, to: 1, level: level, side: side, give: 0).path(in: rect).forEach { if case .move = $0 { ticks += 1 } }
+            return ticks
+        }
+        let all = count(0, .above)
+        #expect(all > 20)
+        #expect(count(0, .below) == 0)
+        #expect(count(1, .above) == 0)
+        for level in stride(from: 0.05, through: 1, by: 0.05) {
+            #expect((all - 1...all).contains(count(level, .below) + count(level, .above)), "\(level)")
+        }
     }
 
     private func renderBlurred(_ view: some View, name: String) throws {

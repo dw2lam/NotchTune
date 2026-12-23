@@ -437,6 +437,13 @@ final class AppModel {
             UserDefaults.standard.set(islandTabBarLayout.rawValue, forKey: Self.islandTabBarLayoutDefaultsKey)
         }
     }
+    /// Dial or plush, for every bar and ring there is.
+    var levelLook = NotchLevelLook.dial {
+        didSet {
+            guard hasFinishedInit, levelLook != oldValue else { return }
+            levelLook.save()
+        }
+    }
     /// The tabs the notch shows, left to right.
     var islandVisibleTabs: [IslandTab] {
         IslandTab.visible(order: islandTabOrder, hidden: islandHiddenTabs.union(islandAbsentTabs))
@@ -1349,6 +1356,7 @@ final class AppModel {
         islandTabBarLayout = IslandTabBarLayout(
             rawValue: UserDefaults.standard.string(forKey: Self.islandTabBarLayoutDefaultsKey) ?? ""
         ) ?? .leading
+        levelLook = .saved()
         // The notch first opens on the first tab in the user's order.
         islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(

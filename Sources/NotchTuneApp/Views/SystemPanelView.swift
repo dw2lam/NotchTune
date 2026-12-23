@@ -593,7 +593,7 @@ struct SystemPanelView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Spacer(minLength: 0)
                     if let memory, memory.appBytes + memory.wiredBytes + memory.compressedBytes > 0 {
-                        StackedMetricBar(parts: [
+                        StackedLevelMeter(parts: [
                             (memory.appFraction, pressureTint(memory.pressure, fraction: fraction)),
                             (memory.wiredFraction, Self.wiredTint),
                             (memory.compressedFraction, Self.compressedTint),
@@ -606,7 +606,7 @@ struct SystemPanelView: View {
                                          tint: Self.compressedTint)
                         }
                     } else {
-                        MetricBar(fraction: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
+                        LevelMeter(level: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
                     }
                     Spacer(minLength: 0)
                 }
@@ -707,7 +707,7 @@ struct SystemPanelView: View {
             graphic: {
                 // The bar spans the tile; under it, each wattage says what it is.
                 VStack(alignment: .leading, spacing: 5) {
-                    MetricBar(fraction: fraction, tint: tint, height: 5)
+                    LevelMeter(level: fraction, tint: tint, height: 5)
                     batteryPowerRow(battery)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -954,10 +954,10 @@ struct SystemPanelView: View {
                     ejectButton(volume, isEjecting: isEjecting)
                 }
             }
-            MetricBar(
-                fraction: volume.usedFraction,
+            LevelMeter(
+                level: volume.usedFraction,
                 tint: IslandDesignPalette.Usage.tint(for: volume.usedFraction * 100).opacity(0.85),
-                height: 3
+                height: 4
             )
         }
         .contentShape(Rectangle())
@@ -1417,10 +1417,10 @@ struct SystemPanelView: View {
         TimelineView(.periodic(from: startedAt, by: 0.5)) { context in
             let elapsed = max(0, context.date.timeIntervalSince(startedAt))
             HStack(spacing: 8) {
-                MetricBar(
-                    fraction: min(0.95, elapsed / NetworkSpeedTest.expectedDuration),
+                LevelMeter(
+                    level: min(0.95, elapsed / NetworkSpeedTest.expectedDuration),
                     tint: IslandDesignPalette.Status.running.opacity(0.85),
-                    height: 3
+                    height: 4
                 )
                 .frame(maxWidth: .infinity)
                 Text(lang.t("island.system.net.speedTest.running", Int(elapsed)))

@@ -78,7 +78,6 @@ final class DisplaysModule: ToolModule {
     }
     var takesBrightnessKeys: Bool { didSet { options.set(takesBrightnessKeys, "brightnessKeys"); rewatchKeys() } }
     var takesVolumeKeys: Bool { didSet { options.set(takesVolumeKeys, "volumeKeys"); rewatchKeys() } }
-    var look: NotchLevelLook { didSet { options.set(look.rawValue, "look"); context.gauge.look = look } }
     private(set) var shortcuts: [Action: ToolShortcut] = [:]
 
     @ObservationIgnored private let context: ToolContext
@@ -135,8 +134,6 @@ final class DisplaysModule: ToolModule {
         dimsUnsupported = options.bool("dims", default: false)
         takesBrightnessKeys = options.bool("brightnessKeys", default: true)
         takesVolumeKeys = options.bool("volumeKeys", default: true)
-        look = options.string("look").flatMap(NotchLevelLook.init) ?? .dial
-        context.gauge.look = look
         for action in Action.allCases {
             shortcuts[action] = ToolShortcutCenter.saved(.displays, action.rawValue, in: context.defaults)
         }

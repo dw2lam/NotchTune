@@ -160,6 +160,7 @@ final class NotchDropPresenter {
             gauge: model.tools.context.gauge, contents: contents,
             outline: { [weak self] in isNotch ? self?.outline(on: screen) : nil },
             isStillDone: { [weak model] in model?.finishedPeek != nil },
+            look: { [weak model] in model?.levelLook ?? .dial },
             cutout: screen.isNotchedScreen ? screen.notchSize.width : 0, bareHeight: bareHeight(of: screen),
             earRadius: model.islandNotchTopCurve ? IslandChromeMetrics.closedEarRadius : 0,
             onOutline: { [weak self] in
@@ -228,6 +229,7 @@ struct NotchDropSurface: View {
     let outline: @MainActor () -> NotchOutline?
     /// What finished may be at work again before the row has gone.
     var isStillDone: @MainActor () -> Bool = { true }
+    var look: @MainActor () -> NotchLevelLook = { .dial }
     var cutout: CGFloat = 0
     var bareHeight: CGFloat = 0
     var earRadius: CGFloat = 0
@@ -330,7 +332,8 @@ struct NotchDropSurface: View {
                     .accessibilityHidden(true)
             }
             if contents.showsLevel, let reading = gauge.reading {
-                NotchLevelRow(reading: reading, look: gauge.look, give: give)
+                NotchLevelRow(reading: reading, give: give)
+                    .environment(\.levelLook, look())
                     .modifier(DropRow(isOut: isLevelOut, height: NotchLevelRow.height(for: reading)))
             }
         }

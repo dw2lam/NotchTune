@@ -13,6 +13,10 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case fans
         /// DotStudio's own icon.
         case dotStudio
+        /// The dials, turning as the card comes up.
+        case dials
+        /// A tab picked up and set down on another.
+        case glassTabs
         case symbol(String, Tint)
     }
 
@@ -50,6 +54,8 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case .tabs: "rectangle.3.group"
         case .fans: "fan"
         case .dotStudio: IslandTab.dotStudio.systemImage
+        case .dials: "dial.medium.fill"
+        case .glassTabs: "hand.tap.fill"
         case let .symbol(name, _): name
         }
     }
@@ -77,16 +83,16 @@ enum WhatsNew {
             ),
             WhatsNewPage(
                 id: "glass-tabs",
-                visual: .symbol("hand.tap.fill", .running),
+                visual: .glassTabs,
                 title: "Tabs you can pick up",
                 body: "On macOS 27, press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
             ),
             WhatsNewPage(
                 id: "level-dial",
-                visual: .symbol("dial.medium.fill", .attention),
-                title: "Dials for light and sound",
-                body: "Turn on Displays and your brightness and volume keys turn a soft, glowing dial. Prefer a bar? Pick Plush bar there.",
-                button: .init(title: "Open Displays", action: .openSettings(.tools, anchor: ToolFeatureID.displays.rawValue))
+                visual: .dials,
+                title: "Dials, everywhere",
+                body: "Timers, brightness, volume, batteries and progress share one soft, glowing dial. Prefer a bar? Pick Plush bar.",
+                button: .init(title: "Dial or Plush Bar", action: .openSettings(.appearance, anchor: SettingsAnchor.levels))
             ),
             WhatsNewPage(
                 id: "switcher-desktops",

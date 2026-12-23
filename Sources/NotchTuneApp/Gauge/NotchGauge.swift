@@ -46,7 +46,6 @@ final class NotchGauge {
     private(set) var reading: Reading?
     private(set) var isShown = false
     private(set) var presses = Presses()
-    var look = NotchLevelLook.dial
 
     /// Puts it on screen, before the first frame of it growing, and again
     /// when it moves to another display.

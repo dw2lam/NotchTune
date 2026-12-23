@@ -74,6 +74,8 @@ enum SettingsAnchor {
     static let vitalsFigures = "vitals-figures"
     /// The Agents page's Meetings card.
     static let meetings = "meetings"
+    /// Personalization's dial or plush card.
+    static let levels = "levels"
     /// General's What's New card.
     static let whatsNew = "whats-new"
 }

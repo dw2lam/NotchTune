@@ -448,13 +448,7 @@ struct BatteryRing: View {
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
-                Circle()
-                    .stroke(.white.opacity(0.1), lineWidth: 3.5)
-                Circle()
-                    .trim(from: 0, to: fraction)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.spring(response: 0.6, dampingFraction: 0.9), value: fraction)
+                LevelRing(level: fraction, tint: tint, size: size + 4, depth: 4.5)
                 Image(systemName: glyph)
                     .font(.system(size: size * 0.36, weight: .regular))
                     .foregroundStyle(.white.opacity(dimmed ? 0.4 : 0.88))

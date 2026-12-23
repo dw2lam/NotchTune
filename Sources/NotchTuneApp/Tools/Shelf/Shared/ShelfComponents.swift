@@ -163,7 +163,7 @@ struct ShelfRow<Leading: View, Detail: View, Actions: View>: View {
                             .foregroundStyle(ShelfInk.title)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                        if let progress { ShelfProgressBar(value: progress).padding(.vertical, 3) }
+                        if let progress { LevelMeter(level: progress, tint: IslandDesignPalette.Status.running, height: 4).padding(.vertical, 3) }
                         if let subtitle {
                             Text(subtitle)
                                 .font(.system(size: 10.5))
@@ -199,22 +199,6 @@ struct ShelfRow<Leading: View, Detail: View, Actions: View>: View {
         )
         .padding(.horizontal, -6)
         .onHover { isHovered = $0 }
-    }
-}
-
-struct ShelfProgressBar: View {
-    let value: Double
-
-    var body: some View {
-        Capsule().fill(V6Palette.paper.opacity(0.12))
-            .overlay(alignment: .leading) {
-                GeometryReader { geometry in
-                    Capsule().fill(IslandDesignPalette.Status.running)
-                        .frame(width: max(3, geometry.size.width * min(1, max(0, value))))
-                }
-            }
-            .frame(height: 3)
-            .accessibilityHidden(true)
     }
 }
 

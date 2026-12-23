@@ -355,15 +355,7 @@ struct SystemBatteryDetails: View {
     private func glyph(_ glyph: Glyph) -> some View {
         switch glyph {
         case let .gauge(fraction, tint):
-            ZStack {
-                Circle().stroke(.white.opacity(0.12), lineWidth: 2)
-                Circle()
-                    .trim(from: 0, to: max(0.001, min(1, fraction)))
-                    .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            .frame(width: 9, height: 9)
-            .frame(width: 11, height: 11)
+            LevelRing(level: fraction, tint: tint, size: 11, depth: 2, springs: false)
         case let .symbol(name, tint):
             Image(systemName: name)
                 .font(.system(size: 8.5, weight: .semibold))

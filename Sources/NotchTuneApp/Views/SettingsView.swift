@@ -281,6 +281,7 @@ struct SettingsView: View {
         .environment(\.settingsTint, isSearching ? .graphite : selectedTab.tint)
         .environment(\.settingsScrollAnchor, isSearching ? nil : scrollAnchor)
         .environment(\.settingsNavigate) { tab, anchor in show(tab, at: anchor) }
+        .environment(\.levelLook, model.levelLook)
     }
 
     private var page: some View {

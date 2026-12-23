@@ -4,19 +4,42 @@
 import AppKit
 import SwiftUI
 
-/// A minute ruler to drag, scroll, click or step with the arrow keys. An
-/// AppKit slider underneath, so VoiceOver knows it as one.
-struct TimerRuler: NSViewRepresentable {
+/// A minute wheel to drag, scroll, click or step with the arrow keys.
+struct TimerRuler: View {
     static let height: CGFloat = 40
 
     @Binding var minutes: Int
     let label: String
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    /// Where it is between two minutes, while it's being turned.
+    @State private var turning: Double?
+    @State private var isHeld = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TimerRulerControl, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 300, height: Self.height)
+    var body: some View {
+        TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld)
+            // In the hand it's where the hand is; let go, it settles.
+            .animation(reduceMotion || turning != nil ? nil : .spring(response: 0.34, dampingFraction: 0.72), value: turning)
+            .animation(reduceMotion || turning != nil ? nil : .spring(response: 0.34, dampingFraction: 0.72), value: minutes)
+            .opacity(isEnabled ? 1 : 0.4)
+            .overlay {
+                TimerRulerInput(minutes: $minutes, label: label) { position, isHeld in
+                    turning = position
+                    if self.isHeld != isHeld { self.isHeld = isHeld }
+                }
+            }
+            .frame(height: Self.height)
     }
+}
+
+/// An AppKit slider over the wheel, so VoiceOver knows it as one.
+private struct TimerRulerInput: NSViewRepresentable {
+    @Binding var minutes: Int
+    let label: String
+    let onTurn: @MainActor (_ position: Double?, _ isHeld: Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> TimerRulerControl {
         let control = TimerRulerControl()
@@ -32,17 +55,16 @@ struct TimerRuler: NSViewRepresentable {
     func updateNSView(_ control: TimerRulerControl, context: Context) {
         context.coordinator.parent = self
         control.synchronize(minutes: minutes)
+        control.onTurn = onTurn
         control.isEnabled = context.environment.isEnabled
-        control.increasedContrast = context.environment.colorSchemeContrast == .increased
         control.setAccessibilityLabel(label)
         control.setAccessibilityValueDescription(TimerText.spoken(minutes * 60))
-        control.needsDisplay = true
     }
 
     @MainActor
     final class Coordinator: NSObject {
-        var parent: TimerRuler
-        init(_ parent: TimerRuler) { self.parent = parent }
+        var parent: TimerRulerInput
+        init(_ parent: TimerRulerInput) { self.parent = parent }
 
         @objc func changed(_ sender: NSSlider) {
             guard parent.minutes != sender.integerValue else { return }
@@ -53,16 +75,19 @@ struct TimerRuler: NSViewRepresentable {
 }
 
 final class TimerRulerControl: NSSlider {
-    var increasedContrast = false
-    private var drag: (x: CGFloat, value: Double)?
+    /// Where the wheel is as it's turned, and whether it's held; nil once
+    /// it's let go.
+    var onTurn: (@MainActor (Double?, Bool) -> Void)?
+    private var drag: (along: CGFloat, value: Double)?
     private var didDrag = false
     private var showsKeyboardFocus = false
     private var scrollValue: Double?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
 
-    private var selectionX: CGFloat {
-        bounds.minX + TimerRulerScale.selectionX(selected: integerValue, width: bounds.width)
+    /// How far along the rim, from the needle, the pointer is.
+    private func along(_ event: NSEvent) -> CGFloat {
+        TimerWheel(width: bounds.width, spacing: TimerRulerScale.spacing).along(convert(event.locationInWindow, from: nil).x - bounds.midX)
     }
 
     func synchronize(minutes: Int) {
@@ -79,26 +104,26 @@ final class TimerRulerControl: NSSlider {
         window?.makeFirstResponder(self)
         showsKeyboardFocus = false
         needsDisplay = true
-        drag = (convert(event.locationInWindow, from: nil).x, doubleValue)
+        drag = (along(event), doubleValue)
         scrollValue = nil
         didDrag = false
+        onTurn?(nil, true)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard isEnabled, let previous = drag else { return }
-        let x = convert(event.locationInWindow, from: nil).x
-        let value = TimerRulerScale.moving(previous.value, by: x - previous.x)
-        drag = (x, value)
+        let along = along(event)
+        let value = TimerRulerScale.moving(previous.value, by: along - previous.along)
+        drag = (along, value)
         didDrag = true
         select(value)
+        onTurn?(value, true)
     }
 
     override func mouseUp(with event: NSEvent) {
+        onTurn?(nil, false)
         guard isEnabled, drag != nil else { drag = nil; return }
-        if !didDrag {
-            let offset = convert(event.locationInWindow, from: nil).x - selectionX
-            select(TimerRulerScale.moving(doubleValue, by: -offset))
-        }
+        if !didDrag { select(TimerRulerScale.moving(doubleValue, by: -along(event))) }
         drag = nil
     }
 
@@ -113,8 +138,11 @@ final class TimerRulerControl: NSSlider {
         let value = TimerRulerScale.moving(scrollValue ?? doubleValue, by: points)
         scrollValue = value
         select(value)
-        if !event.hasPreciseScrollingDeltas || event.phase.contains(.ended) || event.phase.contains(.cancelled)
-            || event.momentumPhase.contains(.ended) { scrollValue = nil }
+        // One that doesn't say when it ends is over at once.
+        let hasEnded = !event.hasPreciseScrollingDeltas || !event.phase.isDisjoint(with: [.ended, .cancelled])
+            || event.momentumPhase.contains(.ended) || (event.phase.isEmpty && event.momentumPhase.isEmpty)
+        if hasEnded { scrollValue = nil }
+        onTurn?(scrollValue, false)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -159,42 +187,13 @@ final class TimerRulerControl: NSSlider {
         sendAction(action, to: target)
     }
 
+    /// The wheel under it is drawn by `TimerDial`.
     override func draw(_ dirtyRect: NSRect) {
-        let edgeFade = max(1, bounds.width * 0.1)
-        let selectionX = self.selectionX
-        let paper = NSColor(EverydayStyle.paper(1))
-        let accent = NSColor(EverydayStyle.accent)
-        let alpha = isEnabled ? 1 : 0.4
-        for minute in TimerRulerScale.range {
-            let x = selectionX + TimerRulerScale.offset(of: minute, selected: integerValue)
-            guard x >= bounds.minX - 16, x <= bounds.maxX + 16 else { continue }
-            let isSelected = minute == integerValue
-            let fade = isSelected ? 1 : min(1, max(0, min(x - bounds.minX, bounds.maxX - x) / edgeFade))
-            let isMajor = minute.isMultiple(of: 5)
-            let strength = isSelected ? 1 : (isMajor ? 0.5 : 0.22) * (increasedContrast ? 1.7 : 1)
-            let color = (isSelected ? accent : paper).withAlphaComponent(fade * strength * alpha)
-            let height: CGFloat = isSelected ? 22 : isMajor ? 14 : 9
-            color.setFill()
-            NSBezierPath(
-                roundedRect: NSRect(x: x - 1, y: bounds.maxY - height - 1, width: 2, height: height),
-                xRadius: 1, yRadius: 1
-            ).fill()
-            // The chosen minute is already in the field beside the ruler;
-            // round labels too close to it would collide with its tick.
-            guard minute.isMultiple(of: 15) || minute == 5 || minute == 10 else { continue }
-            let title = NSAttributedString(string: TimerRulerScale.label(minute), attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),
-                .foregroundColor: (isSelected ? accent : paper).withAlphaComponent(fade * (isSelected ? 1 : 0.5) * alpha),
-            ])
-            let size = title.size()
-            title.draw(at: NSPoint(x: x - size.width / 2, y: 0))
-        }
-        if window?.firstResponder === self, showsKeyboardFocus {
-            accent.withAlphaComponent(0.8).setStroke()
-            let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-            focus.lineWidth = 1
-            focus.stroke()
-        }
+        guard window?.firstResponder === self, showsKeyboardFocus else { return }
+        NSColor(EverydayStyle.accent).withAlphaComponent(0.8).setStroke()
+        let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+        focus.lineWidth = 1
+        focus.stroke()
     }
 
     override func becomeFirstResponder() -> Bool {

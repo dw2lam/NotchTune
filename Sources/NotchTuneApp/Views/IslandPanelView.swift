@@ -448,6 +448,7 @@ struct IslandPanelView: View {
         .environment(\.islandNotchEarRadius, closedEarRadius)
         .environment(\.islandMusicChipArt, model.islandMusicChipArt)
         .environment(\.islandCharacterMotion, model.islandCharacterMotion)
+        .environment(\.levelLook, model.levelLook)
         .alert(model.lang.t("island.quit.confirmTitle"), isPresented: $showingQuitConfirmation) {
             Button(model.lang.t("island.quit.confirmAction"), role: .destructive) {
                 model.quitApplication()
