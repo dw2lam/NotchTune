@@ -1044,6 +1044,7 @@ private struct SessionListPanelPreview: View {
 
             Spacer(minLength: 0)
 
+            previewHeaderButton(systemName: "pencil")
             previewHeaderButton(systemName: "gearshape.fill")
         }
         .padding(.leading, sideInset)

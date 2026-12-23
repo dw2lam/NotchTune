@@ -404,7 +404,7 @@ struct OnboardingTabsStep: View {
                 symbol: "rectangle.topthird.inset.filled",
                 tint: .sky,
                 title: "Choose Your Tabs",
-                detail: "Pick what the notch shows when you open it. Later, press and hold a tab in the notch to rearrange it."
+                detail: "Pick what the notch shows when you open it. Later, click the pencil at the top of the notch to rearrange it."
             )
 
             OnboardingGroup {

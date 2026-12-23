@@ -76,6 +76,12 @@ enum WhatsNew {
                 body: "Pause your wallpaper, change styles and set lyrics here, without DotStudio's menu bar icon. Update DotStudio to connect it."
             ),
             WhatsNewPage(
+                id: "glass-tabs",
+                visual: .symbol("hand.tap.fill", .running),
+                title: "Tabs you can pick up",
+                body: "On macOS 27, press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
+            ),
+            WhatsNewPage(
                 id: "level-dial",
                 visual: .symbol("dial.medium.fill", .attention),
                 title: "Dials for light and sound",
@@ -117,7 +123,7 @@ enum WhatsNew {
                 id: "editor",
                 visual: .tabs,
                 title: "Edit the notch in the notch",
-                body: "Press and hold any tab or card. Drag to move, use the minus to remove, or click a Vitals widget for its options.",
+                body: "Click the pencil, or hold any card. Drag to move, use the minus to remove, or click a Vitals widget for its options.",
                 button: .init(title: "Open Vitals", action: .openIslandTab(.system))
             ),
             WhatsNewPage(
@@ -288,7 +294,7 @@ enum WhatsNew {
                 id: "tabs",
                 visual: .tabs,
                 title: "Your tabs, your order",
-                body: "Turn notch tabs on or off and put them in any order. Press and hold a tab to rearrange or hide tabs.",
+                body: "Turn notch tabs on or off and put them in any order. Click the pencil to rearrange or hide tabs.",
                 button: .init(title: "Choose Tabs", action: .openSettings(.tabBar, anchor: SettingsAnchor.notchTabs))
             ),
             WhatsNewPage(

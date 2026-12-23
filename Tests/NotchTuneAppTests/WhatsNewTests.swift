@@ -135,12 +135,12 @@ struct WhatsNewTests {
     }
 
     @Test
-    func theWalkthroughSaysVitalsAndMentionsPressAndHold() throws {
+    func theWalkthroughSaysVitalsAndHowToRearrangeTabs() throws {
         let entry = try #require(WhatsNew.entry(for: "2.4.0"))
         let text = entry.pages.map { "\($0.title) \($0.body) \($0.button?.title ?? "")" }.joined(separator: " ")
         #expect(text.contains("Vitals"))
         #expect(!text.contains("System tab"))
-        #expect(text.contains("Press and hold a tab to rearrange or hide tabs"))
+        #expect(text.contains("Click the pencil to rearrange or hide tabs"))
         #expect(entry.pages.first?.button?.action == .openIslandTab(.system))
     }
 

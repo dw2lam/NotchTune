@@ -338,10 +338,20 @@ struct IslandPanelView: View {
 
     private var openedHeaderButtonsWidth: CGFloat {
         Self.headerControlStripWidth(
-            controlCount: Self.headerControlCount,
+            controlCount: Self.headerControlCount + (showsEditButton ? 1 : 0),
             buttonSize: Self.headerControlButtonSize,
             spacing: Self.headerControlSpacing
         ) + modelWeeklyUsageWidth
+    }
+
+    /// The pencil, wherever there are tabs and cards to edit. While they're
+    /// edited the tab bar's check mark is the way out.
+    var showsEditButton: Bool {
+        model.overlay.presentedOpenReason != .drag
+            && model.overlay.presentedSurface != .notice
+            && model.overlay.presentedSurface != .whatsNew
+            && !isNotificationMode
+            && !model.isEditingNotch
     }
 
     /// Room the per-model weekly caps take ahead of the header buttons.
@@ -1062,6 +1072,19 @@ struct IslandPanelView: View {
                     .fixedSize()
                     .padding(.trailing, 4)
                     .help("\(window.label) weekly limit")
+            }
+
+            if showsEditButton {
+                headerIconButton(
+                    systemName: "pencil",
+                    tint: .white.opacity(0.62),
+                    accessibilityLabel: "Edit Notch"
+                ) {
+                    NotchHaptics.play(.switches)
+                    withAnimation(.smooth(duration: 0.25)) { model.beginEditingNotch() }
+                }
+                .help("Edit tabs and cards")
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
 
             headerIconButton(

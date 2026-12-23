@@ -419,7 +419,7 @@
 "settings.notchTab.layout.leading" = "Leading";
 "settings.notchTab.layout.centered" = "Centered";
 "settings.notchTab.layout.fullWidth" = "Full Width";
-"settings.notchTab.order.footer" = "To move this tab, drag it in the sidebar, or press and hold it in the notch.";
+"settings.notchTab.order.footer" = "To move this tab, drag it in the sidebar, or click the pencil at the top of the notch.";
 "settings.notchTab.agents.hero" = "Your coding agents' sessions, approvals and questions, and how the list shows them.";
 "settings.notchTab.music.hero" = "What's playing in Apple Music or Spotify, and your library when nothing is.";
 "settings.notchTab.mirror.hero" = "A quick look at yourself before a call. The camera turns on only when you open the tab.";
