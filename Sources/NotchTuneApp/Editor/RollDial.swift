@@ -38,7 +38,9 @@ struct RollDial<Value: Hashable>: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .contentShape(Capsule())
+        // Not the capsule it's drawn in: on macOS 26 the line halfway up one
+        // takes no clicks.
+        .contentShape(Rectangle())
         .modifier(WheelDrag(wheel: wheel))
         .mask {
             LinearGradient(
@@ -48,7 +50,7 @@ struct RollDial<Value: Hashable>: View {
             )
         }
         .background(.black.opacity(0.28), in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 0.75) }
+        .overlay { Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 0.75).allowsHitTesting(false) }
         .background { WheelInput(wheel: wheel) }
         .onAppear {
             wheel.skipsMotion = reduceMotion

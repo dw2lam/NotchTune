@@ -216,10 +216,17 @@ struct NotchEditorTests {
         }
     }
 
+    /// The notch has the keyboard whenever it's clicked; without it, macOS 26
+    /// gives no clicks to a window with a text field. Only says so: taking
+    /// the keyboard would take it from whoever is using this Mac.
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
     static func window(_ view: some View, size: CGSize) -> NSWindow {
         let host = NSHostingView(rootView: view)
         host.frame = CGRect(origin: .zero, size: size)
-        let window = NSWindow(
+        let window = KeyWindow(
             contentRect: CGRect(origin: CGPoint(x: HarnessHeadless.offscreenOffsetX, y: 0), size: size),
             styleMask: [.borderless], backing: .buffered, defer: false
         )
