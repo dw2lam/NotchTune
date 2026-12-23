@@ -323,6 +323,8 @@ struct AppModelNotificationCoalescingTests {
             return $0.id == "s1" && inFront.value
         }
         model.suppressFrontmostNotifications = true
+        // However slow this Mac is, the second tick is too soon.
+        model.focusHeldTabCheckInterval = .seconds(600)
         start(model, id: "s1")
         // Nothing held: a tick asks the terminal nothing.
         model.monitoring.onTick?()
