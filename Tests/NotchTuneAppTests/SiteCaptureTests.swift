@@ -127,11 +127,12 @@ struct SiteCaptureTests {
 
     @Test func vitals() async throws {
         try await withScratchDefaults { defaults in
-            try await capture("vitals", tab: .system, [], defaults) { model in
+            // Once open, so the reading a panel takes as it opens isn't what's shown.
+            try await capture("vitals", tab: .system, [], defaults, onceOpen: { model in
                 model.systemMetrics = SystemPanelRenderTests.siteSampler()
                 let sampler = model.systemMetrics
                 model.fans.loadForPreview(helperState: .ready, reading: sampler.thermal, targets: [0: 2900, 1: 3130])
-            }
+            })
         }
     }
 
