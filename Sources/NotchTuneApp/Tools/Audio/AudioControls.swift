@@ -39,6 +39,7 @@ struct AudioLevelSlider: View {
                     .onChanged { drag in
                         guard width > 0 else { return }
                         let next = min(max(drag.location.x / width, 0), 1) * maximum
+                        NotchHaptics.turn(from: shown / maximum, to: next / maximum)
                         dragged = maximum > 1 ? MixerLogic.snapped(next, maximum: maximum) : next
                         onChange(next)
                     }

@@ -52,7 +52,7 @@ struct AppearanceSettingsPane: View {
             levelsCard
                 .id(SettingsAnchor.levels)
             hapticsCard
-                .id("haptics")
+                .id(SettingsAnchor.haptics)
         }
         // Restarts when the pin changes or the window is hidden / shown:
         // nobody needs the cycle while the window can't be seen.
@@ -529,7 +529,7 @@ struct AppearanceSettingsPane: View {
                                 NotchHaptics.perform(feel)
                             }
                         ),
-                        segments: HapticFeel.allCases.map {
+                        segments: event.feels.map {
                             SettingsSegment($0, lang.t("settings.appearance.haptics.feel.\($0.rawValue)"))
                         }
                     )

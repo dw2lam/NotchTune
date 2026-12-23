@@ -46,6 +46,7 @@
 "settings.appearance.haptics.event.skip" = "Skip and back";
 "settings.appearance.haptics.event.hoverOpen" = "Opening on hover";
 "settings.appearance.haptics.event.agentFinished" = "Agent finished";
+"settings.appearance.haptics.event.levels" = "Turning dials and levels";
 "settings.appearance.haptics.feel.off" = "Off";
 "settings.appearance.haptics.feel.tap" = "Tap";
 "settings.appearance.haptics.feel.click" = "Click";
@@ -56,6 +57,7 @@
 "settings.appearance.haptics.feel.rise" = "Rise";
 "settings.appearance.haptics.feel.knock" = "Knock";
 "settings.appearance.haptics.feel.swoosh" = "Swoosh";
+"settings.appearance.haptics.feel.grow" = "Grows with the level";
 "settings.general.suppressFrontmostNotifications" = "Smart suppression";
 "settings.general.suppressFrontmostNotifications.note" = "Don't open the notch when the agent's terminal tab or app is already in focus. An approval opens it once you switch away; finishes still show a quiet peek in the pill.";
 "settings.general.showCodexUsage" = "Show Codex usage";

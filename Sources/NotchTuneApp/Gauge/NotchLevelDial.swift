@@ -40,10 +40,14 @@ struct LevelGive: Equatable {
 struct NotchLevelRow: View {
     let reading: NotchGauge.Reading
     var give = LevelGive()
+    /// By a hand, which it follows as it goes.
+    var isTurning = false
 
     static let width: CGFloat = 260
     static let height: CGFloat = 48
     static let namedHeight: CGFloat = 60
+    /// Where the dial or bar is, from the row's left.
+    nonisolated static let meter: ClosedRange<CGFloat> = 50...210
 
     @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,7 +79,7 @@ struct NotchLevelRow: View {
                     }
                 }
                 .frame(width: 160, height: 34)
-                .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.62), value: reading.level)
+                .animation(reduceMotion || isTurning ? nil : .spring(response: 0.32, dampingFraction: 0.62), value: reading.level)
                 Text(reading.isOff ? "Off" : "\(Int((reading.level * 100).rounded()))")
                     .font(.system(size: 13.5, weight: .semibold))
                     .monospacedDigit()
@@ -90,7 +94,7 @@ struct NotchLevelRow: View {
         .animation(.smooth(duration: 0.2), value: reading.isOff)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.label.capitalized)
-        .accessibilityValue(reading.isOff ? "Off" : SystemMetricsFormat.percent(reading.level))
+        .accessibilityValue(reading.spokenValue)
     }
 
     @ViewBuilder
@@ -184,6 +188,15 @@ struct DialTicks: Shape {
     private static let spacing: CGFloat = 7.4
     private static let radius: CGFloat = 104
 
+    /// How much of the whole range is between the needle and `x` beside it.
+    /// Past the sides it goes on as it does there.
+    static func away(_ x: CGFloat, halfWidth: CGFloat) -> Double {
+        // Around the needle they part a little.
+        let x = x - 4 * tanh(x / 7), side = halfWidth * 0.97, inside = max(-side, min(side, x))
+        let along = radius * asin(inside / halfWidth) + (x - inside) * 2
+        return Double(along / (CGFloat(count) * spacing))
+    }
+
     /// The ones in sight, from the needle in the middle.
     func ticks(halfWidth: CGFloat) -> [(x: CGFloat, halfHeight: CGFloat)] {
         (0...Self.count).compactMap { index in
@@ -239,6 +252,9 @@ struct PlushFill: Shape {
         get { AnimatablePair(level, squish) }
         set { (level, squish) = (newValue.first, newValue.second) }
     }
+
+    /// The level whose bead is at `x`, in a bar 14 tall.
+    static func level(at x: CGFloat, width: CGFloat) -> CGFloat { (x - 7) / (width - 16.6) }
 
     func path(in rect: CGRect) -> Path {
         let level = CGFloat(min(max(level, 0), 1.04)), y = rect.midY, scale = thickness / 14

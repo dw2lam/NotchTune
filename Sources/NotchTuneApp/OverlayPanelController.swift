@@ -741,6 +741,10 @@ final class OverlayPanelController {
 
     // MARK: - Mouse event monitoring
 
+    /// Where the level hangs from the notch while a hand can move it, in
+    /// screen coordinates. It's the notch's own, though outside it.
+    var levelArea: NSRect?
+
     private func startEventMonitoring() {
         if model?.disablesOverlayEventMonitoringDuringHarness == true {
             return
@@ -830,7 +834,7 @@ final class OverlayPanelController {
             && model.showsNotificationCard
 
         if shouldTrackNotificationPointer || model.shouldAutoCollapseOnMouseLeave {
-            if isPointInExpandedArea(screenLocation) {
+            if isPointInExpandedArea(screenLocation) || levelArea?.contains(screenLocation) == true {
                 model.notePointerInsideIslandSurface()
             } else {
                 let wasOpened = model.notchStatus == .opened
@@ -888,6 +892,8 @@ final class OverlayPanelController {
     func handleMouseDown(_ screenLocation: NSPoint, inOwnWindow windowNumber: Int?) {
         guard let model else { return }
         guard !model.isOverlayDisplayFullscreen else { return }
+        // The level's own: no click beside the notch.
+        if levelArea?.contains(screenLocation) == true { return }
 
         beginFileDragWatch()
 

@@ -54,7 +54,8 @@ enum WindowCatalog {
         return await WindowWork.run {
             build(
                 apps: apps, server: windows, listed: listed, visibleSpaces: system.visibleSpaces,
-                titlesAreKnown: system.canCapture(), spaces: system.spaces, isClosed: system.isClosed
+                titlesAreKnown: system.canCapture(), parksWindows: system.parksWindows(), spaces: system.spaces,
+                isClosed: system.isClosed
             )
         }
     }
@@ -65,7 +66,8 @@ enum WindowCatalog {
     /// that was closed but kept is no longer shown on its own.
     static func build(
         apps: [RunningApp], server: [ServerWindow], listed: [pid_t: [WindowInfo]], visibleSpaces: Set<UInt64>?,
-        titlesAreKnown: Bool, spaces: (CGWindowID) -> [UInt64]?, isClosed: (CGWindowID) -> Bool = { _ in false }
+        titlesAreKnown: Bool, parksWindows: Bool = false, spaces: (CGWindowID) -> [UInt64]?,
+        isClosed: (CGWindowID) -> Bool = { _ in false }
     ) -> [AppWindow] {
         let order = Dictionary(server.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
         let onServer = Dictionary(server.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -81,17 +83,44 @@ enum WindowCatalog {
             return spaces[0]
         }
 
+        /// Some apps list surfaces of their own among their windows: ones the
+        /// window server doesn't know, that can't be seen, or too small to be
+        /// a window. A small one counts when it's in view and has a name, like
+        /// a rolled-up note.
+        func isReal(_ info: WindowInfo) -> Bool {
+            guard let window = onServer[info.handle.id] else { return server.isEmpty }
+            guard window.alpha > 0.01, min(info.frame.width, info.frame.height) >= 10 else { return false }
+            if info.frame.width >= 80, info.frame.height >= 60 { return true }
+            return (window.isOnScreen || info.isMinimized) && !info.title.isEmpty
+        }
+        /// Listed, but put away by its app: it isn't shown though its desktop
+        /// is, or has none. Stage Manager puts windows aside that are open.
+        func isPutAway(_ info: WindowInfo, _ app: RunningApp) -> Bool {
+            guard !parksWindows, !app.isHidden, !info.isMinimized, onServer[info.handle.id]?.isOnScreen == false else { return false }
+            if isClosed(info.handle.id) { return true }
+            guard let visibleSpaces, let spaces = spaces(info.handle.id) else { return false }
+            return spaces.isEmpty || !visibleSpaces.isDisjoint(with: spaces)
+        }
+
         var windows: [AppWindow] = []
         for app in apps {
             guard let answer = listed[app.pid] else {
-                // It didn't answer: show what's plainly on screen.
-                windows += (owned[app.pid] ?? []).filter { $0.isOnScreen && $0.looksLikeWindow }.map {
+                // It didn't answer: show what's plainly on screen. Next to a
+                // window with a name, one without is a part of it.
+                let shown = (owned[app.pid] ?? []).filter { $0.isOnScreen && $0.looksLikeWindow }
+                let named = shown.filter { !$0.title.isEmpty }
+                windows += (named.isEmpty ? shown : named).map {
                     AppWindow(app: app, handle: WindowHandle(pid: app.pid, id: $0.id), title: $0.title, frame: $0.frame)
                 }
                 continue
             }
-            var mine: [AppWindow] = []
-            for info in answer where info.isStandard && info.handle.id != 0 {
+            var mine: [AppWindow] = [], closedOn: UInt64?
+            var seen = Set<CGWindowID>()
+            for info in answer where info.isStandard && info.handle.id != 0 && isReal(info) && seen.insert(info.handle.id).inserted {
+                if isPutAway(info, app) {
+                    closedOn = closedOn ?? onlySpace(info.handle.id)
+                    continue
+                }
                 let isOnScreen = onServer[info.handle.id]?.isOnScreen ?? false
                 mine.append(AppWindow(
                     app: app, handle: info.handle, title: info.title, frame: info.frame,
@@ -100,7 +129,6 @@ enum WindowCatalog {
                     isOnScreen: isOnScreen, desktop: info.isMinimized ? onlySpace(info.handle.id) : nil
                 ))
             }
-            var closedOn: UInt64?
             let known = Set(answer.map(\.handle.id))
             for window in owned[app.pid] ?? [] where !window.isOnScreen && !known.contains(window.id) {
                 guard window.looksLikeWindow, window.frame.width >= 200, window.frame.height >= 120,
@@ -119,7 +147,7 @@ enum WindowCatalog {
             }
             windows += mine.isEmpty ? [AppWindow(app: app, handle: nil, isOnScreen: false, desktop: closedOn)] : mine
         }
-        return windows.enumerated().sorted { a, b in
+        return withoutDeadEnds(windows).enumerated().sorted { a, b in
             func rank(_ window: AppWindow) -> Int {
                 guard window.isOnScreen, let id = window.windowID else { return .max }
                 return order[id] ?? .max
@@ -127,6 +155,20 @@ enum WindowCatalog {
             let (left, right) = (rank(a.element), rank(b.element))
             return left == right ? a.offset < b.offset : left < right
         }.map(\.element)
+    }
+
+    /// Picking an app that has no window opens one, so an entry for it has to
+    /// lead there. A second copy of an app doesn't, as when it starts a helper
+    /// from its own file: opening the app goes to the first. Nor does a helper
+    /// kept inside another app, or a process that is no app at all.
+    private static func withoutDeadEnds(_ windows: [AppWindow]) -> [AppWindow] {
+        func name(_ app: RunningApp) -> String? { app.bundleID ?? app.bundlePath }
+        var known = Set(windows.filter { $0.handle != nil }.compactMap { name($0.app) })
+        return windows.filter { window in
+            guard window.handle == nil else { return true }
+            guard let name = name(window.app), !window.app.isHelper else { return false }
+            return known.insert(name).inserted
+        }
     }
 
     /// Last used first. Windows with no recorded use follow in the order

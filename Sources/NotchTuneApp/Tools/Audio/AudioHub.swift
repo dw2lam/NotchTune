@@ -68,6 +68,17 @@ final class AudioHub {
     @ObservationIgnored private var topics: Set<AudioTopic> = []
     @ObservationIgnored private var wantedVolumes: [AudioDirection: (device: AudioDevice, volume: Double)] = [:]
     @ObservationIgnored private var volumeWrites: [AudioDirection: Task<Void, Never>] = [:]
+    @ObservationIgnored private var writes: [AudioDirection: Writes] = [:]
+
+    /// Level changes made here. A read that began before the last of them
+    /// was done doesn't know it, and can come back after it.
+    private struct Writes: Equatable {
+        private(set) var underWay = 0
+        private var turns = 0
+
+        mutating func begin() { (underWay, turns) = (underWay + 1, turns + 1) }
+        mutating func end() { (underWay, turns) = (underWay - 1, turns + 1) }
+    }
 
     init(hardware: any AudioHardware) {
         self.hardware = hardware
@@ -130,11 +141,12 @@ final class AudioHub {
     func refresh(after delay: Duration = .zero) -> Task<Void, Never> {
         reads.run(after: delay) { [weak self] in
             guard let self, isWatching else { return }
+            let before = writes
             let state = await perform { $0.readState() }
             guard isWatching else { return }
             await watch(state)
             guard isWatching else { return }
-            publish(state)
+            publish(state, since: before)
         }
     }
 
@@ -144,9 +156,9 @@ final class AudioHub {
         await reads.finish()
     }
 
-    private func publish(_ read: AudioState) {
+    private func publish(_ read: AudioState, since before: [AudioDirection: Writes]) {
         var new = read
-        for direction in [AudioDirection.output, .input] where volumeWrites[direction] != nil {
+        for direction in [AudioDirection.output, .input] where writes[direction] != before[direction] || writes[direction]?.underWay ?? 0 > 0 {
             if new.current(direction)?.uid == state.current(direction)?.uid { new.setLevel(state.level(direction), direction) }
         }
         if new != state { state = new }
@@ -206,14 +218,16 @@ final class AudioHub {
         level.isMuted = mutes
         state.setLevel(level, direction)
         wantedVolumes[direction] = (device, volume)
-        if changesMute, let mutes { Task { _ = await perform { $0.setMuted(mutes, of: device, direction) } } }
+        if changesMute, let mutes { writeMute(mutes, of: device, direction) }
         guard volumeWrites[direction] == nil else { return }
+        writes[direction, default: Writes()].begin()
         volumeWrites[direction] = Task { [weak self] in
             while let self, let (device, volume) = wantedVolumes.removeValue(forKey: direction) {
                 _ = await perform { $0.setVolume(volume, of: device, direction) }
                 if wantedVolumes[direction] == nil { try? await Task.sleep(for: levelHold) }
             }
             self?.volumeWrites[direction] = nil
+            self?.writes[direction]?.end()
             self?.refresh()
         }
     }
@@ -223,9 +237,19 @@ final class AudioHub {
         var level = state.level(direction)
         level.isMuted = muted
         state.setLevel(level, direction)
+        let write = writeMute(muted, of: device, direction)
         Task {
-            _ = await perform { $0.setMuted(muted, of: device, direction) }
+            await write.value
             refresh()
+        }
+    }
+
+    @discardableResult
+    private func writeMute(_ muted: Bool, of device: AudioDevice, _ direction: AudioDirection) -> Task<Void, Never> {
+        writes[direction, default: Writes()].begin()
+        return Task {
+            _ = await perform { $0.setMuted(muted, of: device, direction) }
+            writes[direction]?.end()
         }
     }
 }

@@ -36,6 +36,8 @@ final class NotchDropPresenter {
     /// Over those rows alone: the drop itself lets every click through.
     private var buttons: [Row: WindowPanel] = [:]
     private var buttonPeek: FinishedPeek?
+    /// Over the level, for a hand to move it.
+    private var handle: WindowPanel?
     private var peekStart: Task<Void, Never>?
     private var cleanUp: Task<Void, Never>?
 
@@ -44,11 +46,15 @@ final class NotchDropPresenter {
         let gauge = model.tools.context.gauge
         gauge.onPresent = { [weak self] in self?.present($0) }
         gauge.onDismiss = { [weak self] in self?.levelIsGone() }
+        gauge.onTurnout = { [weak self] in self?.placeHandle() }
         model.onFinishedPeekChange = { [weak self] in self?.peekChanged() }
         let alerts = model.tools.context.alerts
         alerts.canShow = { [weak self] in self?.canShow($0) ?? false }
         alerts.onPresent = { [weak self] in self?.alertIsOut() }
-        alerts.onHide = { [weak self] in self?.close(.alert) }
+        alerts.onHide = { [weak self] in
+            self?.close(.alert)
+            self?.placeHandle()
+        }
         alerts.onDismiss = { [weak self] in self?.alertIsGone() }
     }
 
@@ -75,8 +81,41 @@ final class NotchDropPresenter {
     private func levelIsGone() {
         contents.showsLevel = false
         otherContents.showsLevel = false
+        closeHandle()
         close(&other)
         closeMainIfEmpty()
+    }
+
+    /// The level's row is under whatever else hangs there.
+    private func placeHandle() {
+        guard let model, let gauge = Optional(model.tools.context.gauge), gauge.isShown, gauge.isAdjustable,
+              let reading = gauge.reading, let drop = contents.showsLevel ? main : other
+        else { return closeHandle() }
+        var top = bareHeight(of: drop.screen)
+        if contents.showsLevel {
+            top = rowsTop(on: drop.screen)
+            if contents.peek != nil, model.notchStatus != .opened { top += FinishedPeekRow.height }
+            let alerts = model.tools.context.alerts
+            if contents.showsAlert, alerts.isShown, let alert = alerts.current { top += SystemAlertRow.height(for: alert) }
+        }
+        let panel = handle ?? WindowPanel(hasShadow: false)
+        if handle == nil { panel.contentView = LevelHandle(gauge: gauge) { [weak model] in model?.levelLook ?? .dial } }
+        handle = panel
+        panel.setFrame(
+            rowFrame(on: drop.screen, top: top, size: CGSize(width: NotchLevelRow.width, height: NotchLevelRow.height(for: reading))),
+            display: true
+        )
+        panel.order(.above, relativeTo: drop.panel.windowNumber)
+        model.overlay.overlayPanelController.levelArea = panel.frame
+    }
+
+    private func closeHandle() {
+        guard let handle else { return }
+        self.handle = nil
+        handle.orderOut(nil)
+        handle.contentView = nil
+        model?.overlay.overlayPanelController.levelArea = nil
+        model?.tools.context.gauge.letGo()
     }
 
     // MARK: Finished
@@ -89,6 +128,7 @@ final class NotchDropPresenter {
         guard let peek = model?.finishedPeek else {
             contents.peek = nil
             close(.peek)
+            placeHandle()
             cleanUpLater()
             return
         }
@@ -149,9 +189,8 @@ final class NotchDropPresenter {
             closePeekButton()
             cleanUpLater()
         }
-        let outline = outline(on: main.screen)
-        var top = NotchDropSurface.top(of: outline, bareHeight: bareHeight(of: main.screen))
-            + (outline?.isGlass == true ? NotchDropShape.gap : 0)
+        defer { placeHandle() }
+        var top = rowsTop(on: main.screen)
         if let peek = contents.peek {
             if buttonPeek != peek { close(.peek) }
             buttonPeek = peek
@@ -178,6 +217,17 @@ final class NotchDropPresenter {
         }
     }
 
+    /// Where the first row starts.
+    private func rowsTop(on screen: NSScreen) -> CGFloat {
+        let outline = outline(on: screen)
+        return NotchDropSurface.top(of: outline, bareHeight: bareHeight(of: screen)) + (outline?.isGlass == true ? NotchDropShape.gap : 0)
+    }
+
+    private func rowFrame(on screen: NSScreen, top: CGFloat, size: CGSize) -> CGRect {
+        let frame = screen.frame
+        return CGRect(x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - top - size.height, width: size.width, height: size.height)
+    }
+
     /// The view is made once: a new one under a resting pointer would forget
     /// it's there.
     private func place(_ row: Row, top: CGFloat, size: CGSize, view: () -> DropButton) {
@@ -185,10 +235,7 @@ final class NotchDropPresenter {
         let isNew = buttons[row] == nil, button = buttons[row] ?? WindowPanel(hasShadow: false)
         buttons[row] = button
         if isNew { button.setView(view()) }
-        let frame = main.screen.frame
-        button.setFrame(CGRect(
-            x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - top - size.height, width: size.width, height: size.height
-        ), display: true)
+        button.setFrame(rowFrame(on: main.screen, top: top, size: size), display: true)
         button.order(.above, relativeTo: main.panel.windowNumber)
     }
 
@@ -236,7 +283,7 @@ final class NotchDropPresenter {
             onOutline: { [weak self] in
                 guard isNotch, let self else { return }
                 fit(drop)
-                if !buttons.isEmpty || self.contents.peek != nil { placeButtons() }
+                if !buttons.isEmpty || self.contents.peek != nil || handle != nil { placeButtons() }
             },
             onPeekGone: { [weak self] in if isNotch { self?.closePeekButton() } }
         ))
@@ -354,6 +401,7 @@ struct NotchDropSurface: View {
             .onChange(of: wantsAlert, initial: true) { _, wants in move(wants) { isAlertOut = wants } }
             .onChange(of: outline) { onOutline() }
             .onChange(of: gauge.presses) { _, presses in if wasOut { press(presses) } }
+            .onChange(of: gauge.hand != .away) { _, isHeld in hold(isHeld) }
             .onDisappear { release?.cancel() }
     }
 
@@ -374,6 +422,13 @@ struct NotchDropSurface: View {
             guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.34, dampingFraction: 0.42)) { give = LevelGive() }
         }
+    }
+
+    /// Pressed in for as long as there's a hand on it.
+    private func hold(_ isHeld: Bool) {
+        guard !reduceMotion else { return }
+        release?.cancel()
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.6)) { give = LevelGive(squish: isHeld ? 0.7 : 0) }
     }
 
     private func move(_ grows: Bool, _ change: () -> Void) {
@@ -422,8 +477,9 @@ struct NotchDropSurface: View {
                     .accessibilityHidden(true)
             }
             if contents.showsLevel, let reading = gauge.reading {
-                NotchLevelRow(reading: reading, give: give)
+                NotchLevelRow(reading: reading, give: give, isTurning: gauge.hand == .turning)
                     .environment(\.levelLook, look())
+                    .accessibilityHidden(gauge.isAdjustable)
                     .modifier(DropRow(isOut: isLevelOut, height: NotchLevelRow.height(for: reading)))
             }
         }

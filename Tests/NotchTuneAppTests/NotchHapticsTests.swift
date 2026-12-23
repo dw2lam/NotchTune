@@ -40,6 +40,41 @@ struct NotchHapticsTests {
     }
 
     @Test
+    func aLevelFeelsFirmerTheHigherItIs() {
+        let all = stride(from: 0.0, through: 1, by: 0.05).map { HapticFeel.grow.pulses(at: $0).map(\.strength.rawValue) }
+        #expect(all.allSatisfy { $0.count == 1 } && all.map { $0[0] } == all.map { $0[0] }.sorted())
+        #expect(Set(all.map { $0[0] }).count == HapticStrength.allCases.count, "every strength there is")
+        #expect(HapticStrength(level: 0) == .whisper && HapticStrength(level: 1) == .strong)
+        #expect(HapticStrength(level: -1) == .whisper && HapticStrength(level: 9) == .strong && HapticStrength(level: .nan) == .whisper)
+        // Picked, it plays the whole way up; any other feel is the same at every level.
+        #expect(HapticFeel.grow.pulses.map(\.strength) == HapticStrength.allCases)
+        #expect(HapticFeel.tap.pulses(at: 0.1).map(\.strength) == HapticFeel.tap.pulses(at: 0.9).map(\.strength))
+    }
+
+    @Test
+    func aPulseForEachStepAndEachEnd() {
+        #expect(!NotchHaptics.passesStep(from: 0.51, to: 0.55) && NotchHaptics.passesStep(from: 0.51, to: 0.57))
+        #expect(NotchHaptics.passesStep(from: 0.57, to: 0.51) && !NotchHaptics.passesStep(from: 0.5, to: 0.5))
+        #expect(NotchHaptics.passesStep(from: 0.99, to: 1) && NotchHaptics.passesStep(from: 0.01, to: 0))
+        #expect(!NotchHaptics.passesStep(from: 1, to: 1) && !NotchHaptics.passesStep(from: .nan, to: 0.5))
+        var pulses = 0, level = 0.0
+        while level < 1 {
+            let next = min(1, level + 0.004)
+            if NotchHaptics.passesStep(from: level, to: next) { pulses += 1 }
+            level = next
+        }
+        #expect(pulses == 16)
+    }
+
+    @Test
+    func onlyALevelCanGrow() {
+        for event in HapticEvent.allCases {
+            #expect(event.feels.contains(.grow) == (event == .levels) && event.feels.contains(.off))
+            #expect(event.feels.contains(HapticSettings().feel(for: event)))
+        }
+    }
+
+    @Test
     func feelsSurviveARoundTripAndIgnoreUnknownEntries() {
         var settings = HapticSettings()
         settings.feels[.buttons] = .off

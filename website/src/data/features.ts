@@ -105,7 +105,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'System and displays',
     features: [
-      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors, with a dial that grows out of the notch as you press the keys.' },
+      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors, with a dial that grows out of the notch as you press the keys. Click or drag it to go on by hand.' },
       { id: 'bluetoothSleep', name: 'Bluetooth on Sleep', line: 'Bluetooth goes off while your Mac sleeps and back on when it wakes.' },
       { id: 'systemAlerts', name: 'System Alerts', line: 'Your charger\'s wattage as you plug in, and a word about high CPU, heat, or a disk or battery running low.' },
       { id: 'menuBarReadouts', name: 'Menu Bar Readouts', line: 'Put the readings you choose in the menu bar.' },

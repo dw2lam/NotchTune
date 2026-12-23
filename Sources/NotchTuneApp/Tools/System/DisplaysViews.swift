@@ -100,7 +100,10 @@ struct SystemLevelSlider: View {
                         DragGesture(minimumDistance: 0)
                             .updating($isHeld) { _, isHeld, _ in isHeld = true }
                             .onChanged { drag in
-                                if width > 0 { onChange(Self.level(at: drag.location.x, width: width)) }
+                                guard width > 0 else { return }
+                                let next = Self.level(at: drag.location.x, width: width)
+                                NotchHaptics.turn(from: level ?? next, to: next)
+                                onChange(next)
                             }
                     )
             }
@@ -165,12 +168,12 @@ struct DisplaysSettings: View {
 
     var body: some View {
         SettingsToggleRow(
-            "Brightness keys", subtitle: "Your keyboard's brightness keys work on every monitor, and the notch shows how bright.",
+            "Brightness keys", subtitle: "Your keyboard's brightness keys work on every monitor. The notch shows how bright, and you can drag it there.",
             isOn: $module.takesBrightnessKeys
         )
         SettingsRowDivider()
         SettingsToggleRow(
-            "Volume keys", subtitle: "The notch shows the volume, and a monitor's own speakers follow the keys too.",
+            "Volume keys", subtitle: "The notch shows the volume, and you can drag it there. A monitor's own speakers follow the keys too.",
             isOn: $module.takesVolumeKeys
         )
         if module.takesBrightnessKeys || module.takesVolumeKeys {

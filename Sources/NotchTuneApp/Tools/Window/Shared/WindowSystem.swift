@@ -12,6 +12,14 @@ struct RunningApp: Equatable, Sendable, Identifiable {
 
     var id: pid_t { pid }
 
+    /// Kept inside another app for its own use. Apps that merely come in one,
+    /// as Simulator does in Xcode, are in other folders of it.
+    var isHelper: Bool {
+        ["Helpers", "Frameworks", "MacOS", "Library", "Resources", "XPCServices", "PlugIns"].contains {
+            bundlePath?.contains(".app/Contents/\($0)/") == true
+        }
+    }
+
     init(
         pid: pid_t, bundleID: String?, name: String, isRegular: Bool = true, isHidden: Bool = false,
         bundlePath: String? = nil
@@ -64,6 +72,8 @@ struct WindowSystem: Sendable {
     var bringForward: @Sendable (CGWindowID, pid_t) -> Bool
     var focusOnly: @Sendable (_ window: CGWindowID, _ pid: pid_t, _ previous: CGWindowID?) -> Bool
     var spaces: @Sendable (CGWindowID) -> [UInt64]?
+    /// Stage Manager is on: windows put aside aren't shown, but are open.
+    var parksWindows: @Sendable () -> Bool = { false }
     /// Closed, though its app holds on to it.
     var isClosed: @Sendable (CGWindowID) -> Bool
     var desktops: @Sendable () -> [DesktopRow]?
@@ -175,6 +185,9 @@ struct WindowSystem: Sendable {
             return WindowPrivate.focus(window, pid: pid)
         },
         spaces: { WindowPrivate.spaces(of: $0) },
+        parksWindows: {
+            CFPreferencesCopyAppValue("GloballyEnabled" as CFString, "com.apple.WindowManager" as CFString) as? Bool ?? false
+        },
         isClosed: { WindowPrivate.isClosed($0) },
         desktops: { WindowPrivate.desktops() },
         stepDesktop: { toTheRight in

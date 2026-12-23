@@ -76,6 +76,8 @@ enum SettingsAnchor {
     static let meetings = "meetings"
     /// Personalization's dial or plush card.
     static let levels = "levels"
+    /// Appearance's Haptics card.
+    static let haptics = "haptics"
     /// General's What's New card.
     static let whatsNew = "whats-new"
 }
