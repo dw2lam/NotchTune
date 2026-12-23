@@ -26,31 +26,53 @@ struct Dial: View {
     let wheel: WheelModel, seen: Seen, without: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func has(_ part: String) -> Bool { part != without }
-    var body: some View {
-        let position = wheel.position, middle = Int(position.rounded())
-        ZStack {
+    var body: some View { spoken(dressed(rolled(labels))) }
+
+    private var labels: some View {
+        let position = wheel.position
+        let middle = Int(position.rounded())
+        return ZStack {
             if has("fill") { Capsule().fill(.white.opacity(0.13)).frame(width: 86, height: 24) }
             ForEach(middle - 2...middle + 2, id: \.self) { place in
                 if let index = wheel.card(at: place) {
-                    let away = Double(place) - position
-                    Text(["A", "B"][index]).frame(width: 76, height: 30).contentShape(Rectangle())
-                        .when(has("scale")) { $0.scaleEffect(reduceMotion ? 1 : 0.9) }
-                        .offset(x: away * 84 * 0.94)
-                        .when(has("opacity")) { $0.opacity(abs(away) < 1.9 ? 1 : 0) }
+                    label(index, away: Double(place) - position)
                         .onTapGesture { seen.taps += 1; wheel.spin(toPlace: place) }
                 }
             }
         }
         .frame(width: 244, height: 30)
-        .when(has("shape")) { $0.contentShape(Capsule()) }
-        .when(has("drag")) { $0.modifier(WheelDrag(wheel: wheel)) }
-        .when(has("mask")) { $0.mask { LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing) } }
-        .when(has("background")) { $0.background(.black.opacity(0.28), in: Capsule()) }
-        .when(has("overlay")) { $0.overlay { Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 0.75) } }
-        .when(has("input")) { $0.background { WheelInput(wheel: wheel) } }
-        .onAppear { wheel.skipsMotion = reduceMotion }
-        .when(has("element")) { $0.accessibilityElement(children: .ignore).accessibilityLabel("Show").accessibilityValue("A") }
-        .when(has("adjustable")) { $0.accessibilityAdjustableAction { wheel.step(by: $0 == .increment ? 1 : -1) } }
+    }
+
+    private func label(_ index: Int, away: Double) -> some View {
+        let scale: CGFloat = reduceMotion ? 1 : 0.9
+        return Text(index == 0 ? "A" : "B")
+            .frame(width: 76, height: 30)
+            .contentShape(Rectangle())
+            .when(has("scale")) { $0.scaleEffect(scale) }
+            .offset(x: away * 79)
+            .when(has("opacity")) { $0.opacity(abs(away) < 1.9 ? 1 : 0) }
+    }
+
+    private func rolled(_ view: some View) -> some View {
+        let fade = LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing)
+        return view
+            .when(has("shape")) { $0.contentShape(Capsule()) }
+            .when(has("drag")) { $0.modifier(WheelDrag(wheel: wheel)) }
+            .when(has("mask")) { $0.mask { fade } }
+    }
+
+    private func dressed(_ view: some View) -> some View {
+        view
+            .when(has("background")) { $0.background(Color.black.opacity(0.28), in: Capsule()) }
+            .when(has("overlay")) { $0.overlay { Capsule().strokeBorder(Color.white.opacity(0.09), lineWidth: 0.75) } }
+            .when(has("input")) { $0.background { WheelInput(wheel: wheel) } }
+            .onAppear { wheel.skipsMotion = reduceMotion }
+    }
+
+    private func spoken(_ view: some View) -> some View {
+        view
+            .when(has("element")) { $0.accessibilityElement(children: .ignore).accessibilityLabel("Show").accessibilityValue("A") }
+            .when(has("adjustable")) { $0.accessibilityAdjustableAction { wheel.step(by: $0 == .increment ? 1 : -1) } }
     }
 }
 
