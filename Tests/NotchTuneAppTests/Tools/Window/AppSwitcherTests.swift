@@ -19,10 +19,14 @@ struct WindowCatalogTests {
     private let app = RunningApp(pid: 20, bundleID: "test.notes", name: "Notes")
 
     private func build(
-        _ server: [ServerWindow], _ listed: [pid_t: [WindowInfo]], titlesAreKnown: Bool = true, spaces: [CGWindowID: [UInt64]] = [:]
+        _ server: [ServerWindow], _ listed: [pid_t: [WindowInfo]], titlesAreKnown: Bool = true, spaces: [CGWindowID: [UInt64]] = [:],
+        closed: Set<CGWindowID> = [], isHidden: Bool = false
     ) -> [AppWindow] {
-        WindowCatalog.build(
-            apps: [app], server: server, listed: listed, visibleSpaces: [1], titlesAreKnown: titlesAreKnown, spaces: { spaces[$0] }
+        var app = app
+        app.isHidden = isHidden
+        return WindowCatalog.build(
+            apps: [app], server: server, listed: listed, visibleSpaces: [1], titlesAreKnown: titlesAreKnown,
+            spaces: { spaces[$0] }, isClosed: { closed.contains($0) }
         )
     }
 
@@ -53,6 +57,22 @@ struct WindowCatalogTests {
         #expect(windows[1].isElsewhere && windows[1].title == "Far")
         // Without Screen Recording no title is known, so none is required.
         #expect(build([server(6, isOnScreen: false)], [20: [info(1)]], titlesAreKnown: false, spaces: [6: [2]]).count == 2)
+    }
+
+    @Test
+    func aClosedWindowIsNotOnAnotherDesktopButItsAppRemembersWhere() {
+        let kept = [server(4, "Far", isOnScreen: false), server(5, "Older", isOnScreen: false)]
+        let spaces: [CGWindowID: [UInt64]] = [1: [1], 4: [2], 5: [3], 6: [1, 2, 3], 7: [2]]
+        #expect(build([server(1)] + kept, [20: [info(1)]], spaces: spaces, closed: [4, 5]).map(\.id) == ["w1"])
+        let empty = build(kept, [20: []], spaces: spaces, closed: [4, 5])
+        #expect(empty.map(\.id) == ["a20"] && empty[0].desktop == 2)
+        // One that was on every desktop says nothing about where.
+        #expect(build([server(6, "Pinned", isOnScreen: false)], [20: []], spaces: spaces, closed: [6])[0].desktop == nil)
+        // Hiding an app takes its windows off the screen as well.
+        let hidden = build(kept, [20: []], spaces: spaces, closed: [4, 5], isHidden: true)
+        #expect(hidden.map(\.id) == ["w4", "w5"] && hidden[0].isElsewhere)
+        let minimized = build([server(7, "Down", isOnScreen: false)], [20: [info(7, "Down", isMinimized: true)]], spaces: spaces)
+        #expect(minimized[0].desktop == 2 && !minimized[0].isElsewhere)
     }
 
     @Test
@@ -158,10 +178,10 @@ struct SwitcherSessionTests {
             window(1, isMinimized: true), window(2, "Hid", pid: 21, isHidden: true), window(3, "Far", pid: 22, isElsewhere: true),
             window(0, "Empty", pid: 23), window(4, "Side", pid: 24, frame: CGRect(x: 1200, y: 0, width: 300, height: 300)),
         ]
-        #expect(filter(list) { _ in } == ["w3", "w4", "w1", "w2"])
-        #expect(filter(list) { $0.minimized = .inOrder; $0.hidden = .hide } == ["w1", "w3", "w4"])
-        #expect(filter(list) { $0.showsEmptyApps = true; $0.minimized = .hide; $0.hidden = .inOrder } == ["w2", "w3", "w4", "a23"])
-        #expect(filter(list) { $0.onlyThisSpace = true; $0.onlyThisDisplay = true; $0.excluded = ["test.hid"] } == ["w1"])
+        #expect(filter(list) { _ in } == ["w3", "w4", "w1", "w2", "a23"])
+        #expect(filter(list) { $0.showsEmptyApps = false; $0.minimized = .inOrder; $0.hidden = .hide } == ["w1", "w3", "w4"])
+        #expect(filter(list) { $0.minimized = .hide; $0.hidden = .inOrder } == ["w2", "w3", "w4", "a23"])
+        #expect(filter(list) { $0.showsEmptyApps = false; $0.onlyThisSpace = true; $0.onlyThisDisplay = true; $0.excluded = ["test.hid"] } == ["w1"])
         // The front app's own list ignores filters meant for the whole one.
         #expect(filter(list, scope: .app(20)) { $0.minimized = .hide } == ["w1"])
     }
@@ -303,6 +323,61 @@ struct AppSwitcherModuleTests {
         }
     }
 
+    /// Presses the shortcut and picks an entry, by what's typed on its card.
+    private func pick(_ id: String, _ desktop: FakeDesktop, _ hub: WindowHub, _ panel: FakeSwitcherPanel) async {
+        desktop.flags = option
+        desktop.press(hub, "appSwitcher.open")
+        await eventually { panel.model != nil }
+        guard let window = panel.model?.session.items.first(where: { $0.id == id }) else {
+            Issue.record("\(id) isn't in \(panel.model?.session.items.map(\.id) ?? [])")
+            return
+        }
+        desktop.log = []
+        panel.actions.choose(window)
+        desktop.flags = []
+    }
+
+    @Test
+    func anAppOnAnotherDesktopTakesYouThere() async {
+        for entries in SwitcherEntries.allCases {
+            await run(change: { OptionStore(.appSwitcher, in: $0.defaults).set("entries", entries.rawValue) }) { desktop, _, hub, panel, _ in
+                desktop.rows = [DesktopRow(desktops: [1, 2, 3], current: 1)]
+                desktop.addWindow(5, of: 22, "Ottawa") { $0.spaces = [3]; $0.isListed = false; $0.isOnScreen = false }
+                desktop.windows.removeAll { $0.info.handle.id == 3 }
+                await pick("w5", desktop, hub, panel)
+                await eventually { desktop.log.contains("forward 5") }
+                #expect(desktop.rows[0].current == 3 && desktop.front == 22)
+            }
+        }
+    }
+
+    @Test
+    func aClosedAppOpensOnTheDesktopItWasLastOn() async {
+        for returns in [true, false] {
+            await run(change: { OptionStore(.appSwitcher, in: $0.defaults).set("returnsToDesktop", returns) }) { desktop, module, hub, panel, _ in
+                desktop.rows = [DesktopRow(desktops: [1, 2], current: 1)]
+                desktop.windows[0].spaces = [2]
+                await desktop.fire(kAXFocusedWindowChangedNotification, 20, 1)
+                desktop.windows.removeAll { $0.info.handle.pid == 20 }
+                #expect(module.tracker.desktop(of: AppWindow(app: desktop.apps[0], handle: nil)) == 2)
+                await pick("a20", desktop, hub, panel)
+                await eventually { desktop.log.contains("reopen 20") }
+                #expect(desktop.log == (returns ? ["right", "desktop 2"] : []) + ["activate 20", "reopen 20"])
+            }
+        }
+    }
+
+    @Test
+    func aMinimizedWindowOpensOnTheDesktopItWasLastOn() async {
+        await run { desktop, _, hub, panel, _ in
+            desktop.rows = [DesktopRow(desktops: [1, 2], current: 1)]
+            desktop.addWindow(5, of: 22, "Ottawa", isMinimized: true) { $0.spaces = [2] }
+            await pick("w5", desktop, hub, panel)
+            await eventually { desktop.log.contains("raise 5") }
+            #expect(desktop.log.prefix(5) == ["right", "desktop 2", "restore 5", "forward 5", "raise 5"])
+        }
+    }
+
     @Test
     func aPressSeenTwiceCountsOnce() async {
         await run { desktop, _, hub, panel, _ in
@@ -386,7 +461,8 @@ struct AppSwitcherModuleTests {
             await eventually { panel.model != nil }
             desktop.send(.keyDown, flags: option, key: 13)
             await eventually { desktop.log.contains("close 2") }
-            await eventually { panel.model?.session.items.map(\.id) == ["w1", "w3", "w4"] }
+            // Its app has none left, and stays to be opened again.
+            await eventually { panel.model?.session.items.map(\.id) == ["w1", "w3", "w4", "a21"] }
             #expect(panel.model?.session.selected == "w3")
             desktop.send(.keyDown, flags: option, key: 46)
             await eventually { desktop.log.contains("minimize 3") }
@@ -557,7 +633,8 @@ struct AppSwitcherModuleTests {
             options.onlyThisDisplay = true
             options.minimized = .hide
             options.hidden = .inOrder
-            options.showsEmptyApps = true
+            options.showsEmptyApps = false
+            options.returnsToDesktop = false
             options.excluded = ["a", "b"]
             options.save(to: store)
             #expect(SwitcherOptions(from: store) == options)
@@ -582,6 +659,105 @@ struct WindowActivatorTests {
             desktop.log = []
             activator.activate(AppWindow(app: desktop.apps[0], handle: nil))
             #expect(desktop.log.last == "activate 20")
+        }
+    }
+
+    /// Notes has window 1 here and window 2 three desktops away.
+    private func far(_ body: (FakeDesktop, WindowActivator, AppWindow) async -> Void) async {
+        await withFakeDesktop { desktop, _ in
+            desktop.addApp(20, "Notes")
+            desktop.rows = [DesktopRow(desktops: [4, 1, 7, 2], current: 1)]
+            desktop.addWindow(1, of: 20, "Here")
+            desktop.addWindow(2, of: 20, "Far") { $0.spaces = [2]; $0.isListed = false; $0.isOnScreen = false }
+            let window = AppWindow(
+                app: desktop.apps[0], handle: WindowHandle(pid: 20, id: 2), title: "Far", isElsewhere: true, isOnScreen: false
+            )
+            await body(desktop, WindowActivator(system: desktop.system()), window)
+        }
+    }
+
+    @Test
+    func goesToAWindowsDesktopStepByStepWhenMacOSStaysPut() async {
+        await far { desktop, activator, window in
+            activator.activate(window)
+            await eventually { desktop.log.contains("forward 2") }
+            #expect(desktop.log.filter { $0 != "raise 2" } == ["activate 20", "right", "desktop 7", "right", "desktop 2", "forward 2"])
+            #expect(desktop.windows[0].info.handle.id == 2 && desktop.front == 20)
+        }
+    }
+
+    @Test
+    func leavesItToMacOSWhereThatGoesThere() async {
+        for following in [FakeDesktop.Following.raising, .activating] {
+            await far { desktop, activator, window in
+                desktop.following = following
+                activator.activate(window)
+                await eventually { desktop.log.contains("desktop 2") }
+                await eventually { desktop.windows[0].info.handle.id == 2 && desktop.front == 20 }
+                #expect(!desktop.log.contains("right") && !desktop.log.contains("left"))
+            }
+        }
+    }
+
+    @Test
+    func saysWhenADesktopIsOutOfReach() async {
+        await far { desktop, activator, window in
+            var strandings = 0
+            activator.onStranded = { strandings += 1 }
+            desktop.hasDesktopShortcuts = false
+            activator.activate(window)
+            await eventually { strandings == 1 }
+            #expect(desktop.rows[0].current == 1 && desktop.log.contains("activate 20"))
+            // On, but something else answers to it: pressed once, not over
+            // and over, and nothing to turn on.
+            desktop.hasDesktopShortcuts = true
+            desktop.takesDesktopShortcut = false
+            desktop.log = []
+            #expect(await !DesktopTrip(system: desktop.system()).reach(2, isFollowed: false))
+            #expect(desktop.log == ["right"] && strandings == 1)
+            // A desktop that's gone.
+            #expect(await !DesktopTrip(system: desktop.system()).reach(99, isFollowed: false))
+            #expect(desktop.log == ["right"])
+        }
+    }
+
+    @Test
+    func theShortcutIsPressedOnTheDisplayInQuestion() async {
+        await withFakeDesktop { desktop, _ in
+            desktop.rows = [
+                DesktopRow(desktops: [1, 2], current: 1, frame: CGRect(x: 0, y: 0, width: 1600, height: 1000)),
+                DesktopRow(desktops: [5, 6], current: 6, frame: CGRect(x: 1600, y: 0, width: 1000, height: 1000)),
+            ]
+            desktop.pointer = CGPoint(x: 40, y: 50)
+            let trip = DesktopTrip(system: desktop.system())
+            #expect(await trip.reach(5, isFollowed: false))
+            #expect(desktop.log == ["pointer 2100", "left", "desktop 5", "pointer 40"])
+            #expect(desktop.rows.map(\.current) == [1, 5] && desktop.pointer == CGPoint(x: 40, y: 50))
+            desktop.log = []
+            #expect(await trip.reach(2, isFollowed: false))
+            #expect(desktop.log == ["right", "desktop 2"])
+        }
+    }
+
+    @Test
+    func aClickAfterArrivingHasTheLastWord() async {
+        await far { desktop, activator, window in
+            desktop.sinceClick = 0
+            activator.activate(window)
+            await eventually { desktop.rows[0].current == 2 }
+            desktop.front = 33
+            try? await Task.sleep(for: .milliseconds(900))
+            #expect(desktop.front == 33 && !desktop.log.contains("forward 2"))
+        }
+    }
+
+    @Test
+    func aClosedAppOpensHereWhenItsDesktopIsGone() async {
+        await withFakeDesktop { desktop, _ in
+            desktop.addApp(20, "Notes", isHidden: true)
+            WindowActivator(system: desktop.system()).reopen(AppWindow(app: desktop.apps[0], handle: nil), on: 99)
+            await eventually { desktop.log.contains("reopen 20") }
+            #expect(desktop.log == ["unhide 20", "activate 20", "reopen 20"])
         }
     }
 
