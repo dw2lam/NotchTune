@@ -13,8 +13,12 @@ final class LanguageManager: @unchecked Sendable {
     private static let legacyDefaultsKey = "appLanguage"
 
     init() {
-        UserDefaults.standard.removeObject(forKey: Self.legacyDefaultsKey)
         self.bundle = Self.englishBundle()
+        // Not in here: whoever asks for `shared` first may be off the main
+        // thread, and writing a default waits for its observers on it. With
+        // the main thread waiting for `shared` too, neither ever went on.
+        guard UserDefaults.standard.object(forKey: Self.legacyDefaultsKey) != nil else { return }
+        DispatchQueue.main.async { UserDefaults.standard.removeObject(forKey: Self.legacyDefaultsKey) }
     }
 
     // MARK: - Localized string access
