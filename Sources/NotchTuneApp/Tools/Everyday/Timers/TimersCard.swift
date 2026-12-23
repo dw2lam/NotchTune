@@ -113,7 +113,7 @@ struct TimerSetter: View {
             .padding(.horizontal, 10)
             .frame(width: 132, height: EverydayStyle.controlHeight)
             .background(Capsule().fill(EverydayStyle.paper(0.04)))
-            .overlay(Capsule().strokeBorder(EverydayStyle.paper(0.08), lineWidth: 0.5))
+            .overlay(Capsule().strokeBorder(EverydayStyle.paper(0.08), lineWidth: 0.5).allowsHitTesting(false))
             .accessibilityLabel("Timer name, optional")
     }
 
