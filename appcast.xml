@@ -6,34 +6,34 @@
         <description>Signed NotchTune releases.</description>
         <language>en</language>
         <item>
-            <title>Version 2.6.3</title>
-            <sparkle:version>1859</sparkle:version>
-            <sparkle:shortVersionString>2.6.3</sparkle:shortVersionString>
+            <title>Version 2.6.4</title>
+            <sparkle:version>1866</sparkle:version>
+            <sparkle:shortVersionString>2.6.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <pubDate>Wed, 23 Dec 2026 21:52:43 GMT</pubDate>
+            <pubDate>Wed, 23 Dec 2026 23:23:35 GMT</pubDate>
             <enclosure
-                url="https://github.com/dw2lam/NotchTune/releases/download/2.6.3/NotchTune.zip"
+                url="https://github.com/dw2lam/NotchTune/releases/download/2.6.4/NotchTune.zip"
                 type="application/octet-stream"
-                sparkle:edSignature="m78uvtR1vuQZLZOh/9vSjaw4xgvhTAleYQEGnYVBvcGJFYBqAAW2gsZbB94ue6ZbtUsuB9sFyxN6J04JjcM7Cw==" length="20611013"
+                sparkle:edSignature="78FEj+PecCYkz1j9Ci+kRDCvUcHxXx86jHjEV/iXk0oN7fux2UNtKZW+kNA0M4Qj6Ppeou4QXMuPqVRH8GLkAw==" length="20585384"
             />
             <sparkle:deltas>
                 <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.3/NotchTune-1859-from-1852.delta"
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.4/NotchTune-1866-from-1859.delta"
+                    sparkle:deltaFrom="1859"
+                    type="application/octet-stream"
+                    sparkle:edSignature="pMj77/5xg6Su0Wc1UjxLbav3uMgxJsIHRJqQAAEtwszzvxnB7vF2DSgkn5aAav22I0pC3YKZLmgIH7naQx3UCg==" length="1735606"
+                />
+                <enclosure
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.4/NotchTune-1866-from-1852.delta"
                     sparkle:deltaFrom="1852"
                     type="application/octet-stream"
-                    sparkle:edSignature="bnOwLFYg5hlXCWURd4CdugFNFFZ3j7DKbvGStJiyl38yGoaqM1C8FfZ92Xt3T9cwNxnosufnKAGOS68ZnoXnBQ==" length="2157106"
+                    sparkle:edSignature="gKuaEg1YrgrUPXE51X7c/rHmh1hLXbN6loyGVtggbPaVLyw9qMmTjQ8GBkqlUeiVvVW4ULDQYKrPo1Z7dy3EDg==" length="2148854"
                 />
                 <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.3/NotchTune-1859-from-1801.delta"
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.4/NotchTune-1866-from-1801.delta"
                     sparkle:deltaFrom="1801"
                     type="application/octet-stream"
-                    sparkle:edSignature="fE4KzTtK2vmYLstJskAHEAFNeA+7sLpN0XJYZxTVb56ZXV9+hhtmHy0fS1xu8iL/6AQTGSTOkn+ObDrNRBSJDQ==" length="3976030"
-                />
-                <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.3/NotchTune-1859-from-1793.delta"
-                    sparkle:deltaFrom="1793"
-                    type="application/octet-stream"
-                    sparkle:edSignature="hca0FY9D8XFtO7vIRPcU1kyIiexqc6hZeNKo6uwgAI5Ug484k9tVq1IblIZSvO5e7gFLZPmE+tFOug0Y8nzHBg==" length="4129418"
+                    sparkle:edSignature="BwjJFPekLaICZogBs5tjUyWn8LtEKPWufAjhy2PlqswcJq4upLV+Tip85HTRK92mio5p145U9aIIk9PnsjI3Ag==" length="3935294"
                 />
             </sparkle:deltas>
         </item>
