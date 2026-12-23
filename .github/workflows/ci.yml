@@ -25,14 +25,11 @@ jobs:
         run: |
           E=Sources/NotchTuneApp/Editor
           swiftc -swift-version 5 scripts/probe-wheels/main.swift $E/DrumWheel.swift $E/RollDial.swift $E/WheelInput.swift $E/WheelModel.swift $E/WheelMotion.swift -o /tmp/wheels
-          for mode in bare app; do
-            for n in 0 1 2; do perl -e 'alarm 200; exec @ARGV' /tmp/wheels $mode $n 3 > /tmp/wheels$mode$n.txt 2>&1 & done
-            wait || true
-          done
+          for n in 0 1 2; do perl -e 'alarm 200; exec @ARGV' /tmp/wheels $n 3 > /tmp/wheels$n.txt 2>&1 & done
+          wait || true
           sort -u /tmp/wheels*.txt
 
   harness:
-    if: false # Temporary
     runs-on: macos-26
 
     steps:
@@ -45,7 +42,6 @@ jobs:
         run: zsh scripts/harness.sh ci
 
   package-verify:
-    if: false # Temporary
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
