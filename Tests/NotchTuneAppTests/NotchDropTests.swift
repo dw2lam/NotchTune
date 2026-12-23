@@ -124,6 +124,7 @@ struct NotchDropTests {
         var cutout: CGFloat = 200
         var reading: NotchGauge.Reading?
         var peek: FinishedPeek?
+        var alert: SystemAlert?
         var look = NotchLevelLook.dial
     }
 
@@ -131,10 +132,14 @@ struct NotchDropTests {
         let gauge = NotchGauge(), contents = NotchDropPresenter.Contents()
         gauge.linger = .seconds(60)
         if let reading = scene.reading { gauge.show(reading) }
-        contents.preview(level: scene.reading != nil, peek: scene.peek)
+        let alerts = NotchAlerts()
+        alerts.canShow = { _ in true }
+        if var alert = scene.alert { alert.seconds = 60; alerts.show(alert) }
+        contents.preview(level: scene.reading != nil, peek: scene.peek, alert: scene.alert != nil)
         let surface = NotchDropSurface(
-            gauge: gauge, contents: contents, outline: { scene.outline }, look: { scene.look }, cutout: scene.cutout, bareHeight: scene.cutout > 0 ? 32 : 0,
-            earRadius: 6, isLevelOut: scene.reading != nil, isPeekOut: scene.peek != nil
+            gauge: gauge, alerts: alerts, contents: contents, outline: { scene.outline }, look: { scene.look }, cutout: scene.cutout, bareHeight: scene.cutout > 0 ? 32 : 0,
+            earRadius: 6, isLevelOut: scene.reading != nil, isPeekOut: scene.peek != nil,
+            isAlertOut: scene.alert != nil
         )
         return ZStack(alignment: .top) {
             LinearGradient(colors: [.teal, .indigo], startPoint: .top, endPoint: .bottom)
@@ -147,7 +152,7 @@ struct NotchDropTests {
                     .offset(x: (outline.right - outline.left) / 2)
             }
         }
-        .frame(width: 700, height: scene.outline?.isOpen == true ? 280 : 150)
+        .frame(width: 700, height: scene.outline?.isOpen == true ? 300 : 210)
         .clipped()
     }
 
@@ -168,6 +173,12 @@ struct NotchDropTests {
             Scene(name: "finished-level", outline: Self.working, reading: volume(1), peek: peek),
             Scene(name: "open", outline: solidPanel, reading: brightness(0.5)),
             Scene(name: "open-glass", outline: Self.glassPanel, reading: brightness(0.5), look: .bar),
+            Scene(name: "charging", alert: .sample(.charging)),
+            Scene(name: "charging-bar", outline: Self.working, alert: .sample(.charging), look: .bar),
+            Scene(name: "all", outline: Self.working, reading: volume(0.4), peek: peek, alert: .heat(nil, isThrottled: true)),
+            Scene(name: "monitor-low", cutout: 0, alert: .sample(.lowBattery)),
+            Scene(name: "open-disk", outline: solidPanel, alert: .sample(.disk)),
+            Scene(name: "open-glass-charging", outline: Self.glassPanel, alert: .sample(.charging)),
         ]
         let sheet = VStack(spacing: 8) {
             ForEach(Array(stride(from: 0, to: scenes.count, by: 2)), id: \.self) { index in
@@ -177,7 +188,7 @@ struct NotchDropTests {
                 }
             }
         }
-        try renderToolView(sheet, name: "notch-drop", width: 1408, settles: 0.9)
+        try renderToolView(sheet, name: "notch-drop", width: 1408, settles: 1.6)
     }
 
     /// Drawn as it moves: out of a lopsided notch, then with a finish on top.
@@ -187,7 +198,7 @@ struct NotchDropTests {
         gauge.linger = .seconds(60)
         let host = NSHostingView(rootView: ZStack(alignment: .top) {
             Color.teal
-            NotchDropSurface(gauge: gauge, contents: contents, outline: { Self.working }, cutout: 200, bareHeight: 32, earRadius: 6)
+            NotchDropSurface(gauge: gauge, alerts: NotchAlerts(), contents: contents, outline: { Self.working }, cutout: 200, bareHeight: 32, earRadius: 6)
         }.frame(width: 700, height: 160))
         let size = CGSize(width: 700, height: 160)
         let window = NSWindow(contentRect: CGRect(x: -9000, y: -9000, width: 700, height: 160), styleMask: .borderless, backing: .buffered, defer: false)

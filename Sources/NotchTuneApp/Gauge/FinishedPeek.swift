@@ -105,7 +105,7 @@ struct PopupMark: View {
     }
 }
 
-private struct CheckStroke: Shape {
+struct CheckStroke: Shape {
     func path(in rect: CGRect) -> Path {
         Path { p in
             p.move(to: CGPoint(x: rect.width * 0.3, y: rect.height * 0.515))

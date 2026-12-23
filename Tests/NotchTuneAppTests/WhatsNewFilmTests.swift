@@ -225,10 +225,12 @@ private extension CGPoint {
     func moved(by x: CGFloat) -> CGPoint { CGPoint(x: self.x + x, y: y) }
 }
 
-/// Brightness, volume, a timer being set and counting, then DotStudio's tab.
+/// Brightness, volume, a charger going in, a timer being set and counting,
+/// then DotStudio's tab.
 private struct DialFilm: View {
-    static let length = 15.0
-    private static let opens = 5.4, turns = 6.3, starts = 8.6, switches = 10.9, picks = 12.4, closes = 14.2
+    static let length = 18.8
+    private static let charges = 5.1, unplugs = 8.7
+    private static let opens = 9.2, turns = 10.1, starts = 12.4, switches = 14.7, picks = 16.2, closes = 18.0
 
     let time: Double
     let set: FilmSet
@@ -252,7 +254,8 @@ private struct DialFilm: View {
         let near = WhatsNewFilm.mix(1.75, 1.3, min(1, max(0, open))), zoom = WhatsNewFilm.mix(near, 1, swap * min(1, max(0, open)))
         FilmDesktop(bar: max(0, 1 - (zoom - 1) * 6)) {
             ZStack {
-                set.scene("a", at: 3 + (time > 8 ? time - Self.length : time * 0.6))
+                // The loop goes on where it began, once the other is over it.
+                set.scene("a", at: 3 + (time > Self.picks + 1 ? time - Self.length : time * 0.28))
                 if time > Self.picks { set.scene("b", at: 1 + time - Self.picks).opacity(ramp(Self.picks + 0.25, 0.7) - ramp(Self.closes, 0.6)) }
                 // The key does what it says; the loop ends as it began.
                 Color.black.opacity(0.6 * (1 - WhatsNewFilm.mix(brightness, 0.35, ramp(Self.closes, 0.6))))
@@ -260,6 +263,7 @@ private struct DialFilm: View {
         } notch: {
             ZStack(alignment: .top) {
                 level
+                charger
                 FilmIsland(open: open, size: size) {
                     ZStack(alignment: .top) {
                         ZStack(alignment: .top) {
@@ -282,17 +286,32 @@ private struct DialFilm: View {
 
     private var level: some View {
         let isVolume = time > 3, out = max(0, min(1.04, spring(0.5) - spring(4.8))), wide = WhatsNewFilm.mix(90, 130, min(1, out))
-        return ZStack(alignment: .top) {
-            NotchDropShape(
-                join: .closed, outline: NotchOutline(left: 90, right: 90, height: 32, radius: 10),
-                left: wide, right: wide, drop: NotchLevelRow.height * out, ear: 6
-            )
-            .fill(.black)
+        return hanging(out, half: wide, height: NotchLevelRow.height) {
             NotchLevelRow(reading: .init(kind: isVolume ? .volume : .brightness, level: isVolume ? volume : brightness))
+        }
+    }
+
+    private var charger: some View {
+        let alert = SystemAlert.sample(.charging), out = max(0, min(1.04, spring(Self.charges) - spring(Self.unplugs)))
+        let half = WhatsNewFilm.mix(90, SystemAlertRow.width(for: alert) / 2, min(1, out))
+        return hanging(out, half: half, height: SystemAlertRow.height(for: alert)) {
+            SystemAlertRow(alert: alert, time: max(0, time - Self.charges))
+        }
+    }
+
+    private func hanging(_ out: Double, half: Double, height: CGFloat, @ViewBuilder row: () -> some View) -> some View {
+        let shape = NotchDropShape(
+            join: .closed, outline: NotchOutline(left: 90, right: 90, height: 32, radius: 10), left: half, right: half, drop: height * out, ear: 6
+        )
+        return ZStack(alignment: .top) {
+            shape.fill(.black)
+            row()
                 .opacity(max(0, min(1, out * 1.4 - 0.4)))
                 .offset(y: 32)
             UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 180, height: 32)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipShape(shape)
     }
 
     /// Turned by hand to 25 and started: the setter goes, and its row counts.

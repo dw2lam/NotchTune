@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Hangs things from the notch for a moment: the level a key is changing,
-/// and what just finished. They share a window of their own, just under the
+/// what just finished, and what the Mac has to say. They share a window of their own, just under the
 /// notch's: the notch keeps its place and its content on top, and a
 /// full-screen app, which hides the notch, still gets the level.
 @MainActor
@@ -13,10 +13,14 @@ final class NotchDropPresenter {
     final class Contents {
         fileprivate(set) var showsLevel = false
         fileprivate(set) var peek: FinishedPeek?
+        fileprivate(set) var showsAlert = false
 
         /// For pictures and tests.
-        func preview(level: Bool, peek: FinishedPeek?) { (showsLevel, self.peek) = (level, peek) }
+        func preview(level: Bool, peek: FinishedPeek?, alert: Bool = false) { (showsLevel, self.peek, showsAlert) = (level, peek, alert) }
     }
+
+    /// What can be clicked.
+    private enum Row { case peek, alert }
 
     private struct Drop {
         let panel: WindowPanel
@@ -29,8 +33,8 @@ final class NotchDropPresenter {
     private let otherContents = Contents()
     private var main: Drop?
     private var other: Drop?
-    /// Over the finished row alone: the drop itself lets every click through.
-    private var peekButton: WindowPanel?
+    /// Over those rows alone: the drop itself lets every click through.
+    private var buttons: [Row: WindowPanel] = [:]
     private var buttonPeek: FinishedPeek?
     private var peekStart: Task<Void, Never>?
     private var cleanUp: Task<Void, Never>?
@@ -41,6 +45,11 @@ final class NotchDropPresenter {
         gauge.onPresent = { [weak self] in self?.present($0) }
         gauge.onDismiss = { [weak self] in self?.levelIsGone() }
         model.onFinishedPeekChange = { [weak self] in self?.peekChanged() }
+        let alerts = model.tools.context.alerts
+        alerts.canShow = { [weak self] in self?.canShow($0) ?? false }
+        alerts.onPresent = { [weak self] in self?.alertIsOut() }
+        alerts.onHide = { [weak self] in self?.close(.alert) }
+        alerts.onDismiss = { [weak self] in self?.alertIsGone() }
     }
 
     // MARK: Level
@@ -79,7 +88,7 @@ final class NotchDropPresenter {
         peekStart?.cancel()
         guard let peek = model?.finishedPeek else {
             contents.peek = nil
-            close(&peekButton)
+            close(.peek)
             cleanUpLater()
             return
         }
@@ -97,35 +106,88 @@ final class NotchDropPresenter {
         guard controller.isShowing, let screen = controller.placedScreen else { return }
         contents.peek = peek
         openMain(on: screen)
-        placePeekButton()
+        placeButtons()
     }
 
-    private func placePeekButton() {
-        guard let model, let main, let peek = contents.peek else { return close(&peekButton) }
-        // Opened, the notch says it all; the row doesn't come back after.
-        guard model.notchStatus != .opened else {
+    // MARK: Alert
+
+    /// In a film, or on the lock screen, only the charger that was just
+    /// plugged in is of interest; the opening flourish isn't talked over.
+    private func canShow(_ alert: SystemAlert) -> Bool {
+        guard let model, !NSScreen.screens.isEmpty else { return false }
+        if model.isOverlayDisplayFullscreen { return alert.kind == .charging }
+        return model.notchStatus != .opened || model.notchOpenReason != .boot
+    }
+
+    private func alertIsOut() {
+        guard let model, let screen = model.overlay.overlayPanelController.placedScreen ?? NSScreen.main else { return }
+        contents.showsAlert = true
+        openMain(on: screen)
+        placeButtons()
+    }
+
+    private func alertIsGone() {
+        contents.showsAlert = false
+        closeMainIfEmpty()
+    }
+
+    /// To Vitals, which has the rest of the figures, if it's in the notch.
+    private func openAlert() {
+        guard let model else { return }
+        model.tools.context.alerts.hide()
+        if model.isTabVisible(.system) { model.tools.context.openNotch(.system) }
+    }
+
+    // MARK: Buttons
+
+    private func placeButtons() {
+        guard let model, let main else { return }
+        // Opened, the notch says it all; the finished row doesn't come back
+        // after.
+        if contents.peek != nil, model.notchStatus == .opened {
             contents.peek = nil
             closePeekButton()
-            return cleanUpLater()
-        }
-        let isNew = peekButton == nil
-        let button = peekButton ?? WindowPanel(hasShadow: false)
-        peekButton = button
-        // A new view under a resting pointer would forget it's there.
-        if isNew || buttonPeek != peek {
-            buttonPeek = peek
-            button.setView(FinishedPeekButton(
-                peek: peek,
-                onHover: { [weak model] in model?.holdFinishedPeek($0) },
-                onOpen: { [weak model] in model?.openFinishedPeek() }
-            ))
+            cleanUpLater()
         }
         let outline = outline(on: main.screen)
-        let top = NotchDropSurface.top(of: outline, bareHeight: bareHeight(of: main.screen))
+        var top = NotchDropSurface.top(of: outline, bareHeight: bareHeight(of: main.screen))
             + (outline?.isGlass == true ? NotchDropShape.gap : 0)
-        let width = FinishedPeekRow.width(for: peek), frame = main.screen.frame
+        if let peek = contents.peek {
+            if buttonPeek != peek { close(.peek) }
+            buttonPeek = peek
+            place(.peek, top: top, size: CGSize(width: FinishedPeekRow.width(for: peek), height: FinishedPeekRow.height)) {
+                DropButton(
+                    label: { "\(peek.title). \(peek.detail)" }, hint: "Goes to the session",
+                    onHover: { [weak model] in model?.holdFinishedPeek($0) },
+                    onOpen: { [weak model] in model?.openFinishedPeek() }
+                )
+            }
+            top += FinishedPeekRow.height
+        } else {
+            close(.peek)
+        }
+        let alerts = model.tools.context.alerts
+        if contents.showsAlert, let alert = alerts.current {
+            place(.alert, top: top, size: CGSize(width: SystemAlertRow.width(for: alert), height: SystemAlertRow.height(for: alert))) {
+                DropButton(
+                    label: { [weak alerts] in alerts?.current?.spoken ?? "" }, hint: model.isTabVisible(.system) ? "Opens Vitals" : "Puts it away",
+                    onHover: { [weak alerts] in alerts?.hold($0) },
+                    onOpen: { [weak self] in self?.openAlert() }
+                )
+            }
+        }
+    }
+
+    /// The view is made once: a new one under a resting pointer would forget
+    /// it's there.
+    private func place(_ row: Row, top: CGFloat, size: CGSize, view: () -> DropButton) {
+        guard let main else { return }
+        let isNew = buttons[row] == nil, button = buttons[row] ?? WindowPanel(hasShadow: false)
+        buttons[row] = button
+        if isNew { button.setView(view()) }
+        let frame = main.screen.frame
         button.setFrame(CGRect(
-            x: (frame.midX - width / 2).rounded(), y: frame.maxY - top - FinishedPeekRow.height, width: width, height: FinishedPeekRow.height
+            x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - top - size.height, width: size.width, height: size.height
         ), display: true)
         button.order(.above, relativeTo: main.panel.windowNumber)
     }
@@ -133,8 +195,8 @@ final class NotchDropPresenter {
     /// The row is going by itself. A button that's gone can't say the pointer
     /// has left it, which is what the row's end was waiting for.
     private func closePeekButton() {
-        guard peekButton != nil else { return }
-        close(&peekButton)
+        guard buttons[.peek] != nil else { return }
+        close(.peek)
         model?.holdFinishedPeek(false)
     }
 
@@ -165,7 +227,7 @@ final class NotchDropPresenter {
         let panel = WindowPanel(ignoresMouse: true, hasShadow: false)
         let drop = Drop(panel: panel, screen: screen)
         panel.setView(NotchDropSurface(
-            gauge: model.tools.context.gauge, contents: contents,
+            gauge: model.tools.context.gauge, alerts: model.tools.context.alerts, contents: contents,
             outline: { [weak self] in isNotch ? self?.outline(on: screen) : nil },
             isStillDone: { [weak model] in model?.finishedPeek != nil },
             look: { [weak model] in model?.levelLook ?? .dial },
@@ -174,7 +236,7 @@ final class NotchDropPresenter {
             onOutline: { [weak self] in
                 guard isNotch, let self else { return }
                 fit(drop)
-                if peekButton != nil || self.contents.peek != nil { placePeekButton() }
+                if !buttons.isEmpty || self.contents.peek != nil { placeButtons() }
             },
             onPeekGone: { [weak self] in if isNotch { self?.closePeekButton() } }
         ))
@@ -206,7 +268,7 @@ final class NotchDropPresenter {
 
     /// Nothing is kept once it's all slid back.
     private func closeMainIfEmpty() {
-        if !contents.showsLevel, contents.peek == nil { close(&main) }
+        if !contents.showsLevel, contents.peek == nil, !contents.showsAlert { close(&main) }
     }
 
     private func cleanUpLater() {
@@ -225,15 +287,16 @@ final class NotchDropPresenter {
         drop = nil
     }
 
-    private func close(_ panel: inout WindowPanel?) {
-        panel?.orderOut(nil)
-        panel = nil
+    private func close(_ row: Row) {
+        buttons.removeValue(forKey: row)?.orderOut(nil)
+        if row == .peek { buttonPeek = nil }
     }
 }
 
 /// Black, growing out of whatever the notch is showing and following it.
 struct NotchDropSurface: View {
     let gauge: NotchGauge
+    let alerts: NotchAlerts
     let contents: NotchDropPresenter.Contents
     /// Nil with nothing of ours to hang from: the bare cutout, or the top of
     /// the screen.
@@ -253,6 +316,7 @@ struct NotchDropSurface: View {
     /// it was.
     @State var isLevelOut = false
     @State var isPeekOut = false
+    @State var isAlertOut = false
     @State private var give = LevelGive()
     @State private var release: Task<Void, Never>?
     /// Kept while it slides back.
@@ -266,7 +330,7 @@ struct NotchDropSurface: View {
         let reach = max(outline?.left ?? 0, outline?.right ?? 0, 190)
         return CGSize(
             width: (reach + NotchDropPresenter.margin) * 2,
-            height: top(of: outline, bareHeight: bareHeight) + FinishedPeekRow.height + NotchLevelRow.namedHeight
+            height: top(of: outline, bareHeight: bareHeight) + FinishedPeekRow.height + SystemAlertRow.tallest + NotchLevelRow.namedHeight
                 + NotchDropShape.gap + NotchDropPresenter.margin
         )
     }
@@ -275,6 +339,7 @@ struct NotchDropSurface: View {
         let outline = outline()
         let wantsLevel = gauge.isShown && contents.showsLevel
         let wantsPeek = contents.peek != nil && outline?.isOpen != true && isStillDone()
+        let wantsAlert = alerts.isShown && contents.showsAlert
         // The press that brings it out is its growing; two springs starting
         // at once would be the quicker one's.
         let wasOut = isLevelOut
@@ -286,6 +351,7 @@ struct NotchDropSurface: View {
                 move(wants) { isPeekOut = wants }
                 if wanted, !wants { onPeekGone() }
             }
+            .onChange(of: wantsAlert, initial: true) { _, wants in move(wants) { isAlertOut = wants } }
             .onChange(of: outline) { onOutline() }
             .onChange(of: gauge.presses) { _, presses in if wasOut { press(presses) } }
             .onDisappear { release?.cancel() }
@@ -331,7 +397,7 @@ struct NotchDropSurface: View {
             // Everything but the closed notch's own outline is drawn from the
             // edge it hangs from.
             .offset(y: join == .closed ? 0 : outline?.height ?? 0)
-            .opacity(reduceMotion && !isLevelOut && !isPeekOut ? 0 : 1)
+            .opacity(reduceMotion && !isLevelOut && !isPeekOut && !isAlertOut ? 0 : 1)
             // As the notch itself moves between what it shows. The open one
             // resizes step by step, and is followed step by step.
             .animation(join == .closed ? .spring(response: 0.35, dampingFraction: 0.85) : nil, value: outline)
@@ -347,6 +413,14 @@ struct NotchDropSurface: View {
                     // It has a button over it.
                     .accessibilityHidden(true)
             }
+            if contents.showsAlert, let alert = alerts.current {
+                SystemAlertRow(alert: alert)
+                    .environment(\.levelLook, look())
+                    // The next one plays from its start.
+                    .id(alerts.count)
+                    .modifier(DropRow(isOut: isAlertOut, height: SystemAlertRow.height(for: alert)))
+                    .accessibilityHidden(true)
+            }
             if contents.showsLevel, let reading = gauge.reading {
                 NotchLevelRow(reading: reading, give: give)
                     .environment(\.levelLook, look())
@@ -360,13 +434,15 @@ struct NotchDropSurface: View {
         let outline = outline ?? NotchOutline(left: max(0, cutout / 2 - 2), right: max(0, cutout / 2 - 2), height: bareHeight, radius: 10)
         let level = isLevelOut ? gauge.reading.map(NotchLevelRow.height(for:)) ?? 0 : 0
         let peek = isPeekOut ? contents.peek ?? lastPeek : nil
-        var drop = level + (peek == nil ? 0 : FinishedPeekRow.height)
+        let alert = isAlertOut && contents.showsAlert ? alerts.current : nil
+        var drop = level + (peek == nil ? 0 : FinishedPeekRow.height) + (alert.map(SystemAlertRow.height(for:)) ?? 0)
         if drop > 0, join == .floating { drop += NotchDropShape.gap }
         if isLevelOut { drop += give.squish * 5 }
 
         let rest = outline.left + outline.right > 0 ? min(outline.left, outline.right, 98) : 98
         let half = drop == 0 ? rest : max(
             isLevelOut ? NotchLevelRow.width / 2 : 0, peek.map { FinishedPeekRow.width(for: $0) / 2 } ?? 0,
+            alert.map { SystemAlertRow.width(for: $0) / 2 } ?? 0,
             // A wide cutout still shows it growing out.
             join == .closed && cutout > 0 ? cutout / 2 + 24 : 0
         ) - give.squish * 2
@@ -398,9 +474,11 @@ private struct DropRow: ViewModifier {
     }
 }
 
-/// What a click on the finished row lands on; the row itself is drawn below.
-private struct FinishedPeekButton: View {
-    let peek: FinishedPeek
+/// What a click on a row lands on; the row itself is drawn below.
+private struct DropButton: View {
+    /// Asked again as an alert's figures come in.
+    let label: @MainActor () -> String
+    let hint: String
     let onHover: (Bool) -> Void
     let onOpen: () -> Void
 
@@ -408,7 +486,7 @@ private struct FinishedPeekButton: View {
         Button(action: onOpen) { Color.black.opacity(0.004).contentShape(Rectangle()) }
             .buttonStyle(.plain)
             .onHover(perform: onHover)
-            .accessibilityLabel("\(peek.title). \(peek.detail)")
-            .accessibilityHint("Goes to the session")
+            .accessibilityLabel(label())
+            .accessibilityHint(hint)
     }
 }

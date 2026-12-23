@@ -302,7 +302,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
             Info(title: "Bluetooth on Sleep", summary: "Turn Bluetooth off while your Mac sleeps, back on when it wakes.",
                  symbol: "moon.zzz", home: .background, permissions: [.bluetooth])
         case .systemAlerts:
-            Info(title: "System Alerts", summary: "Hear about high CPU, heat, memory pressure, low disk or battery.",
+            Info(title: "System Alerts", summary: "Your charger's wattage, a low battery, a full disk, high CPU and heat, shown in the notch.",
                  symbol: "exclamationmark.triangle", home: .background)
         case .menuBarReadouts:
             Info(title: "Menu Bar Readouts", summary: "Put the readings you choose in the menu bar.",
