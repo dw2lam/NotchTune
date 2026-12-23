@@ -216,17 +216,16 @@ struct NotchEditorTests {
         }
     }
 
-    /// The notch has the keyboard whenever it's clicked; without it, macOS 26
-    /// gives no clicks to a window with a text field. Only says so: taking
-    /// the keyboard would take it from whoever is using this Mac.
-    private final class KeyWindow: NSWindow {
-        override var isKeyWindow: Bool { true }
+    /// Takes a click without having the keyboard, as the notch does. macOS 26
+    /// gives a page with a text field no taps or drags otherwise.
+    private final class ClickableHost<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
 
     static func window(_ view: some View, size: CGSize) -> NSWindow {
-        let host = NSHostingView(rootView: view)
+        let host = ClickableHost(rootView: view)
         host.frame = CGRect(origin: .zero, size: size)
-        let window = KeyWindow(
+        let window = NSWindow(
             contentRect: CGRect(origin: CGPoint(x: HarnessHeadless.offscreenOffsetX, y: 0), size: size),
             styleMask: [.borderless], backing: .buffered, defer: false
         )
