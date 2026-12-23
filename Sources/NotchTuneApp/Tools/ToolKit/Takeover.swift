@@ -184,7 +184,8 @@ final class Takeover {
 
     /// The app quits only once NotchTune can do its job.
     private func finish(_ feature: ToolFeatureID, asks: Bool = false) async {
-        guard let app = switches[feature]?.app else { return }
+        guard let made = switches[feature] else { return }
+        let app = made.app
         if let missing = missing(feature) {
             switches[feature]?.stage = .needsPermission(missing)
             if waiting == nil { waiting = system.didReturn { [weak self] in self?.goOn() } }
@@ -200,8 +201,11 @@ final class Takeover {
         system.quit(app.id)
         let end = ContinuousClock.now + system.patience
         while system.isRunning(app.id), .now < end { try? await Task.sleep(for: .milliseconds(80)) }
-        // Taken back meanwhile.
-        guard switches[feature]?.stage == .quitting else { return }
+        guard switches[feature]?.stage == .quitting else {
+            // Taken back while it was closing, when it couldn't be opened yet.
+            if switches[feature] == nil, made.wasRunning, !system.isRunning(app.id) { system.open(app.id) }
+            return
+        }
         switches[feature]?.stage = system.isRunning(app.id) ? .stillOpen : .done
         running.remove(app.id)
     }

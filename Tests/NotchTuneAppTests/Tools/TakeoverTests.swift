@@ -157,6 +157,23 @@ struct TakeoverTests {
         #expect(world.returned.count == 0 && world.quits.isEmpty && world.opened.isEmpty)
     }
 
+    /// It can't be opened while it's still closing.
+    @Test
+    func goingBackWhileItClosesOpensItAgain() async {
+        let world = World()
+        world.installed = [Self.rectangle]
+        world.running = [Self.rectangle]
+        world.stubborn = [Self.rectangle]
+        world.takeover.refresh()
+        let switching = Task { await world.takeover.takeOver(.windowLayout) }
+        while world.quits.isEmpty { await Task.yield() }
+        world.takeover.goBack(.windowLayout)
+        #expect(world.opened.isEmpty)
+        world.running = []
+        await switching.value
+        #expect(world.opened == [Self.rectangle] && world.takeover.switches.isEmpty)
+    }
+
     @Test
     func anAppThatWontQuitIsSaidSo() async {
         let world = World()
