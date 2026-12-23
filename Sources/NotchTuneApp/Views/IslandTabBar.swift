@@ -2,6 +2,10 @@ import SwiftUI
 
 /// The open notch's tab bar.
 ///
+/// On macOS 27 with glass on, the tabs are macOS's own (`IslandNativeTabs`)
+/// until the notch is edited; the rest of this is the bar for editing, for
+/// older versions and for no glass.
+///
 /// A click switches tabs. Pressing and holding a tab (`HoldPress`) edits
 /// the notch (`AppModel+NotchEditing`), like the iOS home screen: the tabs
 /// and the cards under them jiggle (an outline only, with Reduce Motion),
@@ -57,7 +61,36 @@ struct IslandTabBar: View {
 
     private var lang: LanguageManager { model.lang }
 
+    private var usesNativeTabs: Bool { usesGlass && IslandNativeTabs.isSupported }
+
     var body: some View {
+        ZStack {
+            if usesNativeTabs, !model.isEditingNotch {
+                nativeBar.transition(.opacity)
+            } else {
+                pillBar.transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: model.isEditingNotch)
+    }
+
+    private var nativeBar: some View {
+        let tabs = model.islandTabArrangement.shown
+        let layout = model.islandTabBarLayout
+        return IslandNativeTabs(
+            tabs: tabs,
+            selected: model.islandActiveTab,
+            showsIcons: tabs.count < Self.packedCount,
+            fills: layout == .fullWidth,
+            onEdit: { withAnimation(.smooth(duration: 0.25)) { model.beginEditingNotch() } },
+            onSelect: select
+        )
+        .frame(maxWidth: .infinity, alignment: layout == .leading ? .leading : .center)
+        // As high as while editing, so nothing under it moves.
+        .frame(height: IslandPanelView.tabHitTargetHeight)
+    }
+
+    private var pillBar: some View {
         bar
             .background { glideFloor }
             .overlay { glideLens }
@@ -189,6 +222,9 @@ struct IslandTabBar: View {
                 } else {
                     Button(lang.t("island.tabs.arrange")) { model.beginEditingNotch() }
                 }
+            }
+            .contextMenu {
+                if !model.isEditingNotch { Button("Edit Notch") { model.beginEditingNotch() } }
             }
     }
 

@@ -217,6 +217,85 @@ struct IslandTabBarInteractionTests {
         }
     }
 
+    // MARK: macOS's own tabs
+
+    private func nativeTabs(in window: NSWindow) -> IslandNativeTabs.Control? {
+        func find(_ view: NSView) -> IslandNativeTabs.Control? {
+            (view as? IslandNativeTabs.Control) ?? view.subviews.lazy.compactMap(find).first
+        }
+        return window.contentView.flatMap(find)
+    }
+
+    /// The middle of a tab in the window, where they all have equal shares.
+    private func middle(of tab: IslandTab, in control: IslandNativeTabs.Control) throws -> CGPoint {
+        let index = try #require(control.tabs.firstIndex(of: tab))
+        let share = control.bounds.width / CGFloat(control.tabs.count)
+        return control.convert(CGPoint(x: share * (CGFloat(index) + 0.5), y: control.bounds.midY), to: nil)
+    }
+
+    /// Picked up, held as long as one likes and slid along; the tab is the
+    /// one it's let go over. Holding it doesn't edit the notch.
+    @Test(.enabled(if: IslandNativeTabs.isSupported))
+    func theGlassTabIsPickedUpAndSlidAlong() async throws {
+        try await withHostedBar(layout: .fullWidth, usesGlass: true) { model, window, _ in
+            let control = try #require(nativeTabs(in: window))
+            #expect(control.tabs == model.islandVisibleTabs && abs(control.frame.width - Self.barSize.width) < 1)
+            await click(window, at: try middle(of: .music, in: control))
+            #expect(model.islandActiveTab == .music)
+
+            var point = try middle(of: .music, in: control)
+            let target = try middle(of: .mirror, in: control)
+            send(.leftMouseDown, at: point, in: window)
+            await settle(seconds: HoldToEdit.duration + 0.3)
+            #expect(!model.isEditingNotch && model.islandActiveTab == .music)
+            while point.x < target.x {
+                point.x = min(point.x + 20, target.x)
+                send(.leftMouseDragged, at: point, in: window)
+                await settle(seconds: 0.01)
+            }
+            // The rest of the notch changing meanwhile doesn't take it away.
+            model.notchOpenReason = .hover
+            await settle(seconds: 0.1)
+            #expect(model.islandActiveTab == .music, "only once it's let go")
+            send(.leftMouseUp, at: point, in: window)
+            await settle(seconds: 0.2)
+            #expect(model.islandActiveTab == .mirror && !model.isEditingNotch)
+
+            // Changed from elsewhere, it's the one shown too.
+            model.islandActiveTab = .shelf
+            await settle(seconds: 0.1)
+            #expect(control.tabs.indices.contains(control.selectedSegment) && control.tabs[control.selectedSegment] == .shelf)
+        }
+    }
+
+    @Test(.enabled(if: IslandNativeTabs.isSupported))
+    func aRightClickOnTheGlassTabsEditsTheNotch() async throws {
+        try await withHostedBar(usesGlass: true) { model, window, _ in
+            let control = try #require(nativeTabs(in: window))
+            let menu = try #require(control.menu)
+            #expect(menu.items.map(\.title) == ["Edit Notch"])
+            menu.performActionForItem(at: 0)
+            await settle(seconds: 0.5)
+            #expect(model.isArrangingNotch && nativeTabs(in: window) == nil)
+            #expect(Self.liveTabFrames(framesBox)[.agents] != nil, "the bar with the badges and the check mark")
+            await click(window, at: CGPoint(x: Self.barSize.width - 12, y: Self.barSize.height / 2))
+            await settle(seconds: 0.5)
+            #expect(!model.isEditingNotch && nativeTabs(in: window) != nil)
+        }
+    }
+
+    /// Every tab at once, and with icons as long as there are icons.
+    @Test(.enabled(if: IslandNativeTabs.isSupported))
+    func theGlassTabsFitTheBar() {
+        let all = IslandTab.allCases
+        for count in 1...all.count {
+            let control = IslandNativeTabs.Control()
+            control.show(Array(all.suffix(count)), showsIcons: count < IslandTabBar.packedCount, fills: false)
+            #expect(control.fittingSize.width <= Self.barSize.width, "\(count) tabs need \(control.fittingSize.width)")
+            #expect(control.fittingSize.height <= Self.barSize.height)
+        }
+    }
+
     /// The tabs' frames as the bar last laid them out (its own preference),
     /// in window coordinates (bottom-left origin, like `tabFrames`).
     private static func liveTabFrames(_ box: FramesBox) -> [IslandTab: CGRect] {
@@ -229,15 +308,17 @@ struct IslandTabBarInteractionTests {
 
     private func withHostedBar(
         layout: IslandTabBarLayout = .leading,
+        usesGlass: Bool = false,
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
         try await OffscreenGestureLock.shared.run {
-            try await hostBar(layout: layout, body)
+            try await hostBar(layout: layout, usesGlass: usesGlass, body)
         }
     }
 
     private func hostBar(
         layout: IslandTabBarLayout,
+        usesGlass: Bool,
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
         let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.addedTabs", "island.tabBarLayout"]
@@ -261,7 +342,7 @@ struct IslandTabBarInteractionTests {
         // The panel's 10pt over the bar, where the badges overhang.
         let windowSize = CGSize(width: Self.barSize.width, height: Self.barSize.height + 10)
         let box = framesBox
-        let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: false)
+        let host = NSHostingView(rootView: IslandTabBar(model: model, usesGlass: usesGlass)
             .onPreferenceChange(FramesKey<IslandTab>.self) { frames in
                 MainActor.assumeIsolated { box.frames = frames }
             }
