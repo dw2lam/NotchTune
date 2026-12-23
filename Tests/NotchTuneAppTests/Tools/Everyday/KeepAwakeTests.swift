@@ -389,7 +389,7 @@ struct KeepAwakeTests {
         let cancel = system.observe(.agents) { changes.value += 1 }
         model.state = SessionState(sessions: [session(.running)])
         #expect(system.agents() == KeepAwakeAgents(isWorking: true))
-        for _ in 0..<40 where changes.value == 0 { try await Task.sleep(for: .milliseconds(200)) }
+        _ = await becomesTrue { changes.value > 0 }
         #expect(changes.value == 1)
         cancel()
     }
@@ -981,8 +981,8 @@ struct LidGuardScriptTests {
             await wait { calls.contains(call) }
         }
 
-        func wait(_ condition: () -> Bool) async {
-            for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
+        func wait(_ condition: @MainActor () -> Bool) async {
+            _ = await becomesTrue(condition)
         }
 
         func clean() {

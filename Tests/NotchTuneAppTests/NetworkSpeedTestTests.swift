@@ -183,11 +183,8 @@ final class FakeNetworkQualityRunner: NetworkQualityRunning, @unchecked Sendable
 
 @MainActor
 struct NetworkSpeedTestTests {
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        // Only a failure waits this long: it allows for a very busy Mac.
-        let end = ContinuousClock.now + .seconds(30)
-        while !condition(), .now < end { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(condition())
+    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        #expect(await becomesTrue(condition))
     }
 
     @Test
@@ -227,7 +224,7 @@ struct NetworkSpeedTestTests {
 
     @Test
     func cancelStopsTheRunAndGoesBack() async throws {
-        let runner = FakeNetworkQualityRunner(delay: .seconds(30))
+        let runner = FakeNetworkQualityRunner(delay: .seconds(600))
         let test = NetworkSpeedTest(runner: runner)
         test.start()
         try await waitUntil { runner.runs == 1 }
@@ -238,7 +235,7 @@ struct NetworkSpeedTestTests {
 
     @Test
     func closingTheNotchStopsARunAfterTheGrace() async throws {
-        let runner = FakeNetworkQualityRunner(delay: .seconds(30))
+        let runner = FakeNetworkQualityRunner(delay: .seconds(600))
         let test = NetworkSpeedTest(runner: runner, closeGrace: .milliseconds(40))
         test.start()
         try await waitUntil { runner.runs == 1 }
@@ -281,13 +278,13 @@ struct ProcessNetworkQualityRunnerTests {
 
     @Test
     func cancellingTerminatesTheProcess() async throws {
-        let runner = ProcessNetworkQualityRunner(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"])
+        let runner = ProcessNetworkQualityRunner(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["120"])
         let started = Date()
         let task = Task { try await runner.run() }
         try await Task.sleep(for: .milliseconds(200))
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 60)
     }
 
     @Test

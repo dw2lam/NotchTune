@@ -93,16 +93,14 @@ struct AppModelNotificationCoalescingTests {
     }
 
     /// Wait until the notch opens or the settle window (plus slack) elapses.
-    /// Expecting it to open, wait up to a generous ceiling and return the
-    /// moment it does: on a loaded machine the bump can land well after
-    /// 4 × settle. Expecting it to stay closed, the full window must pass.
+    /// Expecting it to open, return the moment it does: on a loaded machine
+    /// the bump can land well after 4 × settle. Expecting it to stay closed,
+    /// the full window must pass.
     private func waitForSettle(_ model: AppModel, opened: Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: opened ? .seconds(60) : .seconds(Self.settleSeconds * 4))
-        while clock.now < deadline {
-            if opened, model.notchStatus == .opened { return }
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
+        if opened {
+            _ = await becomesTrue { model.notchStatus == .opened }
+        } else {
+            try await Task.sleep(for: .seconds(Self.settleSeconds * 4))
         }
     }
 
@@ -193,10 +191,7 @@ struct AppModelNotificationCoalescingTests {
         // over in moments, too short to be sure of catching by looking.
         let bounced = ChangeWatch { model.notchStatus }
         let flashed = ChangeWatch { model.completionFlashSessionID }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
-        while !(bounced.values.contains(.popping) && flashed.values.contains("s1")), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { bounced.values.contains(.popping) && flashed.values.contains("s1") }
 
         #expect(bounced.values.contains(.popping))
         #expect(!bounced.values.contains(.opened))
@@ -395,10 +390,7 @@ struct AppModelNotificationCoalescingTests {
         }
         finish("quiet")
         #expect(model.nextUnseenCompletedSessionID == "quiet")
-        for _ in 0..<500 where model.nextUnseenCompletedSessionID != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(model.nextUnseenCompletedSessionID == nil)
+        #expect(await becomesTrue { model.nextUnseenCompletedSessionID == nil })
         // Still there for the user to go to.
         #expect(model.completionToastRing.map(\.id) == ["quiet"])
 

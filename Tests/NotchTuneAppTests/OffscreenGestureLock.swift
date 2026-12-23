@@ -58,6 +58,14 @@ func settle(seconds: TimeInterval) async {
     }
 }
 
+/// Lets the interface run until it's so: an animation needs a number of
+/// frames, however long a slow machine takes over each.
+@MainActor
+func settles(until condition: () -> Bool) async -> Bool {
+    for _ in 0..<200 where !condition() { await settle(seconds: 0.1) }
+    return condition()
+}
+
 @MainActor
 private func letInterfaceDraw(for seconds: TimeInterval) {
     RunLoop.main.run(until: Date().addingTimeInterval(max(seconds, 0.01)))

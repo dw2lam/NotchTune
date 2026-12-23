@@ -294,8 +294,7 @@ struct AgentUsageModelTests {
         }
     }
 
-    private func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(condition())
+    private func eventually(_ condition: @MainActor () -> Bool) async throws {
+        #expect(await becomesTrue(condition))
     }
 }

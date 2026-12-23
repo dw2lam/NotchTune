@@ -213,7 +213,10 @@ final class InputRig {
             },
             mainMenu: { nil }, isThreeFingerDragOn: { rig?.isThreeFingerDragOn ?? false },
             handlesSideButtons: handlesSideButtons,
-            selectNextInputSource: { rig?.inputSourceSwitches += 1 }
+            selectNextInputSource: { rig?.inputSourceSwitches += 1 },
+            // Trying again by itself, a third of a second in, would be in the
+            // way of what a slow machine still has to look at.
+            recheckDelays: [3600]
         ))
         rig = self
     }

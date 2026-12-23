@@ -30,7 +30,10 @@ struct NotchEditorRenderTests {
             let panel = try await PanelFitTests().open(model, on: tab, name: "edit-\(tab.rawValue)", steps: [
                 { model.beginEditingNotch() },
             ])
-            #expect(panel.hidden <= 0.5, "\(panel.hidden) of \(panel.size.height)")
+            // While it's edited a tab gets up to 670 points, if the display
+            // has them: a shorter one may hide what it's short of.
+            let room = try #require(NSScreen.screens.first).visibleFrame.height - 120
+            #expect(panel.hidden <= 0.5 + max(0, 670 - room), "\(panel.hidden) of \(panel.size.height)")
         }
     }
 

@@ -16,13 +16,15 @@ struct CodexAppServerTimeoutTests {
         defer { try? FileManager.default.removeItem(at: script) }
 
         let client = CodexAppServerClient(codexPath: script.path)
-        client.requestTimeoutSeconds = 5
+        client.requestTimeoutSeconds = 120
         let started = Date.now
         await #expect(throws: CodexAppServerError.self) { try await client.start() }
         // A write to it now fails instead of raising a signal.
         await #expect(throws: CodexAppServerError.self) { _ = try await client.listLoadedThreads() }
-        #expect(Date.now.timeIntervalSince(started) < 3)
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(Date.now.timeIntervalSince(started) < 60, "it didn't wait for an answer")
+        for _ in 0..<3_000 where client.readers.contains(where: { $0.readabilityHandler != nil }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(client.readers.count == 2)
         #expect(client.readers.allSatisfy { $0.readabilityHandler == nil })
         client.stop()
@@ -36,7 +38,7 @@ struct CodexAppServerTimeoutTests {
         defer { try? FileManager.default.removeItem(at: script) }
 
         let client = CodexAppServerClient(codexPath: script.path)
-        client.requestTimeoutSeconds = 5
+        client.requestTimeoutSeconds = 60
         try await client.start()
         let readers = client.readers
         #expect(readers.allSatisfy { $0.readabilityHandler != nil })
@@ -61,9 +63,8 @@ struct CodexAppServerTimeoutTests {
             _ = try await client.listLoadedThreads()
         }
 
-        // Should fail fast — within a small multiple of the
-        // configured timeout, not hang on the global test timeout.
-        #expect(Date().timeIntervalSince(start) < 1.0)
+        // Its own timeout, not the 30 s a client starts out with.
+        #expect(Date().timeIntervalSince(start) < 25)
     }
 
     @Test

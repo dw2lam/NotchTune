@@ -62,14 +62,8 @@ func withSystemContext(
     try await body(ToolContext(store: ToolFeatureStore(defaults: defaults), permissions: PermissionCenter(probe: probe)))
 }
 
-/// Waits for work on another queue; generous, as the machine may be busy.
+/// Waits for work on another queue.
 @MainActor
 func waitUntilTrue(_ condition: @MainActor () -> Bool, _ location: SourceLocation = #_sourceLocation) async {
-    // Long enough for a Mac busy with other builds.
-    let end = ContinuousClock.now + .seconds(30)
-    while .now < end {
-        if condition() { return }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    Issue.record("never happened", sourceLocation: location)
+    if await !becomesTrue(condition) { Issue.record("never happened", sourceLocation: location) }
 }

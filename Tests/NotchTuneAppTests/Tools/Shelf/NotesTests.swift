@@ -186,7 +186,7 @@ struct NotesTests {
             alerts.forget()
             answer.value = .allowed
             permissions.refresh()
-            #expect(await rig.wait(5) { alerts.waiting.count == 1 })
+            #expect(await rig.wait { alerts.waiting.count == 1 })
             module.stop()
             alerts.forget()
             answer.value = .denied

@@ -21,7 +21,10 @@ run_step() {
             ;;
         test)
             echo "==> test"
-            swift test
+            # Left alone, all the tests start at once and queue for the one
+            # main thread: on GitHub's 3 cores their waits then run out.
+            SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-$(( $(sysctl -n hw.ncpu) * 2 ))}" \
+                swift test
             ;;
         lint)
             echo "==> lint"

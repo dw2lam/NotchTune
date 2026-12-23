@@ -19,13 +19,8 @@ struct AppNoticeTests {
         return model
     }
 
-    /// Waits for a 0.1 s notice timer to fire. A fixed sleep raced the timer
-    /// whenever the whole suite was running (the 0.1 s fired late).
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        _ = await becomesTrue(condition)
     }
 
     private let denied = AppNotice(
@@ -269,12 +264,6 @@ struct AppNoticeTests {
             updatedAt: .now,
             jumpTarget: JumpTarget(terminalApp: terminal, workspaceName: id, paneTitle: "claude")
         )
-    }
-
-    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<100 where !condition() {
-            try await Task.sleep(for: .milliseconds(20))
-        }
     }
 
     @Test

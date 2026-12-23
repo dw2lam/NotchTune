@@ -37,9 +37,7 @@ struct SystemPanelRenderTests {
         let lookup = PublicIPLookup(fetch: { "203.0.113.7" })
         let sampler = Self.sampler(battery: false, fans: 0, volumes: 5, offline: false, temperature: false, publicIP: lookup)
         lookup.show()
-        for _ in 0..<100 where lookup.state == .loading {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { lookup.state != .loading }
         #expect(lookup.state == .shown("203.0.113.7"))
         let height = try render(sampler, name: "system-panel-desktop")
         #expect(height <= Self.contentBudget)
@@ -326,9 +324,7 @@ struct SystemPanelRenderTests {
         let lookup = PublicIPLookup(fetch: { "203.0.113.7" })
         let shown = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false, publicIP: lookup)
         lookup.show()
-        for _ in 0..<100 where lookup.state == .loading {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { lookup.state != .loading }
         #expect(lookup.state == .shown("203.0.113.7"))
         shown.speedTest.load(.finished(Self.speedResult))
         #expect(abs(try renderNetwork(shown, name: "network-public-ip") - idle) < 0.5)

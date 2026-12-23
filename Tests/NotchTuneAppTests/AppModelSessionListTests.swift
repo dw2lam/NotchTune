@@ -607,15 +607,7 @@ struct AppModelSessionListTests {
             ingress: .bridge
         )
 
-        for _ in 0..<20 {
-            if model.notchStatus == .opened {
-                break
-            }
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
-        }
-
-        #expect(model.notchStatus == .opened)
+        #expect(await becomesTrue { model.notchStatus == .opened })
         #expect(model.notchOpenReason == .notification)
         #expect(model.islandSurface == .sessionList(actionableSessionID: "background-session"))
     }
@@ -630,13 +622,7 @@ struct AppModelSessionListTests {
         #expect(model.shouldAutoCollapseOnMouseLeave)
 
         model.handlePointerExitedIslandSurface()
-        // Poll rather than sleep a fixed beat: a loaded full-suite run can
-        // overshoot the short collapse delay.
-        for _ in 0..<200 where model.notchStatus != .closed {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-
-        #expect(model.notchStatus == .closed)
+        #expect(await becomesTrue { model.notchStatus == .closed })
         #expect(model.notchOpenReason == nil)
         #expect(model.islandSurface == .sessionList())
     }

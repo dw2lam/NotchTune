@@ -84,6 +84,9 @@ func renderForReview(_ view: @autoclosure () -> some View, name: String, width: 
 
 /// Lets tasks the code under test started finish.
 @MainActor
-func settleTasks(until isDone: @MainActor () -> Bool = { false }) async {
-    for _ in 0..<200 where !isDone() { try? await Task.sleep(for: .milliseconds(5)) }
+func settleTasks() async {
+    for _ in 0..<200 { try? await Task.sleep(for: .milliseconds(5)) }
 }
+
+@MainActor
+func settleTasks(until isDone: @MainActor () -> Bool) async { _ = await becomesTrue(isDone) }

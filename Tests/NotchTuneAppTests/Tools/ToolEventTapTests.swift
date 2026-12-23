@@ -44,9 +44,8 @@ struct ToolEventTapTests {
         _ = tap.handle(.tapDisabledByTimeout, CGEvent(source: nil)!)
     }
 
-    private func eventually(_ condition: () -> Bool) async {
-        for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-        #expect(condition())
+    private func eventually(_ condition: @MainActor () -> Bool) async {
+        #expect(await becomesTrue(condition))
     }
 
     @Test

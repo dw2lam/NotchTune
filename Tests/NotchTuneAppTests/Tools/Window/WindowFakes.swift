@@ -374,10 +374,8 @@ func withFakeDesktop(_ body: @MainActor (FakeDesktop, ToolContext) async throws 
     try await body(FakeDesktop(), makeContext(defaults))
 }
 
-/// Waits for work that finishes on another queue. Counts looks rather than
-/// seconds, so a busy machine only makes it slower.
+/// Waits for work that finishes on another queue.
 @MainActor
-func eventually(_ what: Comment? = nil, _ condition: () -> Bool) async {
-    for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-    #expect(condition(), what)
+func eventually(_ what: Comment? = nil, _ condition: @MainActor () -> Bool) async {
+    #expect(await becomesTrue(condition), what)
 }

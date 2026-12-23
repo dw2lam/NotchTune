@@ -401,10 +401,7 @@ struct VitalsSamplingDemandTests {
         #expect(sampler.cpuHistory.isEmpty)
     }
 
-    private func waitUntil(_ condition: @escaping () -> Bool) async throws {
-        for _ in 0..<200 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
+    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        #expect(await becomesTrue(condition))
     }
 }

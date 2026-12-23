@@ -106,11 +106,8 @@ struct AppModelAttentionQueueTests {
         }
     }
 
-    private func settle(until condition: () -> Bool) async throws {
-        for _ in 0..<80 where !condition() {
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    private func settle(until condition: @MainActor () -> Bool) async throws {
+        _ = await becomesTrue(condition)
     }
 
     private func cardID(_ model: AppModel) -> String? {

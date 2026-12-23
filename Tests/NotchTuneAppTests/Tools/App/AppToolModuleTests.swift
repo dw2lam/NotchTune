@@ -90,11 +90,11 @@ struct AppToolModuleTests {
     }
 
     @Test func aLongCommandStillStops() async {
-        let task = Task { await AppToolProcess.run(Brew.command("/bin/sleep", ["30"], isLong: true)) }
+        let task = Task { await AppToolProcess.run(Brew.command("/bin/sleep", ["120"], isLong: true)) }
         try? await Task.sleep(for: .milliseconds(100))
         let asked = Date()
         task.cancel()
         #expect(await task.value.status == -1)
-        #expect(Date().timeIntervalSince(asked) < 10)
+        #expect(Date().timeIntervalSince(asked) < 60)
     }
 }

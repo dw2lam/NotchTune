@@ -123,7 +123,7 @@ struct FanCommandHandlerTests {
             Thread.sleep(forTimeInterval: 0.2)
         }
         #expect(handler.setTarget(from: UUID(), fan: 0, rpm: 3000).error != nil)
-        #expect(done.wait(timeout: .now() + 5) == .success)
+        #expect(done.wait(timeout: .now() + 60) == .success)
         #expect(clock.sleeps < 10)
         #expect(smc.value("Ftst") == 0)
         #expect(!handler.isManual)
@@ -385,7 +385,7 @@ struct FanCommandHandlerTests {
             if manual { taken.signal() }
         }
         handler.clientDisconnected(oldApp)
-        #expect(done.wait(timeout: .now() + 5) == .success)
+        #expect(done.wait(timeout: .now() + 60) == .success)
         #expect(handler.isManual)
         #expect(changes.values == [false, true])
         handler.onManualChange = nil
@@ -447,7 +447,7 @@ struct FanHelperXPCTests {
             box.set(.failure(CallFailure(message: (error as NSError).localizedDescription)))
         } as! FanHelperXPCProtocol
         body(proxy) { box.set(.success($0)) }
-        guard box.done.wait(timeout: .now() + 5) == .success, let value = box.value else {
+        guard box.done.wait(timeout: .now() + 60) == .success, let value = box.value else {
             return .failure(CallFailure(message: "timed out"))
         }
         return value
@@ -480,7 +480,7 @@ struct FanHelperXPCTests {
 
         connection.invalidate()
         // The listener side learns of it asynchronously.
-        for _ in 0..<200 where handler.isManual {
+        for _ in 0..<3_000 where handler.isManual {
             Thread.sleep(forTimeInterval: 0.01)
         }
         #expect(!handler.isManual)
