@@ -232,6 +232,49 @@ struct SiteCaptureTests {
         }
     }
 
+    /// What the update films show: DotStudio's tab with one style on the
+    /// desktop, then another, then that one paused, and Tools with a timer.
+    /// Needs the real DotStudio, as `theRealOneUnderstandsAllOfIt` does, and
+    /// two of its styles by name in NOTCHTUNE_FILM_STYLES ("Meadow,Universe").
+    @Test(.enabled(if: SiteCapture.filmStyles.count == 2)) func films() async throws {
+        let keys = ["island.tabOrder", "island.hiddenTabs.v2", "island.addedTabs"], saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) } }
+        var system = DotStudioLink.System()
+        system.installed = { .init(url: URL(fileURLWithPath: "/System/Applications/Clock.app"), remote: 1) }
+        system.isRunning = { true }
+        system.cameOrWent = { _ in SystemSignalToken {} }
+        system.socket = try #require(ProcessInfo.processInfo.environment["NOTCHTUNE_DOTSTUDIO_SOCKET"])
+        let link = DotStudioLink(system: system)
+        defer { link.stop() }
+        func wait(until done: () -> Bool) async throws {
+            let end = ContinuousClock.now + .seconds(30)
+            while !done(), .now < end { try await Task.sleep(for: .milliseconds(20)) }
+            try #require(done())
+        }
+        link.start(isOn: true)
+        try await wait { link.phase == .connected }
+        let styles = try #require(link.state).styles
+        let shown = try SiteCapture.filmStyles.map { name in try #require(styles.first { $0.name == name }).id }
+        for style in styles { link.stills.show(style.id) }
+        try await wait { styles.allSatisfy { link.stills.still($0.id).large != nil } }
+        try await withScratchDefaults { defaults in
+            for (index, isPaused) in [(0, false), (1, false), (1, true)] {
+                link.send(.setWallpaper(shown[index]))
+                try await wait { link.state?.wallpaper.style == shown[index] && link.state?.wallpaper.isOn == true }
+                link.send(.pauseWallpaper(isPaused))
+                try await wait { link.state?.wallpaper.isPaused == isPaused }
+                try await capture("film-\(index)\(isPaused ? "-paused" : "")", tab: .dotStudio, Self.otherTabs, defaults, before: {
+                    $0.dotStudio = link
+                    $0.islandHiddenTabs = [.mirror, .gadgets, .agents]
+                })
+            }
+            try await capture("film-tools", tab: .tools, [Shown(.timers, Color.clear.frame(height: 116))], defaults, before: {
+                $0.dotStudio = link
+                $0.islandHiddenTabs = [.mirror, .gadgets, .agents]
+            })
+        }
+    }
+
     /// Enough to give Tools and Shelf their place in the tab bar.
     private static var otherTabs: [any ToolModule] { [Shown(.timers, tiles: []), Shown(.clipboardHistory, tiles: [])] }
 
@@ -242,7 +285,7 @@ struct SiteCaptureTests {
 
     private func capture(
         _ name: String, tab: IslandTab, _ modules: [any ToolModule], _ defaults: UserDefaults, sessions: Int = 4,
-        closed: String? = nil, closedSessions: Int? = nil, onceOpen: (AppModel) -> Void = { _ in }
+        closed: String? = nil, closedSessions: Int? = nil, before: (AppModel) -> Void = { _ in }, onceOpen: (AppModel) -> Void = { _ in }
     ) async throws {
         let model = AppModel()
         let glass = model.glassSettings, usage = model.islandUsageDisplay
@@ -262,6 +305,7 @@ struct SiteCaptureTests {
         model.seedHarnessSampleUsage()
         model.loadDebugSnapshot(IslandDebugScenario.sessionList.snapshot(), presentOverlay: true)
         model.state = SessionState(sessions: Array(model.state.sessions.prefix(sessions)))
+        before(model)
         model.islandActiveTab = tab
         await settle(seconds: 2)
         // Over whatever the tab found when it opened.
@@ -308,6 +352,7 @@ struct SiteCaptureTests {
 
 enum SiteCapture {
     static let folder = ProcessInfo.processInfo.environment["NOTCHTUNE_SITE_RENDER_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    static let filmStyles = (ProcessInfo.processInfo.environment["NOTCHTUNE_FILM_STYLES"] ?? "").split(separator: ",").map(String.init)
 }
 
 /// A feature that's only its card and buttons.
