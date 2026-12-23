@@ -3,7 +3,7 @@ import IOKit
 import SwiftUI
 
 /// Where the notch plays a haptic. Each one picks its own feel in
-/// Settings → Personalization → Haptics.
+/// Settings → Appearance → Haptics.
 enum HapticEvent: String, CaseIterable, Identifiable, Sendable {
     /// Any other button inside the open notch: settings, search, close, copy.
     case buttons

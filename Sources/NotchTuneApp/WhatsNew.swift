@@ -74,6 +74,22 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.3", pages: [
+            WhatsNewPage(
+                id: "level-by-hand",
+                visual: .dials,
+                title: "Take hold of the dial",
+                body: "Press a brightness or volume key, then click or drag the level in the notch. It stays out while you're on it.",
+                button: .init(title: "Open Displays", action: .openSettings(.tools, anchor: ToolFeatureID.displays.rawValue))
+            ),
+            WhatsNewPage(
+                id: "level-haptics",
+                visual: .symbol("hand.tap.fill", .running),
+                title: "Feel every step",
+                body: "With haptics on, levels and dials tick under your finger as you turn them, firmer the higher they go.",
+                button: .init(title: "Open Haptics", action: .openSettings(.appearance, anchor: SettingsAnchor.haptics))
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.2", pages: [
             WhatsNewPage(
                 id: "dotstudio",
