@@ -33,6 +33,7 @@ final class SystemAlertsModule: ToolModule {
     @ObservationIgnored private var isRunning = false
     @ObservationIgnored private var isAsleep = false
     @ObservationIgnored private var isReadingBattery = false
+    @ObservationIgnored private var readsBatteryAgain = false
     @ObservationIgnored private var lastVitals: VitalsSample?
     @ObservationIgnored private var lastDisks: Date?
     @ObservationIgnored private var chargerLooks: Task<Void, Never>?
@@ -152,20 +153,27 @@ final class SystemAlertsModule: ToolModule {
 
     // MARK: Reading
 
+    /// One at a time: two readings that crossed would look like the charger
+    /// going in again.
     private func readBattery() {
-        guard !isReadingBattery else { return }
+        guard !isReadingBattery else { return readsBatteryAgain = true }
         isReadingBattery = true
-        Task { await lookAtBattery() }
+        Task {
+            repeat {
+                readsBatteryAgain = false
+                await lookAtBattery()
+            } while readsBatteryAgain
+            isReadingBattery = false
+        }
     }
 
-    func lookAtBattery() async {
+    private func lookAtBattery() async {
         let reader = system.reader
         // Wattage is only of interest with a charger in.
         let (battery, power) = await systemOffMain {
             let battery = reader.readBattery()
             return (battery, battery?.isPluggedIn == true ? reader.readChargingPower() : nil)
         }
-        isReadingBattery = false
         guard isRunning else { return }
         let found = rules.battery(battery, power: power, now: system.now())
         say(found)
@@ -188,7 +196,7 @@ final class SystemAlertsModule: ToolModule {
                 guard !Task.isCancelled, let self else { return }
                 waited = look
                 isChargerSettled = index >= looks.count - 2
-                await lookAtBattery()
+                readBattery()
             }
         }
     }
