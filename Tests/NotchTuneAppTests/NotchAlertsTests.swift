@@ -244,18 +244,22 @@ struct NotchAlertsTests {
                     return color.greenComponent > 0.4 && color.greenComponent > color.blueComponent * 1.05 ? x : nil
                 }
             }
-            alerts.show(.sample(.charging))
+            // Longer than a busy Mac takes over the frames.
+            var alert = SystemAlert.sample(.charging)
+            alert.seconds = 300
+            alerts.show(alert)
             contents.preview(level: false, peek: nil, alert: true)
             var lines: Set<[Int]> = [], last: [Int] = []
-            for _ in 0..<30 {
+            for _ in 0..<150 {
                 try await Task.sleep(for: .milliseconds(80))
                 last = try meter()
                 lines.insert(last)
+                if frames.count >= 30, last.count > 40, lines.count > 6 { break }
             }
             #expect(last.count > 40, "\(name): the meter isn't there")
             #expect(lines.count > 6, "\(name): it doesn't move")
             try renderToolView(LazyVGrid(columns: [GridItem(), GridItem(), GridItem(), GridItem()], spacing: 4) {
-                ForEach(Array(frames.enumerated()).filter { $0.offset % 2 == 0 }, id: \.offset) { _, frame in
+                ForEach(Array(frames.enumerated()).filter { $0.offset % 2 == 0 }.prefix(16), id: \.offset) { _, frame in
                     Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
                 }
             }, name: "alert-frames-\(name)", width: 1400)

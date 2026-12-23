@@ -331,12 +331,13 @@ struct AppModelNotificationCoalescingTests {
         try await waitForSettle(model, opened: false)
         #expect(looks.value == 0)
 
+        // The looks happen off the main thread, whenever this Mac gets to them.
         approve(model, id: "s1")
+        #expect(await becomesTrue { looks.value == 1 })
         try await waitForSettle(model, opened: false)
-        #expect(looks.value == 1)
         model.monitoring.onTick?()
+        #expect(await becomesTrue { looks.value == 2 })
         try await waitForSettle(model, opened: false)
-        #expect(looks.value == 2)
         // The next tick is too soon to ask again.
         inFront.value = false
         model.monitoring.onTick?()
