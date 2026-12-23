@@ -225,6 +225,7 @@ struct AppSwitcherSettings: View {
     @Bindable var options: OptionBox<SwitcherOptions>
     var canTakeCommandTab = true
     var canCapture = false
+    var canStepDesktop = true
 
     private static let places = [
         SettingsSegment(SwitcherPlace.inOrder, "In order"), SettingsSegment(.last, "At the end"), SettingsSegment(.hide, "Leave out"),
@@ -252,7 +253,16 @@ struct AppSwitcherSettings: View {
         SettingsRowDivider()
         SettingsPickerRow("Minimized windows", selection: $options.value.minimized, segments: Self.places)
         SettingsPickerRow("Hidden apps", selection: $options.value.hidden, segments: Self.places)
-        SettingsToggleRow("Apps with no open window", isOn: $options.value.showsEmptyApps)
+        SettingsToggleRow(
+            "Apps with no open window", subtitle: "Picking one opens a window again.", isOn: $options.value.showsEmptyApps
+        )
+        SettingsToggleRow(
+            "Reopen on the last desktop",
+            subtitle: canStepDesktop
+                ? "Minimized and closed windows open on the desktop they were on, not on this one."
+                : "Needs “Move left a space” and “Move right a space” in macOS Keyboard Shortcuts.",
+            isOn: $options.value.returnsToDesktop
+        )
         SettingsToggleRow("Only windows on this desktop", isOn: $options.value.onlyThisSpace)
         SettingsToggleRow("Only windows on the pointer's display", isOn: $options.value.onlyThisDisplay)
         WindowAppListRow(title: "Leave out", subtitle: "Apps that never show in the switcher.", apps: $options.value.excluded)

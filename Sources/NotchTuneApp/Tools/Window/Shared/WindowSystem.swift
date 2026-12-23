@@ -53,6 +53,8 @@ struct WindowSystem: Sendable {
     var app: @Sendable (pid_t) -> RunningApp?
     var frontApp: @MainActor () -> RunningApp?
     var activate: @MainActor (pid_t) -> Void
+    /// Asks a running app for a window, as clicking it in the Dock does.
+    var reopen: @MainActor (pid_t) -> Void
     var hide: @MainActor (pid_t) -> Void
     var unhide: @MainActor (pid_t) -> Void
     /// Asks an app to quit the ordinary way, so it can offer to save.
@@ -62,7 +64,15 @@ struct WindowSystem: Sendable {
     var bringForward: @Sendable (CGWindowID, pid_t) -> Bool
     var focusOnly: @Sendable (_ window: CGWindowID, _ pid: pid_t, _ previous: CGWindowID?) -> Bool
     var spaces: @Sendable (CGWindowID) -> [UInt64]?
-    var visibleSpaces: @Sendable () -> Set<UInt64>?
+    /// Closed, though its app holds on to it.
+    var isClosed: @Sendable (CGWindowID) -> Bool
+    var desktops: @Sendable () -> [DesktopRow]?
+    /// Goes one desktop over on the pointer's display, with macOS's own
+    /// shortcut for it. False when that's off.
+    var stepDesktop: @Sendable (_ toTheRight: Bool) -> Bool
+    var canStepDesktop: @Sendable () -> Bool
+    var movePointer: @Sendable (CGPoint) -> Void
+    var sinceClick: @Sendable () -> TimeInterval
     /// Sends an event on, marked as NotchTune's own so no tap takes it again.
     var post: @Sendable (CGEvent) -> Void
     var flags: @Sendable () -> CGEventFlags
@@ -84,6 +94,9 @@ struct WindowSystem: Sendable {
     var onStuck: @MainActor (ToolFeatureID, Bool) -> Void = { _, _ in }
     /// Nil listens to `workspace` and macOS.
     var accessSignals: AccessWatch.Signals?
+
+    /// The desktop showing on each display.
+    var visibleSpaces: Set<UInt64>? { desktops().map { Set($0.map(\.current)) } }
 
     static func serverWindows(_ option: CGWindowListOption) -> [ServerWindow] {
         let list = CGWindowListCopyWindowInfo([option, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
@@ -128,6 +141,14 @@ struct WindowSystem: Sendable {
             NSApp.yieldActivation(to: app)
             if !app.activate(from: .current, options: []) { app.activate() }
         },
+        reopen: { pid in
+            guard let app = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
+            let how = NSWorkspace.OpenConfiguration()
+            how.activates = false
+            how.addsToRecentItems = false
+            how.promptsUserIfNeeded = false
+            NSWorkspace.shared.openApplication(at: app, configuration: how)
+        },
         hide: { NSRunningApplication(processIdentifier: $0)?.hide() },
         unhide: { NSRunningApplication(processIdentifier: $0)?.unhide() },
         quit: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false },
@@ -154,7 +175,28 @@ struct WindowSystem: Sendable {
             return WindowPrivate.focus(window, pid: pid)
         },
         spaces: { WindowPrivate.spaces(of: $0) },
-        visibleSpaces: { WindowPrivate.visibleSpaces() },
+        isClosed: { WindowPrivate.isClosed($0) },
+        desktops: { WindowPrivate.desktops() },
+        stepDesktop: { toTheRight in
+            guard let shortcut = WindowPrivate.desktopShortcut(toTheRight: toTheRight) else { return false }
+            for isDown in [true, false] {
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: shortcut.key, keyDown: isDown)
+                // macOS answers only to exactly the shortcut's own modifiers.
+                event?.flags = shortcut.flags
+                event?.setIntegerValueField(.eventSourceUserData, value: ToolEventTap.ownEventMark)
+                event?.post(tap: .cghidEventTap)
+            }
+            return true
+        },
+        canStepDesktop: {
+            WindowPrivate.desktopShortcut(toTheRight: true) != nil && WindowPrivate.desktopShortcut(toTheRight: false) != nil
+        },
+        movePointer: { CGWarpMouseCursorPosition($0) },
+        sinceClick: {
+            [CGEventType.leftMouseDown, .rightMouseDown].map {
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+            }.min() ?? .infinity
+        },
         post: { event in
             event.setIntegerValueField(.eventSourceUserData, value: ToolEventTap.ownEventMark)
             event.post(tap: .cgSessionEventTap)

@@ -6,6 +6,9 @@ enum WindowTools {
     @MainActor
     static func modules(_ context: ToolContext) -> [any ToolModule] {
         let hub = WindowHub(system: .live(context.permissions))
+        hub.activator.onStranded = { [weak context] in
+            context?.notice("That window is on another desktop. Turn on “Move left a space” and “Move right a space” in macOS to go there.")
+        }
         return [
             WindowLayoutModule(context: context, hub: hub),
             AppSwitcherModule(context: context, hub: hub),

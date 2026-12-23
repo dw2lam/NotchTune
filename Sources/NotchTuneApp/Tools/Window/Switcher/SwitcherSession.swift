@@ -23,8 +23,10 @@ struct SwitcherOptions: WindowOptionSet {
     var onlyThisDisplay = false
     var minimized = SwitcherPlace.last
     var hidden = SwitcherPlace.last
-    /// Apps with no open window.
-    var showsEmptyApps = false
+    /// Apps with no open window. Picking one opens a window.
+    var showsEmptyApps = true
+    /// Minimized and closed windows open again on the desktop they were on.
+    var returnsToDesktop = true
     var excluded: [String] = []
 
     init() {}
@@ -41,7 +43,8 @@ struct SwitcherOptions: WindowOptionSet {
         onlyThisDisplay = store.bool("onlyThisDisplay", false)
         minimized = store.choice("minimized", .last)
         hidden = store.choice("hidden", .last)
-        showsEmptyApps = store.bool("showsEmptyApps", false)
+        showsEmptyApps = store.bool("showsEmptyApps", true)
+        returnsToDesktop = store.bool("returnsToDesktop", true)
         excluded = store.apps("excluded")
     }
 
@@ -58,6 +61,7 @@ struct SwitcherOptions: WindowOptionSet {
         store.set("minimized", minimized.rawValue)
         store.set("hidden", hidden.rawValue)
         store.set("showsEmptyApps", showsEmptyApps)
+        store.set("returnsToDesktop", returnsToDesktop)
         store.set("excluded", excluded)
     }
 }

@@ -17,6 +17,8 @@ struct AppWindow: Identifiable, Equatable, Sendable {
     /// On a Space that isn't showing.
     var isElsewhere = false
     var isOnScreen = true
+    /// Where a minimized window, or the last one an app closed, was open.
+    var desktop: UInt64?
 
     // Never inlined: Swift 6.3's optimizer crashes on release builds where
     // these are (CopyPropagation: "Found outside of lifetime use").
@@ -51,18 +53,19 @@ enum WindowCatalog {
         let (windows, listed) = await (server, answers)
         return await WindowWork.run {
             build(
-                apps: apps, server: windows, listed: listed, visibleSpaces: system.visibleSpaces(),
-                titlesAreKnown: system.canCapture(), spaces: system.spaces
+                apps: apps, server: windows, listed: listed, visibleSpaces: system.visibleSpaces,
+                titlesAreKnown: system.canCapture(), spaces: system.spaces, isClosed: system.isClosed
             )
         }
     }
 
     /// Accessibility knows an app's real windows, but leaves out the ones on
     /// other Spaces; the window server knows those, but can't tell a window
-    /// from a leftover surface. A leftover belongs to no Space.
+    /// from a leftover surface. A leftover belongs to no Space, and a window
+    /// that was closed but kept is no longer shown on its own.
     static func build(
         apps: [RunningApp], server: [ServerWindow], listed: [pid_t: [WindowInfo]], visibleSpaces: Set<UInt64>?,
-        titlesAreKnown: Bool, spaces: (CGWindowID) -> [UInt64]?
+        titlesAreKnown: Bool, spaces: (CGWindowID) -> [UInt64]?, isClosed: (CGWindowID) -> Bool = { _ in false }
     ) -> [AppWindow] {
         let order = Dictionary(server.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
         let onServer = Dictionary(server.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -71,6 +74,11 @@ enum WindowCatalog {
         func isElsewhere(_ id: CGWindowID) -> Bool {
             guard let visibleSpaces, let spaces = spaces(id), !spaces.isEmpty else { return false }
             return visibleSpaces.isDisjoint(with: spaces)
+        }
+        /// Nil for one that's on every desktop.
+        func onlySpace(_ id: CGWindowID) -> UInt64? {
+            guard let spaces = spaces(id), spaces.count == 1 else { return nil }
+            return spaces[0]
         }
 
         var windows: [AppWindow] = []
@@ -88,21 +96,28 @@ enum WindowCatalog {
                 mine.append(AppWindow(
                     app: app, handle: info.handle, title: info.title, frame: info.frame,
                     isMinimized: info.isMinimized, isFullscreen: info.isFullscreen,
-                    isElsewhere: !isOnScreen && !info.isMinimized && !app.isHidden && isElsewhere(info.handle.id),
-                    isOnScreen: isOnScreen
+                    isElsewhere: !isOnScreen && !info.isMinimized && isElsewhere(info.handle.id),
+                    isOnScreen: isOnScreen, desktop: info.isMinimized ? onlySpace(info.handle.id) : nil
                 ))
             }
+            var closedOn: UInt64?
             let known = Set(answer.map(\.handle.id))
             for window in owned[app.pid] ?? [] where !window.isOnScreen && !known.contains(window.id) {
                 guard window.looksLikeWindow, window.frame.width >= 200, window.frame.height >= 120,
-                      !titlesAreKnown || !window.title.isEmpty, isElsewhere(window.id)
+                      !titlesAreKnown || !window.title.isEmpty
                 else { continue }
+                // Hiding an app stops showing its windows too.
+                if !app.isHidden, isClosed(window.id) {
+                    closedOn = closedOn ?? onlySpace(window.id)
+                    continue
+                }
+                guard isElsewhere(window.id) else { continue }
                 mine.append(AppWindow(
                     app: app, handle: WindowHandle(pid: app.pid, id: window.id), title: window.title,
                     frame: window.frame, isElsewhere: true, isOnScreen: false
                 ))
             }
-            windows += mine.isEmpty ? [AppWindow(app: app, handle: nil, isOnScreen: false)] : mine
+            windows += mine.isEmpty ? [AppWindow(app: app, handle: nil, isOnScreen: false, desktop: closedOn)] : mine
         }
         return windows.enumerated().sorted { a, b in
             func rank(_ window: AppWindow) -> Int {
@@ -128,13 +143,16 @@ enum WindowCatalog {
     }
 }
 
-/// Remembers which window was used last, from app switches and from focus
-/// changes inside the front app. Watches nothing while stopped.
+/// Remembers which window was used last and on which desktop, from app
+/// switches and from focus changes inside the front app. Watches nothing
+/// while stopped.
 @MainActor
 final class WindowUseTracker {
     private let system: WindowSystem
     private(set) var uses: [CGWindowID: UInt64] = [:]
     private(set) var appUses: [pid_t: UInt64] = [:]
+    private var desktops: [CGWindowID: UInt64] = [:]
+    private var appDesktops: [pid_t: UInt64] = [:]
     private var clock: UInt64 = 0
     private var token: NSObjectProtocol?
     private var watched: (any WindowObservation)?
@@ -167,6 +185,13 @@ final class WindowUseTracker {
         watched = nil
         uses = [:]
         appUses = [:]
+        desktops = [:]
+        appDesktops = [:]
+    }
+
+    /// The desktop to open a minimized window, or an app's next one, on.
+    func desktop(of window: AppWindow) -> UInt64? {
+        (window.windowID.map { desktops[$0] } ?? appDesktops[window.app.pid]) ?? window.desktop
     }
 
     func note(window: CGWindowID?, pid: pid_t) {
@@ -176,8 +201,18 @@ final class WindowUseTracker {
         uses[window] = clock
         // Closed windows pile up slowly; the oldest go first.
         if uses.count > 400 {
-            for (id, _) in uses.sorted(by: { $0.value < $1.value }).prefix(200) { uses[id] = nil }
+            for (id, _) in uses.sorted(by: { $0.value < $1.value }).prefix(200) {
+                uses[id] = nil
+                desktops[id] = nil
+            }
         }
+    }
+
+    private func focused(_ window: CGWindowID?, of pid: pid_t) {
+        note(window: window, pid: pid)
+        guard let window, window != 0, let spaces = system.spaces(window), spaces.count == 1 else { return }
+        desktops[window] = spaces[0]
+        appDesktops[pid] = spaces[0]
     }
 
     private func follow(_ pid: pid_t) {
@@ -192,9 +227,9 @@ final class WindowUseTracker {
             guard !Task.isCancelled else { return }
             let focused = await WindowWork.run { system.access.focusedWindow(of: pid)?.handle.id }
             guard !Task.isCancelled else { return }
-            self?.note(window: focused, pid: pid)
+            self?.focused(focused, of: pid)
             let watch = await system.observe(pid, [kAXFocusedWindowChangedNotification]) { [weak self] _, id in
-                self?.note(window: id, pid: pid)
+                self?.focused(id, of: pid)
             }
             guard !Task.isCancelled, let self, self.isRunning else { watch?.stop(); return }
             self.watched = watch
