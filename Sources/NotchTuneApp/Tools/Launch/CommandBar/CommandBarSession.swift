@@ -8,6 +8,8 @@ struct CommandBarHost {
     var runTile: (ToolTile) -> Void
     var openTab: (IslandTab) -> Void
     var openSettings: (SettingsTab) -> Void
+    /// DotStudio's tab and page aren't there without DotStudio.
+    var hasTab: (IslandTab) -> Bool = { _ in true }
     /// Whether macOS lets us read windows and type in other apps.
     var canControl: () -> Bool
     var notice: (String) -> Void
@@ -142,7 +144,7 @@ final class CommandBarSession {
             tiles = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             entries += all.map { entry(Self.item(for: $0)) }
         }
-        if options.isOn(.notch) { entries += Self.notchItems.map(entry) }
+        if options.isOn(.notch) { entries += Self.notchItems.filter(isHere).map(entry) }
         live = entries
     }
 
@@ -479,6 +481,14 @@ final class CommandBarSession {
             "log out", "logout", "erase", "delete",
         ]
         return risky.contains(where: text.contains) ? "Press Return again to confirm" : nil
+    }
+
+    private func isHere(_ item: CommandBarItem) -> Bool {
+        switch item.action {
+        case let .notchTab(tab): host.hasTab(tab)
+        case let .settings(page): page.islandTab.map(host.hasTab) ?? true
+        default: true
+        }
     }
 
     static var notchItems: [CommandBarItem] {

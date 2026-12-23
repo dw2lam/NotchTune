@@ -408,7 +408,7 @@ struct OnboardingTabsStep: View {
             )
 
             OnboardingGroup {
-                ForEach(Array(model.islandTabOrder.enumerated()), id: \.element) { index, tab in
+                ForEach(Array(model.islandListedTabs.enumerated()), id: \.element) { index, tab in
                     if index > 0 { OnboardingRowDivider() }
                     OnboardingRow(
                         icon: tab.systemImage,
@@ -438,6 +438,7 @@ struct OnboardingTabsStep: View {
         case .gadgets: "AirPods battery, noise control and better mic audio."
         case .tools: "Timers, Keep Awake, quick toggles and more."
         case .shelf: "Notes, reminders and files, with clipboard history if you like."
+        case .dotStudio: "DotStudio's screensavers, wallpaper and lyrics, without its menu bar icon."
         }
     }
 }

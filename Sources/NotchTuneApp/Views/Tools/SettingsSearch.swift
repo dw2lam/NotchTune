@@ -46,7 +46,10 @@ enum SettingsSearch {
 
     static func isQuery(_ text: String) -> Bool { !words(text).isEmpty }
 
-    static func results(for query: String, available: [ToolFeatureID], lang: LanguageManager) -> Results {
+    /// `absent`: pages for something this Mac doesn't have.
+    static func results(
+        for query: String, available: [ToolFeatureID], absent: Set<SettingsTab> = [], lang: LanguageManager
+    ) -> Results {
         guard isQuery(query) else { return Results() }
         let found = available.filter { matches($0, query) }
         let pages = SettingsTab.allCases.compactMap { page -> Results.Group? in
@@ -57,7 +60,7 @@ enum SettingsSearch {
             return Results.Group(page: page, features: byName + features.filter { !byName.contains($0) })
         }
         let isNamed = { (group: Results.Group) in group.features.contains { matches(query, $0.title) } }
-        let entries = entries(lang).filter { matches(query, "\($0.title) \($0.words)") }
+        let entries = entries(lang).filter { !absent.contains($0.page) && matches(query, "\($0.title) \($0.words)") }
         return Results(features: pages.filter(isNamed) + pages.filter { !isNamed($0) }, entries: entries)
     }
 
@@ -134,6 +137,7 @@ extension SettingsTab {
         case .shelf: "myspace notes reminders files clipboard"
         case .vitals: "system stats fans"
         case .gadgets: "airpods headphones speakers"
+        case .dotStudio: "screensaver wallpaper lyrics connect menu bar icon"
         default: ""
         }
     }
@@ -227,7 +231,10 @@ struct SettingsSearchPane: View {
     private var host: ToolHost { model.tools }
 
     var body: some View {
-        let results = SettingsSearch.results(for: query, available: host.available, lang: model.lang)
+        let results = SettingsSearch.results(
+            for: query, available: host.available, absent: Set(model.islandAbsentTabs.map(SettingsTab.init(islandTab:))),
+            lang: model.lang
+        )
         SettingsPane(title: "Search", subtitle: Self.summary(results), systemImage: "magnifyingglass") {
             ForEach(results.features) { group in
                 SettingsCard(title: group.page.label(model.lang)) {

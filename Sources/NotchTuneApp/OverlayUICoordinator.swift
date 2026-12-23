@@ -485,6 +485,7 @@ final class OverlayUICoordinator {
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
             self.deliverWhatsNew()
+            self.appModel?.offerDotStudio()
         }
     }
 
@@ -740,6 +741,7 @@ final class OverlayUICoordinator {
                 onNotchClosed?()
             }
             deliverWhatsNew()
+            appModel.offerDotStudio()
         }
         // Runs on every desktop switch and its deferred re-checks.
         overlayPanelController.keepPanelOffDesktops(displays: displays)

@@ -1543,14 +1543,14 @@ final class OverlayPanelController {
     /// is the whole toast.
     private func openedContentHeight(for model: AppModel, on screen: NSScreen) -> CGFloat {
         if model.islandSurface == .notice {
-            return NoticeBanner.height + Self.noticeToastBottomInset
+            return NoticeBanner.height(for: model.notice) + Self.noticeToastBottomInset
         }
         if model.islandSurface == .whatsNew {
             return WhatsNewCardView.height + WhatsNewCardView.bottomInset
         }
         let banner = model.notice == nil || isNotificationMode(model) || model.notchOpenReason == .drag
             ? 0
-            : NoticeBanner.height + Self.noticeBannerBottomInset
+            : NoticeBanner.height(for: model.notice) + Self.noticeBannerBottomInset
         return panelContentHeight(for: model, on: screen) + banner
     }
 
@@ -1642,7 +1642,7 @@ final class OverlayPanelController {
             return 360
         }
 
-        if model.islandActiveTab == .tools || model.islandActiveTab == .shelf {
+        if [.tools, .shelf, .dotStudio].contains(model.islandActiveTab) {
             guard let height = model.measuredToolContentHeights[model.islandActiveTab], height > 0 else { return 300 }
             let cap = cardsHeightCap(on: screen)
             return min(cap, height + Self.agentsTabChromeHeight)

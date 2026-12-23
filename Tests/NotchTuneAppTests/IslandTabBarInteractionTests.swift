@@ -145,7 +145,7 @@ struct IslandTabBarInteractionTests {
             // The minus disc sits over the pill's top-left corner.
             let mirror = try #require(frames[.mirror])
             await click(window, at: CGPoint(x: mirror.minX + 3, y: mirror.maxY + 3))
-            #expect(model.islandHiddenTabs == [.mirror])
+            #expect(model.islandHiddenTabs == IslandTab.optIn.union([.mirror]))
             #expect(model.isArrangingNotch)
 
             // Mirror now waits, dimmed, after System; its plus brings it back.
@@ -153,13 +153,13 @@ struct IslandTabBarInteractionTests {
             let mirrorOffMinX = system.maxX - mirror.width
             await settle(seconds: 0.4)
             await click(window, at: CGPoint(x: mirrorOffMinX + 3, y: mirror.maxY + 3))
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
             #expect(model.islandVisibleTabs.last == .mirror)
 
             // Agents has no badge: a click on its corner hides nothing.
             let agents = try #require(frames[.agents])
             await click(window, at: CGPoint(x: agents.minX + 3, y: agents.maxY + 3))
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
 
             // Done sits at the right end of the bar.
             await click(window, at: CGPoint(x: Self.barSize.width - 20, y: Self.barSize.height / 2))
@@ -240,7 +240,7 @@ struct IslandTabBarInteractionTests {
         layout: IslandTabBarLayout,
         _ body: (AppModel, NSWindow, [IslandTab: CGRect]) async throws -> Void
     ) async throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.tabBarLayout"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.addedTabs", "island.tabBarLayout"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {

@@ -117,7 +117,7 @@ struct LevelDial: View {
                 // Close around each tick; any wider and they'd run together
                 // into a lit patch.
                 ZStack {
-                    below.fill(tint).blur(radius: 3.4).opacity(0.5 + squish * 0.3)
+                    below.fill(tint).blur(radius: 4).opacity(0.55 + squish * 0.3)
                     below.fill(tint).blur(radius: 1.3).opacity(0.75)
                     above.fill(V6Palette.paper).blur(radius: 2).opacity(0.2 + squish * 0.1)
                 }
@@ -129,8 +129,8 @@ struct LevelDial: View {
             }
             .mask { fade(solid: 0.2, clear: 0.5) }
             if !isOff {
-                needle.fill(tint).frame(width: 4, height: 23 + squish * 5).blur(radius: 4).opacity(0.7 + squish * 0.3)
-                needle.fill(.white).frame(width: 3, height: 23 + squish * 5).blur(radius: 1.6).opacity(0.6)
+                needle.fill(tint).frame(width: 4, height: 23 + squish * 5).blur(radius: 5.5).opacity(0.75 + squish * 0.25)
+                needle.fill(.white).frame(width: 3, height: 23 + squish * 5).blur(radius: 2).opacity(0.5)
             }
             needle
                 .fill(.white.opacity(isOff ? 0.7 : 1))

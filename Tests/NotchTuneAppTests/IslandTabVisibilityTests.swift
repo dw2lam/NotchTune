@@ -14,8 +14,10 @@ struct IslandTabVisibilityTests {
         let defaults = UserDefaults.standard
         let savedOrder = defaults.object(forKey: Self.orderKey)
         let savedHidden = defaults.object(forKey: Self.hiddenKey)
+        let savedAdded = defaults.object(forKey: "island.addedTabs")
+        defaults.removeObject(forKey: "island.addedTabs")
         defer {
-            for (key, saved) in [(Self.orderKey, savedOrder), (Self.hiddenKey, savedHidden)] {
+            for (key, saved) in [(Self.orderKey, savedOrder), (Self.hiddenKey, savedHidden), ("island.addedTabs", savedAdded)] {
                 if let saved { defaults.set(saved, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
         }

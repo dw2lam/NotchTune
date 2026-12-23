@@ -1232,6 +1232,21 @@ struct IslandPanelView: View {
                     model.measuredGadgetsContentHeight = height
                 }
             }
+        case .dotStudio:
+            ScrollView(.vertical) {
+                DotStudioPanelView(
+                    link: model.dotStudio, isLive: model.notchStatus == .opened, horizontalPadding: toolHorizontalPadding
+                )
+                .clickEndsEditing()
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+            .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
+                if height > 0 {
+                    model.measuredToolContentHeights[.dotStudio] = height
+                }
+            }
         case .tools, .shelf:
             let tab = model.islandActiveTab
             ScrollView(.vertical) {
@@ -1272,7 +1287,7 @@ struct IslandPanelView: View {
             NoticeBanner(
                 notice: notice,
                 onAction: { model.performNoticeAction() },
-                onDismiss: { model.dismissNotice() },
+                onDismiss: { model.waveOffNotice() },
                 isAlone: model.overlay.presentedSurface == .notice
             )
             .padding(.horizontal, sessionListSideInset)

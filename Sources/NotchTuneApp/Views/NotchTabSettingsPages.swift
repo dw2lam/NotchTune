@@ -17,8 +17,12 @@ struct NotchTabSettingsPage: View {
             subtitle: lang.t("settings.notchTab.\(page.rawValue).hero"),
             systemImage: page.icon
         ) {
-            NotchTabVisibilityCard(model: model, tab: tab)
-                .id(SettingsAnchor.notchTabs)
+            if tab == .dotStudio {
+                DotStudioSettingsCard(model: model)
+            } else {
+                NotchTabVisibilityCard(model: model, tab: tab)
+                    .id(SettingsAnchor.notchTabs)
+            }
 
             FeatureSectionCards(model: model, page: page)
 

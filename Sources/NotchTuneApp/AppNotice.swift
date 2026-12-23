@@ -18,6 +18,8 @@ struct AppNotice: Equatable, Identifiable, Sendable {
         case restart
         /// Opens the list of apps that may control others.
         case openControlSettings
+        /// Puts DotStudio's controls in the notch.
+        case connectDotStudio
     }
 
     /// The anchors of `x-apple.systempreferences:com.apple.preference.security`.
@@ -40,14 +42,26 @@ struct AppNotice: Equatable, Identifiable, Sendable {
     let id: UUID
     /// One plain sentence: what went wrong, for this user, right now.
     var message: String
+    /// What saying yes would do, for a question.
+    var detail: String?
     var actionTitle: String?
     var action: Action?
+    /// The word for no, in place of the cross.
+    var dismissTitle: String?
+    /// The app it's about: its icon stands in for the warning sign.
+    var appURL: URL?
 
-    init(message: String, actionTitle: String? = nil, action: Action? = nil) {
+    init(
+        message: String, detail: String? = nil, actionTitle: String? = nil, action: Action? = nil,
+        dismissTitle: String? = nil, appURL: URL? = nil
+    ) {
         id = UUID()
         self.message = message
+        self.detail = detail
         self.actionTitle = actionTitle
         self.action = action
+        self.dismissTitle = dismissTitle
+        self.appURL = appURL
     }
 
     /// macOS is refusing NotchTune's Apple Events for `appName`.

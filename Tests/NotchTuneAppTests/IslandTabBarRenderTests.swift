@@ -133,7 +133,7 @@ struct IslandTabBarRenderTests {
     }
 
     private func withTabDefaults(_ body: () throws -> Void) throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.tabBarLayout"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.addedTabs", "island.tabBarLayout"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {

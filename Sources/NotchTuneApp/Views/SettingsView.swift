@@ -27,6 +27,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case shelf
     case gadgets
     case tools
+    /// Only on a Mac with DotStudio.
+    case dotStudio = "dotstudio"
     // Features that work across the Mac.
     case windows
     case input
@@ -55,6 +57,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .gadgets: .gadgets
         case .tools: .tools
         case .shelf: .shelf
+        case .dotStudio: .dotStudio
         case .general, .features, .tabBar, .windows, .input, .capture, .apps,
              .setup, .appearance, .display, .sound, .permissions: nil
         }
@@ -70,6 +73,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .gadgets: self = .gadgets
         case .tools: self = .tools
         case .shelf: self = .shelf
+        case .dotStudio: self = .dotStudio
         }
     }
 
@@ -126,7 +130,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .input:      lang.t("settings.tab.input")
         case .capture:    lang.t("settings.tab.capture")
         case .apps:       lang.t("settings.tab.apps")
-        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
+        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools, .dotStudio:
             islandTab?.title ?? rawValue
         }
     }
@@ -147,7 +151,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .input:      "computermouse"
         case .capture:    "camera.viewfinder"
         case .apps:       "square.grid.2x2"
-        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
+        case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools, .dotStudio:
             islandTab?.systemImage ?? "circle"
         }
     }
@@ -169,6 +173,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .gadgets:    .sky
         case .tools:      .amber
         case .shelf:      .grass
+        case .dotStudio:  .indigo
         case .features:   .violet
         case .permissions: .indigo
         case .windows:    .indigo
@@ -297,7 +302,7 @@ struct SettingsView: View {
                 FeaturesSettingsPane(model: model)
             case .permissions:
                 PermissionsSettingsPane(model: model)
-            case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools:
+            case .agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools, .dotStudio:
                 NotchTabSettingsPage(model: model, page: selectedTab)
             case .windows, .input, .capture, .apps:
                 FeatureAreaPane(model: model, page: selectedTab)

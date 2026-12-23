@@ -47,7 +47,7 @@ extension SettingsTab {
             [FeatureSection("Install & Update", [.appUpdates, .diskImageInstaller]),
              FeatureSection("Clean Up", [.cleaner, .uninstaller, .messagingDownloads]),
              FeatureSection("For Developers", [.homebrew, .portManager])]
-        case .general, .setup, .appearance, .display, .sound, .features, .permissions, .tabBar, .mirror:
+        case .general, .setup, .appearance, .display, .sound, .features, .permissions, .tabBar, .mirror, .dotStudio:
             []
         }
     }

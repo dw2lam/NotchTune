@@ -80,7 +80,7 @@ extension AppModel {
     }
 
     var islandTabArrangement: IslandTabArrangement {
-        IslandTabArrangement(order: islandTabOrder, hidden: islandHiddenTabs)
+        IslandTabArrangement(order: islandTabOrder, hidden: islandHiddenTabs, absent: islandAbsentTabs)
     }
 
     /// Applies `edit` and saves what changed. Turning off the tab on screen

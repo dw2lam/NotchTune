@@ -317,7 +317,8 @@ struct NotchDropTests {
             .scaleEffect(2)
             .frame(width: NotchLevelRow.width * 2, height: NotchLevelRow.height * 2)
         }
-        try renderToolView(HStack(spacing: 40) {
+        // Not the usual way: that one leaves blurs out, and the glow is one.
+        try renderBlurred(HStack(spacing: 40) {
             ForEach(NotchLevelLook.allCases, id: \.self) { look in
                 VStack(spacing: 4) {
                     row(.brightness, 0.75, look)
@@ -328,6 +329,15 @@ struct NotchDropTests {
                     row(.volume, 0.4, look, muted: true)
                 }
             }
-        }, name: "dials", width: 1120, settles: 0.3)
+        }.padding(30).frame(width: 1180).background(.black), name: "dials")
+    }
+
+    private func renderBlurred(_ view: some View, name: String) throws {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage)
+        guard let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_TOOLS_RENDER_DIR"] else { return }
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
     }
 }

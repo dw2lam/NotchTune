@@ -10,45 +10,68 @@ struct NoticeBanner: View {
     /// The whole of what the notch opened for: it needs no card of its own.
     var isAlone = false
 
-    static let height: CGFloat = 50
+    static func height(for notice: AppNotice?) -> CGFloat { notice?.detail == nil ? 50 : 60 }
 
     @Environment(\.islandControlGlass) private var usesGlass
 
     var body: some View {
         HStack(spacing: 10) {
-            PopupMark(kind: .symbol("exclamationmark"), tint: IslandDesignPalette.Status.waitingAggregate, size: 26)
+            if let appURL = notice.appURL {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                    .resizable().scaledToFit().frame(width: 38, height: 38).accessibilityHidden(true)
+            } else {
+                PopupMark(kind: .symbol("exclamationmark"), tint: IslandDesignPalette.Status.waitingAggregate, size: 26)
+            }
 
-            Text(notice.message)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(V6Palette.paper.opacity(0.92))
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(notice.message)
+                    .font(.system(size: notice.detail == nil ? 12 : 13, weight: notice.detail == nil ? .medium : .semibold))
+                    .foregroundStyle(V6Palette.paper.opacity(0.92))
+                    .lineLimit(2)
+                if let detail = notice.detail {
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(V6Palette.paper.opacity(0.58))
+                        .lineLimit(1)
+                }
+            }
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 6)
 
-            if let actionTitle = notice.actionTitle, notice.action != nil {
-                Button(actionTitle, action: onAction)
+            if let dismissTitle = notice.dismissTitle {
+                Button(dismissTitle, action: onDismiss)
                     .buttonStyle(NoticeActionButtonStyle(usesGlass: usesGlass))
             }
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.4))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Circle())
+            if let actionTitle = notice.actionTitle, notice.action != nil {
+                // A question's yes is the brighter of the two.
+                Button(actionTitle, action: onAction)
+                    .buttonStyle(NoticeActionButtonStyle(usesGlass: usesGlass, isProminent: notice.dismissTitle != nil))
             }
-            .buttonStyle(NotchPlainButtonStyle())
-            .help("Dismiss")
-            .accessibilityLabel("Dismiss")
+
+            if notice.dismissTitle == nil { cross }
         }
         .padding(.horizontal, isAlone ? 4 : 12)
-        .frame(height: Self.height)
+        .frame(height: Self.height(for: notice))
         .background {
             if !isAlone { card }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var cross: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(V6Palette.paper.opacity(0.4))
+                .frame(width: 20, height: 20)
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .help("Dismiss")
+        .accessibilityLabel("Dismiss")
     }
 
     private var card: some View {
@@ -63,6 +86,7 @@ struct NoticeBanner: View {
 
 private struct NoticeActionButtonStyle: ButtonStyle {
     let usesGlass: Bool
+    var isProminent = false
 
     func makeBody(configuration: Configuration) -> some View {
         actionBody(configuration).notchHapticOnPress(configuration.isPressed, .confirm)
@@ -72,13 +96,16 @@ private struct NoticeActionButtonStyle: ButtonStyle {
     private func actionBody(_ configuration: Configuration) -> some View {
         let label = configuration.label
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(V6Palette.paper.opacity(0.92))
+            .foregroundStyle(isProminent ? V6Palette.ink : V6Palette.paper.opacity(0.92))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.vertical, isProminent ? 6 : 5)
 
-        if usesGlass, LiquidGlass.isSupported {
+        if isProminent {
+            label
+                .background(V6Palette.paper.opacity(configuration.isPressed ? 0.75 : 0.94), in: Capsule())
+        } else if usesGlass, LiquidGlass.isSupported {
             label
                 .islandGlass(in: Capsule(), tint: .white.opacity(0.1))
                 .opacity(configuration.isPressed ? 0.8 : 1)

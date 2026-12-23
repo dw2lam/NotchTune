@@ -902,5 +902,6 @@
 "settings.tab.input" = "Mouse & Keyboard";
 "settings.tab.capture" = "Capture & Media";
 "settings.tab.apps" = "Apps & Cleanup";
+"settings.notchTab.dotstudio.hero" = "Your screensaver, live wallpaper and lyrics from DotStudio, controlled from the notch.";
 "settings.notchTab.tools.hero" = "Timers, Keep Awake, quick toggles, and a launcher for your other tools.";
 "settings.notchTab.shelf.hero" = "Your notes, reminders, files and clipboard, one hover away.";
