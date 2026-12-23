@@ -148,12 +148,8 @@ actor AppToolGate {
 
 /// Waits for work a model does in the background.
 @MainActor
-func waitUntil(_ what: Comment = "it finishes", _ condition: () -> Bool) async {
-    for _ in 0..<3_000 {
-        if condition() { return }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    Issue.record("Waited too long until \(what)")
+func waitUntil(_ what: Comment = "it finishes", _ condition: @MainActor () -> Bool) async {
+    if await !becomesTrue(condition) { Issue.record("Waited too long until \(what)") }
 }
 
 /// Draws a feature's whole window offscreen.

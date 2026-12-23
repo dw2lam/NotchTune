@@ -93,7 +93,7 @@ const FRAMES: { id?: string; cam: CamId; layer: LayerId; tint: string; title?: s
   {
     id: 'personalize', cam: 'window', layer: 'settings', tint: 'rgb(160 110 255)',
     title: 'Make it yours.',
-    line: 'Twenty characters, trackpad haptics you can tune, and only the tabs you want, in the order you like.',
+    line: 'Twenty characters, dials or plush bars, trackpad haptics you can tune, and only the tabs you want, in the order you like.',
   },
 ];
 

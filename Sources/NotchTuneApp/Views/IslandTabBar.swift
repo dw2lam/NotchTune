@@ -2,6 +2,10 @@ import SwiftUI
 
 /// The open notch's tab bar.
 ///
+/// On macOS 27 with glass on, the tabs are macOS's own (`IslandNativeTabs`)
+/// until the notch is edited; the rest of this is the bar for editing, for
+/// older versions and for no glass.
+///
 /// A click switches tabs. Pressing and holding a tab (`HoldPress`) edits
 /// the notch (`AppModel+NotchEditing`), like the iOS home screen: the tabs
 /// and the cards under them jiggle (an outline only, with Reduce Motion),
@@ -25,8 +29,8 @@ struct IslandTabBar: View {
     /// so both modes size alike and nothing shifts on a long press.
     nonisolated static let crowdedCount = 7
 
-    /// From this many, names alone: an icon beside each would push Done off
-    /// the bar.
+    /// From this many on the bar, names alone: an icon beside each would push
+    /// Done off it.
     nonisolated static let packedCount = 8
 
     /// A pill's side inset and icon-to-name gap.
@@ -38,9 +42,8 @@ struct IslandTabBar: View {
     var usesGlass: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Drives the sliding active-tab pill so it glides between tabs instead
-    /// of cross-fading in place.
-    @Namespace private var indicatorNamespace
+    /// The selected tab's pill while it's off the bar, on its way.
+    @State private var glide: IslandTabGlide?
     /// Each pill's frame in the bar, for drag reflow and click hit tests.
     @State private var frames: [IslandTab: CGRect] = [:]
     @State private var press = HoldPress<IslandTab>()
@@ -58,7 +61,53 @@ struct IslandTabBar: View {
 
     private var lang: LanguageManager { model.lang }
 
+    private var usesNativeTabs: Bool { usesGlass && IslandNativeTabs.isSupported }
+
     var body: some View {
+        ZStack {
+            if usesNativeTabs, !model.isEditingNotch {
+                nativeBar.transition(.opacity)
+            } else {
+                pillBar.transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: model.isEditingNotch)
+    }
+
+    private var nativeBar: some View {
+        let tabs = model.islandTabArrangement.shown
+        let layout = model.islandTabBarLayout
+        return IslandNativeTabs(
+            tabs: tabs,
+            selected: model.islandActiveTab,
+            showsIcons: tabs.count < Self.packedCount,
+            fills: layout == .fullWidth,
+            onEdit: { withAnimation(.smooth(duration: 0.25)) { model.beginEditingNotch() } },
+            onSelect: select
+        )
+        .frame(maxWidth: .infinity, alignment: layout == .leading ? .leading : .center)
+        // As high as while editing, so nothing under it moves.
+        .frame(height: IslandPanelView.tabHitTargetHeight)
+    }
+
+    private var pillBar: some View {
+        bar
+            .background { glideFloor }
+            .overlay { glideLens }
+            .onChange(of: model.islandActiveTab) { old, _ in moveGlide(from: old) }
+            .onChange(of: pressingTab) { _, tab in
+                if tab == nil { layGlideDown() } else { liftGlide() }
+            }
+            .onChange(of: model.isEditingNotch) { layGlideDown() }
+            .onChange(of: selectedSpan) { followTab() }
+            .task(id: glide) {
+                guard let end = glide?.end, end.isFinite else { return }
+                guard (try? await Task.sleep(for: .seconds(max(0, end - Self.now)))) != nil else { return }
+                glide = nil
+            }
+    }
+
+    private var bar: some View {
         let arrangement = model.islandTabArrangement
         let arranging = model.isArrangingNotch
         let editing = model.isEditingNotch
@@ -71,7 +120,7 @@ struct IslandTabBar: View {
             ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: editing))
             : AnyLayout(HStackLayout(spacing: Self.spacing))
 
-        container {
+        return container {
             ForEach(tabs) { tab in
                 tabItem(tab, arrangement: arrangement, arranging: arranging, crowded: crowded, layout: layout)
             }
@@ -85,15 +134,13 @@ struct IslandTabBar: View {
             if editing {
                 HStack(spacing: 6) {
                     libraryButton
-                    doneButton(crowded: crowded)
+                    doneButton
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
         .coordinateSpace(.named(Self.space))
         .onPreferenceChange(FramesKey<IslandTab>.self) { frames = $0 }
-        // One container so the sliding glass pill samples and blends as a
-        // single native control while it travels between tabs.
         .islandGlassContainer(enabled: usesGlass, spacing: Self.spacing)
         .animation(.smooth(duration: 0.25), value: arranging)
         .animation(.smooth(duration: 0.25), value: editing)
@@ -125,7 +172,7 @@ struct IslandTabBar: View {
             arranging: arranging,
             isDragged: isDragged,
             crowded: crowded,
-            packed: arrangement.bar.count >= Self.packedCount,
+            packed: (model.isEditingNotch ? arrangement.bar : arrangement.shown).count >= Self.packedCount,
             fills: layout == .fullWidth
         )
             .reportsFrame(of: tab, in: .named(Self.space))
@@ -175,6 +222,9 @@ struct IslandTabBar: View {
                 } else {
                     Button(lang.t("island.tabs.arrange")) { model.beginEditingNotch() }
                 }
+            }
+            .contextMenu {
+                if !model.isEditingNotch { Button("Edit Notch") { model.beginEditingNotch() } }
             }
     }
 
@@ -226,32 +276,15 @@ struct IslandTabBar: View {
         .contentShape(Capsule())
     }
 
-    /// The active-tab pill. Only the active tab owns it, so it travels with the
-    /// selection instead of fading in place:
-    /// - glass: the active label itself becomes a Liquid Glass capsule; the
-    ///   shared `glassEffectID` inside the tab bar's `GlassEffectContainer`
-    ///   morphs the glass from the old tab to the new one. (The glass has to
-    ///   sit on the label, not in `.background`, or the container composites
-    ///   it over the text.)
-    /// - legacy: a white-opacity capsule slid with `matchedGeometryEffect`.
-    @ViewBuilder
-    private func indicator<Label: View>(_ label: Label, isSelected: Bool) -> some View {
-        if usesGlass, #available(macOS 26.0, *) {
-            if isSelected {
-                label
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .glassEffectID("islandTabIndicator", in: indicatorNamespace)
-            } else {
-                label
-            }
-        } else {
-            label.background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .matchedGeometryEffect(id: "islandTabIndicator", in: indicatorNamespace)
-                }
-            }
+    /// The selected tab's pill, lying flat under its name. While it glides to
+    /// another tab (`IslandTabGlide`) it's drawn over the bar instead.
+    private func indicator(_ label: some View, isSelected: Bool) -> some View {
+        let isLying = isSelected && glide == nil
+        return label.background {
+            IslandTabRestingPill()
+                .opacity(isLying ? 1 : 0)
+                // They change over between two frames, not with a fade.
+                .transaction(value: isLying) { if !reduceMotion { $0.animation = nil } }
         }
     }
 
@@ -292,22 +325,24 @@ struct IslandTabBar: View {
         .accessibilityHidden(true)
     }
 
-    private func doneButton(crowded: Bool) -> some View {
+    /// A check mark: the word didn't fit beside a full bar of tabs.
+    private var doneButton: some View {
         Button {
             NotchHaptics.play(.confirm)
             withAnimation(.smooth(duration: 0.25)) { model.endEditingNotch() }
         } label: {
-            Text(lang.t("island.tabs.done"))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, crowded ? 10 : 14)
-                .frame(minHeight: 24)
-                .modifier(DonePillBackground(usesGlass: usesGlass))
+            Image(systemName: "checkmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(V6Palette.ink)
+                .frame(width: 24, height: 24)
+                .background(V6Palette.paper.opacity(0.92), in: Circle())
                 .frame(minHeight: IslandPanelView.tabHitTargetHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.defaultAction)
+        .help(lang.t("island.tabs.done"))
+        .accessibilityLabel(lang.t("island.tabs.done"))
         .accessibilityIdentifier("island-tabs-done")
     }
 
@@ -324,7 +359,7 @@ struct IslandTabBar: View {
                 .foregroundStyle(.white)
                 .rotationEffect(.degrees(isOpen ? 45 : 0))
                 .frame(width: 24, height: 24)
-                .modifier(DonePillBackground(usesGlass: usesGlass))
+                .modifier(LibraryButtonBackground(usesGlass: usesGlass))
                 .frame(minHeight: IslandPanelView.tabHitTargetHeight)
                 .contentShape(Rectangle())
         }
@@ -332,6 +367,71 @@ struct IslandTabBar: View {
         .help(isOpen ? "Back to the cards" : "Add to the notch")
         .accessibilityLabel(isOpen ? "Back to the cards" : "Add to the notch")
         .accessibilityIdentifier("island-library")
+    }
+
+    // MARK: - The pill's way to another tab
+
+    private static var now: TimeInterval { Date.now.timeIntervalSinceReferenceDate }
+
+    @ViewBuilder
+    private var glideFloor: some View {
+        if let glide {
+            TimelineView(.animation) { context in
+                IslandTabGlideFloor(
+                    glide: glide, now: context.date.timeIntervalSinceReferenceDate, pillHeight: IslandPanelView.tabHitTargetHeight
+                )
+            }
+            // It has its own motion; the panel's would come on top.
+            .transaction { $0.animation = nil }
+            .transition(.identity)
+        }
+    }
+
+    @ViewBuilder
+    private var glideLens: some View {
+        if let glide {
+            TimelineView(.animation) { context in
+                IslandTabLens(
+                    glide: glide, now: context.date.timeIntervalSinceReferenceDate,
+                    pillHeight: IslandPanelView.tabHitTargetHeight, usesGlass: usesGlass
+                )
+            }
+            .transaction { $0.animation = nil }
+            .transition(.identity)
+        }
+    }
+
+    private func span(_ tab: IslandTab) -> IslandTabGlide.Span? {
+        frames[tab].map { .init(minX: $0.minX, maxX: $0.maxX) }
+    }
+
+    private var selectedSpan: IslandTabGlide.Span? { span(model.islandActiveTab) }
+
+    /// Up as the button goes down. Not while editing: there a press may be
+    /// the start of a drag.
+    private func liftGlide() {
+        guard glide == nil, !reduceMotion, !model.isEditingNotch, let span = selectedSpan else { return }
+        glide = IslandTabGlide(liftingFrom: span, at: Self.now)
+    }
+
+    private func moveGlide(from old: IslandTab) {
+        guard !reduceMotion, let span = selectedSpan,
+              let up = glide ?? self.span(old).map({ IslandTabGlide(liftingFrom: $0, at: Self.now) })
+        else { return glide = nil }
+        glide = up.landing(on: span, at: Self.now)
+    }
+
+    /// Let go of somewhere else, or held long enough to edit.
+    private func layGlideDown() {
+        guard let glide, glide.isHeld else { return }
+        self.glide = glide.landing(on: selectedSpan ?? glide.to, at: Self.now)
+    }
+
+    /// The tabs moved under it: on to where its own is now. A jiggling tab's
+    /// frame is never quite still, so not for a point or two.
+    private func followTab() {
+        guard let glide, let span = selectedSpan, glide.isFar(from: span) else { return }
+        self.glide = glide.landing(on: span, at: Self.now)
     }
 
     // MARK: - Press, hold and drag
@@ -523,8 +623,8 @@ private struct IslandTabJiggle: ViewModifier {
     }
 }
 
-/// Done: a glass capsule on a glass panel, else a soft white one.
-private struct DonePillBackground: ViewModifier {
+/// The plus: a glass disc on a glass panel, else a soft white one.
+private struct LibraryButtonBackground: ViewModifier {
     var usesGlass: Bool
 
     func body(content: Content) -> some View {

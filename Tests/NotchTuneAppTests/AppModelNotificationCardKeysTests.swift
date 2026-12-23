@@ -111,10 +111,7 @@ struct AppModelNotificationCardKeysTests {
     }
 
     private func waitUntilOpened(_ model: AppModel) async throws {
-        for _ in 0..<60 where model.notchStatus != .opened {
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { model.notchStatus == .opened }
     }
 
     @Test
@@ -202,6 +199,8 @@ struct AppModelNotificationCardKeysTests {
         start(model, id: "s1")
         ask(model, id: "s1")
         try await waitUntilOpened(model)
+        // The card itself hears the keys, once it's been drawn.
+        await settle(seconds: 0.3)
 
         let received = Received()
         let token = NotificationCenter.default.addObserver(

@@ -9,7 +9,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Everyday',
     features: [
-      { id: 'timers', name: 'Timers', line: 'Countdowns, focus rounds and a stopwatch, with the time left in the closed notch.' },
+      { id: 'timers', name: 'Timers', line: 'Countdowns, focus rounds and a stopwatch on a dial you turn, with the time left in the closed notch.' },
       { id: 'keepAwake', name: 'Keep Awake', line: 'For an hour, until a time, or while an agent works. Even with the lid closed.' },
       { id: 'quickToggles', name: 'Quick Toggles', line: 'Dark mode, desktop icons, eject disks, empty the Trash, lock and more.' },
       { id: 'quitApps', name: 'Quit Apps', line: 'See every open app and quit them one by one, or all at once.' },
@@ -54,7 +54,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
     title: 'Windows and Dock',
     features: [
       { id: 'windowLayout', name: 'Window Layout', line: 'Snap windows into halves, thirds or fourths with a drag or a shortcut. Copies your setup from Rectangle.' },
-      { id: 'appSwitcher', name: 'App Switcher', line: 'Switch between windows, not only apps, with previews and search.' },
+      { id: 'appSwitcher', name: 'App Switcher', line: 'Switch between windows, not only apps, with previews and search. It goes to the desktop they’re on.' },
       { id: 'dockPreview', name: 'Dock Preview', line: 'Hover a Dock icon to see its windows and pick one.' },
       { id: 'dockClicks', name: 'Dock Clicks', line: 'Click the front app’s icon to minimize it, hide it, or go through its windows.' },
       { id: 'maximizeWindows', name: 'Maximize Windows', line: 'The green button fills the screen without making a new Space.' },
@@ -105,9 +105,9 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'System and displays',
     features: [
-      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors, with a gauge in the notch as you press the keys.' },
+      { id: 'displays', name: 'Displays', line: 'Brightness and volume for your monitors, with a dial that grows out of the notch as you press the keys.' },
       { id: 'bluetoothSleep', name: 'Bluetooth on Sleep', line: 'Bluetooth goes off while your Mac sleeps and back on when it wakes.' },
-      { id: 'systemAlerts', name: 'System Alerts', line: 'Hear about high CPU, heat, or a disk or battery running low.' },
+      { id: 'systemAlerts', name: 'System Alerts', line: 'Your charger\'s wattage as you plug in, and a word about high CPU, heat, or a disk or battery running low.' },
       { id: 'menuBarReadouts', name: 'Menu Bar Readouts', line: 'Put the readings you choose in the menu bar.' },
     ],
   },

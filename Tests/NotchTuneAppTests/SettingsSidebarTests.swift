@@ -18,8 +18,10 @@ struct SettingsSidebarTests {
         let defaults = UserDefaults.standard
         let savedOrder = defaults.object(forKey: Self.orderKey)
         let savedHidden = defaults.object(forKey: Self.hiddenKey)
+        let savedAdded = defaults.object(forKey: "island.addedTabs")
+        defaults.removeObject(forKey: "island.addedTabs")
         defer {
-            for (key, saved) in [(Self.orderKey, savedOrder), (Self.hiddenKey, savedHidden)] {
+            for (key, saved) in [(Self.orderKey, savedOrder), (Self.hiddenKey, savedHidden), ("island.addedTabs", savedAdded)] {
                 if let saved { defaults.set(saved, forKey: key) } else { defaults.removeObject(forKey: key) }
             }
         }
@@ -45,7 +47,7 @@ struct SettingsSidebarTests {
         #expect(SettingsTab.vitals.label(LanguageManager.shared) == "Vitals")
         // The default notch order: Agents, Music, Mirror, Vitals, Shelf, Audio, Tools.
         #expect(SettingsSidebar.notchTabPages(order: IslandTab.allCases)
-            == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools])
+            == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools, .dotStudio])
     }
 
     @Test
@@ -134,7 +136,7 @@ struct SettingsSidebarTests {
     func theNotchTabRowsFollowTheNotchsOrder() {
         withModel { model in
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder)
-                == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools])
+                == [.agents, .music, .mirror, .vitals, .shelf, .gadgets, .tools, .dotStudio])
             // Arranged in the notch (press and hold): the sidebar follows.
             model.arrangeIslandTabs { $0.move(.gadgets, toShownIndex: 0) }
             #expect(SettingsSidebar.notchTabPages(order: model.islandTabOrder).first == .gadgets)
@@ -151,7 +153,7 @@ struct SettingsSidebarTests {
             let music = NotchTabSettings.showInNotch(.music, model: model)
             #expect(music.wrappedValue)
             music.wrappedValue = false
-            #expect(model.islandHiddenTabs == [.music])
+            #expect(model.islandHiddenTabs == IslandTab.optIn.union([.music]))
             #expect(!model.isTabVisible(.music))
             #expect(!model.islandVisibleTabs.contains(.music))
             // Off keeps its place in the order (the sidebar dims it there).
@@ -161,11 +163,11 @@ struct SettingsSidebarTests {
             // Turned back on from the notch's arranging: the switch agrees.
             model.arrangeIslandTabs { $0.show(.music) }
             #expect(music.wrappedValue)
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
 
             NotchTabSettings.showInNotch(.mirror, model: model).wrappedValue = false
             NotchTabSettings.showInNotch(.mirror, model: model).wrappedValue = true
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
         }
     }
 
@@ -176,10 +178,10 @@ struct SettingsSidebarTests {
             #expect(agents.wrappedValue)
             agents.wrappedValue = false
             #expect(agents.wrappedValue)
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
             #expect(model.isTabVisible(.agents))
             NotchTabSettings.setShown(.agents, false, in: model)
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
         }
     }
 

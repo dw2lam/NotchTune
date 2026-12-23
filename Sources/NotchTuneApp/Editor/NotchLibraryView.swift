@@ -102,7 +102,7 @@ struct NotchLibraryView: View {
         .padding(.horizontal, 11)
         .frame(height: 30)
         .background(Color.white.opacity(0.07), in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(isSearching ? 0.16 : 0.08), lineWidth: 0.75) }
+        .overlay { Capsule().strokeBorder(.white.opacity(isSearching ? 0.16 : 0.08), lineWidth: 0.75).allowsHitTesting(false) }
         .animation(.smooth(duration: 0.2), value: library.matchCount)
     }
 

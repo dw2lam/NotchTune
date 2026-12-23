@@ -484,13 +484,16 @@ final class AppSwitcherModule: ToolModule {
 
     private func choose(_ window: AppWindow? = nil) {
         guard let hold else { return }
-        var window = window ?? hold.model?.session.selection
+        let chosen = window ?? hold.model?.session.selection
         end()
-        guard let chosen = window else { return }
-        tracker.note(window: chosen.windowID, pid: chosen.app.pid)
+        guard var window = chosen else { return }
+        let desktop = options.value.returnsToDesktop ? tracker.desktop(of: window) : nil
+        tracker.note(window: window.windowID, pid: window.app.pid)
+        guard window.handle != nil, !window.isMinimized else { return hub.activator.reopen(window, on: desktop) }
         // An app comes forward with all of its windows, as from the Dock.
-        if options.value.entries == .apps, hold.scope == .everything, !chosen.isMinimized { window?.handle = nil }
-        if let window { hub.activator.activate(window) }
+        // Another desktop is found by a window, though.
+        if options.value.entries == .apps, hold.scope == .everything, !window.isElsewhere { window.handle = nil }
+        hub.activator.activate(window)
     }
 
     func cancel() {
@@ -525,7 +528,8 @@ final class AppSwitcherModule: ToolModule {
         // would ask for another, without end.
         if !hasShortcuts { loadShortcuts() }
         return AnyView(AppSwitcherSettings(
-            module: self, options: options, canTakeCommandTab: takeover.isAvailable, canCapture: hub.system.canCapture()
+            module: self, options: options, canTakeCommandTab: takeover.isAvailable, canCapture: hub.system.canCapture(),
+            canStepDesktop: hub.system.canStepDesktop()
         ))
     }
 }

@@ -7,16 +7,18 @@ import CoreGraphics
 struct IslandTabArrangement: Equatable {
     var order: [IslandTab]
     var hidden: Set<IslandTab>
+    /// Not on this Mac: they keep their place in the order and show nowhere.
+    var absent: Set<IslandTab> = []
 
     /// The tabs on the bar, in order. Never empty: Agents can't be turned off.
     var shown: [IslandTab] {
-        IslandTab.visible(order: order, hidden: hidden)
+        IslandTab.visible(order: order, hidden: hidden.union(absent))
     }
 
     /// The tabs turned off, in their saved order. Arrange mode lists them,
     /// dimmed, after the shown ones.
     var off: [IslandTab] {
-        order.filter(isOff)
+        order.filter { isOff($0) && !absent.contains($0) }
     }
 
     /// Everything arrange mode draws, left to right.
@@ -25,7 +27,7 @@ struct IslandTabArrangement: Equatable {
     }
 
     func isOff(_ tab: IslandTab) -> Bool {
-        tab.canBeTurnedOff && hidden.contains(tab)
+        tab.canBeTurnedOff && (hidden.contains(tab) || absent.contains(tab))
     }
 
     /// Agents never hides, and the last shown tab never does either, so the

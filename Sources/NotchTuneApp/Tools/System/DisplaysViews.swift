@@ -83,6 +83,7 @@ struct SystemLevelSlider: View {
     let onChange: (Double) -> Void
 
     @State private var isHovered = false
+    @GestureState private var isHeld = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -92,19 +93,16 @@ struct SystemLevelSlider: View {
                 .frame(width: 16)
             GeometryReader { geometry in
                 let width = geometry.size.width
-                ZStack(alignment: .leading) {
-                    Capsule().fill(V6Palette.paper.opacity(0.13))
-                    Capsule()
-                        .fill(V6Palette.paper.opacity(isHovered ? 1 : 0.85))
-                        .frame(width: max(6, width * (level ?? 0)))
-                        .opacity((level ?? 0) > 0 ? 1 : 0)
-                }
-                .frame(height: 6)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    if width > 0 { onChange(Self.level(at: drag.location.x, width: width)) }
-                })
+                LevelMeter(level: level ?? 0, height: 8, isHeld: isHovered || isHeld, springs: !isHeld)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .updating($isHeld) { _, isHeld, _ in isHeld = true }
+                            .onChanged { drag in
+                                if width > 0 { onChange(Self.level(at: drag.location.x, width: width)) }
+                            }
+                    )
             }
             .frame(height: 20)
             Text(level.map(SystemMetricsFormat.percent) ?? "–")
@@ -131,6 +129,8 @@ struct SystemLevelSlider: View {
 struct DisplaysSettings: View {
     @Bindable var module: DisplaysModule
     @State var showsMore = false
+    @Environment(\.levelLook) private var look
+    @Environment(\.settingsNavigate) private var navigate
 
     /// The pictures: which displays a key moves.
     enum Reach: CaseIterable {
@@ -173,6 +173,13 @@ struct DisplaysSettings: View {
             "Volume keys", subtitle: "The notch shows the volume, and a monitor's own speakers follow the keys too.",
             isOn: $module.takesVolumeKeys
         )
+        if module.takesBrightnessKeys || module.takesVolumeKeys {
+            SettingsRowDivider()
+            SettingsLinkRow(
+                title: "Dial or plush bar", subtitle: "How levels look, everywhere in the app.", detail: look.title,
+                systemImage: "dial.medium", tint: SettingsTab.appearance.tint
+            ) { navigate(.appearance, SettingsAnchor.levels) }
+        }
         SettingsRowDivider()
         SettingsTileRow(title: "Brightness changes on") {
             ForEach(Reach.allCases, id: \.self) { reach in

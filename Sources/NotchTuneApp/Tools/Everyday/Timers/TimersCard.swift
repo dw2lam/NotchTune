@@ -113,7 +113,7 @@ struct TimerSetter: View {
             .padding(.horizontal, 10)
             .frame(width: 132, height: EverydayStyle.controlHeight)
             .background(Capsule().fill(EverydayStyle.paper(0.04)))
-            .overlay(Capsule().strokeBorder(EverydayStyle.paper(0.08), lineWidth: 0.5))
+            .overlay(Capsule().strokeBorder(EverydayStyle.paper(0.08), lineWidth: 0.5).allowsHitTesting(false))
             .accessibilityLabel("Timer name, optional")
     }
 
@@ -274,6 +274,8 @@ struct TimerRow: View {
     let item: TimerItem
     var isLive: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 10) {
             if item.isRunning, isLive {
@@ -291,7 +293,7 @@ struct TimerRow: View {
 
     private func face(_ now: Date) -> some View {
         HStack(spacing: 10) {
-            ring(now)
+            toggle
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
@@ -303,11 +305,24 @@ struct TimerRow: View {
                 }
             }
             .lineLimit(1)
+            .layoutPriority(1)
             Spacer(minLength: 8)
             if !item.isFinished {
+                TimerDial(
+                    value: item.reading(at: now), scale: item.countsUp ? .stopwatch : .counting(down: item.duration),
+                    isOff: item.isPaused, isCompact: true
+                )
+                // It ticks, a second at a time; only more time spins it.
+                .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.72), value: item.duration)
+                // Longer ticks are another dial, not a turn of this one.
+                .id(TimerDialScale.counting(down: item.duration).unit)
+                .frame(minWidth: 84, maxWidth: 168)
                 Text(TimerText.reading(item, at: now))
                     .font(.system(size: 24, weight: .light))
                     .monospacedDigit()
+                    .fixedSize()
+                    // As wide as "25:00", so the dials line up.
+                    .frame(minWidth: 72, alignment: .trailing)
                     .foregroundStyle(item.isPaused ? EverydayStyle.paper(0.5) : EverydayStyle.paper(0.95))
                     .accessibilityLabel(item.countsUp ? "Elapsed" : "Time left")
                     .accessibilityValue(TimerText.spoken(Int(item.reading(at: now))))
@@ -315,29 +330,13 @@ struct TimerRow: View {
         }
     }
 
-    /// Pause and resume, inside how much is gone.
-    private func ring(_ now: Date) -> some View {
-        Button { item.isFinished ? store.stopRinging() : store.togglePause(item.id) } label: {
-            ZStack {
-                Circle().stroke(EverydayStyle.paper(0.12), lineWidth: 2.5)
-                if !item.countsUp {
-                    Circle()
-                        .trim(from: 0, to: item.isFinished ? 1 : 1 - item.progress(at: now))
-                        .stroke(EverydayStyle.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .opacity(item.isPaused ? 0.5 : 1)
-                }
-                Image(systemName: item.isFinished ? "bell.fill" : item.isPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(item.isFinished ? EverydayStyle.accent : EverydayStyle.paper(0.85))
-            }
-            .padding(1.25)
-            .frame(width: 28, height: 28)
-            .contentShape(Circle())
-        }
-        .buttonStyle(NotchPlainButtonStyle())
-        .help(item.isFinished ? "Silence" : item.isPaused ? "Resume" : "Pause")
-        .accessibilityLabel(item.isFinished ? "Silence \(title)" : item.isPaused ? "Resume \(title)" : "Pause \(title)")
+    /// Pause and resume, or quiet.
+    private var toggle: some View {
+        EverydayIconButton(
+            symbol: item.isFinished ? "bell.fill" : item.isPaused ? "play.fill" : "pause.fill",
+            help: item.isFinished ? "Silence \(title)" : item.isPaused ? "Resume \(title)" : "Pause \(title)", size: 28,
+            isProminent: item.isFinished
+        ) { item.isFinished ? store.stopRinging() : store.togglePause(item.id) }
     }
 
     private var title: String {

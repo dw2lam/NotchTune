@@ -10,7 +10,8 @@ import SwiftUI
 func renderToolView(
     _ view: some View,
     name: String,
-    width: CGFloat = OverlayPanelController.preferredNotchOpenedPanelWidth - 32
+    width: CGFloat = OverlayPanelController.preferredNotchOpenedPanelWidth - 32,
+    settles: TimeInterval = 0
 ) throws -> CGSize {
     let hosting = NSHostingView(rootView: view
         .frame(width: width)
@@ -28,6 +29,8 @@ func renderToolView(
     let size = hosting.fittingSize
     window.setContentSize(size)
     hosting.layoutSubtreeIfNeeded()
+    // What plays as it appears is drawn once it has.
+    if settles > 0 { RunLoop.main.run(until: .now.addingTimeInterval(settles)) }
     if let directory = ProcessInfo.processInfo.environment["NOTCHTUNE_TOOLS_RENDER_DIR"],
        let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
         hosting.cacheDisplay(in: hosting.bounds, to: rep)

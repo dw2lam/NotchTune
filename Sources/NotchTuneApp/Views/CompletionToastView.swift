@@ -10,9 +10,9 @@ struct CompletionToastQueuePosition: Equatable {
 /// The compact "agent finished" surface that hangs off the notch.
 ///
 /// Budgeted to roughly a fifth of the screen (see `NotificationSurfaceMetrics`):
-/// one header line, what the turn did ("Edited 4 files · Tests passed"), the
-/// prompt that started the turn, a three-line plain-text excerpt of the reply
-/// (two under a summary, so the card keeps its height), and a single row of
+/// a mark, what was asked for, who finished it, what the turn did ("Edited 4
+/// files · Tests passed"), a three-line plain-text excerpt of the reply (two
+/// under a summary, so the card keeps its height), and a single row of
 /// actions. Anything longer lives behind "Jump" or the full session list —
 /// never inline.
 struct CompletionToastView: View {
@@ -33,45 +33,46 @@ struct CompletionToastView: View {
     @State private var isReplying = false
     @State private var replyText = ""
 
-    private static let horizontalInset: CGFloat = 16
-    private static let topInset: CGFloat = 8
+    private static let horizontalInset: CGFloat = 18
+    private static let topInset: CGFloat = 10
     private static let bottomInset: CGFloat = 12
     private static let rowSpacing: CGFloat = 6
     private static let actionRowHeight: CGFloat = 28
+    private static let markSize: CGFloat = 30
+    private static let markGap: CGFloat = 13
+    /// The title and the line under it.
+    private static let headerHeight: CGFloat = 34
     /// `TaskSummaryLine` at 11pt.
     private static let summaryRowHeight: CGFloat = 14
     private static let previewFont = Font.system(size: 12.5, weight: .regular)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.rowSpacing) {
-            header
-
-            if let taskSummary {
-                TaskSummaryLine(parts: taskSummary)
-            }
-
-            if let promptLine {
-                Text(promptLine)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(V6Palette.paper.opacity(0.5))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            if !previewText.isEmpty {
-                Text(previewText)
-                    .font(Self.previewFont)
-                    .foregroundStyle(V6Palette.paper.opacity(0.88))
-                    .lineSpacing(1.5)
-                    .lineLimit(Self.previewLineLimit(hasSummary: taskSummary != nil))
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            actionRow
+        HStack(alignment: .top, spacing: Self.markGap) {
+            PopupMark(kind: .check, tint: IslandDesignPalette.Status.completed, size: Self.markSize)
                 .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                header
+
+                if let taskSummary {
+                    TaskSummaryLine(parts: taskSummary)
+                }
+
+                if !previewText.isEmpty {
+                    Text(previewText)
+                        .font(Self.previewFont)
+                        .foregroundStyle(V6Palette.paper.opacity(0.86))
+                        .lineSpacing(1.5)
+                        .lineLimit(Self.previewLineLimit(hasSummary: taskSummary != nil))
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                actionRow
+                    .padding(.top, 2)
+            }
         }
         .padding(.horizontal, Self.horizontalInset)
         .padding(.top, Self.topInset)
@@ -101,40 +102,26 @@ struct CompletionToastView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            HStack(alignment: .center, spacing: 7) {
-                Circle()
-                    .fill(IslandDesignPalette.Status.completed)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: IslandDesignPalette.Status.completed.opacity(0.7), radius: 3)
-
-                Text(headlineText)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.94))
-                    .lineLimit(1)
-            }
-
-            Text(workspaceText)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(V6Palette.paper.opacity(0.55))
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 6) {
-                if let terminal = session.spotlightTerminalBadge, !terminal.isEmpty {
-                    Text(terminal)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(V6Palette.paper.opacity(0.42))
-                        .lineLimit(1)
-                }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(promptText ?? headlineText)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(V6Palette.paper.opacity(0.96))
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text(session.spotlightAgeBadge)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(V6Palette.paper.opacity(0.42))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(V6Palette.paper.opacity(0.5))
+                    .fixedSize()
             }
+            Text(promptText == nil ? workspaceText : "\(headlineText) · \(workspaceText)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(V6Palette.paper.opacity(0.62))
+                .truncationMode(.middle)
         }
-        .frame(height: 18)
+        .lineLimit(1)
+        .frame(height: Self.headerHeight)
     }
 
     // MARK: - Actions
@@ -292,11 +279,12 @@ struct CompletionToastView: View {
         return "\(title) (\(branch))"
     }
 
-    private var promptLine: String? {
-        let prompt = session.latestUserPromptText?.trimmingCharacters(in: .whitespacesAndNewlines)
-            ?? session.initialUserPromptText?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let prompt, !prompt.isEmpty else { return nil }
-        return "You: \(prompt)"
+    /// What the turn was asked to do, in the user's own words.
+    private var promptText: String? {
+        let prompt = [session.latestUserPromptText, session.initialUserPromptText]
+            .compactMap { $0?.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        return prompt
     }
 
     private var previewText: String {
@@ -335,22 +323,18 @@ struct CompletionToastView: View {
     /// size instead of flashing a tall blank surface and shrinking.
     nonisolated static func estimatedHeight(
         for session: AgentSession,
-        contentWidth: CGFloat,
-        hasPrompt: Bool
+        contentWidth: CGFloat
     ) -> CGFloat {
-        var height = topInset + 18 + rowSpacing
+        var height = topInset + headerHeight + rowSpacing
         let hasSummary = session.taskSummary.map { !$0.isEmpty } ?? false
         if hasSummary {
             height += summaryRowHeight + rowSpacing
-        }
-        if hasPrompt {
-            height += 14 + rowSpacing
         }
         let preview = previewText(for: session)
         if !preview.isEmpty {
             let font = NSFont.systemFont(ofSize: 12.5)
             let lineHeight = ceil(font.ascender - font.descender + font.leading) + 1.5
-            let available = max(120, contentWidth - horizontalInset * 2)
+            let available = max(120, contentWidth - horizontalInset * 2 - markSize - markGap)
             let rect = (preview as NSString).boundingRect(
                 with: NSSize(width: available, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],

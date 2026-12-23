@@ -364,11 +364,8 @@ struct SystemMetricsSamplerTests {
         #expect(model.systemMetrics.cpuLoad == nil)
     }
 
-    private func waitUntil(_ condition: @escaping () -> Bool) async throws {
-        for _ in 0..<200 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
+    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        #expect(await becomesTrue(condition))
     }
 }
 
@@ -436,11 +433,8 @@ struct PublicIPLookupTests {
         #expect(PublicIPLookup.parseAddress(Data()) == nil)
     }
 
-    private func waitFor(_ condition: @escaping () -> Bool) async throws {
-        for _ in 0..<200 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
+    private func waitFor(_ condition: @MainActor () -> Bool) async throws {
+        #expect(await becomesTrue(condition))
     }
 }
 

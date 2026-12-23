@@ -261,6 +261,7 @@ final class NotchTuneAppDelegate: NSObject, NSApplicationDelegate {
         CrashRelauncher.markCleanExit()
         model.fans.prepareForQuit()
         model.tools.shutdown()
+        model.dotStudio.stop()
         // A speed test in flight would keep using bandwidth after we're gone.
         model.systemMetrics.speedTest.cancel()
         // Don't leave AirPods in Stereo HFP after quitting.

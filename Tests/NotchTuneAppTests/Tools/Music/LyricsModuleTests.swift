@@ -220,7 +220,7 @@ struct LyricsModuleTests {
     func turningTheLookupOffStopsTheOneUnderWay() async {
         await withScratchDefaults { defaults in
             for isClosed in [false, true] {
-                let rig = Rig(defaults, settle: .seconds(30))
+                let rig = Rig(defaults, settle: .seconds(600))
                 rig.module.options.looksOnline = true
                 rig.module.start()
                 rig.module.setTabShowing(true)

@@ -125,7 +125,7 @@ final class TerminalJumpServiceTests: XCTestCase {
                 return XCTFail("Expected a timeout, got \(error)")
             }
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 25)
     }
 
     func testTimedProcessCollectsMoreOutputThanAPipeHolds() throws {

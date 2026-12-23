@@ -24,7 +24,7 @@ final class MediaToolsWindow: NSObject, NSWindowDelegate {
             window.backgroundColor = NSColor(white: 0.09, alpha: 1)
             window.minSize = MediaToolsView.size
             window.delegate = self
-            window.contentView = NSHostingView(rootView: MediaToolsView(model: model))
+            window.contentView = NSHostingView(rootView: MediaToolsView(model: model).environment(\.levelLook, .saved()))
             window.center()
             self.window = window
         }
@@ -217,10 +217,12 @@ struct MediaFileRow: View {
             }
             .foregroundStyle(V6Palette.paper.opacity(0.55))
         case .working(let part):
-            ProgressView(value: part)
-                .controlSize(.small)
-                .tint(V6Palette.paper)
+            LevelMeter(level: part)
+                .padding(.vertical, 3)
                 .padding(.trailing, 8)
+                .accessibilityElement()
+                .accessibilityLabel("Progress")
+                .accessibilityValue(part.formatted(.percent.precision(.fractionLength(0))))
         case .done(_, let size):
             Text("\(item.size.formatted(.byteCount(style: .file))) → \(size.formatted(.byteCount(style: .file)))\(Self.saving(from: item.size, to: size))")
                 .foregroundStyle(IslandDesignPalette.Status.completed)
@@ -465,9 +467,11 @@ struct MediaFooter: View {
                 .toggleStyle(.checkbox)
             Spacer()
             if model.isRunning {
-                ProgressView(value: model.progress)
+                LevelMeter(level: model.progress, height: 6)
                     .frame(width: 110)
-                    .tint(V6Palette.paper)
+                    .accessibilityElement()
+                    .accessibilityLabel("Progress")
+                    .accessibilityValue(model.progress.formatted(.percent.precision(.fractionLength(0))))
                 Button("Cancel", action: model.cancel)
                     .controlSize(.large)
             } else {

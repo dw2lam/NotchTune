@@ -144,17 +144,13 @@ struct CodexAppServerCoordinatorDedupeTests {
         coordinator.codexToolPath = { tool.path }
         coordinator.ensureConnected()
         let asked = folder.appendingPathComponent("asked").path
-        for _ in 0..<1_000 where !FileManager.default.fileExists(atPath: asked) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(FileManager.default.fileExists(atPath: asked))
+        #expect(await becomesTrue { FileManager.default.fileExists(atPath: asked) })
         coordinator.disconnect()
 
         let pid = try #require(Int32(String(contentsOf: folder.appendingPathComponent("pid"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)))
-        try await Task.sleep(for: .seconds(3))
+        #expect(await becomesTrue { kill(pid, 0) != 0 })
         #expect(!coordinator.isConnected)
-        #expect(kill(pid, 0) != 0)
     }
 
     /// The server died while Codex.app ran on: the app stayed "connected" to
@@ -180,9 +176,7 @@ struct CodexAppServerCoordinatorDedupeTests {
         coordinator.retryDelay = .milliseconds(50)
         coordinator.ensureConnected()
         let second = folder.appendingPathComponent("second").path
-        for _ in 0..<1_000 where !(coordinator.isConnected && FileManager.default.fileExists(atPath: second)) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { coordinator.isConnected && FileManager.default.fileExists(atPath: second) }
         #expect(FileManager.default.fileExists(atPath: second))
         try await Task.sleep(for: .milliseconds(300))
         #expect(coordinator.isConnected)
@@ -207,7 +201,7 @@ struct CodexAppServerCoordinatorDedupeTests {
         func runs() -> Int {
             (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
         }
-        for _ in 0..<3_000 where runs() < 7 { try await Task.sleep(for: .milliseconds(10)) }
+        _ = await becomesTrue { runs() >= 7 }
         try await Task.sleep(for: .milliseconds(500))
         #expect(runs() == 7)
         #expect(!coordinator.isConnected)

@@ -155,6 +155,9 @@ protocol WindowAccess: Sendable {
     func windows(of pid: pid_t) -> [WindowInfo]?
     func focusedWindow(of pid: pid_t) -> WindowInfo?
     func info(_ window: WindowHandle) -> WindowInfo?
+    /// A window by its number, even one its app leaves out of its list
+    /// because it's on another desktop. That search takes a moment.
+    func find(_ id: CGWindowID, of pid: pid_t) -> WindowHandle?
     /// Moves and resizes; returns the frame the window ended up with.
     func setFrame(_ frame: CGRect, anchor: WindowAnchor, of window: WindowHandle) -> CGRect?
     /// One light step of a live move or resize.
@@ -196,6 +199,12 @@ struct LiveWindowAccess: WindowAccess {
 
     func info(_ window: WindowHandle) -> WindowInfo? {
         window.element.flatMap { describe($0, pid: window.pid) }
+    }
+
+    func find(_ id: CGWindowID, of pid: pid_t) -> WindowHandle? {
+        window(id, of: pid)?.handle ?? WindowPrivate.element(of: id, pid: pid).map {
+            WindowHandle(pid: pid, id: id, element: AXElement($0))
+        }
     }
 
     private func describe(_ element: AXElement, pid: pid_t) -> WindowInfo? {

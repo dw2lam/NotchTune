@@ -338,10 +338,20 @@ struct IslandPanelView: View {
 
     private var openedHeaderButtonsWidth: CGFloat {
         Self.headerControlStripWidth(
-            controlCount: Self.headerControlCount,
+            controlCount: Self.headerControlCount + (showsEditButton ? 1 : 0),
             buttonSize: Self.headerControlButtonSize,
             spacing: Self.headerControlSpacing
         ) + modelWeeklyUsageWidth
+    }
+
+    /// The pencil, wherever there are tabs and cards to edit. While they're
+    /// edited the tab bar's check mark is the way out.
+    var showsEditButton: Bool {
+        model.overlay.presentedOpenReason != .drag
+            && model.overlay.presentedSurface != .notice
+            && model.overlay.presentedSurface != .whatsNew
+            && !isNotificationMode
+            && !model.isEditingNotch
     }
 
     /// Room the per-model weekly caps take ahead of the header buttons.
@@ -438,6 +448,7 @@ struct IslandPanelView: View {
         .environment(\.islandNotchEarRadius, closedEarRadius)
         .environment(\.islandMusicChipArt, model.islandMusicChipArt)
         .environment(\.islandCharacterMotion, model.islandCharacterMotion)
+        .environment(\.levelLook, model.levelLook)
         .alert(model.lang.t("island.quit.confirmTitle"), isPresented: $showingQuitConfirmation) {
             Button(model.lang.t("island.quit.confirmAction"), role: .destructive) {
                 model.quitApplication()
@@ -599,6 +610,9 @@ struct IslandPanelView: View {
         // it this never fired and every wing cap that reads `panelContentWidth`
         // stayed on the 484pt seed (live-activity and music titles truncated
         // far short of their budget).
+        .onChange(of: outline(of: compact, openedWidth: openedWidth, openedHeight: openedHeight), initial: true) { _, outline in
+            model.notchOutline = outline
+        }
         .onChange(of: layoutWidth, initial: true) { _, newWidth in
             if newWidth > 0 {
                 panelContentWidth = closedLayoutWidth(fallback: newWidth)
@@ -892,6 +906,26 @@ struct IslandPanelView: View {
         )
     }
 
+    /// The surface as it is, or is on its way to being, for what hangs from it.
+    private func outline(
+        of compact: (width: CGFloat, height: CGFloat, leftWing: CGFloat, notchGap: CGFloat, radius: CGFloat, ear: CGFloat),
+        openedWidth: CGFloat, openedHeight: CGFloat
+    ) -> NotchOutline? {
+        if usesOpenedVisualState {
+            return NotchOutline(
+                left: openedWidth / 2, right: openedWidth / 2, height: openedHeight, radius: OpenedIslandSurfaceShape.openedBottomRadius,
+                isOpen: true, isGlass: LiquidGlass.isSupported && model.glassSettings.openGlass != nil
+            )
+        }
+        guard closedNotchState != .hidden, morphCompactTarget == .pill else { return nil }
+        let left = compact.notchGap > 0 ? compact.leftWing + compact.notchGap / 2 : compact.width / 2
+        let layout: V6ClosedLayout = isExternalDisplayPlacement ? .external : .macbook
+        return NotchOutline(
+            left: left, right: compact.width - left, height: compact.height, radius: compact.radius,
+            isGlass: LiquidGlass.isSupported && model.glassSettings.closedGlass(layout: layout) != nil
+        )
+    }
+
     /// Swap the compact target without animating the swap itself (the
     /// open / close spring that follows carries the motion).
     private func setMorphCompactTarget(_ target: MorphCompactTarget) {
@@ -936,6 +970,8 @@ struct IslandPanelView: View {
                 // editor (and still reaches the header's own buttons).
                 .simultaneousGesture(
                     TapGesture().onEnded {
+                        // The second click of two on the pencil.
+                        guard (NSApp.currentEvent?.clickCount ?? 1) < 2 else { return }
                         withAnimation(.smooth(duration: 0.25)) {
                             model.endEditingNotch()
                         }
@@ -989,9 +1025,7 @@ struct IslandPanelView: View {
                     // lane ends exactly at the physical notch's left edge
                     // (openedHeaderMetrics), so overflow fades out there and
                     // the chips scroll — swipe to move between them.
-                    headerLane(maxWidth: metrics.leftUsageWidth) {
-                        usageLaneView(providers, alignment: .leading)
-                    }
+                    usageLaneView(providers, alignment: .leading)
                     .frame(width: metrics.leftUsageWidth, alignment: .leading)
 
                     Color.clear
@@ -1005,7 +1039,7 @@ struct IslandPanelView: View {
             }
         } else {
             HStack(spacing: 12) {
-                headerLane(maxWidth: NotchGaugeLayout.contentWidth) { openedUsageSummary }
+                openedUsageSummary
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 openedHeaderButtons
@@ -1014,23 +1048,6 @@ struct IslandPanelView: View {
             .padding(.trailing, openedHeaderHorizontalPadding)
             .padding(.top, Self.headerTopPadding)
         }
-    }
-
-    /// The usage, or for a moment the level a brightness or volume key is
-    /// changing: open, the notch has no room to grow.
-    private func headerLane(maxWidth: CGFloat, @ViewBuilder usage: () -> some View) -> some View {
-        let gauge = model.tools.context.gauge
-        let reading = gauge.isShown ? gauge.reading : nil
-        return ZStack(alignment: .leading) {
-            usage()
-                .opacity(reading == nil ? 1 : 0)
-            if let reading {
-                NotchGaugeBar(reading: reading, push: gauge.push, isCompact: true)
-                    .frame(maxWidth: min(maxWidth, NotchGaugeLayout.contentWidth))
-                    .transition(.opacity)
-            }
-        }
-        .animation(.smooth(duration: 0.2), value: reading == nil)
     }
 
     private var openedHeaderButtons: some View {
@@ -1058,6 +1075,19 @@ struct IslandPanelView: View {
                     .fixedSize()
                     .padding(.trailing, 4)
                     .help("\(window.label) weekly limit")
+            }
+
+            if showsEditButton {
+                headerIconButton(
+                    systemName: "pencil",
+                    tint: .white.opacity(0.62),
+                    accessibilityLabel: "Edit Notch"
+                ) {
+                    NotchHaptics.play(.switches)
+                    withAnimation(.smooth(duration: 0.25)) { model.beginEditingNotch() }
+                }
+                .help("Edit tabs and cards")
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
 
             headerIconButton(
@@ -1228,6 +1258,22 @@ struct IslandPanelView: View {
                     model.measuredGadgetsContentHeight = height
                 }
             }
+        case .dotStudio:
+            ScrollView(.vertical) {
+                DotStudioPanelView(
+                    link: model.dotStudio, isLive: model.notchStatus == .opened, horizontalPadding: toolHorizontalPadding
+                )
+                .stepsBackWhileEditing()
+                .clickEndsEditing()
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .transition(Self.tabContentTransition)
+            .frame(maxWidth: .infinity)
+            .onPreferenceChange(ToolHomeContentHeightKey.self) { height in
+                if height > 0 {
+                    model.measuredToolContentHeights[.dotStudio] = height
+                }
+            }
         case .tools, .shelf:
             let tab = model.islandActiveTab
             ScrollView(.vertical) {
@@ -1268,7 +1314,8 @@ struct IslandPanelView: View {
             NoticeBanner(
                 notice: notice,
                 onAction: { model.performNoticeAction() },
-                onDismiss: { model.dismissNotice() }
+                onDismiss: { model.waveOffNotice() },
+                isAlone: model.overlay.presentedSurface == .notice
             )
             .padding(.horizontal, sessionListSideInset)
             .transition(.opacity)
@@ -2142,8 +2189,10 @@ struct IslandPanelView: View {
     }
 
     /// Per-model weekly caps ("Fable 32% 1d5h") for the header's right lane.
+    /// An update that's ready takes their place: there isn't room for both
+    /// beside the notch.
     private var modelWeeklyUsage: [UsageWindowPresentation] {
-        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits,
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits, model.updateChecker.readyVersion == nil,
               let windows = model.claudeUsageSnapshot?.modelWeekly else { return [] }
         return windows.map {
             UsageWindowPresentation(

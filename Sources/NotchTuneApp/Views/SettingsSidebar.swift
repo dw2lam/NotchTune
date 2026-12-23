@@ -25,7 +25,7 @@ struct SettingsSidebar: View {
 
     /// Whether Reset has anything to put back.
     static func isArrangementCustomized(order: [IslandTab], hidden: Set<IslandTab>) -> Bool {
-        order != IslandTab.allCases || !hidden.filter(\.canBeTurnedOff).isEmpty
+        order != IslandTab.allCases || !hidden.filter(\.canBeTurnedOff).subtracting(IslandTab.optIn).isEmpty
     }
 
     var body: some View {
@@ -45,7 +45,7 @@ struct SettingsSidebar: View {
                         ) { selection = .tabBar }
                             .help(lang.t("settings.hero.tabBar"))
                     }
-                    ForEach(Self.notchTabPages(order: model.islandTabOrder)) { page in
+                    ForEach(Self.notchTabPages(order: model.islandListedTabs)) { page in
                         notchTabRow(page)
                     }
 
@@ -123,9 +123,9 @@ struct SettingsSidebar: View {
         )
         .contextMenu {
             Button(lang.t("settings.sidebar.moveUp")) { move(tab, by: -1) }
-                .disabled(tab == model.islandTabOrder.first)
+                .disabled(tab == model.islandListedTabs.first)
             Button(lang.t("settings.sidebar.moveDown")) { move(tab, by: 1) }
-                .disabled(tab == model.islandTabOrder.last)
+                .disabled(tab == model.islandListedTabs.last)
             if tab.canBeTurnedOff {
                 Divider()
                 Button(lang.t(isOff ? "settings.notchTab.show" : "settings.notchTab.hide")) {
@@ -140,7 +140,7 @@ struct SettingsSidebar: View {
 
     private func move(_ tab: IslandTab, by offset: Int) {
         withAnimation(.smooth(duration: 0.25)) {
-            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset)
+            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset, among: model.islandListedTabs)
         }
     }
 }

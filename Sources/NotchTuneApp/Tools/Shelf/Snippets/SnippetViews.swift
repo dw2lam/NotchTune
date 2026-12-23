@@ -215,6 +215,7 @@ private struct SnippetEditor: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.25)))
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(SettingsTheme.surfaceStroke, lineWidth: 1)
+                        .allowsHitTesting(false)
                 )
                 .accessibilityLabel("Text")
             ShelfFlowLayout(spacing: 6) {

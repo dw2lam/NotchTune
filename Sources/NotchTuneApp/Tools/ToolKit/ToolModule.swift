@@ -89,6 +89,8 @@ final class ToolContext {
     let permissions: PermissionCenter
     /// Shows a level a key is changing, for a moment.
     let gauge = NotchGauge()
+    /// Shows what the Mac has to say, for a moment.
+    let alerts = NotchAlerts()
 
     init(store: ToolFeatureStore, permissions: PermissionCenter) {
         self.store = store

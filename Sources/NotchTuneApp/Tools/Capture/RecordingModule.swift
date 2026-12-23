@@ -84,6 +84,8 @@ final class RecordingModule: ToolModule {
         var targetExists: @MainActor (CaptureTarget) -> Bool
         /// Keeps the Mac awake; returns the undo.
         var stayAwake: @MainActor () -> () -> Void
+        /// Tells it the Mac goes to sleep or changes user.
+        var workspace = NSWorkspace.shared.notificationCenter
 
         static let live = Surroundings(
             freeBytes: { folder in
@@ -347,8 +349,8 @@ final class RecordingModule: ToolModule {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         ticks = 0
-        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.willSleepNotification)
-        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidResignActiveNotification)
+        observe(surroundings.workspace, NSWorkspace.willSleepNotification)
+        observe(surroundings.workspace, NSWorkspace.sessionDidResignActiveNotification)
         let center = NotificationCenter.default
         observers.append((center, center.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main

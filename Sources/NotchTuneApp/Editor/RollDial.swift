@@ -48,7 +48,9 @@ struct RollDial<Value: Hashable>: View {
             )
         }
         .background(.black.opacity(0.28), in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 0.75) }
+        // An outline on top can take the clicks along its middle line on
+        // macOS 26.
+        .overlay { Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 0.75).allowsHitTesting(false) }
         .background { WheelInput(wheel: wheel) }
         .onAppear {
             wheel.skipsMotion = reduceMotion

@@ -326,7 +326,7 @@ struct GadgetsMonitorTests {
 struct GadgetsTabTests {
     @Test
     func gadgetsComesBeforeToolsAndCanBeTurnedOff() {
-        #expect(IslandTab.allCases.suffix(2) == [.gadgets, .tools])
+        #expect(IslandTab.allCases.suffix(3) == [.gadgets, .tools, .dotStudio])
         #expect(IslandTab.gadgets.canBeTurnedOff)
         #expect(IslandTab.gadgets.title == "Audio")
         #expect(SettingsTab(islandTab: .gadgets) == .gadgets)
@@ -339,7 +339,7 @@ struct GadgetsTabTests {
         #expect(IslandTab.order(stored: ["agents", "music", "mirror", "system", "myspace", "reminders"]) == IslandTab.allCases)
         // Rearranged: theirs, with Gadgets last.
         let mine = ["agents", "myspace", "music", "mirror", "system"]
-        #expect(IslandTab.order(stored: mine).map(\.rawValue) == ["agents", "shelf", "music", "mirror", "system", "gadgets", "tools"])
+        #expect(IslandTab.order(stored: mine).map(\.rawValue) == ["agents", "shelf", "music", "mirror", "system", "gadgets", "tools", "dotstudio"])
         // Turned off stays off; an unknown hidden name is dropped.
         #expect(IslandTab.hidden(stored: ["gadgets", "agents", "calculator"]) == [.gadgets])
         #expect(!IslandTab.visible(order: IslandTab.allCases, hidden: [.gadgets]).contains(.gadgets))

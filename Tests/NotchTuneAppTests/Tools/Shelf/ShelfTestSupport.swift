@@ -167,16 +167,7 @@ final class ShelfRig {
         return url
     }
 
-    /// Polls for something that happens on its own time. The limit is only
-    /// reached by a failure, so it allows for a very busy Mac.
-    func wait(_ seconds: Double = 30, until isDone: () -> Bool) async -> Bool {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end {
-            if isDone() { return true }
-            try? await Task.sleep(for: .milliseconds(15))
-        }
-        return isDone()
-    }
+    func wait(until isDone: @MainActor () -> Bool) async -> Bool { await becomesTrue(isDone) }
 }
 
 func withShelfRig(_ body: @MainActor (ShelfRig) async throws -> Void) async rethrows {

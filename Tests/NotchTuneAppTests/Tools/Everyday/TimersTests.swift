@@ -123,14 +123,74 @@ struct TimersTests {
     }
 
     @Test
-    func theRulerStaysFilledAtBothEnds() {
-        #expect(TimerRulerScale.selectionX(selected: 1, width: 400) == 14)
-        #expect(TimerRulerScale.selectionX(selected: 90, width: 400) == 200)
-        #expect(TimerRulerScale.selectionX(selected: 180, width: 400) == 386)
+    func theWheelTurnsWithTheHand() {
+        let wheel = TimerWheel(width: 400, spacing: 9)
+        // True to size under the needle, closer together at the sides.
+        #expect(abs(wheel.x(9) - 9) < 0.1)
+        #expect(wheel.x(209) - wheel.x(200) < 8)
+        #expect(abs(wheel.x(wheel.reach) - 200) < 0.01)
+        for x in [-199.0, -40, 0, 3, 150] { #expect(abs(wheel.x(wheel.along(x)) - x) < 0.01) }
+        // Off the side it keeps turning, no faster.
+        #expect(abs((wheel.along(203) - wheel.along(200)) - (wheel.along(200) - wheel.along(197))) < 1)
+        #expect(wheel.along(260) - wheel.along(250) > 9 && wheel.along(-260) == -wheel.along(260))
         #expect(TimerRulerScale.moving(10, by: -18) == 12)
         #expect(TimerRulerScale.moving(1, by: 900) == 1)
         #expect(TimerRulerScale.moving(.nan, by: 1) == 1)
         #expect(TimerRulerScale.label(75) == "1h15")
+    }
+
+    /// The hand gets all of the wheel, not only a strip as high as a knob.
+    @Test
+    func theWheelIsTakenAnywhereAndLetsGo() throws {
+        var minutes = 25
+        let host = NSHostingView(rootView: TimerRuler(
+            minutes: Binding(get: { minutes }, set: { minutes = $0 }), label: "Minutes"
+        ).frame(width: 300))
+        host.frame = CGRect(x: 0, y: 0, width: 300, height: TimerRuler.height)
+        host.layoutSubtreeIfNeeded()
+        func find(_ view: NSView) -> TimerRulerControl? {
+            view as? TimerRulerControl ?? view.subviews.lazy.compactMap(find).first
+        }
+        let control = try #require(find(host))
+        #expect(control.frame.size == CGSize(width: 300, height: TimerRuler.height))
+
+        var turns: [Double?] = []
+        control.onTurn = { position, _ in turns.append(position) }
+        func scroll(_ x: Int64, phase: Int64 = 0, momentum: Int64 = 0) throws {
+            let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 0, wheel3: 0))
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: x)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            control.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+        }
+        try scroll(-4, phase: 1)
+        try scroll(-6, phase: 2)
+        #expect(turns.count == 2 && turns.allSatisfy { $0 != nil })
+        // The hand lifts, going nowhere; what it was given carries on.
+        try scroll(0, phase: 4)
+        #expect(turns.last == .some(nil))
+        let left = turns.compactMap(\.self).last ?? 0
+        try scroll(-9, momentum: 1)
+        #expect(abs((turns.compactMap(\.self).last ?? 0) - left - 1) < 0.01, "from where it was, not from the minute")
+        try scroll(0, momentum: 3)
+        #expect(turns.last == .some(nil))
+        try scroll(-6, phase: 2)
+        _ = control.accessibilityPerformIncrement()
+        #expect(turns.last == .some(nil), "a step shows the minute it's on")
+    }
+
+    @Test
+    func theDialHasANumberInSightForAnyLength() {
+        #expect(TimerDialScale.minutes.number(at: 75) == "1h15")
+        #expect(TimerDialScale.counting(down: 90).number(at: 6) == "0:30")
+        #expect(TimerDialScale.counting(down: 90).number(at: 12) == "1")
+        for duration in [1.0, 60, 90, 180, 181, 1200, 1500, 7200, 86_400] {
+            let scale = TimerDialScale.counting(down: duration)
+            // On the narrowest dial there is, half of it holds one.
+            #expect(CGFloat(scale.major) * 7 <= TimerWheel(width: 84, spacing: 7).reach, "\(duration)")
+            #expect(Double(scale.last ?? 0) * scale.unit >= duration)
+        }
     }
 
     @Test

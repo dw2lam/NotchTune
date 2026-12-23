@@ -95,9 +95,7 @@ struct TopProcessesMonitorTests {
         #expect(monitor.rows(for: .cpu) == nil)
 
         let task = Task { await monitor.run(.cpu) }
-        for _ in 0..<200 where monitor.rows(for: .cpu) == nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await becomesTrue { monitor.rows(for: .cpu) != nil }
         let rows = try #require(monitor.rows(for: .cpu))
         #expect(rows.map(\.name) == ["tool999901"])
         #expect(rows.map(\.valueText) == ["25%"])

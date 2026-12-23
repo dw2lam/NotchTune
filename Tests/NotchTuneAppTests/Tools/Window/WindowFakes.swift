@@ -16,7 +16,12 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
         /// Left out of the app's own list, as on another Space.
         var isListed = true
         var zoomButton: CGRect?
+        /// Closed, though the app holds on to it.
+        var isClosed = false
     }
+
+    /// When macOS goes to a window's desktop by itself.
+    enum Following { case never, raising, activating }
 
     private let lock = NSRecursiveLock()
     private var _windows: [Window] = []
@@ -35,6 +40,11 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     private var _flagReads = 0
     private var _frameReads = 0
     private var _pointer = CGPoint.zero
+    private var _rows = [DesktopRow(desktops: [1], current: 1)]
+    private var _following = Following.never
+    private var _hasDesktopShortcuts = true
+    private var _takesDesktopShortcut = true
+    private var _sinceClick = TimeInterval.infinity
     private var _registered: [ToolShortcut: UInt32] = [:]
     private var _observers: [(pid: pid_t, handler: LiveWindowObservation.Handler)] = []
 
@@ -57,6 +67,49 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     var flagReads: Int { lock.withLock { _flagReads } }
     var frameReads: Int { lock.withLock { _frameReads } }
     var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
+
+    /// The displays' desktops.
+    var rows: [DesktopRow] { get { lock.withLock { _rows } } set { lock.withLock { _rows = newValue } } }
+    var following: Following { get { lock.withLock { _following } } set { lock.withLock { _following = newValue } } }
+    var hasDesktopShortcuts: Bool {
+        get { lock.withLock { _hasDesktopShortcuts } } set { lock.withLock { _hasDesktopShortcuts = newValue } }
+    }
+    /// False: something else keeps the shortcut to itself.
+    var takesDesktopShortcut: Bool {
+        get { lock.withLock { _takesDesktopShortcut } } set { lock.withLock { _takesDesktopShortcut = newValue } }
+    }
+    var sinceClick: TimeInterval { get { lock.withLock { _sinceClick } } set { lock.withLock { _sinceClick = newValue } } }
+
+    /// Shows another desktop. Apps list only the windows on the ones showing.
+    func show(_ desktop: UInt64) {
+        lock.withLock {
+            guard let row = _rows.firstIndex(where: { $0.desktops.contains(desktop) }) else { return }
+            _rows[row].current = desktop
+            _log.append("desktop \(desktop)")
+            let showing = Set(_rows.map(\.current))
+            for index in _windows.indices where !_windows[index].isClosed && !_windows[index].info.isMinimized {
+                let isHere = !showing.isDisjoint(with: _windows[index].spaces)
+                _windows[index].isListed = isHere
+                _windows[index].isOnScreen = isHere
+            }
+        }
+    }
+
+    private func step(_ toTheRight: Bool) -> Bool {
+        lock.withLock {
+            guard _hasDesktopShortcuts else { return false }
+            _log.append(toTheRight ? "right" : "left")
+            let row = _rows.firstIndex { $0.frame?.contains(_pointer) ?? true } ?? 0
+            let index = _rows[row].desktops.firstIndex(of: _rows[row].current)! + (toTheRight ? 1 : -1)
+            if _takesDesktopShortcut, _rows[row].desktops.indices.contains(index) { show(_rows[row].desktops[index]) }
+            return true
+        }
+    }
+
+    private func follow(_ window: Window?, _ reason: Following) {
+        guard following == reason, let desktop = window?.spaces.first, !rows.map(\.current).contains(desktop) else { return }
+        show(desktop)
+    }
 
     /// Shortcuts something else has already.
     var takenShortcuts: Set<ToolShortcut> = []
@@ -119,6 +172,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     func focusedWindow(of pid: pid_t) -> WindowInfo? { windows(of: pid)?.first { !$0.isMinimized } }
     func info(_ window: WindowHandle) -> WindowInfo? { windows(of: window.pid)?.first { $0.handle == window } }
 
+    func find(_ id: CGWindowID, of pid: pid_t) -> WindowHandle? {
+        silent.contains(pid) ? nil : windows.first { $0.info.handle.id == id && !$0.isClosed }?.info.handle
+    }
+
     func setFrame(_ frame: CGRect, anchor: WindowAnchor, of window: WindowHandle) -> CGRect? {
         var ended: CGRect?
         change(window, "frame \(window.id)") {
@@ -160,6 +217,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             guard let index = _windows.firstIndex(where: { $0.info.handle == window }) else { return false }
             _windows.insert(_windows.remove(at: index), at: 0)
             _log.append("raise \(window.id)")
+            follow(_windows[0], .raising)
             return true
         }
     }
@@ -222,7 +280,12 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             screens: { self.screens }, apps: { self.apps },
             app: { pid in self.apps.first { $0.pid == pid } },
             frontApp: { self.apps.first { $0.pid == self.front } },
-            activate: { self.log.append("activate \($0)"); self.front = $0 },
+            activate: { pid in
+                self.log.append("activate \(pid)")
+                self.front = pid
+                self.follow(self.windows.first { $0.info.handle.pid == pid }, .activating)
+            },
+            reopen: { self.log.append("reopen \($0)") },
             hide: { self.log.append("hide \($0)") },
             unhide: { self.log.append("unhide \($0)") },
             quit: { self.log.append("quit \($0)"); return true },
@@ -233,7 +296,11 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
                 return true
             },
             spaces: { id in self.windows.first { $0.info.handle.id == id }?.spaces },
-            visibleSpaces: { [1] },
+            isClosed: { id in self.windows.first { $0.info.handle.id == id }?.isClosed == true },
+            desktops: { self.rows },
+            stepDesktop: { self.step($0) }, canStepDesktop: { self.hasDesktopShortcuts },
+            movePointer: { self.log.append("pointer \(Int($0.x))"); self.pointer = $0 },
+            sinceClick: { self.sinceClick },
             post: { self.posted.append($0) },
             flags: { self.lock.withLock { self._flagReads += 1 }; return self.flags }, isMouseDown: { self.isMouseDown }, pointer: { self.pointer },
             observe: { pid, _, handler in
@@ -374,10 +441,8 @@ func withFakeDesktop(_ body: @MainActor (FakeDesktop, ToolContext) async throws 
     try await body(FakeDesktop(), makeContext(defaults))
 }
 
-/// Waits for work that finishes on another queue. Counts looks rather than
-/// seconds, so a busy machine only makes it slower.
+/// Waits for work that finishes on another queue.
 @MainActor
-func eventually(_ what: Comment? = nil, _ condition: () -> Bool) async {
-    for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-    #expect(condition(), what)
+func eventually(_ what: Comment? = nil, _ condition: @MainActor () -> Bool) async {
+    #expect(await becomesTrue(condition), what)
 }

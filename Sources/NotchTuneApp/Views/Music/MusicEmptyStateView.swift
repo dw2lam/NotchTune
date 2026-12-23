@@ -341,15 +341,7 @@ struct MusicTileMiniControls: View {
     }
 
     private var progressBar: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.22))
-                Capsule()
-                    .fill(.white.opacity(0.9))
-                    .frame(width: max(3, proxy.size.width * fraction))
-            }
-        }
-        .frame(height: 3)
+        LevelMeter(level: fraction, tint: .white.opacity(0.9), height: 4, springs: false)
         .accessibilityElement()
         .accessibilityLabel("Playback position")
         .accessibilityValue("\(playerManager.formattedPlaybackPosition) of \(playerManager.formattedDuration)")

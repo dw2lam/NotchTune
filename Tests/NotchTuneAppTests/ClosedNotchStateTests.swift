@@ -60,11 +60,7 @@ struct ClosedNotchStateTests {
         #expect(model.overlay.presentedOpenReason == .click)
         #expect(model.islandActiveTab == .mirror)
 
-        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
-        while model.overlay.presentedOpenReason != nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(model.overlay.presentedOpenReason == nil)
+        #expect(await becomesTrue { model.overlay.presentedOpenReason == nil })
         // Where it rests, whichever tab the order saved on this Mac makes that.
         #expect(model.islandActiveTab == model.fallbackTab)
     }

@@ -89,6 +89,8 @@ struct RecordingTests {
         var free: Int64? = 50_000_000_000
         var targetExists = true
         var awake = 0
+        /// Its own: every clipboard watcher in the tests stops at the Mac's.
+        let workspace = NotificationCenter()
     }
 
     func module(
@@ -101,7 +103,8 @@ struct RecordingTests {
                 stayAwake: {
                     room.awake += 1
                     return { room.awake -= 1 }
-                }
+                },
+                workspace: room.workspace
             ),
             showsWindows: false, shortcuts: rig.shortcuts, makeSource: { source },
             pick: { _, done in done(.area(CaptureArea(display: 1, rect: CGRect(x: 0, y: 0, width: 160, height: 90)))) }
@@ -192,7 +195,7 @@ struct RecordingTests {
                 room.free = 1_000
                 for _ in 0..<10 { module.tick() }
             case "sleep":
-                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+                room.workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
             default:
                 source.onStop?()
                 while case .recording = module.phase { await Task.yield() }

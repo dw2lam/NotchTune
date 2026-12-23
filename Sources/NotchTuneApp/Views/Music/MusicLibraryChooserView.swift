@@ -91,7 +91,7 @@ struct MusicLibraryChooserView: View {
         }
         .padding(3)
         .background(.white.opacity(0.04), in: Capsule())
-        .overlay { Capsule().stroke(.white.opacity(0.07), lineWidth: 0.5) }
+        .overlay { Capsule().stroke(.white.opacity(0.07), lineWidth: 0.5).allowsHitTesting(false) }
     }
 
     private var searchHeader: some View {

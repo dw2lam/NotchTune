@@ -26,11 +26,8 @@ struct OverlayUICoordinatorTests {
         return model
     }
 
-    private func settle(until condition: () -> Bool) async throws {
-        for _ in 0..<80 where !condition() {
-            await Task.yield()
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    private func settle(until condition: @MainActor () -> Bool) async throws {
+        _ = await becomesTrue(condition)
     }
 
     // MARK: - Full-screen backstop
@@ -148,10 +145,7 @@ struct OverlayUICoordinatorTests {
         model.overlay.scheduleMusicTrackNotificationDismiss(for: track)
         model.notchOpen(reason: .click, surface: .sessionList())
         #expect(model.musicNotificationTrack == track)
-        for _ in 0..<600 where model.musicNotificationTrack != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(model.musicNotificationTrack == nil)
+        #expect(await becomesTrue { model.musicNotificationTrack == nil })
         #expect(model.notchStatus == .opened)
         model.notchClose()
 

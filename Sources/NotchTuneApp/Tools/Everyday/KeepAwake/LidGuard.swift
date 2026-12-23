@@ -394,10 +394,10 @@ final class LidGuard {
     }
 
     /// Quitting. The file ends the script; so does this process ending.
-    func prepareForQuit() {
+    func prepareForQuit(sleepsNow: Bool) {
         cancelCheck?()
         cancelCheck = nil
-        if let stopFile { write(stopFile, sleepsNow: system.isLidClosed()) }
+        if let stopFile { write(stopFile, sleepsNow: sleepsNow) }
         stopFile = nil
         state = .off
     }

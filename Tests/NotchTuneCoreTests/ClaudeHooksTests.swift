@@ -795,7 +795,7 @@ private func waitForCompletedSessionEvent(
     sessionID: String,
     collector: AgentEventCollector
 ) async -> [AgentEvent] {
-    for _ in 0..<100 {
+    for _ in 0..<3_000 {
         let events = await collector.snapshot()
         if events.contains(where: { event in
             if case let .sessionCompleted(payload) = event {

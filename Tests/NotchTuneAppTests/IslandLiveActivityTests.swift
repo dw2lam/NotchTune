@@ -22,7 +22,7 @@ struct IslandLiveActivityTests {
             ]
         )
         let activity = IslandLiveActivity.resolve(
-            mode: .active, sessions: [session], finishedPeekSessionID: nil,
+            mode: .active, sessions: [session],
             runningSince: [:], attentionSince: [:]
         )
         #expect(activity?.kind == .working)
@@ -71,7 +71,6 @@ struct IslandLiveActivityTests {
         let result = IslandLiveActivity.resolve(
             mode: .off,
             sessions: [session("a", phase: .waitingForApproval)],
-            finishedPeekSessionID: nil,
             runningSince: [:],
             attentionSince: [:]
         )
@@ -83,7 +82,6 @@ struct IslandLiveActivityTests {
         let result = IslandLiveActivity.resolve(
             mode: .events,
             sessions: [session("a", phase: .running)],
-            finishedPeekSessionID: nil,
             runningSince: [:],
             attentionSince: [:]
         )
@@ -96,7 +94,6 @@ struct IslandLiveActivityTests {
         let result = IslandLiveActivity.resolve(
             mode: .active,
             sessions: [session("notch", phase: .running, currentTool: "apply_patch", command: "Sources/App/AppModel.swift")],
-            finishedPeekSessionID: nil,
             runningSince: ["notch": start],
             attentionSince: [:]
         )
@@ -108,38 +105,23 @@ struct IslandLiveActivityTests {
     }
 
     @Test
-    func waitingBeatsFinishedBeatsWorking() {
+    func waitingBeatsWorkingAndAFinishTakesNeithersPlace() {
         let sessions = [
             session("run", phase: .running),
             session("done", phase: .completed, reply: "**All** tests pass"),
             session("ask", phase: .waitingForAnswer),
         ]
-        let waiting = IslandLiveActivity.resolve(
-            mode: .active, sessions: sessions, finishedPeekSessionID: "done",
-            runningSince: [:], attentionSince: [:]
-        )
-        #expect(waiting?.kind == .needsAnswer)
-        #expect(waiting?.otherCount == 1)
+        func resolve(_ sessions: [AgentSession]) -> IslandLiveActivity? {
+            IslandLiveActivity.resolve(mode: .active, sessions: sessions, runningSince: [:], attentionSince: [:])
+        }
+        #expect(resolve(sessions)?.kind == .needsAnswer && resolve(sessions)?.otherCount == 1)
+        #expect(resolve(Array(sessions.prefix(2)))?.kind == .working)
+        #expect(resolve([sessions[1]]) == nil)
 
-        let finished = IslandLiveActivity.resolve(
-            mode: .active, sessions: Array(sessions.prefix(2)), finishedPeekSessionID: "done",
-            runningSince: [:], attentionSince: [:]
-        )
-        #expect(finished?.kind == .finished)
-        #expect(finished?.subtitle == "All tests pass")
-        #expect(finished?.otherCount == 1)
-    }
-
-    @Test
-    func finishedPeekRequiresTheSessionToStillBeCompleted() {
-        let result = IslandLiveActivity.resolve(
-            mode: .events,
-            sessions: [session("a", phase: .running)],
-            finishedPeekSessionID: "a",
-            runningSince: [:],
-            attentionSince: [:]
-        )
-        #expect(result == nil)
+        let peek = FinishedPeek(session: sessions[1])
+        #expect(peek?.title == "Codex finished" && peek?.detail == "All tests pass")
+        #expect(FinishedPeek(session: sessions[0]) == nil, "it's at work again")
+        #expect(FinishedPeek(session: nil) == nil)
     }
 
     @Test

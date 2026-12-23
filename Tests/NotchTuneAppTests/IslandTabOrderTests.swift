@@ -5,7 +5,7 @@ struct IslandTabOrderTests {
     @Test
     func aSavedOrderIsRestored() {
         let order = IslandTab.order(stored: ["mirror", "agents", "music", "shelf", "system", "gadgets"])
-        #expect(order == [.mirror, .agents, .music, .shelf, .system, .gadgets, .tools])
+        #expect(order == [.mirror, .agents, .music, .shelf, .system, .gadgets, .tools, .dotStudio])
     }
 
     @Test
@@ -14,17 +14,17 @@ struct IslandTabOrderTests {
         #expect(IslandTab.order(stored: []) == IslandTab.allCases)
         // Unknown names, repeats, and a tab added since it was saved.
         let order = IslandTab.order(stored: ["music", "calculator", "music", "agents"])
-        #expect(order == [.music, .agents, .mirror, .system, .shelf, .gadgets, .tools])
+        #expect(order == [.music, .agents, .mirror, .system, .shelf, .gadgets, .tools, .dotStudio])
     }
 
     @Test
     func anOrderNobodyRearrangedFollowsTheDefault() {
-        #expect(IslandTab.allCases == [.agents, .music, .mirror, .system, .shelf, .gadgets, .tools])
+        #expect(IslandTab.allCases == [.agents, .music, .mirror, .system, .shelf, .gadgets, .tools, .dotStudio])
         for former in IslandTab.formerDefaultOrders {
             #expect(IslandTab.order(stored: former) == IslandTab.allCases)
         }
         // A rearranged one is the user's.
-        let mine = ["agents", "shelf", "music", "mirror", "system", "gadgets", "tools"]
+        let mine = ["agents", "shelf", "music", "mirror", "system", "gadgets", "tools", "dotstudio"]
         #expect(IslandTab.order(stored: mine).map(\.rawValue) == mine)
     }
 
@@ -32,15 +32,15 @@ struct IslandTabOrderTests {
     func theShelfTakesTheFirstPlaceMyspaceOrRemindersHad() {
         #expect(
             IslandTab.order(stored: ["agents", "music", "mirror", "system", "gadgets", "myspace"])
-                == [.agents, .music, .mirror, .system, .gadgets, .shelf, .tools]
+                == [.agents, .music, .mirror, .system, .gadgets, .shelf, .tools, .dotStudio]
         )
         #expect(
             IslandTab.order(stored: ["agents", "reminders", "music", "myspace", "mirror", "system", "gadgets"])
-                == [.agents, .shelf, .music, .mirror, .system, .gadgets, .tools]
+                == [.agents, .shelf, .music, .mirror, .system, .gadgets, .tools, .dotStudio]
         )
         #expect(
             IslandTab.order(stored: ["myspace", "agents", "reminders", "music", "shelf", "mirror", "system", "gadgets"])
-                == [.shelf, .agents, .music, .mirror, .system, .gadgets, .tools]
+                == [.shelf, .agents, .music, .mirror, .system, .gadgets, .tools, .dotStudio]
         )
     }
 
@@ -76,5 +76,9 @@ struct IslandTabOrderTests {
         #expect(IslandTab.order(start, moving: .agents, by: -1) == start)
         #expect(IslandTab.order(start, moving: .system, by: 1) == start)
         #expect(IslandTab.order(start, moving: .music, by: 1) == [.agents, .shelf, .music, .gadgets, .mirror, .system])
+        // Past one that isn't listed, in one go.
+        let absent: [IslandTab] = [.agents, .music, .dotStudio, .shelf], listed: [IslandTab] = [.agents, .music, .shelf]
+        #expect(IslandTab.order(absent, moving: .music, by: 1, among: listed).filter { $0 != .dotStudio } == [.agents, .shelf, .music])
+        #expect(IslandTab.order(absent, moving: .shelf, by: 1, among: listed) == absent)
     }
 }

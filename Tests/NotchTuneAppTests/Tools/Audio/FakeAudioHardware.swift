@@ -268,15 +268,3 @@ func redraws(_ read: () -> Void, when change: () -> Void) -> Bool {
     change()
     return changed.withLock { $0 }
 }
-
-/// Waits for something a notification sets off.
-@MainActor
-func becomesTrue(_ condition: @MainActor () -> Bool) async -> Bool {
-    // Long enough for a Mac busy with other builds.
-    let deadline = ContinuousClock.now + .seconds(30)
-    while .now < deadline {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    return condition()
-}

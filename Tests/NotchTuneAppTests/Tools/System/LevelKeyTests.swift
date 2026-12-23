@@ -175,8 +175,8 @@ struct LevelKeyModuleTests {
             module.start()
             await waitUntilTrue { world.gate?.keys == LevelKey.brightness }
             world.press(.brightnessUp)
-            await waitUntilTrue { context.gauge.push.count == 1 }
-            #expect(context.gauge.push.isAtTop && context.gauge.reading?.level == 1)
+            await waitUntilTrue { context.gauge.presses.limit == .top }
+            #expect(context.gauge.reading?.level == 1)
             #expect(context.gauge.reading?.name == nil, "one display needs no name")
             module.stop()
         }
@@ -313,29 +313,15 @@ struct NotchGaugeTests {
     }
 
     @Test
-    func aPressAtTheEndPushes() {
+    func aPressAtTheEndLeansOnIt() {
         let gauge = NotchGauge()
         gauge.show(reading(1))
-        #expect(gauge.push.count == 0)
+        #expect(gauge.presses == NotchGauge.Presses(count: 1, limit: nil))
         gauge.show(reading(1), isAtLimit: true)
-        #expect(gauge.push == NotchGauge.Push(count: 1, isAtTop: true))
+        #expect(gauge.presses == NotchGauge.Presses(count: 2, limit: .top))
         gauge.show(reading(0), isAtLimit: true)
-        #expect(gauge.push == NotchGauge.Push(count: 2, isAtTop: false))
+        #expect(gauge.presses == NotchGauge.Presses(count: 3, limit: .bottom))
         gauge.hide()
-    }
-
-    @Test
-    func growsFromWhateverIsAtTheTop() {
-        let bare = NotchGaugeLayout(cutout: 200, closedHeight: 32, pill: 0, isNamed: false)
-        #expect(bare.rest.width < 200 && bare.rest.height < 32, "nothing peeks out beside the cutout")
-        #expect(bare.top == 32 && bare.grown == CGSize(width: 256, height: 68))
-        let pill = NotchGaugeLayout(cutout: 200, closedHeight: 32, pill: 330, isNamed: true)
-        #expect(pill.rest == CGSize(width: 330, height: 32) && pill.grown == CGSize(width: 330, height: 82))
-        // A monitor with no notch, and none of ours on it.
-        let plain = NotchGaugeLayout(cutout: 0, closedHeight: 32, pill: 0, isNamed: true)
-        #expect(plain.top == 0 && plain.rest.height == 0 && plain.grown == CGSize(width: 256, height: 50))
-        let wide = NotchGaugeLayout(cutout: 230, closedHeight: 38, pill: 0, isNamed: false)
-        #expect(wide.grown.width == 286)
     }
 
     @Test
@@ -348,29 +334,5 @@ struct NotchGaugeTests {
         }
         #expect(NotchGauge.Reading(kind: .volume, level: 0).isOff && !reading(0).isOff)
         #expect(reading(0.5, name: "Dell").label == "Dell brightness")
-    }
-
-    @Test
-    func renders() throws {
-        func surface(_ reading: NotchGauge.Reading, cutout: CGFloat, pill: CGFloat) -> some View {
-            let gauge = NotchGauge()
-            gauge.linger = .seconds(60)
-            gauge.show(reading)
-            return NotchGaugeSurface(
-                gauge: gauge, layout: NotchGaugeLayout(cutout: cutout, closedHeight: 32, pill: pill, isNamed: reading.name != nil),
-                earRadius: 6, isGrown: true
-            )
-        }
-        let all = VStack(spacing: 18) {
-            surface(reading(0.62), cutout: 200, pill: 0)
-            surface(reading(0.31, name: "DELL U2723QE"), cutout: 0, pill: 0)
-            surface(NotchGauge.Reading(kind: .volume, level: 0.45), cutout: 200, pill: 320)
-            surface(NotchGauge.Reading(kind: .volume, level: 0.45, isMuted: true), cutout: 200, pill: 0)
-            NotchGaugeBar(reading: reading(0.8), isCompact: true).frame(width: 150).padding(6).background(.black)
-        }
-        .padding(.bottom, 20)
-        .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [.teal, .indigo], startPoint: .top, endPoint: .bottom))
-        try renderToolView(all, name: "gauge", width: 400)
     }
 }

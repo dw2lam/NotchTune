@@ -1,9 +1,9 @@
 import Observation
 import SwiftUI
 
-/// The level a key is changing, shown for a moment: the closed notch grows a
-/// row with a bar in it, and the open one shows it in its header. Features
-/// give it something to show (`ToolContext.gauge`); it hides itself.
+/// The level a key is changing, shown for a moment: it hangs from the notch,
+/// whatever the notch is showing. Features give it something to show
+/// (`ToolContext.gauge`); it hides itself.
 @MainActor
 @Observable
 final class NotchGauge {
@@ -33,16 +33,19 @@ final class NotchGauge {
         var label: String { [name, kind == .brightness ? "brightness" : "volume"].compactMap(\.self).joined(separator: " ") }
     }
 
-    /// A press that had nowhere left to go: the bar gives, then springs back.
-    struct Push: Equatable, Sendable {
+    /// The presses it has shown: it gives a little at each one, and leans
+    /// against its end at one that had nowhere left to go.
+    struct Presses: Equatable, Sendable {
+        enum Limit: Sendable { case bottom, top }
+
         var count = 0
-        var isAtTop = true
+        var limit: Limit?
     }
 
     /// Kept through the fade out.
     private(set) var reading: Reading?
     private(set) var isShown = false
-    private(set) var push = Push()
+    private(set) var presses = Presses()
 
     /// Puts it on screen, before the first frame of it growing, and again
     /// when it moves to another display.
@@ -57,7 +60,7 @@ final class NotchGauge {
     func show(_ reading: Reading, isAtLimit: Bool = false) {
         let isNew = self.reading == nil || self.reading?.display != reading.display
         if self.reading != reading { self.reading = reading }
-        if isAtLimit { push = Push(count: push.count + 1, isAtTop: reading.level > 0.5) }
+        presses = Presses(count: presses.count + 1, limit: isAtLimit ? (reading.level > 0.5 ? .top : .bottom) : nil)
         if isNew { onPresent?(reading) }
         if !isShown { isShown = true }
         hiding?.cancel()

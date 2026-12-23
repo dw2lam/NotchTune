@@ -183,6 +183,9 @@ private struct WhatsNewVisual: View {
         case .vitals: VitalsMock()
         case .tabs: TabsMock()
         case .fans: FansMock()
+        case .dotStudio: DotStudioIcon(url: DotStudioIcon.app).frame(width: 84, height: 84)
+        case .dials: DialsMock()
+        case .glassTabs: GlassTabsMock()
         case let .symbol(name, tint): SymbolMock(systemName: name, tint: tint.color)
         }
     }
@@ -292,6 +295,72 @@ private struct WhatsNewSparkline: Shape {
     }
 }
 
+/// The brightness dial over a timer's, both turning up as the card appears.
+private struct DialsMock: View {
+    @State private var isUp = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isUp = isUp || reduceMotion
+        VStack(spacing: 8) {
+            LevelDial(level: isUp ? 0.75 : 0.3, tint: Color(red: 1, green: 213 / 255, blue: 138 / 255))
+                .frame(width: 160, height: 34)
+                .scaleEffect(0.86)
+            TimerDial(value: isUp ? 1500 : 600, scale: .minutes, isCompact: true)
+                .frame(width: 130, height: 34)
+        }
+        .animation(.spring(response: 1.1, dampingFraction: 0.72).delay(0.25), value: self.isUp)
+        .onAppear { self.isUp = true }
+    }
+}
+
+/// A tab bar with its selected tab lifted, carried over and set down.
+private struct GlassTabsMock: View {
+    private static let tabs: [IslandTab] = [.agents, .music, .system, .shelf]
+    private static let cell = CGSize(width: 32, height: 26)
+
+    @State private var step = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isLifted = step == 1 || step == 2, index = reduceMotion || step >= 2 ? 2 : 0
+        HStack(spacing: 0) {
+            ForEach(Array(Self.tabs.enumerated()), id: \.offset) { offset, tab in
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(V6Palette.paper.opacity(offset == index ? 0.95 : 0.6))
+                    .scaleEffect(offset == index && isLifted ? 1.15 : 1)
+                    .frame(width: Self.cell.width, height: Self.cell.height)
+            }
+        }
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(.white.opacity(isLifted ? 0.1 : 0.16))
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.12), .white.opacity(0.4)], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.75
+                    )
+                    .opacity(isLifted ? 1 : 0)
+                }
+                .shadow(color: .black.opacity(isLifted ? 0.5 : 0), radius: 5, y: 3)
+                .padding(isLifted ? -4 : 0)
+                .frame(width: Self.cell.width, height: Self.cell.height)
+                .offset(x: CGFloat(index) * Self.cell.width)
+        }
+        .padding(3)
+        .background(.white.opacity(0.06), in: Capsule())
+        .task {
+            guard !reduceMotion else { return }
+            for (wait, next) in [(500, 1), (260, 2), (620, 3)] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.74)) { step = next }
+            }
+        }
+    }
+}
+
 /// The notch's tab bar mid-edit: one tab lifted to move, one turned off.
 private struct TabsMock: View {
     private let tabs: [IslandTab] = [.agents, .music, .system, .mirror]
@@ -307,9 +376,9 @@ private struct TabsMock: View {
             .background(Color.white.opacity(0.05), in: Capsule())
 
             HStack(spacing: 4) {
-                Image(systemName: "hand.point.up.left")
+                Image(systemName: "pencil")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text("Hold to rearrange or hide")
+                Text("Edit to rearrange or hide")
                     .font(.system(size: 8.5, weight: .medium))
             }
             .foregroundStyle(V6Palette.paper.opacity(0.45))

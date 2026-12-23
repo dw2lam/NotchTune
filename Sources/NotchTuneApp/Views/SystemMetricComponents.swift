@@ -1,59 +1,5 @@
 import SwiftUI
 
-/// A thin capsule bar: a faint track with `fraction` of it filled.
-struct MetricBar: View {
-    var fraction: Double
-    var tint: Color
-    var height: CGFloat = 4
-
-    var body: some View {
-        GeometryReader { geometry in
-            let clamped = min(1, max(0, fraction.isFinite ? fraction : 0))
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(.white.opacity(0.08))
-                Capsule()
-                    .fill(tint)
-                    // Never thinner than the bar is tall, so a sliver still
-                    // reads as a rounded cap rather than vanishing.
-                    .frame(width: clamped > 0 ? max(height, geometry.size.width * clamped) : 0)
-            }
-        }
-        .frame(height: height)
-        .animation(.easeOut(duration: 0.35), value: fraction)
-        .accessibilityHidden(true)
-    }
-}
-
-/// A thin capsule bar holding several parts end to end (memory's app,
-/// wired and compressed), each a fraction of the whole track.
-struct StackedMetricBar: View {
-    var parts: [(fraction: Double, tint: Color)]
-    var height: CGFloat = 4
-
-    var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 1) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    let clamped = min(1, max(0, part.fraction.isFinite ? part.fraction : 0))
-                    if clamped > 0 {
-                        Rectangle()
-                            .fill(part.tint)
-                            .frame(width: max(1, geometry.size.width * clamped))
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.08))
-            .clipShape(Capsule())
-        }
-        .frame(height: height)
-        .animation(.easeOut(duration: 0.35), value: parts.map(\.fraction))
-        .accessibilityHidden(true)
-    }
-}
-
 /// A line over the last `values`, scaled to `ceiling` (or the largest value),
 /// with a faint fill under it. Right-aligned to `capacity` points, so a
 /// history that's still filling grows in from the right edge.

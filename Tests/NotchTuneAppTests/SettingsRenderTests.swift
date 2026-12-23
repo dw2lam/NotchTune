@@ -26,7 +26,12 @@ struct SettingsRenderTests {
         let defaults = UserDefaults.standard
         let savedOrder = defaults.object(forKey: Self.orderKey)
         let savedHidden = defaults.object(forKey: Self.hiddenKey)
-        model.islandHiddenTabs = [.shelf]
+        model.islandHiddenTabs.insert(.shelf)
+        // A pretend DotStudio, so its page is there.
+        let mac = DotStudioTests.Mac()
+        model.dotStudio = DotStudioLink(system: mac.system())
+        model.dotStudio.start(isOn: false)
+        defer { model.dotStudio.stop() }
         for (key, saved) in [(Self.orderKey, savedOrder), (Self.hiddenKey, savedHidden)] {
             if let saved { defaults.set(saved, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
@@ -36,7 +41,7 @@ struct SettingsRenderTests {
         let passes: [(name: String, size: CGSize, targets: [String])] = [
             ("", SettingsView.idealSize,
              ["general", "sound", "agents", "music", "vitals", "vitals#fans", "shelf", "gadgets", "appearance", "tabBar",
-              "features", "permissions", "tools", "windows", "input", "capture", "apps", "input#superKey"]),
+              "features", "permissions", "tools", "windows", "input", "capture", "apps", "input#superKey", "dotstudio"]),
             ("min-", SettingsView.minimumSize, ["agents", "vitals", "appearance", "display", "tabBar", "features", "capture"]),
             ("tall-", CGSize(width: SettingsView.idealSize.width, height: 2600), ["agents", "vitals", "gadgets", "appearance", "features", "permissions", "tools", "shelf", "music", "windows"]),
         ]

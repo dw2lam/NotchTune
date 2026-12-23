@@ -46,7 +46,10 @@ enum SettingsSearch {
 
     static func isQuery(_ text: String) -> Bool { !words(text).isEmpty }
 
-    static func results(for query: String, available: [ToolFeatureID], lang: LanguageManager) -> Results {
+    /// `absent`: pages for something this Mac doesn't have.
+    static func results(
+        for query: String, available: [ToolFeatureID], absent: Set<SettingsTab> = [], lang: LanguageManager
+    ) -> Results {
         guard isQuery(query) else { return Results() }
         let found = available.filter { matches($0, query) }
         let pages = SettingsTab.allCases.compactMap { page -> Results.Group? in
@@ -57,7 +60,7 @@ enum SettingsSearch {
             return Results.Group(page: page, features: byName + features.filter { !byName.contains($0) })
         }
         let isNamed = { (group: Results.Group) in group.features.contains { matches(query, $0.title) } }
-        let entries = entries(lang).filter { matches(query, "\($0.title) \($0.words)") }
+        let entries = entries(lang).filter { !absent.contains($0.page) && matches(query, "\($0.title) \($0.words)") }
         return Results(features: pages.filter(isNamed) + pages.filter { !isNamed($0) }, entries: entries)
     }
 
@@ -100,6 +103,7 @@ enum SettingsSearch {
         ("settings.appearance.keepVisible.title", .appearance, nil, "show always"),
         ("settings.appearance.autoHide.title", .appearance, nil, "disappear"),
         ("settings.appearance.glass.enabled", .appearance, nil, "transparent tint material blur"),
+        ("Dial or plush bar", .appearance, SettingsAnchor.levels, "progress bar brightness volume gauge ring look"),
         ("settings.appearance.haptics.title", .appearance, "haptics", "vibration trackpad feedback"),
         ("settings.display.position", .display, nil, "monitor screen external notch"),
         ("settings.display.hideOnSmall", .display, nil, "monitor screen"),
@@ -134,6 +138,7 @@ extension SettingsTab {
         case .shelf: "myspace notes reminders files clipboard"
         case .vitals: "system stats fans"
         case .gadgets: "airpods headphones speakers"
+        case .dotStudio: "screensaver wallpaper pause resume shortcut lyrics connect menu bar icon"
         default: ""
         }
     }
@@ -227,7 +232,10 @@ struct SettingsSearchPane: View {
     private var host: ToolHost { model.tools }
 
     var body: some View {
-        let results = SettingsSearch.results(for: query, available: host.available, lang: model.lang)
+        let results = SettingsSearch.results(
+            for: query, available: host.available, absent: Set(model.islandAbsentTabs.map(SettingsTab.init(islandTab:))),
+            lang: model.lang
+        )
         SettingsPane(title: "Search", subtitle: Self.summary(results), systemImage: "magnifyingglass") {
             ForEach(results.features) { group in
                 SettingsCard(title: group.page.label(model.lang)) {

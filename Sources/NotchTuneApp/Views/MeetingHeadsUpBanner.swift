@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The opened island's meeting heads-up: the calendar's colour, the title,
+/// The opened island's meeting heads-up: a mark in the calendar's colour, the title,
 /// a countdown and the time, with Join (when the event has a call link) and
 /// dismiss. Fixed height, so the empty-state panel can reserve room for it.
 struct MeetingHeadsUpBanner: View {
@@ -21,9 +21,7 @@ struct MeetingHeadsUpBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Capsule()
-                .fill(LiveActivityPalette.meetingColor(meeting))
-                .frame(width: 3.5, height: 28)
+            PopupMark(kind: .symbol("calendar"), tint: LiveActivityPalette.meetingColor(meeting), size: 26)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(meeting.title)
@@ -35,9 +33,9 @@ struct MeetingHeadsUpBanner: View {
                 // Minutes only: one redraw a minute.
                 TimelineView(Self.countdownSchedule(for: meeting.start)) { context in
                     Text(detail(now: context.date))
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 11))
                         .monospacedDigit()
-                        .foregroundStyle(V6Palette.paper.opacity(0.5))
+                        .foregroundStyle(V6Palette.paper.opacity(0.62))
                         .lineLimit(1)
                 }
             }

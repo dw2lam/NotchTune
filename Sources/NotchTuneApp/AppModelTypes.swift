@@ -239,6 +239,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     case shelf
     case gadgets
     case tools
+    /// Only on a Mac with DotStudio, and off until it's connected.
+    case dotStudio = "dotstudio"
 
     var id: String { rawValue }
 
@@ -251,6 +253,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .gadgets: "Audio"
         case .tools: "Tools"
         case .shelf: "Shelf"
+        case .dotStudio: "DotStudio"
         }
     }
 
@@ -263,6 +266,7 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .gadgets: "airpodspro"
         case .tools: "wrench.and.screwdriver"
         case .shelf: "tray.full"
+        case .dotStudio: "circle.grid.3x3"
         }
     }
 
@@ -307,15 +311,20 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         return result
     }
 
-    /// `tab` moved by `offset` places, stopping at the ends.
-    static func order(_ order: [IslandTab], moving tab: IslandTab, by offset: Int) -> [IslandTab] {
-        guard let from = order.firstIndex(of: tab) else { return order }
-        let to = min(max(from + offset, 0), order.count - 1)
-        return Self.order(order, moving: tab, onto: order[to])
+    /// `tab` moved by `offset` places, stopping at the ends. Counted over
+    /// the `listed` ones: a tab whose app is gone keeps its place unseen.
+    static func order(_ order: [IslandTab], moving tab: IslandTab, by offset: Int, among listed: [IslandTab]? = nil) -> [IslandTab] {
+        let listed = listed ?? order
+        guard let from = listed.firstIndex(of: tab) else { return order }
+        return Self.order(order, moving: tab, onto: listed[min(max(from + offset, 0), listed.count - 1)])
     }
 
     /// Approval and question cards open on Agents, so it is always on.
     var canBeTurnedOff: Bool { self != .agents }
+
+    /// The tabs that are off until someone turns them on. Turning them on is
+    /// what's saved, so a new one doesn't appear by itself.
+    static let optIn: Set<IslandTab> = [.dotStudio]
 
     /// The saved list of tabs turned off: unknown names are dropped, and so is
     /// Agents, which can't be turned off. Myspace being off means the Shelf

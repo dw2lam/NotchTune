@@ -225,8 +225,14 @@ enum AppRestart {
     exec /usr/bin/open "$2"
     """
 
+    /// Installs an update that's ready, which opens NotchTune again by
+    /// itself; false when there is none. Quitting would install it too, and
+    /// close the copy this opens.
+    @MainActor static var installsUpdate: () -> Bool = { false }
+
     @MainActor
     static func run() {
+        if installsUpdate() { return }
         let app = Bundle.main.bundleURL
         if app.pathExtension == "app" {
             let process = Process()

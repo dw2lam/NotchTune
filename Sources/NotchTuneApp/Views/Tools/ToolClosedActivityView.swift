@@ -84,15 +84,7 @@ struct ToolClosedActivityView: View {
                     .frame(maxWidth: ToolClosedActivity.maxTextWidth)
             }
             if let progress = activity.progress {
-                ZStack {
-                    Circle().stroke(V6Palette.paper.opacity(0.18), lineWidth: 2)
-                    Circle()
-                        .trim(from: 0, to: min(max(progress, 0), 1))
-                        .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .padding(1)
-                .frame(width: ToolClosedActivity.ringSize, height: ToolClosedActivity.ringSize)
+                LevelRing(level: progress, tint: tint, size: ToolClosedActivity.ringSize, depth: 2, springs: false)
             }
         }
         .fixedSize()

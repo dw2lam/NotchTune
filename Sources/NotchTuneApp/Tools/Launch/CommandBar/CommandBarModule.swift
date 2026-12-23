@@ -122,6 +122,7 @@ final class CommandBarModule: ToolModule {
             },
             openTab: { [weak self] in self?.context.openNotch($0) },
             openSettings: { [weak self] in self?.context.model?.performWhatsNewAction(.openSettings($0, anchor: nil)) },
+            hasTab: { [weak self] in self?.context.model?.islandAbsentTabs.contains($0) != true },
             canControl: { [weak self] in self?.context.canControlApps ?? false },
             notice: { [weak self] in self?.context.notice($0) },
             windows: environment.windows, files: environment.files, cancelFiles: environment.cancelFiles

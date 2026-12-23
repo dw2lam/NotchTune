@@ -146,9 +146,9 @@ struct SystemAlertRulesTests {
 
     @Test
     func aLowBatteryIsSaidOnce() {
-        var rules = SystemAlertRules()
+        var rules = SystemAlertRules(settings: .init(charger: false))
         #expect(rules.battery(battery(21), now: now).isEmpty)
-        #expect(rules.battery(battery(20), now: now) == ["Battery low: 20% left, about 42m."])
+        #expect(rules.battery(battery(20), now: now).map(\.spoken) == ["Battery low. 20%. About 42m left"])
         #expect(rules.battery(battery(19), now: now).isEmpty)
         // Hovering around the limit doesn't repeat it; charging re-arms it.
         #expect(rules.battery(battery(21), now: now).isEmpty)
@@ -177,10 +177,14 @@ struct SystemAlertRulesTests {
         // Plugged in and past the limit before we looked: old news.
         #expect(rules.battery(battery(90, plugged: true), now: now).isEmpty)
         #expect(rules.battery(battery(60), now: now).isEmpty)
-        #expect(rules.battery(battery(60, plugged: true), now: now) == ["Charger connected · 60%"])
-        #expect(rules.battery(battery(80, plugged: true), now: now) == ["Battery charged to 80%."])
+        #expect(rules.battery(battery(60, plugged: true), now: now).map(\.kind) == [.charging])
+        #expect(rules.battery(battery(80, plugged: true), now: now).map(\.spoken) == ["Battery charged. 80%. You can unplug"])
         #expect(rules.battery(battery(79, plugged: true), now: now).isEmpty)
         #expect(rules.battery(battery(80, plugged: true), now: now).isEmpty)
+        // Plugged in when it's already full: said once, by the charger's.
+        #expect(rules.battery(battery(100), now: now).isEmpty)
+        #expect(rules.battery(battery(60), now: now).isEmpty)
+        #expect(rules.battery(battery(100, plugged: true), now: now).map(\.kind) == [.charging])
     }
 
     @Test
@@ -190,7 +194,7 @@ struct SystemAlertRulesTests {
         }
         var rules = SystemAlertRules()
         #expect(rules.disks([disk(100)]).isEmpty)
-        #expect(rules.disks([disk(99), disk(0, total: 5, "/Volumes/Installer")]) == ["Macintosh HD is nearly full: 99.0 GB left."])
+        #expect(rules.disks([disk(99), disk(0, total: 5, "/Volumes/Installer")]).map(\.spoken) == ["Macintosh HD is nearly full. 90% used. 99.0 GB left of 1.0 TB"])
         #expect(rules.disks([disk(50)]).isEmpty)
         var relaunched = SystemAlertRules(warnedVolumes: rules.warnedVolumes)
         #expect(relaunched.disks([disk(50)]).isEmpty)
@@ -203,24 +207,23 @@ struct SystemAlertRulesTests {
     @Test
     func pressureLoadAndHeatHaveAQuietTime() {
         var rules = SystemAlertRules(settings: .init(cpu: true, heat: true))
-        #expect(rules.memory(.warning, now: now).isEmpty)
-        #expect(rules.memory(.critical, now: now).count == 1)
-        #expect(rules.memory(.normal, now: now).isEmpty)
-        #expect(rules.memory(.critical, now: now.addingTimeInterval(60)).isEmpty)
-        #expect(rules.memory(.normal, now: now).isEmpty)
-        #expect(rules.memory(.critical, now: now.addingTimeInterval(3600)).count == 1)
+        let pressure: [(MemoryPressure, TimeInterval)] = [
+            (.warning, 0), (.critical, 0), (.normal, 0), (.critical, 60), (.normal, 60), (.critical, 3600),
+        ]
+        let said = pressure.map { rules.memory($0.0, now: now.addingTimeInterval($0.1)) }
+        #expect(said == [false, true, false, false, false, true])
 
         #expect(rules.processor(0.89, now: now).isEmpty)
-        #expect(rules.processor(0.95, now: now) == ["Your Mac is working hard: CPU at 95% for a minute."])
+        #expect(rules.processor(0.95, now: now).map(\.spoken) == ["Your Mac is working hard. 95% CPU. For a whole minute now"])
         #expect(rules.processor(0.95, now: now).isEmpty)
 
         var thermal = ThermalReading(cpuCelsius: 96, sensorNames: [], fans: [], thermalState: .nominal)
-        #expect(rules.heat(thermal, now: now) == ["Your Mac is hot: CPU at 96°C."])
+        #expect(rules.heat(thermal, now: now).map(\.spoken) == ["Your Mac is hot. 96°C CPU"])
         thermal.cpuCelsius = 60
         #expect(rules.heat(thermal, now: now).isEmpty)
         thermal.cpuCelsius = nil
         thermal.thermalState = .serious
-        #expect(rules.heat(thermal, now: now.addingTimeInterval(7200)) == ["Your Mac is hot and slowing down."])
+        #expect(rules.heat(thermal, now: now.addingTimeInterval(7200)).map(\.spoken) == ["Your Mac is hot. It's slowing down to cool off"])
     }
 
     @Test
@@ -239,13 +242,12 @@ struct SystemAlertsModuleTests {
         let power = FakeSignal(), slept = FakeSignal(), woke = FakeSignal(), pressure = FakeSignal()
         var level = MemoryPressure.critical
         var now = Date(timeIntervalSinceReferenceDate: 0)
-        var notices: [String] = []
         var system: SystemAlertsModule.System {
             .init(
                 reader: reader, powerSource: power.signal,
                 memoryPressure: { fire in self.pressure.signal { fire(self.level) } },
                 screensDidSleep: slept.signal, screensDidWake: woke.signal, now: { self.now },
-                notice: { self.notices.append($0) }
+                chargerLooks: [0.01, 0.02, 0.03]
             )
         }
     }
@@ -260,9 +262,10 @@ struct SystemAlertsModuleTests {
             module.start()
             #expect(world.power.count == 1 && world.pressure.count == 1 && module.timer?.timeInterval == 300)
             #expect((module.timer?.tolerance ?? 0) > 0)
-            await waitUntilTrue { world.notices == ["Battery low: 10% left."] }
+            // With nowhere to show them, they wait.
+            await waitUntilTrue { context.alerts.waiting.map(\.spoken) == ["Battery low. 10%"] }
             world.pressure.fire()
-            #expect(world.notices.count == 2)
+            await waitUntilTrue { context.alerts.waiting.map(\.kind) == [.lowBattery, .memory] }
 
             world.slept.fire()
             #expect(module.timer == nil)
@@ -270,6 +273,7 @@ struct SystemAlertsModuleTests {
             #expect(module.timer != nil)
 
             module.settings.lowBattery = false
+            module.settings.charger = false
             module.settings.memory = false
             module.settings.disk = false
             #expect(world.power.count == 0 && world.pressure.count == 0 && module.timer == nil)
@@ -290,16 +294,52 @@ struct SystemAlertsModuleTests {
             }
             world.reader.vitals = [sample(0, 0, at: 0), sample(50, 50, at: 60), sample(150, 51, at: 120), sample(300, 51, at: 9000)]
             let module = SystemAlertsModule(context, system: world.system)
-            module.settings = SystemAlertSettings(lowBattery: false, disk: false, memory: false, cpu: true)
+            module.settings = SystemAlertSettings(lowBattery: false, charger: false, disk: false, memory: false, cpu: true)
             module.start()
             await waitUntilTrue { world.reader.asked.count == 1 }
             await module.look()
-            #expect(world.notices.isEmpty)
+            #expect(context.alerts.waiting.isEmpty)
             await module.look()
-            #expect(world.notices.count == 1)
+            #expect(context.alerts.waiting.map(\.kind) == [.cpu])
             module.stop()
             await module.look()
             #expect(world.reader.asked == [.cpu, .cpu, .cpu])
+        }
+    }
+
+    /// What macOS says of a charger comes in bits.
+    @Test
+    func theChargerIsFollowed() async {
+        await withSystemContext { context in
+            let world = World()
+            context.alerts.canShow = { _ in true }
+            world.reader.battery = BatteryReading(percent: 50, isCharging: false, isPluggedIn: false)
+            let module = SystemAlertsModule(context, system: world.system)
+            module.start()
+            await waitUntilTrue { world.reader.asked.contains(.battery) }
+            var battery = BatteryReading(
+                percent: 50, isCharging: false, isPluggedIn: true, health: BatteryHealth(designCapacity: 6249, condition: .normal)
+            )
+            world.reader.battery = battery
+            await module.lookAtBattery()
+            #expect(context.alerts.current?.spoken == "Charger connected. 50%")
+            battery.isCharging = true
+            battery.health?.adapterWatts = 100
+            battery.minutesRemaining = 48
+            world.reader.battery = battery
+            await waitUntilTrue { context.alerts.current?.spoken == "Fast charging. 100 W 50%. Full in 48m" }
+            #expect(context.alerts.count == 1, "it plays once")
+            // And out again.
+            world.reader.battery = BatteryReading(percent: 50, isCharging: false, isPluggedIn: false)
+            await module.lookAtBattery()
+            await waitUntilTrue { !context.alerts.isShown }
+
+            module.settings.charger = false
+            #expect(module.chosen == [.lowBattery, .disk, .memory])
+            module.preview()
+            #expect(context.alerts.waiting.count == 3)
+            module.stop()
+            #expect(context.alerts.waiting.isEmpty)
         }
     }
 

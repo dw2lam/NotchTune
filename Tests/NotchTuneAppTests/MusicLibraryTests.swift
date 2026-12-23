@@ -105,19 +105,9 @@ struct FakeSpotifyResolver: SpotifyLinkMetadataResolving {
     }
 }
 
-/// Polls until `condition` holds. The ceiling is generous because it only
-/// matters when a test fails: under a loaded machine (parallel builds) the
-/// debounced search task can take well over two seconds to be scheduled.
 @MainActor
-private func waitUntil(
-    timeout: Duration = .seconds(60),
-    _ condition: @MainActor () -> Bool
-) async {
-    let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: timeout)
-    while !condition(), clock.now < deadline {
-        try? await Task.sleep(for: .milliseconds(10))
-    }
+private func waitUntil(_ condition: @MainActor () -> Bool) async {
+    _ = await becomesTrue(condition)
 }
 
 private let samplePlaylists = [
@@ -478,7 +468,7 @@ struct MusicLibraryBrowserTests {
         // What the row does when the generation changes.
         #expect(browser.artworkGeneration != generation)
         browser.requestArtwork(for: browser.collections[0])
-        await waitUntil(timeout: .seconds(10)) { browser.artwork[browser.collections[0].id] != nil }
+        await waitUntil { browser.artwork[browser.collections[0].id] != nil }
         #expect(browser.artwork[browser.collections[0].id] != nil)
     }
 

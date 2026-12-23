@@ -304,6 +304,8 @@ struct MaximizeTests {
                 desktop.send(.leftMouseDown, at: CGPoint(x: 158, y: 114))
                 desktop.send(.leftMouseUp, at: CGPoint(x: 158, y: 114))
                 await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1000, height: 700) }
+                // The module hears where the window ended up just after it moved.
+                await WindowWork.inOrder {}
 
                 desktop.windows[0].zoomButton = CGRect(x: 52, y: 38, width: 14, height: 14)
                 desktop.send(.leftMouseDown, at: CGPoint(x: 58, y: 44))
@@ -479,11 +481,11 @@ struct QuitOnCloseTests {
     func onlyAnAppThatIsPlainlyEmptyIsEmpty() {
         func verdict(
             _ answer: [WindowInfo]?, _ server: [ServerWindow] = [], hidden: Bool = false, keepsMinimized: Bool = true,
-            spaces: [UInt64]? = []
+            spaces: [UInt64]? = [], closed: Set<CGWindowID> = []
         ) -> QuitOnCloseLogic.Verdict {
             var app = app
             app.isHidden = hidden
-            return QuitOnCloseLogic.verdict(answer: answer, server: server, app: app, keepsMinimized: keepsMinimized) { _ in spaces }
+            return QuitOnCloseLogic.verdict(answer: answer, server: server, app: app, keepsMinimized: keepsMinimized, spaces: { _ in spaces }, isClosed: closed.contains)
         }
         #expect(verdict([]) == .isEmpty)
         #expect(verdict(nil) == .unsure)
@@ -496,6 +498,8 @@ struct QuitOnCloseTests {
         #expect(verdict([], [server(2)], spaces: [4]) == .hasWindows)
         // Closed, but kept by the app for later.
         #expect(verdict([], [server(2)], spaces: []) == .isEmpty)
+        #expect(verdict([], [server(2)], spaces: [4], closed: [2]) == .isEmpty, "still counted to its desktop")
+        #expect(verdict([], [server(2), server(3)], spaces: [4], closed: [2]) == .hasWindows)
         #expect(verdict([], [server(2)], spaces: nil) == .unsure)
     }
 

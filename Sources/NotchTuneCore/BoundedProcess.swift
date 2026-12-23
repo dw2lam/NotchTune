@@ -77,9 +77,8 @@ public enum BoundedProcess {
         try process.run()
 
         // Drain while it runs: a child that fills a pipe buffer can't exit.
-        let drained = DispatchGroup()
-        let output = drain(stdout, into: drained)
-        let errors = stderr.map { drain($0, into: drained) }
+        let output = PipeReader(stdout)
+        let errors = stderr.map(PipeReader.init)
 
         if let stdin, let input {
             ignoreBrokenPipe(on: stdin.fileHandleForWriting)
@@ -92,12 +91,10 @@ public enum BoundedProcess {
             throw Failure.timedOut
         }
 
-        // A grandchild can keep a pipe open past the helper's own exit.
-        _ = drained.wait(timeout: .now() + 0.05)
         return Output(
             status: process.terminationStatus,
-            stdout: output.get(),
-            stderr: errors?.get() ?? Data()
+            stdout: output.finish(),
+            stderr: errors?.finish() ?? Data()
         )
     }
 
@@ -108,25 +105,72 @@ public enum BoundedProcess {
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
     }
 
-    private static func drain(_ pipe: Pipe, into group: DispatchGroup) -> OutputBuffer {
-        let buffer = OutputBuffer()
-        let reader = pipe.fileHandleForReading
-        DispatchQueue.global(qos: .userInitiated).async(group: group) {
-            buffer.set(reader.readDataToEndOfFile())
-        }
-        return buffer
-    }
+    /// Reads a pipe as it fills.
+    private final class PipeReader: @unchecked Sendable {
+        private static let capacity = 65_536
 
-    private final class OutputBuffer: @unchecked Sendable {
+        private let handle: FileHandle
+        private let source: any DispatchSourceRead
+        private let ended = DispatchSemaphore(value: 0)
         private let lock = NSLock()
         private var data = Data()
+        private var hasEnded = false
+        private var isFinished = false
 
-        func set(_ value: Data) {
-            lock.withLock { data = value }
+        init(_ pipe: Pipe) {
+            handle = pipe.fileHandleForReading
+            let descriptor = handle.fileDescriptor
+            _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+            source = DispatchSource.makeReadSource(
+                fileDescriptor: descriptor,
+                queue: .global(qos: .userInitiated)
+            )
+            // These hold on to the reader until the pipe's last writer is
+            // gone: a grandchild that outlives the helper can keep writing.
+            source.setEventHandler { _ = self.read() }
+            source.setCancelHandler { try? self.handle.close() }
+            source.resume()
         }
 
-        func get() -> Data {
-            lock.withLock { data }
+        /// Everything the helper wrote. Call it once the helper has exited:
+        /// what it left in the pipe is read here, not whenever a busy
+        /// machine gets round to the handler above.
+        func finish() -> Data {
+            var left = Self.capacity
+            while left > 0 {
+                let count = read()
+                if count == 0 { break }
+                left -= count
+            }
+            // A grandchild can keep the pipe open past the helper's own exit.
+            _ = ended.wait(timeout: .now() + 0.05)
+            return lock.withLock {
+                isFinished = true
+                defer { data = Data() }
+                return data
+            }
+        }
+
+        /// How much there was, up to what a pipe holds.
+        private func read() -> Int {
+            lock.withLock {
+                guard !hasEnded else { return 0 }
+                var chunk = [UInt8](repeating: 0, count: Self.capacity)
+                var count = 0
+                repeat {
+                    count = Darwin.read(handle.fileDescriptor, &chunk, chunk.count)
+                } while count < 0 && errno == EINTR
+                if count > 0 {
+                    if !isFinished { data.append(contentsOf: chunk[..<count]) }
+                    return count
+                }
+                if count == 0 || errno != EAGAIN {
+                    hasEnded = true
+                    source.cancel()
+                    ended.signal()
+                }
+                return 0
+            }
         }
     }
 }

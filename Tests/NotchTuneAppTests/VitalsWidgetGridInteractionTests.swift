@@ -192,8 +192,8 @@ struct VitalsWidgetGridInteractionTests {
             #expect(rig.store.layout.figureStyle(for: .memory) == .value)
             let dial = CGPoint(x: Self.size.width - 2 * Self.inset.x - RollDial<Int>.size.width / 2, y: tile.maxY + 10 + 2 + 26 + 10 + 16)
             await click(rig, at: rig.point(x: dial.x + 75, y: dial.y))
+            #expect(await settles { rig.store.layout.figureStyle(for: .memory) == .percent })
             await settle(seconds: 0.6)
-            #expect(rig.store.layout.figureStyle(for: .memory) == .percent)
 
             // Dragged back.
             var point = rig.point(x: dial.x, y: dial.y)
@@ -205,8 +205,7 @@ struct VitalsWidgetGridInteractionTests {
             }
             await settle(seconds: 0.15)
             send(.leftMouseUp, at: point, in: rig.window)
-            await settle(seconds: 0.6)
-            #expect(rig.store.layout.figureStyle(for: .memory) == .value)
+            #expect(await settles { rig.store.layout.figureStyle(for: .memory) == .value })
 
             // Back to all of them.
             await click(rig, at: rig.point(x: 30, y: tile.maxY + 10 + 2 + 13))

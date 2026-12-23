@@ -544,7 +544,7 @@ struct OverlayPanelControllerTests {
             let last = OnboardingTourController.context(of: model)
             #expect(last.activeTab == .shelf)
 
-            model.islandHiddenTabs = [.shelf]
+            model.islandHiddenTabs.insert(.shelf)
             #expect(controller.fileShelf == nil)
         }
     }

@@ -219,6 +219,8 @@ struct PersonalizationPreviewStage: View {
                     )
                     .animation(morphAnimation, value: outerWidth)
 
+                    finishedDrop(outerWidth: outerWidth)
+
                     pillSurface(pill: pill, outerWidth: outerWidth)
                         .offset(x: offsetX)
                         .animation(morphAnimation, value: outerWidth)
@@ -323,6 +325,34 @@ struct PersonalizationPreviewStage: View {
         .frame(height: screen.pillHeight)
     }
 
+    /// What hangs from the notch once an agent is done.
+    private func finishedDrop(outerWidth: CGFloat) -> some View {
+        let peek = FinishedPeek(
+            sessionID: "preview-finished", title: "\(AgentTool.geminiCLI.displayName) finished",
+            detail: lang.t("settings.appearance.preview.live.finished")
+        )
+        let isOut = phase == .finished && preferences.liveActivity != .off
+        let floats = resolvedGlass != nil && LiquidGlass.isSupported
+        let half = isOut ? FinishedPeekRow.width(for: peek) / 2 : min(98, outerWidth / 2)
+        let shape = NotchDropShape(
+            join: floats ? .floating : .closed,
+            outline: NotchOutline(left: outerWidth / 2, right: outerWidth / 2, height: screen.pillHeight, radius: screen.pillHeight / 2),
+            left: half, right: half, drop: isOut ? FinishedPeekRow.height + (floats ? NotchDropShape.gap : 0) : 0, ear: earRadius
+        )
+        return shape
+            .fill(V6Palette.ink)
+            .overlay(alignment: .top) {
+                if isOut {
+                    FinishedPeekRow(peek: peek)
+                        .padding(.top, floats ? NotchDropShape.gap : screen.pillHeight)
+                        .transition(.opacity)
+                }
+            }
+            .clipShape(shape)
+            .offset(y: floats ? screen.pillHeight : 0)
+            .animation(morphAnimation, value: isOut)
+    }
+
     private func previewPill(virtualWidth: CGFloat, phase: PersonalizationPreviewPhase) -> IslandPreviewPill {
         let activity = liveActivity(for: phase)
         var left: CGFloat = 0
@@ -371,7 +401,7 @@ struct PersonalizationPreviewStage: View {
         let mode = preferences.liveActivity
         guard mode != .off else { return nil }
         switch phase {
-        case .idle:
+        case .idle, .finished:
             return nil
         case .working:
             guard mode == .active else { return nil }
@@ -393,16 +423,6 @@ struct PersonalizationPreviewStage: View {
                 subtitle: "npm run build",
                 since: phaseStartedAt.addingTimeInterval(-4),
                 otherCount: 1
-            )
-        case .finished:
-            return IslandLiveActivity(
-                kind: .finished,
-                sessionID: "preview-finished",
-                tool: .geminiCLI,
-                title: "\(AgentTool.geminiCLI.displayName) finished",
-                subtitle: lang.t("settings.appearance.preview.live.finished"),
-                since: nil,
-                otherCount: 0
             )
         }
     }

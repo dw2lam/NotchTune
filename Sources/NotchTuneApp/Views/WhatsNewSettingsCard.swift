@@ -115,11 +115,23 @@ struct WhatsNewSettingsCard: View {
         }
     }
 
-    private func note(_ page: WhatsNewPage) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+    @ViewBuilder
+    private func symbol(_ page: WhatsNewPage) -> some View {
+        if page.visual == .dotStudio {
+            DotStudioIcon(url: DotStudioIcon.app)
+                .frame(width: 20, height: 20)
+                // On the title's line, as the symbols are.
+                .alignmentGuide(.firstTextBaseline) { $0.height * 0.76 }
+        } else {
             Image(systemName: page.listSymbol)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(SettingsTheme.paper.opacity(0.7))
+        }
+    }
+
+    private func note(_ page: WhatsNewPage) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            symbol(page)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

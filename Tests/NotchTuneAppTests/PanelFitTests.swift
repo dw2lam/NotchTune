@@ -79,6 +79,24 @@ struct PanelFitTests {
         return Panel(size: size, scroll: scrollView(in: hosting))
     }
 
+    /// The pencil beside the gear starts the editing, and isn't there while
+    /// it goes on: the check mark ends it.
+    @Test
+    func thePencilEditsTheNotch() async throws {
+        try await withModel { model in
+            _ = try await open(model, on: .agents, name: "panel-pencil")
+            model.notchStatus = .opened
+            let view = IslandPanelView(model: model)
+            #expect(view.showsEditButton)
+            model.beginEditingNotch()
+            #expect(!view.showsEditButton)
+            _ = try await open(model, on: .agents, name: "panel-pencil-editing", steps: [{ model.beginEditingNotch() }])
+            model.endEditingNotch()
+            #expect(view.showsEditButton)
+            model.notchStatus = .closed
+        }
+    }
+
     private func withModel(_ modules: [Card] = [], _ body: (AppModel) async throws -> Void) async throws {
         let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: name)!

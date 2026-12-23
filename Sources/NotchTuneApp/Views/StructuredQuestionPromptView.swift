@@ -277,6 +277,7 @@ struct StructuredQuestionPromptView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: IslandRadius.inner, style: .continuous)
                     .strokeBorder(.white.opacity(0.055))
+                    .allowsHitTesting(false)
             )
         }
     }

@@ -11,7 +11,8 @@ enum NotchEditorPage: Equatable, Sendable {
     case tune(VitalsWidget)
 }
 
-/// Editing the notch from the notch: press and hold a tab or a card. One mode
+/// Editing the notch from the notch: the pencil at the top, a right click on
+/// a tab, or a card held. One mode
 /// for the whole panel, so the tabs and the cards move, go and change
 /// together. Every edit lands in the same saved state Settings edits:
 /// `islandTabOrder` / `islandHiddenTabs`, `vitalsLayout` and the features'
@@ -80,7 +81,7 @@ extension AppModel {
     }
 
     var islandTabArrangement: IslandTabArrangement {
-        IslandTabArrangement(order: islandTabOrder, hidden: islandHiddenTabs)
+        IslandTabArrangement(order: islandTabOrder, hidden: islandHiddenTabs, absent: islandAbsentTabs)
     }
 
     /// Applies `edit` and saves what changed. Turning off the tab on screen

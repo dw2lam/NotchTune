@@ -73,16 +73,10 @@ struct TaskSummaryPartsTests {
             updatedAt: Date(timeIntervalSince1970: 10_000),
             claudeMetadata: ClaudeSessionMetadata(lastAssistantMessage: "I fixed the off-by-one in the parser.")
         )
-        let resolve = {
-            IslandLiveActivity.resolve(
-                mode: .events, sessions: [session], finishedPeekSessionID: "done",
-                runningSince: [:], attentionSince: [:]
-            )
-        }
-        #expect(resolve()?.subtitle == "I fixed the off-by-one in the parser.")
+        #expect(FinishedPeek(session: session)?.detail == "I fixed the off-by-one in the parser.")
 
         session.taskSummary = TaskSummary(fileCount: 2, fileNames: ["a", "b"], tests: .passed, duration: 75)
-        #expect(resolve()?.subtitle == "Edited 2 files · Tests passed · 1m 15s")
+        #expect(FinishedPeek(session: session)?.detail == "Edited 2 files · Tests passed · 1m 15s")
     }
 
     // MARK: Height estimates (the panel opens at its final size)
@@ -106,15 +100,15 @@ struct TaskSummaryPartsTests {
 
     @Test
     func theToastEstimateMakesRoomForTheSummaryRow() {
-        let bare = CompletionToastView.estimatedHeight(for: finished(reply: "Done, one line.", summary: nil), contentWidth: 560, hasPrompt: true)
-        let withSummary = CompletionToastView.estimatedHeight(for: finished(reply: "Done, one line.", summary: summary), contentWidth: 560, hasPrompt: true)
+        let bare = CompletionToastView.estimatedHeight(for: finished(reply: "Done, one line.", summary: nil), contentWidth: 560)
+        let withSummary = CompletionToastView.estimatedHeight(for: finished(reply: "Done, one line.", summary: summary), contentWidth: 560)
         // TaskSummaryLine (14pt) + the card's 6pt row spacing.
         #expect(withSummary - bare == 20)
 
         // A long reply gives up its last line to the summary, as the view does.
         let long = String(repeating: "A long reply that wraps across many lines of the card. ", count: 12)
-        let longBare = CompletionToastView.estimatedHeight(for: finished(reply: long, summary: nil), contentWidth: 560, hasPrompt: true)
-        let longWithSummary = CompletionToastView.estimatedHeight(for: finished(reply: long, summary: summary), contentWidth: 560, hasPrompt: true)
+        let longBare = CompletionToastView.estimatedHeight(for: finished(reply: long, summary: nil), contentWidth: 560)
+        let longWithSummary = CompletionToastView.estimatedHeight(for: finished(reply: long, summary: summary), contentWidth: 560)
         #expect(longWithSummary - longBare < 20)
         #expect(CompletionToastView.previewLineLimit(hasSummary: true) == NotificationSurfaceMetrics.previewLineLimit - 1)
     }

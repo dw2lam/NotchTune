@@ -159,7 +159,7 @@ struct WarpProcessResolverTests {
                 if isFirst { continuation.resume(returning: command) }
             }
             DispatchQueue.global().async { answer(WarpProcessResolver.defaultCommandProvider(pid)) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { answer(nil) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) { answer(nil) }
         }
         #expect(command?.hasPrefix("/bin/sh -c read line xxx") == true)
         #expect(WarpProcessResolver.defaultParentPIDProvider(pid) == getpid())

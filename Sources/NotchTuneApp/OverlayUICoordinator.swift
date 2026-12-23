@@ -484,7 +484,9 @@ final class OverlayUICoordinator {
             self.leaveMirrorOnClose()
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
+            self.appModel?.tools.context.alerts.showNext()
             self.deliverWhatsNew()
+            self.appModel?.offerDotStudio()
         }
     }
 
@@ -735,11 +737,13 @@ final class OverlayUICoordinator {
             appModel.isOverlayDisplayFullscreen = fullscreen
             reconcileOverlayVisibility()
             deliverNotice()
+            appModel.tools.context.alerts.showNext()
             // The card that was up when the notch had to hide.
             if !fullscreen, notchStatus == .closed {
                 onNotchClosed?()
             }
             deliverWhatsNew()
+            appModel.offerDotStudio()
         }
         // Runs on every desktop switch and its deferred re-checks.
         overlayPanelController.keepPanelOffDesktops(displays: displays)

@@ -61,7 +61,8 @@ struct TabBarSettingsPane: View {
                 Button(lang.t("settings.sidebar.resetOrder")) {
                     withAnimation(.smooth(duration: 0.25)) {
                         model.islandTabOrder = IslandTab.allCases
-                        model.islandHiddenTabs = []
+                        // What was never on by default stays as it is.
+                        model.islandHiddenTabs.formIntersection(IslandTab.optIn)
                     }
                 }
                 .buttonStyle(.plain)
@@ -86,7 +87,7 @@ struct TabBarSettingsPane: View {
         let layout = model.islandTabBarLayout
         return HStack(spacing: 6) {
             if layout == .centered { Spacer(minLength: 0) }
-            ForEach(model.islandTabOrder, id: \.self) { tab in
+            ForEach(model.islandListedTabs, id: \.self) { tab in
                 chip(tab, showsTitles: showsTitles, stretches: layout == .fullWidth)
             }
             if layout != .fullWidth { Spacer(minLength: 0) }
@@ -96,8 +97,8 @@ struct TabBarSettingsPane: View {
 
     private func chip(_ tab: IslandTab, showsTitles: Bool, stretches: Bool) -> some View {
         let isOn = model.isTabVisible(tab)
-        let isFirst = tab == model.islandTabOrder.first
-        let isLast = tab == model.islandTabOrder.last
+        let isFirst = tab == model.islandListedTabs.first
+        let isLast = tab == model.islandListedTabs.last
         let shape = Capsule()
         return HStack(spacing: 6) {
             Image(systemName: tab.systemImage)
@@ -146,7 +147,7 @@ struct TabBarSettingsPane: View {
 
     private func move(_ tab: IslandTab, by offset: Int) {
         withAnimation(.smooth(duration: 0.25)) {
-            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset)
+            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset, among: model.islandListedTabs)
         }
     }
 }

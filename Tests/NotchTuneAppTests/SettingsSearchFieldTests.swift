@@ -29,8 +29,8 @@ struct SettingsSearchFieldTests {
         return view.subviews.lazy.compactMap { editableField(in: $0) }.first
     }
 
-    private func until(_ condition: () -> Bool) async {
-        for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+    private func until(_ condition: @MainActor () -> Bool) async {
+        _ = await becomesTrue(condition)
     }
 
     @Test

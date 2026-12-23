@@ -570,10 +570,10 @@ struct ProcessMonitorCadenceTests {
         let ticksBefore = processes.psCallCount
 
         coordinator.startMonitoringIfNeeded()
-        try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 1 }
+        _ = await becomesTrue { processes.psCallCount == ticksBefore + 1 }
 
         coordinator.requestPromptTick()
-        let woken = try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 2 }
+        let woken = await becomesTrue { processes.psCallCount == ticksBefore + 2 }
         #expect(woken)
     }
 
@@ -610,24 +610,12 @@ struct ProcessMonitorCadenceTests {
         let ticksBefore = processes.psCallCount
 
         coordinator.startMonitoringIfNeeded()
-        try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 1 }
+        _ = await becomesTrue { processes.psCallCount == ticksBefore + 1 }
 
         // The agent exits during the idle wait: its exit watcher wakes the
         // monitor at the original 2 s cadence.
         agent.terminate()
-        let woken = try await waitUntil(timeout: .seconds(60)) { processes.psCallCount == ticksBefore + 2 }
+        let woken = await becomesTrue { processes.psCallCount == ticksBefore + 2 }
         #expect(woken)
-    }
-
-    @discardableResult
-    private func waitUntil(timeout: Duration, _ condition: () -> Bool) async throws -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: timeout)
-        while ContinuousClock.now < deadline {
-            if condition() {
-                return true
-            }
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
     }
 }

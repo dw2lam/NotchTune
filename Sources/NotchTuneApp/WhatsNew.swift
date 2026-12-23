@@ -11,6 +11,12 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case vitals
         case tabs
         case fans
+        /// DotStudio's own icon.
+        case dotStudio
+        /// The dials, turning as the card comes up.
+        case dials
+        /// A tab picked up and set down on another.
+        case glassTabs
         case symbol(String, Tint)
     }
 
@@ -47,6 +53,9 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case .vitals: IslandTab.system.systemImage
         case .tabs: "rectangle.3.group"
         case .fans: "fan"
+        case .dotStudio: IslandTab.dotStudio.systemImage
+        case .dials: "dial.medium.fill"
+        case .glassTabs: "hand.tap.fill"
         case let .symbol(name, _): name
         }
     }
@@ -65,6 +74,34 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.2", pages: [
+            WhatsNewPage(
+                id: "dotstudio",
+                visual: .dotStudio,
+                title: "DotStudio, in the notch",
+                body: "Pause your wallpaper, change styles and set lyrics here, without DotStudio's menu bar icon. Update DotStudio to connect it."
+            ),
+            WhatsNewPage(
+                id: "glass-tabs",
+                visual: .glassTabs,
+                title: "Tabs you can pick up",
+                body: "On macOS 27, press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
+            ),
+            WhatsNewPage(
+                id: "level-dial",
+                visual: .dials,
+                title: "Dials, everywhere",
+                body: "Timers, brightness, volume, batteries and progress share one soft, glowing dial. Prefer a bar? Pick Plush bar.",
+                button: .init(title: "Dial or Plush Bar", action: .openSettings(.appearance, anchor: SettingsAnchor.levels))
+            ),
+            WhatsNewPage(
+                id: "switcher-desktops",
+                visual: .symbol("macwindow.on.rectangle", .running),
+                title: "Apps on other desktops",
+                body: "Pick an app in the App Switcher and you go to the desktop it's on. Minimized windows come back on the last desktop they were on.",
+                button: .init(title: "Open App Switcher", action: .openSettings(.windows, anchor: ToolFeatureID.appSwitcher.rawValue))
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.1", pages: [
             WhatsNewPage(
                 id: "snap-sections",
@@ -92,14 +129,14 @@ enum WhatsNew {
                 id: "editor",
                 visual: .tabs,
                 title: "Edit the notch in the notch",
-                body: "Press and hold any tab or card. Drag to move, use the minus to remove, or click a Vitals widget for its options.",
+                body: "Click the pencil, or hold any card. Drag to move, use the minus to remove, or click a Vitals widget for its options.",
                 button: .init(title: "Open Vitals", action: .openIslandTab(.system))
             ),
             WhatsNewPage(
                 id: "library",
                 visual: .symbol("plus.circle.fill", .completed),
                 title: "Find something to add",
-                body: "The + beside Done opens everything the notch can have. Roll through it, or type what you're looking for."
+                body: "The + beside the check mark opens everything the notch can have. Roll through it, or type what you're looking for."
             ),
             WhatsNewPage(
                 id: "gauge",
@@ -263,7 +300,7 @@ enum WhatsNew {
                 id: "tabs",
                 visual: .tabs,
                 title: "Your tabs, your order",
-                body: "Turn notch tabs on or off and put them in any order. Press and hold a tab to rearrange or hide tabs.",
+                body: "Turn notch tabs on or off and put them in any order. Click the pencil to rearrange or hide tabs.",
                 button: .init(title: "Choose Tabs", action: .openSettings(.tabBar, anchor: SettingsAnchor.notchTabs))
             ),
             WhatsNewPage(

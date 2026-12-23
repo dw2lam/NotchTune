@@ -141,6 +141,20 @@ struct IslandTabArrangementTests {
         #expect(drop(500) == 3)
     }
 
+    /// DotStudio's, on a Mac without DotStudio.
+    @Test
+    func aTabThatIsntOnThisMacKeepsItsPlaceUnseen() {
+        var arrangement = IslandTabArrangement(
+            order: [.agents, .dotStudio, .music, .tools], hidden: [.tools], absent: [.dotStudio]
+        )
+        #expect(arrangement.shown == [.agents, .music])
+        #expect(arrangement.off == [.tools])
+        arrangement.move(.music, toShownIndex: 0)
+        #expect(arrangement.shown == [.music, .agents] && Set(arrangement.order).count == 4)
+        arrangement.absent = []
+        #expect(arrangement.shown.contains(.dotStudio))
+    }
+
     // MARK: - The model
 
     @Test @MainActor
@@ -154,7 +168,7 @@ struct IslandTabArrangementTests {
 
             // Turning off the tab on screen falls back.
             model.arrangeIslandTabs { $0.hide(.music) }
-            #expect(model.islandHiddenTabs == [.music])
+            #expect(model.islandHiddenTabs == IslandTab.optIn.union([.music]))
             #expect(model.islandActiveTab == .system)
             #expect(UserDefaults.standard.stringArray(forKey: "island.hiddenTabs.v2") == ["music"])
 
@@ -163,7 +177,7 @@ struct IslandTabArrangementTests {
             #expect(model.isTabVisible(.agents))
 
             model.arrangeIslandTabs { $0.show(.music) }
-            #expect(model.islandHiddenTabs.isEmpty)
+            #expect(model.islandHiddenTabs == IslandTab.optIn)
             #expect(model.islandVisibleTabs.last == .music)
         }
     }
@@ -258,7 +272,7 @@ struct IslandTabArrangementTests {
 
     @MainActor
     private func withTabDefaultsThrowing(_ body: () throws -> Void) throws {
-        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2"]
+        let keys = ["island.tabOrder", "island.hiddenTabs", "island.hiddenTabs.v2", "island.addedTabs"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {

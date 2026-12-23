@@ -26,6 +26,8 @@ final class AppModel {
     /// through `IslandTab.hidden(legacyStored:)` until this one is saved.
     private static let islandHiddenTabsDefaultsKey = "island.hiddenTabs.v2"
     private static let legacyIslandHiddenTabsDefaultsKey = "island.hiddenTabs"
+    /// The opt-in tabs that were turned on (`IslandTab.optIn`).
+    private static let islandAddedTabsDefaultsKey = "island.addedTabs"
     private static let islandTabBarLayoutDefaultsKey = "island.tabBarLayout"
     private static let islandRightSlotDefaultsKey = "appearance.island.v6.rightSlot"
     private static let islandCenterLabelDefaultsKey = "appearance.island.v6.centerLabel"
@@ -116,6 +118,13 @@ final class AppModel {
     /// The optional features (`ToolFeatureID`). Inert until launch.
     /// Replaceable in tests only, before anything reads it.
     var tools = ToolHost(defaults: .standard)
+    /// DotStudio, controlled from its tab while that's on. Inert until
+    /// launch. Replaceable in tests only, before anything reads it.
+    var dotStudio = DotStudioLink()
+    var dotStudioInvitation = DotStudioInvitation(defaults: .standard)
+    @ObservationIgnored var dotStudioPauseKey = DotStudioPauseKey(defaults: .standard)
+    /// The popup about DotStudio was up since launch.
+    @ObservationIgnored var hasOfferedDotStudio = false
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).
     let calendar = CalendarHeadsUpService.makeDefault()
     let updateChecker = UpdateChecker()
@@ -288,11 +297,24 @@ final class AppModel {
         startBridgeServer()
     }
 
+    /// The banner's other button: not now, or simply seen.
+    func waveOffNotice() {
+        if notice?.action == .connectDotStudio { dotStudioInvitation.answered() }
+        dismissNotice()
+    }
+
     /// The banner's button: the notice has done its job once it's pressed.
     func performNoticeAction() {
         guard let action = notice?.action else { return }
+        if action == .connectDotStudio {
+            // Its tab takes the popup's place, without closing in between.
+            connectDotStudio()
+            return dismissNotice()
+        }
         dismissNotice()
         switch action {
+        case .connectDotStudio:
+            break
         case let .openPrivacyPane(pane):
             pane.settingsURL.map { _ = NSWorkspace.shared.open($0) }
         case .openSetup:
@@ -390,10 +412,22 @@ final class AppModel {
             leaveHiddenTab()
             guard hasFinishedInit, islandHiddenTabs != oldValue else { return }
             UserDefaults.standard.set(
-                IslandTab.allCases.filter(islandHiddenTabs.contains).map(\.rawValue),
+                IslandTab.allCases.filter { islandHiddenTabs.contains($0) && !IslandTab.optIn.contains($0) }.map(\.rawValue),
                 forKey: Self.islandHiddenTabsDefaultsKey
             )
+            UserDefaults.standard.set(
+                IslandTab.optIn.subtracting(islandHiddenTabs).map(\.rawValue), forKey: Self.islandAddedTabsDefaultsKey
+            )
+            dotStudioTabDidChange(from: oldValue)
         }
+    }
+    /// The tabs with nothing behind them on this Mac. They're listed nowhere.
+    var islandAbsentTabs: Set<IslandTab> {
+        dotStudio.installed == nil ? [.dotStudio] : []
+    }
+    /// Every tab there is to show or turn on here, in the user's order.
+    var islandListedTabs: [IslandTab] {
+        islandTabOrder.filter { !islandAbsentTabs.contains($0) }
     }
     /// How the open notch's tab bar lays its tabs out: from the left,
     /// centred, or stretched across the bar.
@@ -403,21 +437,28 @@ final class AppModel {
             UserDefaults.standard.set(islandTabBarLayout.rawValue, forKey: Self.islandTabBarLayoutDefaultsKey)
         }
     }
+    /// Dial or plush, for every bar and ring there is.
+    var levelLook = NotchLevelLook.dial {
+        didSet {
+            guard hasFinishedInit, levelLook != oldValue else { return }
+            levelLook.save()
+        }
+    }
     /// The tabs the notch shows, left to right.
     var islandVisibleTabs: [IslandTab] {
-        IslandTab.visible(order: islandTabOrder, hidden: islandHiddenTabs)
+        IslandTab.visible(order: islandTabOrder, hidden: islandHiddenTabs.union(islandAbsentTabs))
     }
     func isTabVisible(_ tab: IslandTab) -> Bool {
-        !tab.canBeTurnedOff || !islandHiddenTabs.contains(tab)
+        !tab.canBeTurnedOff || !(islandHiddenTabs.contains(tab) || islandAbsentTabs.contains(tab))
     }
     /// Where the notch opens when nothing else picks a tab: the first visible
     /// tab in the user's order (skipping Mirror, so the camera never starts
     /// by itself).
     var fallbackTab: IslandTab {
-        IslandTab.resting(order: islandTabOrder, hidden: islandHiddenTabs)
+        IslandTab.resting(order: islandTabOrder, hidden: islandHiddenTabs.union(islandAbsentTabs))
     }
     /// Turning off the tab on screen moves the notch to the fallback tab.
-    private func leaveHiddenTab() {
+    func leaveHiddenTab() {
         if !isTabVisible(islandActiveTab) {
             islandActiveTab = fallbackTab
         }
@@ -713,15 +754,22 @@ final class AppModel {
     /// the working pill's timer counts the current turn, not the session.
     private(set) var runningSince: [String: Date] = [:]
 
-    /// Session whose "finished" peek is on the pill right now, if any.
-    private(set) var finishedPeekSessionID: String?
+    /// Session whose "finished" peek hangs from the notch right now, if any.
+    private(set) var finishedPeekSessionID: String? {
+        didSet { onFinishedPeekChange?() }
+    }
+    @ObservationIgnored var onFinishedPeekChange: (() -> Void)?
+    @ObservationIgnored private var finishedPeekTask: Task<Void, Never>?
+
+    /// The closed or open notch as the view draws it; nil while it's tucked
+    /// away.
+    var notchOutline: NotchOutline?
 
     /// Everything `islandLiveActivity` depends on, compared to reuse the last
     /// resolution. The closed pill reads the activity many times per render.
     private struct IslandLiveActivityInputs: Equatable {
         var mode: IslandLiveActivityMode
         var sessions: [AgentSession]
-        var finishedPeekSessionID: String?
         var runningSince: [String: Date]
         var attentionSince: [String: Date]
         /// Music state short of "is the player running" (a process scan,
@@ -746,7 +794,6 @@ final class AppModel {
         let inputs = IslandLiveActivityInputs(
             mode: islandLiveActivityMode,
             sessions: surfacedSessions,
-            finishedPeekSessionID: finishedPeekSessionID,
             runningSince: runningSince,
             attentionSince: attentionStartedAt,
             musicMayBePlaying: playerManager.isMusicEnabled
@@ -763,7 +810,6 @@ final class AppModel {
         var activity = IslandLiveActivity.resolve(
             mode: inputs.mode,
             sessions: inputs.sessions,
-            finishedPeekSessionID: inputs.finishedPeekSessionID,
             runningSince: inputs.runningSince,
             attentionSince: inputs.attentionSince,
             meeting: inputs.meeting
@@ -796,16 +842,45 @@ final class AppModel {
         }
     }
 
-    /// Shows "<Agent> finished" on the pill for a few seconds and makes the
+    /// Hangs "<Agent> finished" from the notch for a few seconds and makes the
     /// character hop. Replaces any earlier peek.
     func beginFinishedPeek(for sessionID: String) {
         guard islandLiveActivityMode != .off else { return }
         finishedPeekSessionID = sessionID
         nudgeTrigger = UUID()
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(IslandLiveActivity.finishedPeekDuration))
-            guard let self, self.finishedPeekSessionID == sessionID else { return }
-            self.finishedPeekSessionID = nil
+        endFinishedPeek(after: FinishedPeek.duration)
+    }
+
+    /// What the peek says; nil without one, or once its session is at work
+    /// again.
+    var finishedPeek: FinishedPeek? {
+        finishedPeekSessionID.flatMap { FinishedPeek(session: state.session(id: $0)) }
+    }
+
+    /// It stays while the pointer is on it.
+    func holdFinishedPeek(_ holds: Bool) {
+        guard finishedPeekSessionID != nil else { return }
+        if holds {
+            finishedPeekTask?.cancel()
+        } else {
+            endFinishedPeek(after: 1.5)
+        }
+    }
+
+    /// A click on it goes to the session.
+    func openFinishedPeek() {
+        let session = finishedPeekSessionID.flatMap { state.session(id: $0) }
+        finishedPeekTask?.cancel()
+        finishedPeekSessionID = nil
+        if let session { jumpToSession(session) }
+    }
+
+    private func endFinishedPeek(after seconds: TimeInterval) {
+        finishedPeekTask?.cancel()
+        finishedPeekTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.finishedPeekSessionID = nil
         }
     }
 
@@ -1276,9 +1351,12 @@ final class AppModel {
                 legacyStored: UserDefaults.standard.stringArray(forKey: Self.legacyIslandHiddenTabsDefaultsKey) ?? []
             )
         }
+        let added = UserDefaults.standard.stringArray(forKey: Self.islandAddedTabsDefaultsKey) ?? []
+        islandHiddenTabs.formUnion(IslandTab.optIn.filter { !added.contains($0.rawValue) })
         islandTabBarLayout = IslandTabBarLayout(
             rawValue: UserDefaults.standard.string(forKey: Self.islandTabBarLayoutDefaultsKey) ?? ""
         ) ?? .leading
+        levelLook = .saved()
         // The notch first opens on the first tab in the user's order.
         islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(
@@ -1998,6 +2076,7 @@ final class AppModel {
             // Re-applies a saved fan setting; does nothing in Automatic.
             fans.start()
             tools.activate(model: self)
+            startDotStudio()
             watchesUsage = true
             watchCodexUsage()
         } else {

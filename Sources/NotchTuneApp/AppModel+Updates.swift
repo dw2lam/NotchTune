@@ -15,6 +15,11 @@ extension AppModel {
         updateChecker.confirmRestartWithAgentsWaiting = { [weak self] in
             self?.confirmRestartWithAgentsWaiting() ?? true
         }
+        AppRestart.installsUpdate = { [weak self] in
+            guard let self, updateChecker.readyVersion != nil else { return false }
+            updateChecker.installAndRelaunch()
+            return true
+        }
     }
 
     /// The app menu's item. Scheduled-style checks are silent, so Settings

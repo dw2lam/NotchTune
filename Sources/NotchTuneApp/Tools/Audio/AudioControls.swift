@@ -14,7 +14,6 @@ struct AudioLevelSlider: View {
     @State private var dragged: Double?
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let height: CGFloat = 20
 
@@ -23,35 +22,14 @@ struct AudioLevelSlider: View {
         let isActive = isEnabled && (isHovered || dragged != nil)
         GeometryReader { geometry in
             let width = geometry.size.width
-            let track: CGFloat = isActive ? 7 : 5
-            let filled = width * shown / maximum
-            ZStack(alignment: .leading) {
-                Capsule().fill(V6Palette.paper.opacity(0.13))
-                // Past 100% the bar warms up.
-                Rectangle()
-                    .fill(IslandDesignPalette.Status.waitingAggregate)
-                    .frame(width: filled)
-                Rectangle()
-                    .fill(V6Palette.paper.opacity(isActive ? 0.95 : 0.8))
-                    .frame(width: min(filled, width / maximum))
-            }
-            .frame(height: track)
-            .clipShape(Capsule())
+            // Past 100% it warms up.
+            LevelMeter(level: shown / maximum, height: 8, limit: maximum > 1 ? 1 / maximum : nil, isHeld: isActive, springs: dragged == nil)
             .overlay(alignment: .leading) {
                 if maximum > 1 {
                     Capsule()
                         .fill(V6Palette.paper.opacity(0.45))
-                        .frame(width: 1.5, height: 10)
+                        .frame(width: 1.5, height: 14)
                         .offset(x: width / maximum - 0.75)
-                }
-            }
-            .overlay(alignment: .leading) {
-                if isActive {
-                    Circle()
-                        .fill(V6Palette.paper)
-                        .frame(width: 13, height: 13)
-                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-                        .offset(x: min(max(filled - 6.5, 0), width - 13))
                 }
             }
             .frame(maxHeight: .infinity)
@@ -70,7 +48,6 @@ struct AudioLevelSlider: View {
         .frame(height: Self.height)
         .opacity(isEnabled ? (isDimmed ? 0.4 : 1) : 0.3)
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isActive)
         .accessibilityElement()
         .accessibilityLabel(label)
         .accessibilityValue("\(MixerLogic.percent(shown))%")

@@ -176,9 +176,11 @@ struct NotchEditorTests {
             let cards = size.height - (2 + 30 + 10 + NotchLibraryView.cardSize.height / 2)
             await Self.click(CGPoint(x: 310 + 170, y: cards), in: window)
             await settle(seconds: 0.6)
+            #expect(await settles { !library.wheel.isMoving })
             #expect(library.wheel.centered == start + 1)
             await Self.click(CGPoint(x: 310 - 170, y: cards), in: window)
             await settle(seconds: 0.6)
+            #expect(await settles { !library.wheel.isMoving })
             #expect(library.centered == first && !library.isOn(first))
             await Self.click(CGPoint(x: 310, y: cards), in: window)
             #expect(library.isOn(first), "\(first)")
@@ -194,10 +196,12 @@ struct NotchEditorTests {
             await settle(seconds: 0.15)
             Self.send(.leftMouseUp, at: at, in: window)
             await settle(seconds: 0.6)
+            #expect(await settles { !library.wheel.isMoving })
             #expect(library.wheel.centered == start + 1)
 
             library.query = "battery"
             await settle(seconds: 0.6)
+            #expect(await settles { !library.wheel.isMoving })
             #expect(library.centered == .widget(.battery))
             model.notchStatus = .closed
         }
@@ -212,8 +216,14 @@ struct NotchEditorTests {
         }
     }
 
+    /// Takes a click without having the keyboard, as the notch does. macOS 26
+    /// gives a page with a text field no taps or drags otherwise.
+    private final class ClickableHost<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
     static func window(_ view: some View, size: CGSize) -> NSWindow {
-        let host = NSHostingView(rootView: view)
+        let host = ClickableHost(rootView: view)
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: CGRect(origin: CGPoint(x: HarnessHeadless.offscreenOffsetX, y: 0), size: size),

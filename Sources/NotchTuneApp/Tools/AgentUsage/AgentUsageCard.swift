@@ -195,7 +195,7 @@ private struct UsageLimitGroupView: View {
                     GridRow {
                         Text(limit.label)
                             .foregroundStyle(V6Palette.paper.opacity(0.55))
-                        UsageMeter(fraction: shown / 100, color: level.color)
+                        LevelMeter(level: shown / 100, tint: level.color)
                         Text(options.showsRemaining ? "\(UsageFormat.percent(shown)) left" : UsageFormat.percent(shown))
                             .fontWeight(.semibold)
                             .foregroundStyle(level == .normal ? V6Palette.paper.opacity(0.9) : level.color)
@@ -239,30 +239,10 @@ private struct UsageLimitGroupView: View {
 private extension UsageLimit.Level {
     var color: Color {
         switch self {
-        case .normal: V6Palette.paper.opacity(0.7)
+        case .normal: V6Palette.paper.opacity(0.85)
         case .warning: IslandDesignPalette.Status.waitingAggregate
         case .critical: IslandDesignPalette.Status.waitingForApproval
         }
-    }
-}
-
-private struct UsageMeter: View {
-    /// 0…1
-    let fraction: Double
-    var color = V6Palette.paper.opacity(0.5)
-    var height: CGFloat = 5
-
-    var body: some View {
-        GeometryReader { geometry in
-            Capsule().fill(V6Palette.paper.opacity(0.1))
-                .overlay(alignment: .leading) {
-                    if fraction > 0 {
-                        Capsule().fill(color).frame(width: max(height, geometry.size.width * min(1, fraction)))
-                    }
-                }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
     }
 }
 
@@ -422,7 +402,7 @@ private struct UsageShareRow: View {
             if totals.tokens.total == 0 && totals.unmetered > 0 {
                 Text("Tokens not recorded").foregroundStyle(V6Palette.paper.opacity(0.4))
             } else {
-                UsageMeter(fraction: fraction, height: 4).frame(width: 150)
+                LevelMeter(level: fraction, tint: V6Palette.paper.opacity(0.7), height: 4).frame(width: 150)
                 Text(UsageFormat.tokens(totals.tokens.total))
                     .foregroundStyle(V6Palette.paper.opacity(showsValue ? 0.6 : 0.9))
                     .frame(width: 60, alignment: .trailing)
