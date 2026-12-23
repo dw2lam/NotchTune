@@ -14,6 +14,19 @@ on:
       - 'release/**'
 
 jobs:
+  # Temporary: which clicks and drags reach the notch editor's wheels on
+  # each macOS.
+  gestures:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -swift-version 5 scripts/probe-gestures.swift -o /tmp/probe && perl -e 'alarm 120; exec "/tmp/probe"'
+
   harness:
     runs-on: macos-26
 
