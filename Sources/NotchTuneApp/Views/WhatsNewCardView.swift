@@ -348,8 +348,6 @@ private struct GlassTabsMock: View {
                 .frame(width: Self.cell.width, height: Self.cell.height)
                 .offset(x: CGFloat(index) * Self.cell.width)
         }
-        .padding(3)
-        .background(.white.opacity(0.06), in: Capsule())
         .task {
             guard !reduceMotion else { return }
             for (wait, next) in [(500, 1), (260, 2), (620, 3)] {

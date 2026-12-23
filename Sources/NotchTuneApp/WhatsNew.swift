@@ -74,6 +74,14 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.4", pages: [
+            WhatsNewPage(
+                id: "round-tabs",
+                visual: .glassTabs,
+                title: "Round glass tabs",
+                body: "The tabs are round glass again. Press one to pick it up, hold it, and slide it to another, on macOS 26 too."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.3", pages: [
             WhatsNewPage(
                 id: "level-by-hand",
@@ -101,7 +109,7 @@ enum WhatsNew {
                 id: "glass-tabs",
                 visual: .glassTabs,
                 title: "Tabs you can pick up",
-                body: "On macOS 27, press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
+                body: "Press a tab and slide it along as Liquid Glass. To edit the notch, click the new pencil at the top."
             ),
             WhatsNewPage(
                 id: "level-dial",
