@@ -65,6 +65,21 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.2", pages: [
+            WhatsNewPage(
+                id: "dotstudio",
+                visual: .symbol("circle.grid.3x3.fill", .answer),
+                title: "DotStudio, in the notch",
+                body: "Run your screensaver, wallpaper and lyrics from here, without DotStudio's menu bar icon. Update DotStudio to connect it."
+            ),
+            WhatsNewPage(
+                id: "level-dial",
+                visual: .symbol("dial.medium.fill", .attention),
+                title: "Dials for light and sound",
+                body: "Turn on Displays and your brightness and volume keys turn a soft, glowing dial. Prefer a bar? Pick Plush bar there.",
+                button: .init(title: "Open Displays", action: .openSettings(.tools, anchor: ToolFeatureID.displays.rawValue))
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.1", pages: [
             WhatsNewPage(
                 id: "snap-sections",
