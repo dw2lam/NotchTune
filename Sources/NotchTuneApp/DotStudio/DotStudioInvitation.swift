@@ -35,6 +35,7 @@ extension AppModel {
             self?.offerDotStudio()
         }
         dotStudio.start(isOn: !islandHiddenTabs.contains(.dotStudio))
+        setDotStudioPauseKey()
         leaveHiddenTab()
         guard dotStudio.canConnect, !dotStudioInvitation.isOver else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.whatsNewLaunchDelay + 3) { [weak self] in
@@ -49,6 +50,7 @@ extension AppModel {
         guard isOn == old.contains(.dotStudio) else { return }
         dotStudioInvitation.answered()
         dotStudio.setOn(isOn)
+        setDotStudioPauseKey()
     }
 
     /// Asks, if there's something to ask and nothing better on in the notch.

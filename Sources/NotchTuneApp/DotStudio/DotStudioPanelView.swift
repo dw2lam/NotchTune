@@ -38,6 +38,8 @@ struct DotStudioPanelView: View {
             // Once the notch has closed over them.
             guard !isLive, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
             link.stills.putAway()
+            // Pausing is in the same place every time.
+            link.target = .wallpaper
         }
         .onAppear { link.stills.beginShowing() }
         .onDisappear { link.stills.endShowing() }
@@ -69,10 +71,16 @@ private struct DotStudioHero: View {
     var body: some View {
         HStack(spacing: 16) {
             DotStudioScreen(link: link, style: style, target: link.target, isDim: isDim)
+                .overlay {
+                    if link.target == .wallpaper, state.wallpaper.isOn {
+                        DotStudioScreenSwitch(isPaused: state.wallpaper.isPaused) { link.pauseOrResumeWallpaper() }
+                    }
+                }
                 .frame(width: 248, height: 155)
             VStack(alignment: .leading, spacing: 0) {
                 DotStudioSegments(
-                    label: "What it plays on", options: DotStudioTarget.allCases, title: \.title, selection: $link.target
+                    label: "What it plays on", options: DotStudioTarget.allCases, title: \.title, selection: $link.target,
+                    needsLook: state.setup == .ready ? nil : .screensaver
                 )
                 Spacer(minLength: 10)
                 Text(style?.name ?? "Nothing yet")
@@ -118,11 +126,13 @@ private struct DotStudioHero: View {
             HStack(spacing: 6) {
                 if state.wallpaper.isOn {
                     let paused = state.wallpaper.isPaused
-                    Button { link.send(.pauseWallpaper(!paused)) { $0.wallpaper.isPaused = !paused } } label: {
-                        Image(systemName: paused ? "play.fill" : "pause.fill")
+                    Button { link.pauseOrResumeWallpaper() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: paused ? "play.fill" : "pause.fill")
+                            Text(paused ? "Resume" : "Pause")
+                        }
                     }
-                    .buttonStyle(DotStudioButtonStyle(isRound: true))
-                    .help(paused ? "Resume the wallpaper" : "Pause the wallpaper")
+                    .buttonStyle(DotStudioButtonStyle(isProminent: true))
                     .accessibilityLabel(paused ? "Resume wallpaper" : "Pause wallpaper")
                     Button { link.send(.stopWallpaper) { $0.wallpaper.isOn = false } } label: { Image(systemName: "stop.fill") }
                         .buttonStyle(DotStudioButtonStyle(isRound: true))
@@ -220,6 +230,38 @@ private struct DotStudioScreen: View {
             .background(RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(.black.opacity(0.3)))
             .padding(.bottom, 5)
         }
+    }
+}
+
+/// The little screen is a button too: a click pauses what plays on it, or
+/// carries on.
+private struct DotStudioScreenSwitch: View {
+    let isPaused: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Color.clear
+                .overlay {
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(V6Palette.paper)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 48, height: 48)
+                        .background(Circle().fill(.black.opacity(isHovered ? 0.62 : 0.5)))
+                        .scaleEffect(isHovered ? 1.05 : 1)
+                        .opacity(isPaused || isHovered ? 1 : 0)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .onHover { isHovered = $0 }
+        .animation(.smooth(duration: 0.18), value: isHovered)
+        .animation(.smooth(duration: 0.18), value: isPaused)
+        // The button beside it says the same.
+        .accessibilityHidden(true)
     }
 }
 
@@ -447,9 +489,14 @@ private struct DotStudioLyricsCard: View {
 
     var body: some View {
         ToolCard("Lyrics", symbol: "quote.bubble") {
-            styleMenu
+            HStack(spacing: 6) {
+                sizeStepper
+                styleMenu
+                moreMenu
+            }
         } content: {
             HStack(spacing: 6) {
+                // Where they show…
                 DotStudioChip(title: "Screensaver", isOn: lyrics.onScreensaver) {
                     change(.init(onScreensaver: !lyrics.onScreensaver)) { $0.onScreensaver.toggle() }
                 }
@@ -462,9 +509,48 @@ private struct DotStudioLyricsCard: View {
                     change(.init(onDesktop: !lyrics.onDesktop)) { $0.onDesktop.toggle() }
                 }
                 Spacer(minLength: 8)
-                moreMenu
+                // …and how, once they're in a window of their own.
+                DotStudioChip(title: "Over Windows", isOn: lyrics.overWindows) {
+                    change(.init(overWindows: !lyrics.overWindows)) { $0.overWindows.toggle() }
+                }
+                .disabled(!lyrics.onDesktop)
+                .help(lyrics.onDesktop ? "Float the lyrics over your windows" : "For lyrics on the desktop")
+                DotStudioChip(title: "Keep Awake", isOn: lyrics.keepsAwake) {
+                    change(.init(keepsAwake: !lyrics.keepsAwake)) { $0.keepsAwake.toggle() }
+                }
+                .disabled(!lyrics.hasWindow)
+                .help(lyrics.hasWindow ? "The screen stays on while lyrics show" : "For lyrics on the desktop or the lock screen")
             }
         }
+    }
+
+    /// Smaller, how big, larger. A click on the figure is back to 100%.
+    private var sizeStepper: some View {
+        let percent = Int((lyrics.size * 100).rounded())
+        return HStack(spacing: 0) {
+            step("textformat.size.smaller", "Smaller lyrics", by: -lyrics.step, isOut: lyrics.size <= lyrics.minSize + 0.001)
+            Button { change(.init(size: 1)) { $0.size = 1 } } label: {
+                Text("\(percent)%").monospacedDigit().frame(width: 38, height: 22).contentShape(Rectangle())
+            }
+            .disabled(percent == 100)
+            .help(percent == 100 ? "The lyrics' text size" : "Back to 100%")
+            .accessibilityLabel("Text size")
+            .accessibilityValue("\(percent)%")
+            step("textformat.size.larger", "Larger lyrics", by: lyrics.step, isOut: lyrics.size >= lyrics.maxSize - 0.001)
+        }
+        .buttonStyle(NotchPlainButtonStyle())
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(V6Palette.paper.opacity(0.85))
+        .background(Capsule().fill(V6Palette.paper.opacity(0.1)))
+    }
+
+    private func step(_ symbol: String, _ label: String, by step: Double, isOut: Bool) -> some View {
+        Button { resize(by: step) } label: {
+            Image(systemName: symbol).opacity(isOut ? 0.35 : 1).frame(width: 28, height: 22).contentShape(Rectangle())
+        }
+        .disabled(isOut)
+        .help(label)
+        .accessibilityLabel(label)
     }
 
     private func change(_ change: DotStudioLyricsChange, now: @escaping (inout DotStudioState.Lyrics) -> Void) {
@@ -514,20 +600,6 @@ private struct DotStudioLyricsCard: View {
 
     private var moreMenu: some View {
         Menu {
-            Toggle("Float Over Windows", isOn: Binding(
-                get: { lyrics.overWindows },
-                set: { on in change(.init(overWindows: on)) { $0.overWindows = on } }
-            ))
-            .disabled(!lyrics.onDesktop)
-            Toggle("Keep the Mac Awake", isOn: Binding(
-                get: { lyrics.keepsAwake },
-                set: { on in change(.init(keepsAwake: on)) { $0.keepsAwake = on } }
-            ))
-            .disabled(!lyrics.hasWindow)
-            Section("Text Size, \(Int((lyrics.size * 100).rounded()))%") {
-                Button("Larger") { resize(by: lyrics.step) }.disabled(lyrics.size >= lyrics.maxSize - 0.001)
-                Button("Smaller") { resize(by: -lyrics.step) }.disabled(lyrics.size <= lyrics.minSize + 0.001)
-            }
             if let displays = lyrics.displays, !displays.isEmpty, lyrics.hasWindow {
                 Section("Displays") {
                     ForEach(displays) { display in
@@ -538,10 +610,9 @@ private struct DotStudioLyricsCard: View {
                     }
                 }
             }
-            Divider()
             Button("Lyrics Settings…") { link.send(.open(.lyrics)) }
         } label: {
-            Image(systemName: "ellipsis").modifier(DotStudioMenuLabel(isRound: true))
+            Image(systemName: "ellipsis").modifier(DotStudioMenuLabel(isRound: true, height: 22))
         }
         .modifier(DotStudioMenuStyle())
         .help("More for the lyrics")
@@ -668,16 +739,24 @@ private struct DotStudioAway: View {
     }
 }
 
-/// DotStudio's own icon, from the app on this Mac.
+/// DotStudio's own icon: the one of the app on this Mac, or a picture of it.
 struct DotStudioIcon: View {
     let url: URL?
 
+    static var app: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: DotStudioLink.bundleID) }
+    private static let picture = Bundle.appResources.url(forResource: "dotstudio-icon", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+
+    /// macOS hands it over at 32 points, and drawn larger from that it's soft.
+    private static func icon(of app: URL) -> NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: app.path)
+        let sharp = icon.copy() as? NSImage ?? icon
+        sharp.size = NSSize(width: 256, height: 256)
+        return sharp
+    }
+
     var body: some View {
-        if let url {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit().accessibilityHidden(true)
-        } else {
-            Image(systemName: IslandTab.dotStudio.systemImage)
-                .resizable().scaledToFit().foregroundStyle(V6Palette.paper.opacity(0.6)).padding(6).accessibilityHidden(true)
+        if let icon = url.map(Self.icon(of:)) ?? Self.picture {
+            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit().accessibilityHidden(true)
         }
     }
 }
@@ -690,6 +769,7 @@ private struct DotStudioChip: View {
     let isOn: Bool
     let action: () -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     var body: some View {
@@ -705,7 +785,8 @@ private struct DotStudioChip: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchPlainButtonStyle())
-        .onHover { isHovered = $0 }
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { isHovered = $0 && isEnabled }
         .animation(.easeOut(duration: 0.15), value: isOn)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "On" : "Off")
@@ -741,13 +822,14 @@ struct DotStudioButtonStyle: ButtonStyle {
 /// A menu's face, like the buttons beside it.
 private struct DotStudioMenuLabel: ViewModifier {
     var isRound = false
+    var height: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(V6Palette.paper.opacity(0.85))
             .padding(.horizontal, isRound ? 0 : 10)
-            .frame(width: isRound ? DotStudioButtonStyle.height : nil, height: isRound ? DotStudioButtonStyle.height : 22)
+            .frame(width: isRound ? height ?? DotStudioButtonStyle.height : nil, height: height ?? (isRound ? DotStudioButtonStyle.height : 22))
             .background(Capsule().fill(V6Palette.paper.opacity(0.1)))
             .contentShape(Capsule())
     }
@@ -765,6 +847,8 @@ struct DotStudioSegments<Value: Hashable & Identifiable>: View {
     let options: [Value]
     let title: KeyPath<Value, String>
     @Binding var selection: Value
+    /// Something to see to behind this one.
+    var needsLook: Value?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -777,6 +861,11 @@ struct DotStudioSegments<Value: Hashable & Identifiable>: View {
                         .padding(.horizontal, 11)
                         .frame(height: 22)
                         .background { if isSelected { Capsule().fill(V6Palette.paper.opacity(0.15)) } }
+                        .overlay(alignment: .topTrailing) {
+                            if option == needsLook, !isSelected {
+                                Circle().fill(IslandDesignPalette.Status.waitingAggregate).frame(width: 5, height: 5).offset(x: -4, y: 4)
+                            }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPlainButtonStyle())

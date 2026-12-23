@@ -4,6 +4,8 @@ import SwiftUI
 struct DotStudioSettingsCard: View {
     var model: AppModel
 
+    @State private var keyChanges = 0
+
     private var link: DotStudioLink { model.dotStudio }
 
     var body: some View {
@@ -19,6 +21,18 @@ struct DotStudioSettingsCard: View {
                     Button(button.title) { link.phase == .silent ? link.connect() : link.openApp() }
                         .buttonStyle(SettingsCapsuleButtonStyle())
                 }
+            }
+            if model.isTabVisible(.dotStudio) {
+                SettingsRowDivider()
+                ToolShortcutRow(
+                    title: "Pause or resume the wallpaper", subtitle: "Works from anywhere.",
+                    name: DotStudioPauseKey.name, shortcut: model.dotStudioPauseKey.shortcut
+                ) { shortcut in
+                    model.dotStudioPauseKey.save(shortcut)
+                    model.setDotStudioPauseKey()
+                    keyChanges += 1
+                }
+                .id(keyChanges)
             }
         }
         // It may have been updated or removed since.

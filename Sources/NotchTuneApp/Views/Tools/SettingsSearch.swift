@@ -137,7 +137,7 @@ extension SettingsTab {
         case .shelf: "myspace notes reminders files clipboard"
         case .vitals: "system stats fans"
         case .gadgets: "airpods headphones speakers"
-        case .dotStudio: "screensaver wallpaper lyrics connect menu bar icon"
+        case .dotStudio: "screensaver wallpaper pause resume shortcut lyrics connect menu bar icon"
         default: ""
         }
     }

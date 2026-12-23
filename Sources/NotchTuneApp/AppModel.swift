@@ -122,6 +122,7 @@ final class AppModel {
     /// launch. Replaceable in tests only, before anything reads it.
     var dotStudio = DotStudioLink()
     var dotStudioInvitation = DotStudioInvitation(defaults: .standard)
+    @ObservationIgnored var dotStudioPauseKey = DotStudioPauseKey(defaults: .standard)
     /// The popup about DotStudio was up since launch.
     @ObservationIgnored var hasOfferedDotStudio = false
     /// Meeting heads-ups and quiet-during-meetings (opt-in, read-only).

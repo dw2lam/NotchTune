@@ -68,6 +68,8 @@ final class DotStudioLink {
         var tries: [Double] = [0, 0.3, 0.6, 1, 2, 3, 5, 8]
         /// The wait before calling back one that hung up right away.
         var breather: Double = 2
+        /// Hanging up within this of connecting is right away.
+        var rightAway: Duration = .seconds(2)
         /// How long an open connection has to say something.
         var patience: Duration = .seconds(5)
     }
@@ -80,8 +82,9 @@ final class DotStudioLink {
     /// What went wrong with the last click, in DotStudio's words.
     private(set) var failure: String?
     @ObservationIgnored let stills: DotStudioStills
-    /// What a click on a style puts it on.
-    var target: DotStudioTarget = .screensaver
+    /// What a click on a style puts it on. The wallpaper, unless it was
+    /// changed: whoever opens the notch is looking at the desktop.
+    var target: DotStudioTarget = .wallpaper
 
     @ObservationIgnored let system: System
     @ObservationIgnored private var isOn = false
@@ -251,7 +254,7 @@ final class DotStudioLink {
         guard isOn, isStarted, wasConnected else { return }
         // One that keeps hanging up isn't called back at once every time.
         let lasted = connectedAt.map { ContinuousClock.now - $0 } ?? .zero
-        connect(after: lasted < .seconds(2) ? system.breather : 0)
+        connect(after: lasted < system.rightAway ? system.breather : 0)
     }
 
     private func dropLine() {
@@ -299,6 +302,12 @@ final class DotStudioLink {
         }
     }
 
+    /// Nothing, with no wallpaper on.
+    func pauseOrResumeWallpaper() {
+        guard let wallpaper = state?.wallpaper, wallpaper.isOn else { return }
+        send(.pauseWallpaper(!wallpaper.isPaused)) { $0.wallpaper.isPaused = !wallpaper.isPaused }
+    }
+
     // MARK: Finding it
 
     /// The one that's open, else the one macOS would open.
@@ -313,7 +322,7 @@ final class DotStudioLink {
 
 /// What a style is put on.
 enum DotStudioTarget: String, CaseIterable, Identifiable, Sendable {
-    case screensaver, wallpaper
+    case wallpaper, screensaver
     var id: String { rawValue }
     var title: String { self == .screensaver ? "Screensaver" : "Wallpaper" }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 import Testing
 @testable import NotchTuneApp
@@ -293,6 +294,57 @@ struct DotStudioTests {
     }
 
     @Test
+    func theWallpaperComesFirstAndPausesWithOneClick() async {
+        let mac = Mac()
+        let link = await connected(mac)
+        defer { link.stop() }
+        #expect(link.target == .wallpaper && DotStudioTarget.allCases.first == .wallpaper)
+        link.pauseOrResumeWallpaper()
+        #expect(link.state?.wallpaper.isPaused == true)
+        await wait("paused") { mac.app.requests.last?["on"] as? Bool == true }
+        link.pauseOrResumeWallpaper()
+        #expect(link.state?.wallpaper.isPaused == false)
+        await wait("and on again") { mac.app.requests.last?["on"] as? Bool == false }
+        #expect(Array(mac.app.ops.suffix(2)) == ["pauseWallpaper", "pauseWallpaper"])
+        mac.app.change { $0["wallpaper"] = ["isOn": false, "style": FakeDotStudio.ids[0].uuidString, "follows": false, "isPaused": false] }
+        await wait("it's off") { link.state?.wallpaper.isOn == false }
+        let asked = mac.app.ops.count
+        link.pauseOrResumeWallpaper()
+        #expect(link.state?.wallpaper.isPaused == false)
+        link.send(.refresh)
+        await wait("the next thing asked") { mac.app.ops.count > asked }
+        #expect(mac.app.ops.count == asked + 1, "there's nothing to pause")
+    }
+
+    @Test
+    func aKeyPausesItWhileTheTabIsOn() throws {
+        var taken: [UInt32: ToolShortcut] = [:]
+        let center = ToolShortcutCenter(registrar: .init(
+            register: { shortcut, number in
+                taken[number] = shortcut
+                return EventHotKeyRef(bitPattern: Int(number))
+            },
+            unregister: { taken[UInt32(Int(bitPattern: $0))] = nil }
+        ))
+        let defaults = try #require(UserDefaults(suiteName: scratchSuite("dotstudio-key-\(UUID().uuidString)")))
+        let key = DotStudioPauseKey(defaults: defaults, center: center)
+        var presses = 0
+        key.set(isOn: true) { presses += 1 }
+        #expect(key.shortcut == nil && taken.isEmpty, "none until one is chosen")
+        let shortcut = ToolShortcut(keyCode: 35, modifiers: [.control, .option])
+        key.save(shortcut)
+        key.set(isOn: true) { presses += 1 }
+        #expect(DotStudioPauseKey(defaults: defaults, center: center).shortcut == shortcut && Array(taken.values) == [shortcut])
+        center.fire(number: try #require(taken.keys.first))
+        #expect(presses == 1)
+        key.set(isOn: false) { presses += 1 }
+        #expect(taken.isEmpty && key.shortcut == shortcut, "given up with the tab, and remembered")
+        key.save(nil)
+        key.set(isOn: true) { presses += 1 }
+        #expect(taken.isEmpty && key.shortcut == nil)
+    }
+
+    @Test
     func theConnectionEndsWithTheTab() async {
         let mac = Mac()
         let link = await connected(mac)
@@ -368,7 +420,10 @@ struct DotStudioTests {
     func oneThatKeepsHangingUpGetsABreather() async {
         let mac = Mac()
         mac.app.open()
-        let link = DotStudioLink(system: mac.system(breather: 30))
+        var system = mac.system(breather: 30)
+        // However slow this Mac is, it hung up right away.
+        system.rightAway = .seconds(600)
+        let link = DotStudioLink(system: system)
         link.start(isOn: true)
         await wait("connects") { link.phase == .connected }
         mac.app.quit()
@@ -530,7 +585,7 @@ struct DotStudioTests {
     /// A model whose tabs and answers to the popup aren't anyone's. No
     /// waiting in here: other tests read the same defaults.
     private func withModel(_ mac: Mac, _ body: (AppModel) throws -> Void) rethrows {
-        let keys = ["island.tabOrder", "island.hiddenTabs.v2", "island.addedTabs", DotStudioInvitation.answeredKey, DotStudioInvitation.timesKey]
+        let keys = ["island.tabOrder", "island.hiddenTabs.v2", "island.addedTabs", DotStudioInvitation.answeredKey, DotStudioInvitation.timesKey, DotStudioPauseKey.key]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         keys.forEach(UserDefaults.standard.removeObject)
         defer {
@@ -659,12 +714,18 @@ struct DotStudioTests {
         func render(_ name: String) throws -> CGSize {
             try renderToolView(DotStudioPanelView(link: link, isLive: true), name: name, width: width, settles: 0.4)
         }
-        let screensaver = try render("dotstudio-screensaver")
-        link.target = .wallpaper
         let wallpaper = try render("dotstudio-wallpaper")
+        link.target = .screensaver
+        let screensaver = try render("dotstudio-screensaver")
         #expect(abs(screensaver.height - wallpaper.height) < 1, "switching sides moves nothing")
         #expect(screensaver.height < 32 + 470, "fits a laptop's screen")
+        link.target = .wallpaper
+        link.pauseOrResumeWallpaper()
+        _ = try render("dotstudio-wallpaper-resume")
         mac.app.change { state in
+            var lyrics = state["lyrics"] as? [String: Any] ?? [:]
+            lyrics.merge(["onDesktop": true, "overWindows": true, "size": 1.3]) { $1 }
+            state["lyrics"] = lyrics
             state["wallpaper"] = ["isOn": true, "style": FakeDotStudio.ids[0].uuidString, "follows": true, "isPaused": true, "status": "Paused on battery"]
             state["setup"] = "notChosen"
             state["update"] = ["canCheck": true, "isReady": true]
