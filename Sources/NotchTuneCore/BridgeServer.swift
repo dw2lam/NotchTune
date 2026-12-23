@@ -3067,6 +3067,11 @@ public final class BridgeServer: @unchecked Sendable {
         }
     }
 
+    /// Test-only: how many hooks of a session are waiting for an answer.
+    func waitingClaudeRequestCountForTests(sessionID: String) -> Int {
+        queue.sync { pendingClaudeInteractions[sessionID]?.count ?? 0 }
+    }
+
     /// Clears all active subagents from the session.
     /// Called when the session's turn ends (`stop`, `stopFailure`, `sessionEnd`)
     /// to ensure no stale subagent indicators linger.

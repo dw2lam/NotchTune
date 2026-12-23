@@ -29,6 +29,16 @@ struct BridgeServerParallelApprovalTests {
             }
         }
 
+        /// Returns once this many of the session's hooks are waiting on the
+        /// server, however long a busy machine takes to get them there.
+        func waitsForRequests(_ count: Int, sessionID: String) async throws {
+            let end = ContinuousClock.now + .seconds(30)
+            while server.waitingClaudeRequestCountForTests(sessionID: sessionID) < count {
+                guard .now < end else { throw BridgeTransportError.responseTimedOut }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
         func tearDown() {
             observer.disconnect()
             server.stop()
@@ -99,8 +109,7 @@ struct BridgeServerParallelApprovalTests {
         #expect(shownFirst.commandPreview?.text == "npm test")
 
         async let second = harness.hook(permission("rm -rf build", toolUseID: "t2"))
-        // Let the second hook land behind the first.
-        try await Task.sleep(for: .milliseconds(100))
+        try await harness.waitsForRequests(2, sessionID: sessionID)
 
         try await harness.observer.send(.resolvePermission(
             sessionID: sessionID,
@@ -129,7 +138,7 @@ struct BridgeServerParallelApprovalTests {
         let first = Task { try await harness.hook(permission("first", toolUseID: "t1")) }
         let firstRequest = try await nextRequest(&iterator)
         let second = Task { try await harness.hook(permission("second", toolUseID: "t2")) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await harness.waitsForRequests(2, sessionID: sessionID)
 
         try await harness.observer.send(.resolvePermission(
             sessionID: sessionID,
@@ -181,10 +190,10 @@ struct BridgeServerParallelApprovalTests {
         defer { harness.tearDown() }
         var events = harness.stream.makeAsyncIterator()
 
-        async let first = harness.hook(permission("npm test"), timeout: 0.5)
+        async let first = harness.hook(permission("npm test"), timeout: 3)
         _ = try await nextRequest(&events)
         async let second = harness.hook(permission("rm -rf build"))
-        try await Task.sleep(for: .milliseconds(100))
+        try await harness.waitsForRequests(2, sessionID: sessionID)
 
         // The first call went ahead in the terminal: the second takes over.
         _ = try await harness.hook(finished("npm test", toolUseID: "t1"))
@@ -244,10 +253,10 @@ struct BridgeServerParallelApprovalTests {
         defer { harness.tearDown() }
         var events = harness.stream.makeAsyncIterator()
 
-        async let first = harness.hook(permission("npm test", toolUseID: "t1"), timeout: 0.5)
+        async let first = harness.hook(permission("npm test", toolUseID: "t1"), timeout: 3)
         _ = try await nextRequest(&events)
-        async let second = harness.hook(permission("ls", toolUseID: "t2"), timeout: 0.5)
-        try await Task.sleep(for: .milliseconds(100))
+        async let second = harness.hook(permission("ls", toolUseID: "t2"), timeout: 3)
+        try await harness.waitsForRequests(2, sessionID: sessionID)
 
         _ = try await harness.hook(ClaudeHookPayload(cwd: "/tmp/worktree", hookEventName: .stop, sessionID: sessionID))
 
