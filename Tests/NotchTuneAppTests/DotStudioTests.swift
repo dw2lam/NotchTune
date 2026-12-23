@@ -177,6 +177,7 @@ struct DotStudioTests {
         var installed: DotStudioLink.Installed? = .init(url: URL(fileURLWithPath: "/System/Applications/Clock.app"), remote: 1)
         var isRunning = true
         var opened: [Bool] = []
+        var stepsAside = 0
         private var fire: (() -> Void)?
 
         func system(tries: [Double] = [0, 0.05, 0.1, 0.2], patience: Duration = .seconds(3), breather: Double = 0.05) -> DotStudioLink.System {
@@ -184,6 +185,7 @@ struct DotStudioTests {
             system.installed = { [weak self] in self?.installed }
             system.isRunning = { [weak self] in self?.isRunning ?? false }
             system.open = { [weak self] _, quietly in self?.opened.append(quietly) }
+            system.stepAside = { [weak self] in self?.stepsAside += 1 }
             system.cameOrWent = { [weak self] fire in
                 self?.fire = fire
                 return SystemSignalToken { self?.fire = nil }
@@ -265,6 +267,12 @@ struct DotStudioTests {
         await wait("a change arrives") { link.state?.wallpaper.isOn == false }
         mac.app.say(["event": "failed", "op": "x", "message": "That didn't work."])
         await wait("what went wrong arrives") { link.failure == "That didn't work." }
+        // A click it turned down isn't left looking done.
+        let playing = link.state?.screensaver.now
+        link.play(FakeDotStudio.ids[4], on: .screensaver)
+        #expect(link.state?.screensaver.now == FakeDotStudio.ids[4])
+        mac.app.say(["event": "failed", "op": "playScreensaver", "message": "That style isn't there any more."])
+        await wait("it's put back") { link.state?.screensaver.now == playing && link.failure != nil }
         link.send(.refresh)
         #expect(link.failure == nil, "the next click starts afresh")
     }
@@ -416,6 +424,79 @@ struct DotStudioTests {
             state["styles"] = styles
         }
         await wait("a changed one is asked for") { mac.app.ops.filter { $0 == "stills" }.count == 2 }
+    }
+
+    @Test
+    func itMakesRoomForAWindowItAsksFor() async {
+        let mac = Mac()
+        let link = await connected(mac)
+        defer { link.stop() }
+        link.send(.refresh)
+        link.play(FakeDotStudio.ids[0], on: .wallpaper)
+        #expect(mac.stepsAside == 0)
+        link.send(.open(.settings))
+        #expect(mac.stepsAside == 1)
+    }
+
+    /// Against DotStudio itself, headless on a throwaway library: its Debug
+    /// build run with DOTSTUDIO_REMOTE_SELFTEST=serve, and the socket it
+    /// prints in NOTCHTUNE_DOTSTUDIO_SOCKET. Skipped without one.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NOTCHTUNE_DOTSTUDIO_SOCKET"] != nil))
+    func theRealOneUnderstandsAllOfIt() async throws {
+        let mac = Mac()
+        var system = mac.system(patience: .seconds(10))
+        system.socket = try #require(ProcessInfo.processInfo.environment["NOTCHTUNE_DOTSTUDIO_SOCKET"])
+        let link = DotStudioLink(system: system)
+        link.start(isOn: true)
+        defer { link.stop() }
+        await wait("connects", for: 20) { link.phase == .connected }
+        let first = try #require(link.state)
+        #expect(first.setup == .ready && first.styles.count > 8 && first.lyrics != nil && first.update != nil)
+        #expect(first.style(first.screensaver.now) != nil && first.style(first.wallpaper.style) != nil)
+        #expect(Set(first.styles.map(\.kind)) == [.scene, .look])
+
+        /// Sent without showing it at once, so what's seen is its answer.
+        func ask(_ request: DotStudioRequest, _ what: Comment, until done: @escaping (DotStudioState) -> Bool) async {
+            link.send(request)
+            await wait(what, for: 20) { link.state.map(done) == true }
+            #expect(link.failure == nil, what)
+        }
+        let other = try #require(first.styles.last { $0.id != first.screensaver.now }).id
+        await ask(.playScreensaver(other), "plays another") { $0.screensaver.now == other }
+        await ask(.setWallpaper(other), "wallpaper on") { $0.wallpaper.isOn && $0.wallpaper.style == other }
+        await ask(.pauseWallpaper(true), "paused") { $0.wallpaper.isPaused }
+        await ask(.pauseWallpaper(false), "resumed") { !$0.wallpaper.isPaused }
+        await ask(.followScreensaver(true), "follows") { $0.wallpaper.follows }
+        await ask(.followScreensaver(false), "on its own") { !$0.wallpaper.follows }
+        await ask(.stopWallpaper, "off") { !$0.wallpaper.isOn }
+        let lyrics = try #require(first.lyrics)
+        let style = try #require(lyrics.styles.last { $0.id != lyrics.style }).id
+        await ask(.lyrics(.init(style: style)), "lyrics style") { $0.lyrics?.style == style }
+        await ask(.lyrics(.init(onScreensaver: !lyrics.onScreensaver)), "on the screensaver") {
+            $0.lyrics?.onScreensaver == !lyrics.onScreensaver
+        }
+        await ask(.lyrics(.init(onDesktop: true)), "on the desktop") { $0.lyrics?.onDesktop == true }
+        await ask(.lyrics(.init(overWindows: true)), "over windows") { $0.lyrics?.overWindows == true }
+        await ask(.lyrics(.init(keepsAwake: false)), "lets it sleep") { $0.lyrics?.keepsAwake == false }
+        await ask(.lyrics(.init(size: lyrics.maxSize)), "largest") { $0.lyrics?.size == lyrics.maxSize }
+        await ask(.lyrics(.init(size: 1)), "usual size") { $0.lyrics?.size == 1 }
+        await ask(.lyrics(.init(onDesktop: false)), "off the desktop") { $0.lyrics?.onDesktop == false }
+
+        // One it doesn't have: said, and put back.
+        link.play(UUID(), on: .screensaver)
+        await wait("turned down") { link.failure != nil }
+        #expect(link.state?.screensaver.now == other)
+        link.play(try #require(first.styles.first).id, on: .screensaver)
+
+        for style in first.styles { link.stills.show(style.id) }
+        await wait("every picture", for: 60) { first.styles.allSatisfy { link.stills.still($0.id).large != nil } }
+        let width = OverlayPanelController.preferredNotchOpenedPanelWidth
+        for target in DotStudioTarget.allCases {
+            link.target = target
+            _ = try renderToolView(
+                DotStudioPanelView(link: link, isLive: true), name: "dotstudio-real-\(target.rawValue)", width: width, settles: 0.5
+            )
+        }
     }
 
     // MARK: Words

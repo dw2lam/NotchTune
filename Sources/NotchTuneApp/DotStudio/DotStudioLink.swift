@@ -46,6 +46,10 @@ final class DotStudioLink {
             if quietly { configuration.arguments = ["--in-background"] }
             NSWorkspace.shared.openApplication(at: url, configuration: configuration)
         }
+        /// Lets DotStudio come to the front, for a window it's asked to open.
+        var stepAside: @MainActor () -> Void = {
+            NSApp?.yieldActivation(toApplicationWithBundleIdentifier: DotStudioLink.bundleID)
+        }
         /// DotStudio opened or quit.
         var cameOrWent: SystemSignal = { fire in
             let center = NSWorkspace.shared.notificationCenter
@@ -71,6 +75,8 @@ final class DotStudioLink {
     private(set) var installed: Installed?
     private(set) var phase: Phase = .off
     private(set) var state: DotStudioState?
+    /// The last one it sent, without what a click is expected to change.
+    @ObservationIgnored private var said: DotStudioState?
     /// What went wrong with the last click, in DotStudio's words.
     private(set) var failure: String?
     @ObservationIgnored let stills: DotStudioStills
@@ -218,6 +224,7 @@ final class DotStudioLink {
         case .welcome:
             break
         case let .state(new):
+            said = new
             if new != state { state = new }
             stills.keep(new.styles)
             if phase != .connected {
@@ -230,6 +237,8 @@ final class DotStudioLink {
             stills.arrived(style, stamp: stamp, jpeg: jpeg)
         case let .failed(message):
             failure = message
+            // It didn't happen, and nothing new follows to say so.
+            if let said, said != state { state = said }
         }
     }
 
@@ -256,6 +265,7 @@ final class DotStudioLink {
         attempt = nil
         dropLine()
         if state != nil { state = nil }
+        said = nil
         failure = nil
         stills.forget()
     }
@@ -271,6 +281,7 @@ final class DotStudioLink {
             change(&expected)
             if expected != state { state = expected }
         }
+        if request.opensWindow { system.stepAside() }
         line.send(DotStudioWire.line(request))
     }
 
@@ -283,6 +294,7 @@ final class DotStudioLink {
                 $0.wallpaper.style = style
                 $0.wallpaper.isOn = true
                 $0.wallpaper.follows = false
+                $0.wallpaper.isPaused = false
             }
         }
     }

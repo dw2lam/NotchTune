@@ -138,6 +138,7 @@ private struct DotStudioHero: View {
                         $0.wallpaper.follows = !follows
                         if !follows {
                             $0.wallpaper.isOn = true
+                            $0.wallpaper.isPaused = false
                             $0.wallpaper.style = $0.screensaver.now
                         }
                     }
@@ -517,15 +518,17 @@ private struct DotStudioLyricsCard: View {
                 get: { lyrics.overWindows },
                 set: { on in change(.init(overWindows: on)) { $0.overWindows = on } }
             ))
+            .disabled(!lyrics.onDesktop)
             Toggle("Keep the Mac Awake", isOn: Binding(
                 get: { lyrics.keepsAwake },
                 set: { on in change(.init(keepsAwake: on)) { $0.keepsAwake = on } }
             ))
+            .disabled(!lyrics.hasWindow)
             Section("Text Size, \(Int((lyrics.size * 100).rounded()))%") {
                 Button("Larger") { resize(by: lyrics.step) }.disabled(lyrics.size >= lyrics.maxSize - 0.001)
                 Button("Smaller") { resize(by: -lyrics.step) }.disabled(lyrics.size <= lyrics.minSize + 0.001)
             }
-            if let displays = lyrics.displays, !displays.isEmpty {
+            if let displays = lyrics.displays, !displays.isEmpty, lyrics.hasWindow {
                 Section("Displays") {
                     ForEach(displays) { display in
                         Toggle(display.name, isOn: Binding(

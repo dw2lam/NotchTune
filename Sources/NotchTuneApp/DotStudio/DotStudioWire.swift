@@ -70,6 +70,13 @@ enum DotStudioRequest: Encodable, Equatable, Sendable {
     case update
     case quit
 
+    var opensWindow: Bool {
+        switch self {
+        case .open, .update, .answer: true
+        default: false
+        }
+    }
+
     private enum Key: String, CodingKey {
         case op, `protocol`, client, version, holdsMenu, styles, style, on, display, notice, button, page
     }
@@ -203,6 +210,9 @@ struct DotStudioState: Decodable, Equatable, Sendable {
         var maxSize: Double
         var step: Double
         var displays: [Display]?
+        /// On in a window of its own: there's a Mac to keep awake for it, and
+        /// displays to choose from.
+        var hasWindow: Bool { onDesktop || onLockScreen }
     }
 
     /// Something DotStudio would like answered: a new display, say.
