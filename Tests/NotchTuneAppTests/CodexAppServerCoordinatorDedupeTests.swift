@@ -149,9 +149,8 @@ struct CodexAppServerCoordinatorDedupeTests {
 
         let pid = try #require(Int32(String(contentsOf: folder.appendingPathComponent("pid"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)))
-        try await Task.sleep(for: .seconds(3))
+        #expect(await becomesTrue { kill(pid, 0) != 0 })
         #expect(!coordinator.isConnected)
-        #expect(kill(pid, 0) != 0)
     }
 
     /// The server died while Codex.app ran on: the app stayed "connected" to
