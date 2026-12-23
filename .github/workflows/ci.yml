@@ -14,21 +14,6 @@ on:
       - 'release/**'
 
 jobs:
-  # Temporary: do the notch editor's wheels take clicks on macOS 26, in an
-  # app and in the tests.
-  gestures:
-    runs-on: macos-26
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - name: The real wheels
-        run: |
-          E=Sources/NotchTuneApp/Editor
-          swiftc -swift-version 5 scripts/probe-wheels/main.swift $E/DrumWheel.swift $E/RollDial.swift $E/WheelInput.swift $E/WheelModel.swift $E/WheelMotion.swift -o /tmp/wheels
-          for n in 0 1 2; do perl -e 'alarm 200; exec @ARGV' /tmp/wheels $n 3 > /tmp/wheels$n.txt 2>&1 & done
-          wait || true
-          sort -u /tmp/wheels*.txt
-
   harness:
     runs-on: macos-26
 
