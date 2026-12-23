@@ -79,6 +79,13 @@ enum WhatsNew {
                 body: "Turn on Displays and your brightness and volume keys turn a soft, glowing dial. Prefer a bar? Pick Plush bar there.",
                 button: .init(title: "Open Displays", action: .openSettings(.tools, anchor: ToolFeatureID.displays.rawValue))
             ),
+            WhatsNewPage(
+                id: "switcher-desktops",
+                visual: .symbol("macwindow.on.rectangle", .running),
+                title: "Apps on other desktops",
+                body: "Pick an app in the App Switcher and you go to the desktop it's on. Minimized windows come back on the last desktop they were on.",
+                button: .init(title: "Open App Switcher", action: .openSettings(.windows, anchor: ToolFeatureID.appSwitcher.rawValue))
+            ),
         ]),
         WhatsNewEntry(version: "2.6.1", pages: [
             WhatsNewPage(
