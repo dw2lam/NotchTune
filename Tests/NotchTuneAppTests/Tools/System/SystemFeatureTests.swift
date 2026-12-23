@@ -247,7 +247,8 @@ struct SystemAlertsModuleTests {
                 reader: reader, powerSource: power.signal,
                 memoryPressure: { fire in self.pressure.signal { fire(self.level) } },
                 screensDidSleep: slept.signal, screensDidWake: woke.signal, now: { self.now },
-                chargerLooks: [0.01, 0.02, 0.03]
+                // For as long as a busy Mac could take.
+                chargerLooks: (1...3000).map { Double($0) / 50 }
             )
         }
     }
@@ -316,28 +317,37 @@ struct SystemAlertsModuleTests {
             world.reader.battery = BatteryReading(percent: 50, isCharging: false, isPluggedIn: false)
             let module = SystemAlertsModule(context, system: world.system)
             module.start()
+            // Looked at twice, so the first has been taken in.
             await waitUntilTrue { world.reader.asked.contains(.battery) }
+            world.power.fire()
+            await waitUntilTrue { world.reader.asked.count { $0 == .battery } >= 2 }
+
             var battery = BatteryReading(
                 percent: 50, isCharging: false, isPluggedIn: true, health: BatteryHealth(designCapacity: 6249, condition: .normal)
             )
             world.reader.battery = battery
-            await module.lookAtBattery()
-            #expect(context.alerts.current?.spoken == "Charger connected. 50%")
+            world.power.fire()
+            await waitUntilTrue { context.alerts.current?.spoken == "Charger connected. 50%" }
+            // A busy Mac takes longer than it stays.
+            context.alerts.hold(true)
             battery.isCharging = true
             battery.health?.adapterWatts = 100
             battery.minutesRemaining = 48
             world.reader.battery = battery
+            // Nothing says so: it's looked at again by itself.
             await waitUntilTrue { context.alerts.current?.spoken == "Fast charging. 100 W 50%. Full in 48m" }
             #expect(context.alerts.count == 1, "it plays once")
             // And out again.
             world.reader.battery = BatteryReading(percent: 50, isCharging: false, isPluggedIn: false)
-            await module.lookAtBattery()
-            await waitUntilTrue { !context.alerts.isShown }
+            world.power.fire()
+            await waitUntilTrue { context.alerts.current == nil }
+            #expect(context.alerts.count == 1)
 
+            context.alerts.canShow = { _ in false }
             module.settings.charger = false
             #expect(module.chosen == [.lowBattery, .disk, .memory])
             module.preview()
-            #expect(context.alerts.waiting.count == 3)
+            #expect(context.alerts.waiting.map(\.kind) == module.chosen)
             module.stop()
             #expect(context.alerts.waiting.isEmpty)
         }
