@@ -1582,8 +1582,7 @@ final class OverlayPanelController {
                 if session.phase == .completed {
                     let estimate = CompletionToastView.estimatedHeight(
                         for: session,
-                        contentWidth: notificationPanelWidth(for: screen),
-                        hasPrompt: session.latestUserPromptText != nil || session.initialUserPromptText != nil
+                        contentWidth: notificationPanelWidth(for: screen)
                     )
                     return min(cap, estimate + Self.notificationMeasuredContentPadding)
                 }

@@ -21,7 +21,6 @@ struct IslandLiveActivity: Equatable, Sendable {
         case working
         case needsApproval
         case needsAnswer
-        case finished
         /// A calendar heads-up: the next meeting is minutes away.
         case meeting
     }
@@ -50,20 +49,16 @@ struct IslandLiveActivity: Equatable, Sendable {
     /// Width the music chip adds to the right wing (art + gap).
     nonisolated static let musicChipWidth: CGFloat = 21
 
-    /// Seconds a finished peek stays on the pill before it tucks back.
-    nonisolated static let finishedPeekDuration: TimeInterval = 4
-
     // MARK: Resolve
 
     /// Picks what the pill should say. Priority: a session that needs you,
-    /// then a fresh finish peek, then a meeting heads-up, then (in `.active`
+    /// then a meeting heads-up, then (in `.active`
     /// mode) the working session. The heads-up has its own switch in
     /// Settings, so it shows even when live activities are off — but never
     /// over a session that needs you.
     static func resolve(
         mode: IslandLiveActivityMode,
         sessions: [AgentSession],
-        finishedPeekSessionID: String?,
         runningSince: [String: Date],
         attentionSince: [String: Date],
         meeting: CalendarEventSnapshot? = nil
@@ -76,17 +71,14 @@ struct IslandLiveActivity: Equatable, Sendable {
             return meetingActivity(meeting, otherCount: liveCount)
         }
 
-        let finished = finishedPeekSessionID.flatMap { id in
-            sessions.first { $0.id == id && $0.phase == .completed }
-        }
-        if waiting == nil, finished == nil, let meeting {
+        if waiting == nil, let meeting {
             return meetingActivity(meeting, otherCount: liveCount)
         }
         let working = mode == .active ? sessions.first { $0.phase == .running } : nil
 
-        guard let session = waiting ?? finished ?? working else { return nil }
+        guard let session = waiting ?? working else { return nil }
 
-        let others = max(0, liveCount - (session.phase == .completed ? 0 : 1))
+        let others = max(0, liveCount - 1)
 
         switch session.phase {
         case .waitingForApproval:
@@ -115,20 +107,7 @@ struct IslandLiveActivity: Equatable, Sendable {
                 otherCount: others
             )
         case .completed:
-            return IslandLiveActivity(
-                kind: .finished,
-                sessionID: session.id,
-                tool: session.tool,
-                title: "\(session.tool.displayName) finished",
-                // What it did reads at a glance; the reply's first words rarely do.
-                subtitle: firstNonEmpty(
-                    TaskSummaryParts(summary: session.taskSummary)?.compactText,
-                    session.completionAssistantMessageText.map(CompletionPreviewText.plain),
-                    workspaceName(of: session)
-                ),
-                since: nil,
-                otherCount: others
-            )
+            return nil
         case .running:
             return IslandLiveActivity(
                 kind: .working,
@@ -178,7 +157,7 @@ struct IslandLiveActivity: Equatable, Sendable {
         return minutes == 0 ? "now" : "\(minutes) min"
     }
 
-    private static func workspaceName(of session: AgentSession) -> String {
+    static func workspaceName(of session: AgentSession) -> String {
         let name = session.spotlightWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? session.tool.displayName : name
     }
@@ -246,7 +225,7 @@ struct IslandLiveActivity: Equatable, Sendable {
         return (String(token) as NSString).lastPathComponent
     }
 
-    private static func firstNonEmpty(_ candidates: String?...) -> String? {
+    static func firstNonEmpty(_ candidates: String?...) -> String? {
         for candidate in candidates {
             let trimmed = candidate?
                 .replacingOccurrences(of: "\n", with: " ")
@@ -324,8 +303,6 @@ struct IslandLiveActivity: Equatable, Sendable {
         switch kind {
         case .working, .needsApproval, .needsAnswer:
             return (otherCount > 0 ? 64 : 40) + chip
-        case .finished:
-            return (otherCount > 0 ? 44 : 20) + chip
         case .meeting:
             // Calendar dot + "12 min", the video mark when it can be joined.
             let join: CGFloat = meeting?.joinURL == nil ? 0 : 17

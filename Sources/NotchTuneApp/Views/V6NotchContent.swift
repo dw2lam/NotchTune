@@ -1245,7 +1245,6 @@ enum LiveActivityPalette {
         case .working:       return V6Palette.paper.opacity(0.92)
         case .needsApproval: return IslandDesignPalette.Status.waitingForApproval
         case .needsAnswer:   return IslandDesignPalette.Status.waitingForAnswer
-        case .finished:      return IslandDesignPalette.Status.completed
         case .meeting:       return V6Palette.paper.opacity(0.92)
         }
     }
@@ -1257,8 +1256,7 @@ enum LiveActivityPalette {
     }
 }
 
-/// Right wing: a live timer (working / waiting), a check mark (finished) or
-/// a meeting countdown, plus "+N" when other sessions are live.
+/// Right wing: a live timer (working / waiting) or a meeting countdown, plus "+N" when other sessions are live.
 private struct LiveActivityTrailingView: View {
     let activity: IslandLiveActivity
     let metrics: IslandChromeMetrics
@@ -1288,11 +1286,6 @@ private struct LiveActivityTrailingView: View {
             switch activity.kind {
             case .working where activity.toolActivity != nil:
                 if let tool = activity.toolActivity { ToolClosedActivityView(activity: tool) }
-            case .finished:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(IslandDesignPalette.Status.completed)
-                    .symbolEffect(.bounce, value: activity.sessionID)
             case .meeting:
                 if activity.meeting?.joinURL != nil {
                     Image(systemName: "video.fill")

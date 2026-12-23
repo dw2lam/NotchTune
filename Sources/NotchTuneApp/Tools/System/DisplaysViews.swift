@@ -173,6 +173,19 @@ struct DisplaysSettings: View {
             "Volume keys", subtitle: "The notch shows the volume, and a monitor's own speakers follow the keys too.",
             isOn: $module.takesVolumeKeys
         )
+        if module.takesBrightnessKeys || module.takesVolumeKeys {
+            SettingsTileRow(title: "The notch shows it as") {
+                ForEach(NotchLevelLook.allCases, id: \.self) { look in
+                    SettingsTile(title: look.title, isSelected: module.look == look) {
+                        module.look = look
+                    } thumbnail: {
+                        NotchLevelRow(reading: .init(kind: .brightness, level: 0.7), look: look)
+                            .scaleEffect(0.62)
+                            .frame(width: NotchLevelRow.width * 0.62, height: 44)
+                    }
+                }
+            }
+        }
         SettingsRowDivider()
         SettingsTileRow(title: "Brightness changes on") {
             ForEach(Reach.allCases, id: \.self) { reach in

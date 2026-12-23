@@ -11,7 +11,7 @@ final class ToolHost {
     @ObservationIgnored let context: ToolContext
     @ObservationIgnored private let modules: [ToolFeatureID: any ToolModule]
     /// Draws `context.gauge`; there once the app has launched.
-    @ObservationIgnored private var gaugePresenter: NotchGaugePresenter?
+    @ObservationIgnored private var dropPresenter: NotchDropPresenter?
     /// Switching from other apps that do the same.
     @ObservationIgnored let takeover: Takeover
     /// The features started and not yet stopped. Observed: the closed notch
@@ -53,7 +53,7 @@ final class ToolHost {
         guard !isActive else { return }
         context.model = model
         isActive = true
-        gaugePresenter = NotchGaugePresenter(model: model)
+        dropPresenter = NotchDropPresenter(model: model)
         ControlAccess.log.info("control access: \(String(describing: ControlAccess.current()), privacy: .public), era: \(String(describing: ControlPermissionEra.current), privacy: .public)")
         permissions.noteAccessAtLaunch()
         permissions.onStuck = { [weak model, permissions] feature in

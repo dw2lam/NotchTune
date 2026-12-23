@@ -435,7 +435,7 @@ struct MeetingLiveActivityTests {
         let waiting = [session("w", phase: .waitingForApproval)]
         for mode in IslandLiveActivityMode.allCases {
             let activity = IslandLiveActivity.resolve(
-                mode: mode, sessions: waiting, finishedPeekSessionID: nil,
+                mode: mode, sessions: waiting,
                 runningSince: [:], attentionSince: [:], meeting: meeting
             )
             #expect(activity?.kind != .meeting, "\(mode)")
@@ -446,7 +446,7 @@ struct MeetingLiveActivityTests {
     func theMeetingOutranksWorkAndShowsEvenWithLiveActivitiesOff() {
         let working = [session("r", phase: .running)]
         let active = IslandLiveActivity.resolve(
-            mode: .active, sessions: working, finishedPeekSessionID: nil,
+            mode: .active, sessions: working,
             runningSince: [:], attentionSince: [:], meeting: meeting
         )
         #expect(active?.kind == .meeting)
@@ -455,20 +455,20 @@ struct MeetingLiveActivityTests {
         #expect(active?.tool == nil)
 
         let off = IslandLiveActivity.resolve(
-            mode: .off, sessions: [], finishedPeekSessionID: nil,
+            mode: .off, sessions: [],
             runningSince: [:], attentionSince: [:], meeting: meeting
         )
         #expect(off?.kind == .meeting)
     }
 
     @Test
-    func aFreshFinishStillGetsItsPeek() {
-        let finished = [session("f", phase: .completed)]
+    func aFreshFinishLeavesTheMeetingItsPlace() {
+        // The finish hangs below the pill (`FinishedPeek`).
         let activity = IslandLiveActivity.resolve(
-            mode: .events, sessions: finished, finishedPeekSessionID: "f",
+            mode: .events, sessions: [session("f", phase: .completed)],
             runningSince: [:], attentionSince: [:], meeting: meeting
         )
-        #expect(activity?.kind == .finished)
+        #expect(activity?.kind == .meeting)
     }
 
     @Test

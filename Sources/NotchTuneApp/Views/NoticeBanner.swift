@@ -7,6 +7,8 @@ struct NoticeBanner: View {
     let notice: AppNotice
     let onAction: () -> Void
     let onDismiss: () -> Void
+    /// The whole of what the notch opened for: it needs no card of its own.
+    var isAlone = false
 
     static let height: CGFloat = 50
 
@@ -14,14 +16,11 @@ struct NoticeBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(IslandDesignPalette.Status.waitingAggregate.opacity(0.85))
-                .accessibilityHidden(true)
+            PopupMark(kind: .symbol("exclamationmark"), tint: IslandDesignPalette.Status.waitingAggregate, size: 26)
 
             Text(notice.message)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(V6Palette.paper.opacity(0.88))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(V6Palette.paper.opacity(0.92))
                 .lineLimit(2)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -44,17 +43,21 @@ struct NoticeBanner: View {
             .help("Dismiss")
             .accessibilityLabel("Dismiss")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isAlone ? 4 : 12)
         .frame(height: Self.height)
         .background {
-            RoundedRectangle(cornerRadius: IslandRadius.card, style: .continuous)
-                .fill(.white.opacity(0.055))
-                .overlay {
-                    RoundedRectangle(cornerRadius: IslandRadius.card, style: .continuous)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.75)
-                }
+            if !isAlone { card }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var card: some View {
+        RoundedRectangle(cornerRadius: IslandRadius.card, style: .continuous)
+            .fill(.white.opacity(0.055))
+            .overlay {
+                RoundedRectangle(cornerRadius: IslandRadius.card, style: .continuous)
+                    .strokeBorder(.white.opacity(0.08), lineWidth: 0.75)
+            }
     }
 }
 

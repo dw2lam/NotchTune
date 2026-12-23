@@ -713,15 +713,22 @@ final class AppModel {
     /// the working pill's timer counts the current turn, not the session.
     private(set) var runningSince: [String: Date] = [:]
 
-    /// Session whose "finished" peek is on the pill right now, if any.
-    private(set) var finishedPeekSessionID: String?
+    /// Session whose "finished" peek hangs from the notch right now, if any.
+    private(set) var finishedPeekSessionID: String? {
+        didSet { onFinishedPeekChange?() }
+    }
+    @ObservationIgnored var onFinishedPeekChange: (() -> Void)?
+    @ObservationIgnored private var finishedPeekTask: Task<Void, Never>?
+
+    /// The closed or open notch as the view draws it; nil while it's tucked
+    /// away.
+    var notchOutline: NotchOutline?
 
     /// Everything `islandLiveActivity` depends on, compared to reuse the last
     /// resolution. The closed pill reads the activity many times per render.
     private struct IslandLiveActivityInputs: Equatable {
         var mode: IslandLiveActivityMode
         var sessions: [AgentSession]
-        var finishedPeekSessionID: String?
         var runningSince: [String: Date]
         var attentionSince: [String: Date]
         /// Music state short of "is the player running" (a process scan,
@@ -746,7 +753,6 @@ final class AppModel {
         let inputs = IslandLiveActivityInputs(
             mode: islandLiveActivityMode,
             sessions: surfacedSessions,
-            finishedPeekSessionID: finishedPeekSessionID,
             runningSince: runningSince,
             attentionSince: attentionStartedAt,
             musicMayBePlaying: playerManager.isMusicEnabled
@@ -763,7 +769,6 @@ final class AppModel {
         var activity = IslandLiveActivity.resolve(
             mode: inputs.mode,
             sessions: inputs.sessions,
-            finishedPeekSessionID: inputs.finishedPeekSessionID,
             runningSince: inputs.runningSince,
             attentionSince: inputs.attentionSince,
             meeting: inputs.meeting
@@ -796,16 +801,45 @@ final class AppModel {
         }
     }
 
-    /// Shows "<Agent> finished" on the pill for a few seconds and makes the
+    /// Hangs "<Agent> finished" from the notch for a few seconds and makes the
     /// character hop. Replaces any earlier peek.
     func beginFinishedPeek(for sessionID: String) {
         guard islandLiveActivityMode != .off else { return }
         finishedPeekSessionID = sessionID
         nudgeTrigger = UUID()
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(IslandLiveActivity.finishedPeekDuration))
-            guard let self, self.finishedPeekSessionID == sessionID else { return }
-            self.finishedPeekSessionID = nil
+        endFinishedPeek(after: FinishedPeek.duration)
+    }
+
+    /// What the peek says; nil without one, or once its session is at work
+    /// again.
+    var finishedPeek: FinishedPeek? {
+        finishedPeekSessionID.flatMap { FinishedPeek(session: state.session(id: $0)) }
+    }
+
+    /// It stays while the pointer is on it.
+    func holdFinishedPeek(_ holds: Bool) {
+        guard finishedPeekSessionID != nil else { return }
+        if holds {
+            finishedPeekTask?.cancel()
+        } else {
+            endFinishedPeek(after: 1.5)
+        }
+    }
+
+    /// A click on it goes to the session.
+    func openFinishedPeek() {
+        let session = finishedPeekSessionID.flatMap { state.session(id: $0) }
+        finishedPeekTask?.cancel()
+        finishedPeekSessionID = nil
+        if let session { jumpToSession(session) }
+    }
+
+    private func endFinishedPeek(after seconds: TimeInterval) {
+        finishedPeekTask?.cancel()
+        finishedPeekTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.finishedPeekSessionID = nil
         }
     }
 
