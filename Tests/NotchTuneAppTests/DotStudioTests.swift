@@ -50,17 +50,17 @@ final class FakeDotStudio: @unchecked Sendable {
             address.sun_family = sa_family_t(AF_UNIX)
             withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
             unlink(path)
-            server = socket(AF_UNIX, SOCK_STREAM, 0)
+            self.server = socket(AF_UNIX, SOCK_STREAM, 0)
             let size = socklen_t(MemoryLayout<sockaddr_un>.size)
             _ = withUnsafePointer(to: &address) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, size) }
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(self.server, $0, size) }
             }
-            listen(server, 4)
+            listen(self.server, 4)
         }
-        let server = queue.sync { self.server }
+        let listening = queue.sync { self.server }
         Thread.detachNewThread { [weak self] in
             while true {
-                let client = accept(server, nil, nil)
+                let client = accept(listening, nil, nil)
                 guard client >= 0 else { return }
                 var on: Int32 = 1
                 setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
@@ -398,7 +398,7 @@ struct DotStudioTests {
         defer { link.stop() }
         for id in FakeDotStudio.ids.prefix(4) { link.stills.show(id) }
         link.stills.show(FakeDotStudio.ids[0])
-        await wait("they arrive") { link.stills.still(FakeDotStudio.ids[3]).tile != nil }
+        await wait("they arrive, in any order") { FakeDotStudio.ids.prefix(4).allSatisfy { link.stills.still($0).glow != nil } }
         #expect(mac.app.ops.filter { $0 == "stills" }.count == 1)
         #expect((mac.app.requests.first { $0["op"] as? String == "stills" }?["styles"] as? [String])?.count == 4)
         let still = link.stills.still(FakeDotStudio.ids[0])
