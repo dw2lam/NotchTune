@@ -90,6 +90,8 @@ final class TimerRulerControl: NSSlider {
     private var scrollValue: Double?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
+    /// A slider's own margins would push it past the wheel it lies on.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
     /// How far along the rim, from the needle, the pointer is.
     private func along(_ event: NSEvent) -> CGFloat {
