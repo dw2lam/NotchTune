@@ -37,30 +37,31 @@ final class DotStudioLink {
     struct System {
         var installed: @MainActor () -> Installed? = { DotStudioLink.findApp() }
         var isRunning: @MainActor () -> Bool = {
-            !NSRunningApplication.runningApplications(withBundleIdentifier: DotStudioLink.bundleID).isEmpty
+            DotStudioLink.runningID != nil
         }
         /// Opens it; `quietly` without a window or coming to the front.
-        var open: @MainActor (URL, _ quietly: Bool) -> Void = { url, quietly in
+        var open: @MainActor (URL, _ quietly: Bool, _ done: @escaping @MainActor () -> Void) -> Void = { url, quietly, done in
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = !quietly
             if quietly { configuration.arguments = ["--in-background"] }
-            NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated(done) }
+            }
         }
         /// Lets DotStudio come to the front, for a window it's asked to open.
         var stepAside: @MainActor () -> Void = {
             NSApp?.yieldActivation(toApplicationWithBundleIdentifier: DotStudioLink.bundleID)
         }
-        /// DotStudio opened or quit.
+        /// DotStudio opened or quit. Told from the list of what's running:
+        /// macOS posts no launch or quit for an app without a Dock icon.
         var cameOrWent: SystemSignal = { fire in
-            let center = NSWorkspace.shared.notificationCenter
-            let observers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
-                center.addObserver(forName: $0, object: nil, queue: .main) { notification in
-                    let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                    guard app?.bundleIdentifier == DotStudioLink.bundleID else { return }
-                    MainActor.assumeIsolated { fire() }
+            let last = LastSeen(DotStudioLink.runningID)
+            let observation = NSWorkspace.shared.observe(\.runningApplications) { _, _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { if last.changes(to: DotStudioLink.runningID) { fire() } }
                 }
             }
-            return SystemSignalToken { observers.forEach(center.removeObserver) }
+            return SystemSignalToken { observation.invalidate() }
         }
         var socket = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/DotStudio/.remote.sock").path
@@ -72,6 +73,24 @@ final class DotStudioLink {
         var rightAway: Duration = .seconds(2)
         /// How long an open connection has to say something.
         var patience: Duration = .seconds(5)
+        /// How long a click may show what it's expected to do.
+        var trust: Duration = .milliseconds(1500)
+    }
+
+    /// The DotStudio last seen running.
+    @MainActor
+    private final class LastSeen {
+        private var id: pid_t?
+        init(_ id: pid_t?) { self.id = id }
+
+        func changes(to new: pid_t?) -> Bool {
+            defer { id = new }
+            return new != id
+        }
+    }
+
+    private static var runningID: pid_t? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier
     }
 
     private(set) var installed: Installed?
@@ -79,6 +98,7 @@ final class DotStudioLink {
     private(set) var state: DotStudioState?
     /// The last one it sent, without what a click is expected to change.
     @ObservationIgnored private var said: DotStudioState?
+    @ObservationIgnored private var doubt: Task<Void, Never>?
     /// What went wrong with the last click, in DotStudio's words.
     private(set) var failure: String?
     @ObservationIgnored let stills: DotStudioStills
@@ -164,8 +184,12 @@ final class DotStudioLink {
         guard let installed else { return }
         if system.isRunning() { return connect() }
         // One that can't be connected to is opened to be updated.
-        system.open(installed.url, canConnect)
         if canConnect { phase = .connecting }
+        system.open(installed.url, canConnect) { [weak self] in
+            // Open, or it couldn't be: `connect` tells which.
+            guard let self, isOn, isStarted, phase == .connecting, attempt == nil else { return }
+            connect()
+        }
     }
 
     func connect() { connect(after: 0) }
@@ -188,6 +212,8 @@ final class DotStudioLink {
                 let wait = index == 0 ? max(wait, delay) : wait
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 guard !Task.isCancelled, let self else { return }
+                // It was on its way out.
+                guard self.system.isRunning() else { return self.phase = .closed }
                 guard self.ring() else { continue }
                 // It said hello, or it isn't DotStudio.
                 try? await Task.sleep(for: patience)
@@ -266,6 +292,8 @@ final class DotStudioLink {
     private func hangUp() {
         attempt?.cancel()
         attempt = nil
+        doubt?.cancel()
+        doubt = nil
         dropLine()
         if state != nil { state = nil }
         said = nil
@@ -282,10 +310,24 @@ final class DotStudioLink {
         if failure != nil { failure = nil }
         if let change, var expected = state {
             change(&expected)
-            if expected != state { state = expected }
+            if expected != state {
+                state = expected
+                confirm()
+            }
         }
         if request.opensWindow { system.stepAside() }
         line.send(DotStudioWire.line(request))
+    }
+
+    /// DotStudio says nothing when a click changed nothing, like a style for
+    /// displays that each have their own. Then what it said last still holds.
+    private func confirm() {
+        doubt?.cancel()
+        doubt = Task { [weak self, trust = system.trust] in
+            try? await Task.sleep(for: trust)
+            guard !Task.isCancelled, let self, phase == .connected, let said, said != state else { return }
+            state = said
+        }
     }
 
     func play(_ style: UUID, on target: DotStudioTarget) {

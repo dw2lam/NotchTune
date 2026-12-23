@@ -41,7 +41,7 @@ struct DotStudioSettingsCard: View {
 
     private var subtitle: String {
         switch link.phase {
-        case .connected: "Connected. Its menu bar icon is put away."
+        case .connected: "Connected"
         case .connecting: "Connecting…"
         default: "Adds a DotStudio tab and puts its menu bar icon away."
         }

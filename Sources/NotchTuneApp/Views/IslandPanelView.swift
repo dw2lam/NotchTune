@@ -970,6 +970,8 @@ struct IslandPanelView: View {
                 // editor (and still reaches the header's own buttons).
                 .simultaneousGesture(
                     TapGesture().onEnded {
+                        // The second click of two on the pencil.
+                        guard (NSApp.currentEvent?.clickCount ?? 1) < 2 else { return }
                         withAnimation(.smooth(duration: 0.25)) {
                             model.endEditingNotch()
                         }
@@ -1261,6 +1263,7 @@ struct IslandPanelView: View {
                 DotStudioPanelView(
                     link: model.dotStudio, isLive: model.notchStatus == .opened, horizontalPadding: toolHorizontalPadding
                 )
+                .stepsBackWhileEditing()
                 .clickEndsEditing()
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -2186,8 +2189,10 @@ struct IslandPanelView: View {
     }
 
     /// Per-model weekly caps ("Fable 32% 1d5h") for the header's right lane.
+    /// An update that's ready takes their place: there isn't room for both
+    /// beside the notch.
     private var modelWeeklyUsage: [UsageWindowPresentation] {
-        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits,
+        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits, model.updateChecker.readyVersion == nil,
               let windows = model.claudeUsageSnapshot?.modelWeekly else { return [] }
         return windows.map {
             UsageWindowPresentation(

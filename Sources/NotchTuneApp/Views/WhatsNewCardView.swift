@@ -376,9 +376,9 @@ private struct TabsMock: View {
             .background(Color.white.opacity(0.05), in: Capsule())
 
             HStack(spacing: 4) {
-                Image(systemName: "hand.point.up.left")
+                Image(systemName: "pencil")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text("Hold to rearrange or hide")
+                Text("Edit to rearrange or hide")
                     .font(.system(size: 8.5, weight: .medium))
             }
             .foregroundStyle(V6Palette.paper.opacity(0.45))

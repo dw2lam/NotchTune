@@ -76,5 +76,9 @@ struct IslandTabOrderTests {
         #expect(IslandTab.order(start, moving: .agents, by: -1) == start)
         #expect(IslandTab.order(start, moving: .system, by: 1) == start)
         #expect(IslandTab.order(start, moving: .music, by: 1) == [.agents, .shelf, .music, .gadgets, .mirror, .system])
+        // Past one that isn't listed, in one go.
+        let absent: [IslandTab] = [.agents, .music, .dotStudio, .shelf], listed: [IslandTab] = [.agents, .music, .shelf]
+        #expect(IslandTab.order(absent, moving: .music, by: 1, among: listed).filter { $0 != .dotStudio } == [.agents, .shelf, .music])
+        #expect(IslandTab.order(absent, moving: .shelf, by: 1, among: listed) == absent)
     }
 }

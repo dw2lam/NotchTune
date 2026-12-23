@@ -311,11 +311,12 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         return result
     }
 
-    /// `tab` moved by `offset` places, stopping at the ends.
-    static func order(_ order: [IslandTab], moving tab: IslandTab, by offset: Int) -> [IslandTab] {
-        guard let from = order.firstIndex(of: tab) else { return order }
-        let to = min(max(from + offset, 0), order.count - 1)
-        return Self.order(order, moving: tab, onto: order[to])
+    /// `tab` moved by `offset` places, stopping at the ends. Counted over
+    /// the `listed` ones: a tab whose app is gone keeps its place unseen.
+    static func order(_ order: [IslandTab], moving tab: IslandTab, by offset: Int, among listed: [IslandTab]? = nil) -> [IslandTab] {
+        let listed = listed ?? order
+        guard let from = listed.firstIndex(of: tab) else { return order }
+        return Self.order(order, moving: tab, onto: listed[min(max(from + offset, 0), listed.count - 1)])
     }
 
     /// Approval and question cards open on Agents, so it is always on.

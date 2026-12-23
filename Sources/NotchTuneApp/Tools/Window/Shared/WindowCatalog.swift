@@ -191,7 +191,9 @@ final class WindowUseTracker {
 
     /// The desktop to open a minimized window, or an app's next one, on.
     func desktop(of window: AppWindow) -> UInt64? {
-        (window.windowID.map { desktops[$0] } ?? appDesktops[window.app.pid]) ?? window.desktop
+        // It may have been moved since it was last used.
+        if let id = window.windowID { return window.desktop ?? desktops[id] }
+        return appDesktops[window.app.pid] ?? window.desktop
     }
 
     func note(window: CGWindowID?, pid: pid_t) {

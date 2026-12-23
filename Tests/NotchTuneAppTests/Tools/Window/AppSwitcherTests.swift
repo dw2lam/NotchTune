@@ -367,6 +367,20 @@ struct AppSwitcherModuleTests {
         }
     }
 
+    /// Dragged to another desktop, then minimized without leaving the app.
+    @Test
+    func aMovedWindowOpensWhereItWasMovedTo() async {
+        await run { desktop, module, _, _, _ in
+            desktop.rows = [DesktopRow(desktops: [1, 2], current: 1)]
+            desktop.windows[0].spaces = [2]
+            await desktop.fire(kAXFocusedWindowChangedNotification, 20, 1)
+            func desktopNow(_ live: UInt64?) -> UInt64? {
+                module.tracker.desktop(of: AppWindow(app: desktop.apps[0], handle: WindowHandle(pid: 20, id: 1), isMinimized: true, desktop: live))
+            }
+            #expect(desktopNow(1) == 1 && desktopNow(nil) == 2)
+        }
+    }
+
     @Test
     func aMinimizedWindowOpensOnTheDesktopItWasLastOn() async {
         await run { desktop, _, hub, panel, _ in

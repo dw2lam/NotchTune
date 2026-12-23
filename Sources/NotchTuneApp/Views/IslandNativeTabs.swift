@@ -19,7 +19,7 @@ struct IslandNativeTabs: NSViewRepresentable {
 
     /// Only where the control has a role for tabs: without it the selected
     /// one doesn't lift.
-    static var isSupported: Bool {
+    nonisolated static var isSupported: Bool {
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { return true }
         #endif

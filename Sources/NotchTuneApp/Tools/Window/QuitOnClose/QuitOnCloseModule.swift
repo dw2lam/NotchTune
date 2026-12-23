@@ -37,7 +37,7 @@ enum QuitOnCloseLogic {
     /// of its own on some Space.
     static func verdict(
         answer: [WindowInfo]?, server: [ServerWindow], app: RunningApp, keepsMinimized: Bool,
-        spaces: (CGWindowID) -> [UInt64]?
+        spaces: (CGWindowID) -> [UInt64]?, isClosed: (CGWindowID) -> Bool = { _ in false }
     ) -> Verdict {
         guard let answer else { return .unsure }
         // Open panels, dialogs and palettes count too: something is going on.
@@ -48,7 +48,9 @@ enum QuitOnCloseLogic {
         if mine.contains(where: \.isOnScreen) { return .hasWindows }
         for window in mine where window.frame.width >= 200 && window.frame.height >= 120 {
             // A window on another Space is one the user still has. A closed
-            // one that the app keeps for later belongs to no Space.
+            // one that the app keeps for later belongs to no Space, or since
+            // macOS 26 to the one it was on.
+            if isClosed(window.id) { continue }
             guard let spaces = spaces(window.id) else { return .unsure }
             if !spaces.isEmpty { return .hasWindows }
         }
@@ -200,7 +202,7 @@ final class QuitOnCloseModule: ToolModule {
             guard let app = system.app(pid) else { return .unsure }
             return QuitOnCloseLogic.verdict(
                 answer: system.access.windows(of: pid), server: system.windows(false), app: app,
-                keepsMinimized: keepsMinimized, spaces: system.spaces
+                keepsMinimized: keepsMinimized, spaces: system.spaces, isClosed: system.isClosed
             )
         }
     }

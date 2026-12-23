@@ -220,6 +220,9 @@ struct MediaFileRow: View {
             LevelMeter(level: part)
                 .padding(.vertical, 3)
                 .padding(.trailing, 8)
+                .accessibilityElement()
+                .accessibilityLabel("Progress")
+                .accessibilityValue(part.formatted(.percent.precision(.fractionLength(0))))
         case .done(_, let size):
             Text("\(item.size.formatted(.byteCount(style: .file))) → \(size.formatted(.byteCount(style: .file)))\(Self.saving(from: item.size, to: size))")
                 .foregroundStyle(IslandDesignPalette.Status.completed)
@@ -466,6 +469,9 @@ struct MediaFooter: View {
             if model.isRunning {
                 LevelMeter(level: model.progress, height: 6)
                     .frame(width: 110)
+                    .accessibilityElement()
+                    .accessibilityLabel("Progress")
+                    .accessibilityValue(model.progress.formatted(.percent.precision(.fractionLength(0))))
                 Button("Cancel", action: model.cancel)
                     .controlSize(.large)
             } else {

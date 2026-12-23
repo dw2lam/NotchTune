@@ -404,7 +404,7 @@ final class KeepAwakeController {
         guard isStarted else { return }
         isStarted = false
         options.onChange = { _ in }
-        lid.prepareForQuit()
+        lid.prepareForQuit(sleepsNow: isShutAlone)
         finish()
         observers.values.forEach { $0() }
         observers = [:]
@@ -492,7 +492,7 @@ final class KeepAwakeController {
     private func syncLid() {
         let isWanted = worksLidClosed && isAwake
         if isWanted, lid.problem == nil { lid.turnOn() } else if !isWanted, lid.isOn { letLidSleep() }
-        let isShut = isWanted && system.lid.isLidClosed() && system.hasExternalDisplay() == false
+        let isShut = isWanted && isShutAlone
         guard isShut != isLidShut else { return }
         isLidShut = isShut
         takeHolds()
@@ -500,8 +500,12 @@ final class KeepAwakeController {
     }
 
     private func letLidSleep() {
-        lid.turnOff(sleepsNow: system.lid.isLidClosed() && system.hasExternalDisplay() == false)
+        lid.turnOff(sleepsNow: isShutAlone)
     }
+
+    /// Closed with no other display: nobody is at it, so it sleeps once
+    /// nothing keeps it awake.
+    private var isShutAlone: Bool { system.lid.isLidClosed() && system.hasExternalDisplay() == false }
 
     /// Lets go of everything the session holds.
     private func finish() {

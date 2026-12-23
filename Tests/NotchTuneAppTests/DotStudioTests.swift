@@ -178,6 +178,7 @@ struct DotStudioTests {
         var installed: DotStudioLink.Installed? = .init(url: URL(fileURLWithPath: "/System/Applications/Clock.app"), remote: 1)
         var isRunning = true
         var opened: [Bool] = []
+        private(set) var hasOpened: (@MainActor () -> Void)?
         var stepsAside = 0
         private var fire: (() -> Void)?
 
@@ -185,7 +186,11 @@ struct DotStudioTests {
             var system = DotStudioLink.System()
             system.installed = { [weak self] in self?.installed }
             system.isRunning = { [weak self] in self?.isRunning ?? false }
-            system.open = { [weak self] _, quietly in self?.opened.append(quietly) }
+            system.open = { [weak self] _, quietly, done in
+                self?.opened.append(quietly)
+                self?.hasOpened = done
+            }
+            system.trust = .milliseconds(200)
             system.stepAside = { [weak self] in self?.stepsAside += 1 }
             system.cameOrWent = { [weak self] fire in
                 self?.fire = fire
@@ -276,6 +281,18 @@ struct DotStudioTests {
         await wait("it's put back") { link.state?.screensaver.now == playing && link.failure != nil }
         link.send(.refresh)
         #expect(link.failure == nil, "the next click starts afresh")
+    }
+
+    /// DotStudio says nothing when nothing changed.
+    @Test
+    func aClickThatChangedNothingIsntLeftLookingDone() async {
+        let mac = Mac()
+        let link = await connected(mac)
+        defer { link.stop() }
+        let playing = link.state?.screensaver.now
+        link.play(FakeDotStudio.ids[4], on: .screensaver)
+        #expect(link.state?.screensaver.now == FakeDotStudio.ids[4])
+        await wait("it's put back") { link.state?.screensaver.now == playing }
     }
 
     @Test
@@ -434,6 +451,33 @@ struct DotStudioTests {
         link.stop()
     }
 
+    /// macOS says when it has opened; nothing else may.
+    @Test
+    func openingItConnects() async {
+        let mac = Mac()
+        mac.isRunning = false
+        let link = DotStudioLink(system: mac.system())
+        defer { link.stop() }
+        link.start(isOn: true)
+        link.openApp()
+        mac.app.open()
+        mac.isRunning = true
+        mac.hasOpened?()
+        await wait("connects") { link.phase == .connected }
+    }
+
+    /// It hangs up a moment before it's gone.
+    @Test
+    func quittingEndsTheTries() async {
+        let mac = Mac()
+        let link = await connected(mac)
+        defer { link.stop() }
+        mac.app.quit()
+        await wait("hears it go") { link.phase == .connecting }
+        mac.isRunning = false
+        await wait("and doesn't call it silent") { link.phase == .closed }
+    }
+
     @Test
     func openingItIsQuietUnlessItHasToBeUpdated() {
         let mac = Mac()
@@ -443,6 +487,9 @@ struct DotStudioTests {
         #expect(link.phase == .closed)
         link.openApp()
         #expect(mac.opened == [true] && link.phase == .connecting)
+        // It couldn't be opened.
+        mac.hasOpened?()
+        #expect(link.phase == .closed)
         link.stop()
 
         mac.installed?.remote = nil
@@ -452,6 +499,24 @@ struct DotStudioTests {
         old.openApp()
         #expect(mac.opened == [true, false])
         old.stop()
+    }
+
+    @Test
+    func aStyleEditedWhileItsPictureIsDrawnIsAskedForAgain() async {
+        let stills = DotStudioStills(), id = FakeDotStudio.ids[0]
+        var asked = 0
+        stills.request = { asked += $0.count }
+        func keep(_ stamp: String) { stills.keep([.init(id: id, name: "A", kind: .scene, stamp: stamp)]) }
+        keep("1")
+        stills.show(id)
+        await wait("asked") { asked == 1 }
+        keep("2")
+        stills.arrived(id, stamp: "1", jpeg: FakeDotStudio.picture(0))
+        await wait("asked again") { asked == 2 }
+        // Drawn from something newer than was heard of: once is enough.
+        stills.arrived(id, stamp: "3", jpeg: FakeDotStudio.picture(0))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(asked == 2)
     }
 
     @Test

@@ -93,7 +93,7 @@ struct SystemLevelSlider: View {
                 .frame(width: 16)
             GeometryReader { geometry in
                 let width = geometry.size.width
-                LevelMeter(level: level ?? 0, height: 8, isHeld: isHovered || isHeld)
+                LevelMeter(level: level ?? 0, height: 8, isHeld: isHovered || isHeld, springs: !isHeld)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(

@@ -20,6 +20,8 @@ final class DotStudioStills {
         @ObservationIgnored fileprivate var stamp: String?
         @ObservationIgnored fileprivate var jpeg: Data?
         @ObservationIgnored fileprivate var isAsked = false
+        /// What its stamp was when it was asked for.
+        @ObservationIgnored fileprivate var asked: String?
     }
 
     /// Asks DotStudio for these.
@@ -44,6 +46,7 @@ final class DotStudioStills {
         if still.tile == nil, let jpeg = still.jpeg { draw(jpeg, into: still) }
         guard !still.isAsked, still.jpeg == nil || still.stamp != stamps[id] else { return }
         still.isAsked = true
+        still.asked = stamps[id]
         wanted.append(id)
         guard wanted.count == 1 else { return }
         Task { [weak self] in
@@ -69,6 +72,8 @@ final class DotStudioStills {
         still.stamp = stamp
         still.jpeg = jpeg ?? still.jpeg ?? Data()
         if let jpeg { draw(jpeg, into: still) }
+        // The style changed while its picture was on the way.
+        if let now = stamps[id], now != still.asked, now != stamp { show(id) }
     }
 
     /// The tab came up somewhere, or went. Going can come after coming, when

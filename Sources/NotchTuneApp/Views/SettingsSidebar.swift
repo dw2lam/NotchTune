@@ -140,7 +140,7 @@ struct SettingsSidebar: View {
 
     private func move(_ tab: IslandTab, by offset: Int) {
         withAnimation(.smooth(duration: 0.25)) {
-            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset)
+            model.islandTabOrder = IslandTab.order(model.islandTabOrder, moving: tab, by: offset, among: model.islandListedTabs)
         }
     }
 }

@@ -739,6 +739,20 @@ struct KeepAwakeTests {
         }
     }
 
+    /// Closed on a desk with another display, somebody is working at it.
+    @Test
+    func quittingPutsItToSleepOnlyClosedAndAlone() async {
+        await withScratchDefaults { defaults in
+            for hasDisplay in [true, false] {
+                let rig = await ready(defaults)
+                rig.isLidClosed = true
+                rig.hasDisplay = hasDisplay
+                rig.controller.prepareForQuit()
+                #expect(rig.stopFiles == [hasDisplay ? "" : LidGuardScript.sleepWord])
+            }
+        }
+    }
+
     @Test
     func quittingAndTurningOffStopTheGuard() async {
         await withScratchDefaults { defaults in

@@ -61,6 +61,11 @@ private struct TimerRulerInput: NSViewRepresentable {
         control.setAccessibilityValueDescription(TimerText.spoken(minutes * 60))
     }
 
+    /// The whole wheel takes the hand; a slider alone is as tall as its knob.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TimerRulerControl, context: Context) -> CGSize? {
+        CGSize(width: proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width, height: TimerRuler.height)
+    }
+
     @MainActor
     final class Coordinator: NSObject {
         var parent: TimerRulerInput
@@ -129,6 +134,12 @@ final class TimerRulerControl: NSSlider {
 
     override func scrollWheel(with event: NSEvent) {
         guard isEnabled, drag == nil else { return }
+        // The last event of a swipe goes nowhere, so it has no direction.
+        if !event.phase.isDisjoint(with: [.ended, .cancelled]) || !event.momentumPhase.isDisjoint(with: [.ended, .cancelled]) {
+            // Momentum may still follow, from where it is.
+            if event.phase.isEmpty { scrollValue = nil }
+            onTurn?(nil, false)
+        }
         let isSideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
         // A trackpad's up and down still scrolls the tab under the ruler.
         guard isSideways || !event.hasPreciseScrollingDeltas else { return super.scrollWheel(with: event) }
@@ -140,16 +151,16 @@ final class TimerRulerControl: NSSlider {
         select(value)
         // One that doesn't say when it ends is over at once.
         let hasEnded = !event.hasPreciseScrollingDeltas || !event.phase.isDisjoint(with: [.ended, .cancelled])
-            || event.momentumPhase.contains(.ended) || (event.phase.isEmpty && event.momentumPhase.isEmpty)
-        if hasEnded { scrollValue = nil }
-        onTurn?(scrollValue, false)
+            || !event.momentumPhase.isDisjoint(with: [.ended, .cancelled]) || (event.phase.isEmpty && event.momentumPhase.isEmpty)
+        if hasEnded, event.phase.isEmpty { scrollValue = nil }
+        onTurn?(hasEnded ? nil : value, false)
     }
 
     override func keyDown(with event: NSEvent) {
         guard isEnabled, event.modifierFlags.isDisjoint(with: [.command, .control]) else {
             return super.keyDown(with: event)
         }
-        scrollValue = nil
+        letGo()
         showsKeyboardFocus = true
         needsDisplay = true
         switch event.keyCode {
@@ -163,7 +174,7 @@ final class TimerRulerControl: NSSlider {
 
     override func setAccessibilityValue(_ value: Any?) {
         guard let number = value as? NSNumber, number.doubleValue.isFinite else { return }
-        scrollValue = nil
+        letGo()
         select(number.doubleValue)
     }
 
@@ -172,9 +183,15 @@ final class TimerRulerControl: NSSlider {
 
     private func step(_ minutes: Double) -> Bool {
         guard isEnabled else { return false }
-        scrollValue = nil
+        letGo()
         select(doubleValue + minutes)
         return true
+    }
+
+    /// Whatever it was turned by before, the wheel shows the minute again.
+    private func letGo() {
+        scrollValue = nil
+        onTurn?(nil, false)
     }
 
     private func select(_ value: Double) {

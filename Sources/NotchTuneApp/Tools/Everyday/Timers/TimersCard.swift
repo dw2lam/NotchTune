@@ -314,6 +314,8 @@ struct TimerRow: View {
                 )
                 // It ticks, a second at a time; only more time spins it.
                 .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.72), value: item.duration)
+                // Longer ticks are another dial, not a turn of this one.
+                .id(TimerDialScale.counting(down: item.duration).unit)
                 .frame(minWidth: 84, maxWidth: 168)
                 Text(TimerText.reading(item, at: now))
                     .font(.system(size: 24, weight: .light))

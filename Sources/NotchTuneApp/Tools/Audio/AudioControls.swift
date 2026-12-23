@@ -23,7 +23,7 @@ struct AudioLevelSlider: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             // Past 100% it warms up.
-            LevelMeter(level: shown / maximum, height: 8, limit: maximum > 1 ? 1 / maximum : nil, isHeld: isActive)
+            LevelMeter(level: shown / maximum, height: 8, limit: maximum > 1 ? 1 / maximum : nil, isHeld: isActive, springs: dragged == nil)
             .overlay(alignment: .leading) {
                 if maximum > 1 {
                     Capsule()

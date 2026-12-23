@@ -37,6 +37,8 @@ extension AppModel {
         dotStudio.start(isOn: !islandHiddenTabs.contains(.dotStudio))
         setDotStudioPauseKey()
         leaveHiddenTab()
+        // Its tab may be the first one, which wasn't known before.
+        if notchStatus == .closed { islandActiveTab = fallbackTab }
         guard dotStudio.canConnect, !dotStudioInvitation.isOver else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.whatsNewLaunchDelay + 3) { [weak self] in
             self?.offerDotStudio()

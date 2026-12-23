@@ -105,7 +105,7 @@ final class NotchDropPresenter {
         // Opened, the notch says it all; the row doesn't come back after.
         guard model.notchStatus != .opened else {
             contents.peek = nil
-            close(&peekButton)
+            closePeekButton()
             return cleanUpLater()
         }
         let isNew = peekButton == nil
@@ -128,6 +128,14 @@ final class NotchDropPresenter {
             x: (frame.midX - width / 2).rounded(), y: frame.maxY - top - FinishedPeekRow.height, width: width, height: FinishedPeekRow.height
         ), display: true)
         button.order(.above, relativeTo: main.panel.windowNumber)
+    }
+
+    /// The row is going by itself. A button that's gone can't say the pointer
+    /// has left it, which is what the row's end was waiting for.
+    private func closePeekButton() {
+        guard peekButton != nil else { return }
+        close(&peekButton)
+        model?.holdFinishedPeek(false)
     }
 
     // MARK: Window
@@ -167,7 +175,8 @@ final class NotchDropPresenter {
                 guard isNotch, let self else { return }
                 fit(drop)
                 if peekButton != nil || self.contents.peek != nil { placePeekButton() }
-            }
+            },
+            onPeekGone: { [weak self] in if isNotch { self?.closePeekButton() } }
         ))
         fit(drop)
         if isNotch, let number = model.overlay.overlayPanelController.windowNumber, model.overlay.overlayPanelController.isShowing {
@@ -211,6 +220,8 @@ final class NotchDropPresenter {
 
     private func close(_ drop: inout Drop?) {
         drop?.panel.orderOut(nil)
+        // What's in it holds on to the panel.
+        drop?.panel.contentView = nil
         drop = nil
     }
 
@@ -234,6 +245,8 @@ struct NotchDropSurface: View {
     var bareHeight: CGFloat = 0
     var earRadius: CGFloat = 0
     var onOutline: @MainActor () -> Void = {}
+    /// The finished row is on its way back.
+    var onPeekGone: @MainActor () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Follow what's wanted a step behind, so the first frame is the notch as
@@ -269,7 +282,10 @@ struct NotchDropSurface: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .onChange(of: contents.peek, initial: true) { _, peek in if let peek { lastPeek = peek } }
             .onChange(of: wantsLevel, initial: true) { _, wants in move(wants) { isLevelOut = wants } }
-            .onChange(of: wantsPeek, initial: true) { _, wants in move(wants) { isPeekOut = wants } }
+            .onChange(of: wantsPeek, initial: true) { wanted, wants in
+                move(wants) { isPeekOut = wants }
+                if wanted, !wants { onPeekGone() }
+            }
             .onChange(of: outline) { onOutline() }
             .onChange(of: gauge.presses) { _, presses in if wasOut { press(presses) } }
             .onDisappear { release?.cancel() }

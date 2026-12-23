@@ -130,7 +130,11 @@ struct TimerWheel: Equatable {
 
     func x(_ along: CGFloat) -> CGFloat { radius * sin(max(-1.5, min(1.5, along / radius))) }
     /// And back: how far along the rim a click beside the needle is.
-    func along(_ x: CGFloat) -> CGFloat { radius * asin(max(-1, min(1, x / radius))) }
+    /// Past the sides it carries on as fast as it goes there.
+    func along(_ x: CGFloat) -> CGFloat {
+        let side = width / 2, inside = max(-side, min(side, x))
+        return radius * asin(max(-1, min(1, inside / radius))) + (x - inside) / cos(Self.edge)
+    }
     func narrowing(_ along: CGFloat) -> CGFloat { cos(max(-1.5, min(1.5, along / radius))) }
 }
 

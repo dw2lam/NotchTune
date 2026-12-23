@@ -29,8 +29,8 @@ struct IslandTabBar: View {
     /// so both modes size alike and nothing shifts on a long press.
     nonisolated static let crowdedCount = 7
 
-    /// From this many, names alone: an icon beside each would push Done off
-    /// the bar.
+    /// From this many on the bar, names alone: an icon beside each would push
+    /// Done off it.
     nonisolated static let packedCount = 8
 
     /// A pill's side inset and icon-to-name gap.
@@ -172,7 +172,7 @@ struct IslandTabBar: View {
             arranging: arranging,
             isDragged: isDragged,
             crowded: crowded,
-            packed: arrangement.bar.count >= Self.packedCount,
+            packed: (model.isEditingNotch ? arrangement.bar : arrangement.shown).count >= Self.packedCount,
             fills: layout == .fullWidth
         )
             .reportsFrame(of: tab, in: .named(Self.space))
