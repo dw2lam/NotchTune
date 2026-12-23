@@ -304,6 +304,8 @@ struct MaximizeTests {
                 desktop.send(.leftMouseDown, at: CGPoint(x: 158, y: 114))
                 desktop.send(.leftMouseUp, at: CGPoint(x: 158, y: 114))
                 await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1000, height: 700) }
+                // The module hears where the window ended up just after it moved.
+                await WindowWork.inOrder {}
 
                 desktop.windows[0].zoomButton = CGRect(x: 52, y: 38, width: 14, height: 14)
                 desktop.send(.leftMouseDown, at: CGPoint(x: 58, y: 44))
