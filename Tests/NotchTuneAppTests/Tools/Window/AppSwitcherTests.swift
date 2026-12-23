@@ -374,7 +374,7 @@ struct AppSwitcherModuleTests {
             desktop.rows = [DesktopRow(desktops: [1, 2], current: 1)]
             desktop.windows[0].spaces = [2]
             await desktop.fire(kAXFocusedWindowChangedNotification, 20, 1)
-            func desktopNow(_ live: UInt64?) -> UInt64? {
+            @MainActor func desktopNow(_ live: UInt64?) -> UInt64? {
                 module.tracker.desktop(of: AppWindow(app: desktop.apps[0], handle: WindowHandle(pid: 20, id: 1), isMinimized: true, desktop: live))
             }
             #expect(desktopNow(1) == 1 && desktopNow(nil) == 2)
