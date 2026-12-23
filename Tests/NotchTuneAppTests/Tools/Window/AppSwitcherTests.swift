@@ -20,13 +20,13 @@ struct WindowCatalogTests {
 
     private func build(
         _ server: [ServerWindow], _ listed: [pid_t: [WindowInfo]], titlesAreKnown: Bool = true, spaces: [CGWindowID: [UInt64]] = [:],
-        closed: Set<CGWindowID> = [], isHidden: Bool = false
+        closed: Set<CGWindowID> = [], isHidden: Bool = false, parksWindows: Bool = false
     ) -> [AppWindow] {
         var app = app
         app.isHidden = isHidden
         return WindowCatalog.build(
             apps: [app], server: server, listed: listed, visibleSpaces: [1], titlesAreKnown: titlesAreKnown,
-            spaces: { spaces[$0] }, isClosed: { closed.contains($0) }
+            parksWindows: parksWindows, spaces: { spaces[$0] }, isClosed: { closed.contains($0) }
         )
     }
 
@@ -56,7 +56,7 @@ struct WindowCatalogTests {
         #expect(windows.map(\.id) == ["w1", "w4"])
         #expect(windows[1].isElsewhere && windows[1].title == "Far")
         // Without Screen Recording no title is known, so none is required.
-        #expect(build([server(6, isOnScreen: false)], [20: [info(1)]], titlesAreKnown: false, spaces: [6: [2]]).count == 2)
+        #expect(build([server(1), server(6, isOnScreen: false)], [20: [info(1)]], titlesAreKnown: false, spaces: [6: [2]]).count == 2)
     }
 
     @Test
@@ -75,9 +75,77 @@ struct WindowCatalogTests {
         #expect(minimized[0].desktop == 2 && !minimized[0].isElsewhere)
     }
 
+    /// The report: an app's one window, and the surfaces macOS gives every
+    /// app, 64x64 and one a menu bar high for each desktop. Here the app lists
+    /// them all as windows, some twice.
+    @Test
+    func surfacesAnAppListsAreNoWindows() {
+        func surface(_ id: CGWindowID, _ size: CGSize, isOnScreen: Bool = false, alpha: Double = 1) -> (ServerWindow, WindowInfo) {
+            let frame = CGRect(origin: .zero, size: size)
+            return (ServerWindow(id: id, pid: 20, alpha: alpha, frame: frame, isOnScreen: isOnScreen),
+                    WindowInfo(handle: WindowHandle(pid: 20, id: id), frame: frame))
+        }
+        let square = surface(2, CGSize(width: 64, height: 64))
+        let strips = (3...6).map { surface($0, CGSize(width: 1800, height: 39)) }
+        let seen = [
+            surface(7, CGSize(width: 1, height: 1), isOnScreen: true), surface(8, CGSize(width: 64, height: 64), isOnScreen: true),
+            surface(9, CGSize(width: 900, height: 700), isOnScreen: true, alpha: 0),
+        ]
+        let all = [square] + strips + seen
+        let spaces = Dictionary(uniqueKeysWithValues: (1...9).map { (CGWindowID($0), [UInt64(1 + $0 % 2)]) })
+        let windows = build([server(1, "Main")] + all.map(\.0), [20: [info(1, "Main"), info(1, "Main")] + all.map(\.1) + [info(99, "Gone")]], spaces: spaces)
+        #expect(windows.map(\.id) == ["w1"])
+        // A rolled-up note is small, but there.
+        var note = surface(10, CGSize(width: 300, height: 18), isOnScreen: true)
+        note.1.title = "Shopping"
+        #expect(build([note.0], [20: [note.1]]).map(\.id) == ["w10"])
+    }
+
+    @Test
+    func aWindowItsAppPutAwayIsNotListed() {
+        let kept = [server(1, "Main"), server(2, "Kept", isOnScreen: false)]
+        let both: [pid_t: [WindowInfo]] = [20: [info(1, "Main"), info(2, "Kept")]]
+        #expect(build(kept, both, spaces: [1: [1], 2: [1]]).map(\.id) == ["w1"], "its desktop is showing, and it isn't")
+        #expect(build(kept, both, spaces: [1: [1], 2: []]).map(\.id) == ["w1"], "on no desktop")
+        #expect(build(kept, both, spaces: [1: [1], 2: [2]], closed: [2]).map(\.id) == ["w1"])
+        // Real ones that aren't in view all stay.
+        #expect(build(kept, both, spaces: [1: [1], 2: [2]]).map(\.id) == ["w1", "w2"], "on another desktop")
+        #expect(build(kept, both).map(\.id) == ["w1", "w2"], "nobody knows")
+        #expect(build(kept, both, spaces: [1: [1], 2: [1]], parksWindows: true).map(\.id) == ["w1", "w2"], "put aside by Stage Manager")
+        #expect(build(kept, both, spaces: [1: [1], 2: [1]], isHidden: true).count == 2)
+        let minimized: [pid_t: [WindowInfo]] = [20: [info(1, "Main"), info(2, "Kept", isMinimized: true)]]
+        #expect(build(kept, minimized, spaces: [1: [1], 2: [1]]).map(\.id) == ["w1", "w2"])
+        // Its app has none left, and opens the next where that one was.
+        let empty = build([kept[1]], [20: [info(2, "Kept")]], spaces: [2: [1]])
+        #expect(empty.map(\.id) == ["a20"] && empty[0].desktop == 1)
+    }
+
+    /// A blank tile that opens nothing.
+    @Test
+    func anAppWithNoWindowIsListedOnlyIfPickingItOpensOne() {
+        func list(_ apps: [RunningApp], _ listed: [pid_t: [WindowInfo]]) -> [String] {
+            WindowCatalog.build(
+                apps: apps, server: [server(1, "Main")], listed: listed, visibleSpaces: [1], titlesAreKnown: true, spaces: { _ in [1] }
+            ).map(\.id)
+        }
+        let main = RunningApp(pid: 20, bundleID: "test.term", name: "Term", bundlePath: "/Applications/Term.app")
+        let copy = RunningApp(pid: 21, bundleID: "test.term", name: "Term", bundlePath: "/Applications/Term.app")
+        #expect(list([copy, main], [20: [info(1, "Main")], 21: []]) == ["w1"], "another copy has the window")
+        #expect(list([main, copy], [20: [], 21: []]) == ["a20"], "neither has: once")
+        let helper = RunningApp(pid: 22, bundleID: "test.term.helper", name: "Term", bundlePath: "/Applications/Term.app/Contents/Helpers/Term Helper.app")
+        let process = RunningApp(pid: 23, bundleID: nil, name: "java")
+        #expect(list([main, helper, process], [20: [info(1, "Main")], 22: [], 23: []]) == ["w1"])
+        // Windows of theirs are windows, and an app that comes in another is one.
+        #expect(list([helper], [22: [info(1, "Main")]]) == ["w1"])
+        let simulator = RunningApp(pid: 24, bundleID: "test.sim", name: "Simulator", bundlePath: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app")
+        #expect(list([simulator], [24: []]) == ["a24"])
+    }
+
     @Test
     func anAppThatDoesNotAnswerStillShowsWhatIsOnScreen() {
         #expect(build([server(1, "A"), server(2, "B", isOnScreen: false)], [:]).map(\.id) == ["w1"])
+        #expect(build([server(3), server(1, "A")], [:]).map(\.id) == ["w1"], "a part of it")
+        #expect(build([server(3)], [:], titlesAreKnown: false).map(\.id) == ["w3"])
         let empty = build([], [20: []])
         #expect(empty.count == 1 && empty[0].handle == nil && empty[0].id == "a20")
     }
