@@ -6,7 +6,7 @@ import Testing
 /// The short loops on top of an update's notes, NotchTune's and DotStudio's:
 /// the notch's own views, frame by frame, over DotStudio's own scenes. In
 /// `NOTCHTUNE_FILM_DIR`, `in` holds the pictures `SiteCaptureTests.films`
-/// takes, cut to the notch, and two scenes as numbered frames (`a`, `b`); each
+/// takes, without the notch's ears, and two scenes as numbered frames (`a`, `b`); each
 /// film's frames go in a folder of its own, 30 a second.
 @MainActor
 @Suite(.enabled(if: WhatsNewFilm.folder != nil))
@@ -21,7 +21,7 @@ struct WhatsNewFilmTests {
         for frame in 0..<Int((seconds * 30).rounded()) where frame % WhatsNewFilm.parts == WhatsNewFilm.part {
             try autoreleasepool {
                 let renderer = ImageRenderer(content: content(Double(frame) / 30, set).environment(\.colorScheme, .dark))
-                renderer.scale = 1.6
+                renderer.scale = 1280 / WhatsNewFilm.size.width
                 let image = try #require(renderer.cgImage)
                 try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
                     .write(to: out.appendingPathComponent(String(format: "f%04d.png", frame)))
@@ -36,7 +36,7 @@ enum WhatsNewFilm {
     /// Several runs can share the frames: every `parts`th, from `part` on.
     static let parts = max(1, environment["NOTCHTUNE_FILM_PARTS"].flatMap(Int.init) ?? 1)
     static let part = environment["NOTCHTUNE_FILM_PART"].flatMap(Int.init) ?? 0
-    static let size = CGSize(width: 800, height: 500)
+    static let size = CGSize(width: 960, height: 600)
 
     /// Where a spring let go at `start` is by `time`: 0 before it, 1 after.
     static func spring(_ time: Double, from start: Double, response: Double = 0.42, damping: Double = 0.78) -> Double {
@@ -190,11 +190,11 @@ private struct DotStudioFilm: View {
         }
         .overlay {
             FilmPointer(time: time, stops: [
-                (0, CGPoint(x: left + 520, y: 470), false),
+                (0, CGPoint(x: left + 560, y: 560), false),
                 (Self.second, FilmPlaces.second.moved(by: left), true),
                 (Self.pauses, FilmPlaces.pause.moved(by: left), true),
                 (Self.first, FilmPlaces.first.moved(by: left), true),
-                (Self.closes, CGPoint(x: left + 520, y: 470), false),
+                (Self.closes, CGPoint(x: left + 560, y: 560), false),
             ], shows: 1.6...9.9)
         }
         .environment(\.colorScheme, .dark)
@@ -203,7 +203,7 @@ private struct DotStudioFilm: View {
 
 /// Where things are in the pictures of the tab.
 private enum FilmPlaces {
-    static let first = CGPoint(x: 100, y: 330), second = CGPoint(x: 210, y: 330), pause = CGPoint(x: 360, y: 200)
+    static let first = CGPoint(x: 173, y: 346), second = CGPoint(x: 395, y: 346), pause = CGPoint(x: 328, y: 243)
 }
 
 private extension CGPoint {
@@ -231,8 +231,10 @@ private struct DialFilm: View {
 
     var body: some View {
         let open = spring(Self.opens) - spring(Self.closes), swap = min(1, max(0, spring(Self.switches)))
-        let timer = CGSize(width: set.tools.size.width, height: 268), other = set.first.size
+        let timer = CGSize(width: set.tools.size.width, height: 252), other = set.first.size
         let size = CGSize(width: timer.width, height: WhatsNewFilm.mix(timer.height, other.height, swap))
+        // Close to the notch while that's all there is.
+        let near = WhatsNewFilm.mix(1.75, 1.3, min(1, max(0, open))), zoom = WhatsNewFilm.mix(near, 1, swap * min(1, max(0, open)))
         FilmDesktop {
             ZStack {
                 set.scene("a", at: 3 + (time > 8 ? time - Self.length : time * 0.6))
@@ -247,7 +249,7 @@ private struct DialFilm: View {
                     ZStack(alignment: .top) {
                         ZStack(alignment: .top) {
                             Image(nsImage: set.tools)
-                            timers.padding(.horizontal, 24).padding(.top, FilmPlaces.card)
+                            timers.padding(.horizontal, 16).padding(.top, FilmPlaces.card)
                         }
                         .opacity(1 - min(1, swap * 2))
                         ZStack {
@@ -259,6 +261,8 @@ private struct DialFilm: View {
                 }
             }
         }
+        .scaleEffect(zoom, anchor: .top)
+        .clipped()
     }
 
     private var level: some View {
@@ -314,5 +318,5 @@ private struct DialFilm: View {
 
 private extension FilmPlaces {
     /// How far down Tools' first card starts.
-    static let card: CGFloat = 84
+    static let card: CGFloat = 88
 }

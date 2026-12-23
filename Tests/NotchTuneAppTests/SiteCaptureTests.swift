@@ -235,7 +235,7 @@ struct SiteCaptureTests {
     /// What the update films show: DotStudio's tab with one style on the
     /// desktop, then another, then that one paused, and Tools with a timer.
     /// Needs the real DotStudio, as `theRealOneUnderstandsAllOfIt` does, and
-    /// two of its styles by name in NOTCHTUNE_FILM_STYLES ("Meadow,Universe").
+    /// two of its styles by name in NOTCHTUNE_FILM_STYLES ("Golden Hour,Meadow").
     @Test(.enabled(if: SiteCapture.filmStyles.count == 2)) func films() async throws {
         let keys = ["island.tabOrder", "island.hiddenTabs.v2", "island.addedTabs"], saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) } }
@@ -257,17 +257,18 @@ struct SiteCaptureTests {
         let shown = try SiteCapture.filmStyles.map { name in try #require(styles.first { $0.name == name }).id }
         for style in styles { link.stills.show(style.id) }
         try await wait { styles.allSatisfy { link.stills.still($0.id).large != nil } }
+        func play(_ index: Int, isPaused: Bool = false) async throws {
+            link.send(.setWallpaper(shown[index]))
+            try await wait { link.state?.wallpaper.style == shown[index] && link.state?.wallpaper.isOn == true }
+            link.send(.pauseWallpaper(isPaused))
+            try await wait { link.state?.wallpaper.isPaused == isPaused }
+        }
+        try await play(0)
         try await withScratchDefaults { defaults in
-            for (index, isPaused) in [(0, false), (1, false), (1, true)] {
-                link.send(.setWallpaper(shown[index]))
-                try await wait { link.state?.wallpaper.style == shown[index] && link.state?.wallpaper.isOn == true }
-                link.send(.pauseWallpaper(isPaused))
-                try await wait { link.state?.wallpaper.isPaused == isPaused }
-                try await capture("film-\(index)\(isPaused ? "-paused" : "")", tab: .dotStudio, Self.otherTabs, defaults, before: {
-                    $0.dotStudio = link
-                    $0.islandHiddenTabs = [.mirror, .gadgets, .agents]
-                })
-            }
+            try await capture("film-0", tab: .dotStudio, Self.otherTabs, defaults, before: {
+                $0.dotStudio = link
+                $0.islandHiddenTabs = [.mirror, .gadgets, .agents]
+            }, next: [("film-1", { try await play(1) }), ("film-1-paused", { try await play(1, isPaused: true) })])
             try await capture("film-tools", tab: .tools, [Shown(.timers, Color.clear.frame(height: 116))], defaults, before: {
                 $0.dotStudio = link
                 $0.islandHiddenTabs = [.mirror, .gadgets, .agents]
@@ -285,7 +286,8 @@ struct SiteCaptureTests {
 
     private func capture(
         _ name: String, tab: IslandTab, _ modules: [any ToolModule], _ defaults: UserDefaults, sessions: Int = 4,
-        closed: String? = nil, closedSessions: Int? = nil, before: (AppModel) -> Void = { _ in }, onceOpen: (AppModel) -> Void = { _ in }
+        closed: String? = nil, closedSessions: Int? = nil, before: (AppModel) -> Void = { _ in }, onceOpen: (AppModel) -> Void = { _ in },
+        next: [(name: String, change: () async throws -> Void)] = []
     ) async throws {
         let model = AppModel()
         let glass = model.glassSettings, usage = model.islandUsageDisplay
@@ -294,7 +296,7 @@ struct SiteCaptureTests {
             model.islandUsageDisplay = usage
         }
         // Its own card shows the limits; the header doesn't repeat them.
-        model.islandUsageDisplay = name == "usage" ? .hidden : .compact
+        model.islandUsageDisplay = name == "usage" || name.hasPrefix("film") ? .hidden : .compact
         // Drawing a view to a picture can't draw Liquid Glass.
         model.glassSettings.isEnabled = false
         model.disablesOverlayEventMonitoringDuringHarness = true
@@ -326,6 +328,11 @@ struct SiteCaptureTests {
             await settle(seconds: 2)
         }
         try save(view, name)
+        for (name, change) in next {
+            try await change()
+            await settle(seconds: 1)
+            try save(view, name)
+        }
     }
 
     /// A view on its own, on nothing.
