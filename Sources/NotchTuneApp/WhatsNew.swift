@@ -544,8 +544,6 @@ enum WhatsNewDelivery {
         switch status {
         case .closed:
             return true
-        case .popping:
-            return false
         case .opened:
             return isReplay && surface.sessionID == nil && surface != .notice
         }

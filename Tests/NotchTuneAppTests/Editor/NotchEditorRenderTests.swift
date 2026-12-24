@@ -118,7 +118,7 @@ struct NotchEditorRenderTests {
                 let wheel = DrumWheel(wheel: library.wheel, ids: library.items, cardSize: NotchLibraryView.cardSize) { item in
                     NotchLibraryCard(
                         model: model, item: item, title: item.title(model.lang),
-                        isOn: library.isOn(item), isMatch: true, pops: 0
+                        isOn: library.isOn(item), isMatch: true, flashes: 0
                     )
                 }
                 let renderer = ImageRenderer(content: wheel.frame(width: 620).padding(.vertical, 20)

@@ -395,7 +395,7 @@ struct V6ClosedPill: View {
             .padding(.horizontal, pad)
         }
         .frame(width: width, height: height)
-        .animation(.smooth(duration: 0.45, extraBounce: 0.08), value: width)
+        .animation(.smooth(duration: 0.45), value: width)
     }
 
     // MARK: MacBook live activity (widened wings)
@@ -442,7 +442,7 @@ struct V6ClosedPill: View {
             }
         }
         .frame(width: leftWing + physicalNotchWidth + rightWing, height: height)
-        .animation(.smooth(duration: 0.45, extraBounce: 0.08), value: leftWing + rightWing)
+        .animation(.smooth(duration: 0.45), value: leftWing + rightWing)
         .animation(.easeInOut(duration: 0.25), value: activity)
     }
 
@@ -501,7 +501,7 @@ struct V6ClosedPill: View {
         }
         .frame(width: width, height: height)
         .animation(
-            .smooth(duration: 0.4, extraBounce: 0.1),
+            .smooth(duration: 0.4),
             value: AnyHashable([
                 AnyHashable(label ?? ""),
                 AnyHashable(rightSlot.map(RightSlotKey.init) ?? .none),
@@ -746,7 +746,7 @@ struct V6ClosedMusicSurface: View {
             }
         }
         .animation(V6ClosedMusicSurfaceMetrics.morphAnimation, value: phase)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: lyric != nil)
+        .animation(NotchMotion.steady, value: lyric != nil)
     }
 
     // MARK: MacBook

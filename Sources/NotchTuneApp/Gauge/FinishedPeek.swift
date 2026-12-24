@@ -137,8 +137,8 @@ struct PopupMark: View {
             }
         }
         .frame(width: size, height: size)
-        .scaleEffect(shows ? 1 : 0.4)
-        .animation(.spring(response: 0.42, dampingFraction: 0.52), value: isIn)
+        .opacity(shows ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: isIn)
         .onAppear { isIn = true }
         .accessibilityHidden(true)
     }

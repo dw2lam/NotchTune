@@ -903,7 +903,6 @@ struct IslandSessionRow: View {
                 Circle()
                     .fill(tint)
                     .frame(width: 9, height: 9)
-                    .scaleEffect(1 + (pulse * 0.18))
                     .shadow(color: tint.opacity(presence == .inactive ? 0 : 0.36 + (pulse * 0.26)), radius: 4 + (pulse * 3))
                     .padding(.top, 6)
             }

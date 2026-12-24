@@ -180,21 +180,20 @@ struct AppModelNotificationCoalescingTests {
     }
 
     @Test
-    func frontmostCompletionBouncesThePillInsteadOfOpeningTheToast() async throws {
+    func frontmostCompletionFlashesThePillInsteadOfOpeningTheToast() async throws {
         let model = makeModel(frontmost: { $0.id == "s1" })
         model.suppressFrontmostNotifications = true
         start(model, id: "s1")
         complete(model, id: "s1")
         model.completionFlashSessionID = nil   // isolate the settled cue
 
-        // Settle + async frontmost check → `.subtle` with a bounce. Both are
-        // over in moments, too short to be sure of catching by looking.
-        let bounced = ChangeWatch { model.notchStatus }
+        // Settle + async frontmost check → `.subtle`. It's over in moments, too
+        // short to be sure of catching by looking.
+        let statuses = ChangeWatch { model.notchStatus }
         let flashed = ChangeWatch { model.completionFlashSessionID }
-        _ = await becomesTrue { bounced.values.contains(.popping) && flashed.values.contains("s1") }
+        _ = await becomesTrue { flashed.values.contains("s1") }
 
-        #expect(bounced.values.contains(.popping))
-        #expect(!bounced.values.contains(.opened))
+        #expect(!statuses.values.contains(.opened))
         #expect(flashed.values.contains("s1"))
         #expect(model.notchOpenReason == nil)
         #expect(model.islandSurface == .sessionList())
@@ -355,24 +354,6 @@ struct AppModelNotificationCoalescingTests {
         model.monitoring.onTick?()
         try await Task.sleep(for: .milliseconds(50))
         #expect(looks.value == asked)
-    }
-
-    /// The bounce for a new track is neither closed nor open, and the card
-    /// that came during it was dropped.
-    @Test
-    func anApprovalDuringThePillsBounceStillOpens() async throws {
-        let model = makeModel()
-        start(model, id: "s1")
-        model.overlay.notchPop()
-        #expect(model.notchStatus == .popping)
-        approve(model, id: "s1")
-        try await waitForSettle(model, opened: true)
-        #expect(model.notchStatus == .opened)
-        #expect(model.islandSurface == .sessionList(actionableSessionID: "s1"))
-
-        // And the bounce ending doesn't close it.
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(model.notchStatus == .opened)
     }
 
     /// A completion kept quiet because its terminal is in front came up by

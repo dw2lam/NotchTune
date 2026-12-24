@@ -60,7 +60,6 @@ struct AppNoticeTests {
         }
 
         #expect(delivery(.closed) == .toast)
-        #expect(delivery(.popping) == .toast)
         #expect(delivery(.opened, .click) == .banner)
         #expect(delivery(.opened, .hover) == .banner)
         #expect(delivery(.opened, .notification, .notice) == .banner)

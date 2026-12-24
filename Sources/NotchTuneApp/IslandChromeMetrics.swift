@@ -33,16 +33,6 @@ struct IslandChromeMetrics: Equatable, Sendable {
 
     let density: IslandDensity
 
-    // MARK: Closed-pill scale effects (x, y)
-
-    /// Hover swell of the closed pill. Compact keeps the y axis at 1 so the
-    /// pill never grows taller than the notch it is flush with.
-    let closedHoverScale: CGSize
-    /// `notchStatus == .popping` pulse.
-    let closedPopScale: CGSize
-    /// File-drag approach hint ("ready to catch").
-    let closedFileDragHintScale: CGSize
-
     // MARK: Agent pill
 
     /// Minimum wing width on a notched MacBook (content in the ears).
@@ -81,9 +71,6 @@ struct IslandChromeMetrics: Equatable, Sendable {
         self.density = density
         switch density {
         case .regular:
-            closedHoverScale = CGSize(width: 1.035, height: 1.035)
-            closedPopScale = CGSize(width: 1.04, height: 1.04)
-            closedFileDragHintScale = CGSize(width: 1.07, height: 1.07)
             notchedClosedMinimumWingReserve = 44
             notchedClosedHorizontalPadding = 14
             notchedClosedContentGap = 8
@@ -102,11 +89,6 @@ struct IslandChromeMetrics: Equatable, Sendable {
             notificationArtistLineHeight = 12
             notificationTextSpacing = 1
         case .compact:
-            // Scale on the x axis only: the pill may swell sideways but never
-            // stand taller than the notch / menu bar it is flush with.
-            closedHoverScale = CGSize(width: 1.02, height: 1)
-            closedPopScale = CGSize(width: 1.03, height: 1)
-            closedFileDragHintScale = CGSize(width: 1.05, height: 1)
             notchedClosedMinimumWingReserve = 36
             notchedClosedHorizontalPadding = 10
             notchedClosedContentGap = 6

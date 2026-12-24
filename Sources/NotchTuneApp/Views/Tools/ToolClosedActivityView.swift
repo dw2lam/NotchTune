@@ -84,7 +84,7 @@ struct ToolClosedActivityView: View {
                     .frame(maxWidth: ToolClosedActivity.maxTextWidth)
             }
             if let progress = activity.progress {
-                LevelRing(level: progress, tint: tint, size: ToolClosedActivity.ringSize, depth: 2, springs: false)
+                LevelRing(level: progress, tint: tint, size: ToolClosedActivity.ringSize, depth: 2, glides: false)
             }
         }
         .fixedSize()

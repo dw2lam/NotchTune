@@ -41,7 +41,7 @@ struct SystemAlertRow: View {
 
     private var meterWidth: CGFloat {
         guard alert.level != nil else { return 0 }
-        return if case let .wings(cutout, _) = layout { PopupParts.meter(under: cutout) } else { Self.rowWords(of: alert) }
+        return if case let .wings(cutout, _) = layout { PopupParts.meter(in: cutout + Self.wing(for: alert) * 2) } else { Self.rowWords(of: alert) }
     }
 
     var body: some View {
@@ -136,10 +136,11 @@ struct AlertMotion {
         return 1 - pow(1 - share, 3)
     }
 
-    static func spring(_ time: Double, from start: Double, response: Double, damping: Double) -> Double {
+    /// Off gently, and to a stop without going past it.
+    static func glide(_ time: Double, from start: Double, over length: Double) -> Double {
         guard time > start else { return 0 }
         guard time - start < 6 else { return 1 }
-        return Spring(response: response, dampingRatio: damping).value(target: 1.0, time: time - start)
+        return Spring(response: length, dampingRatio: 1).value(target: 1.0, time: time - start)
     }
 
     /// The level as it's shown: rising to it, or sinking.
@@ -147,13 +148,9 @@ struct AlertMotion {
         switch kind {
         case .lowBattery:
             let from = min(1, level + 0.3)
-            return from + (level - from) * Self.spring(time, from: 0.15, response: 1, damping: 0.95)
-        case .cpu:
-            // Hard at work, it won't quite stand still.
-            let tremble = time < Self.end ? sin(time * 31) * sin(time * 7.3) * 0.006 * min(1, max(0, (Self.end - time) / 0.6)) : 0
-            return min(1, max(0, level * Self.spring(time, from: 0.15, response: 0.8, damping: 0.8) + tremble))
+            return from + (level - from) * Self.glide(time, from: 0.15, over: 1)
         default:
-            return min(1, max(0, level * Self.spring(time, from: 0.15, response: 0.8, damping: 0.82)))
+            return min(1, max(0, level * Self.glide(time, from: 0.15, over: 0.8)))
         }
     }
 
@@ -282,7 +279,7 @@ private struct AlertMeter: View {
             if away < 0 {
                 let light = motion.light(at: share), along = shown > 0 ? share / shown : 1
                 lit.append(Tick(
-                    path: capsule(at: x, half: 3.8 + 2.6 * near + 2.4 * CGFloat(light), width: 2, in: rect),
+                    path: capsule(at: x, half: 3.8 + 2.6 * near, width: 2, in: rect),
                     color: palette.color(along: along, light: light), light: light
                 ))
             } else {
@@ -299,7 +296,7 @@ private struct AlertMeter: View {
         }
         for tick in lit { context.fill(tick.path, with: .color(tick.color.opacity(0.35 + 0.65 * motion.glow))) }
 
-        let arriving = motion.light(at: shown), half = 8.5 + 1.4 * CGFloat(arriving)
+        let arriving = motion.light(at: shown), half: CGFloat = 8.5
         context.drawLayer { layer in
             layer.addFilter(.blur(radius: 5 + 2 * CGFloat(arriving)))
             layer.fill(
@@ -315,7 +312,7 @@ private struct AlertMeter: View {
         let track = CGRect(x: rect.minX, y: rect.midY - thickness / 2, width: rect.width, height: thickness)
         context.fill(Path(roundedRect: track, cornerRadius: thickness / 2), with: .color(V6Palette.paper.opacity(0.15)))
         guard shown > 0.002 else { return }
-        let fill = PlushFill(level: shown, squish: CGFloat(arriving) * 0.7, thickness: thickness).path(in: rect)
+        let fill = PlushFill(level: shown, thickness: thickness).path(in: rect)
         let end = rect.minX + rect.width * CGFloat(shown)
         let own = GraphicsContext.Shading.linearGradient(
             Gradient(colors: [palette.color(along: 0, light: 0), palette.color(along: 1, light: 0.25 * arriving)]),
@@ -350,14 +347,13 @@ private struct AlertMeter: View {
     }
 }
 
-/// What it leads with. A bolt strikes, and a check draws itself.
+/// What it leads with. A bolt lights up, and a check draws itself.
 private struct AlertSign: View {
     let kind: SystemAlert.Kind
     let tint: Color
     let time: Double
 
     var body: some View {
-        let grown = AlertMotion.spring(time, from: 0.02, response: 0.42, damping: 0.52)
         let flash = kind == .charging && time > 0.12 ? max(0, 1 - (time - 0.12) / 0.6) : 0
         ZStack {
             if kind == .charged {
@@ -371,7 +367,6 @@ private struct AlertSign: View {
                 if flash > 0 { symbol.foregroundStyle(.white.opacity(flash)) }
             }
         }
-        .scaleEffect(max(0.01, 0.5 + 0.5 * grown) * (1 + 0.16 * flash))
     }
 
     private var symbol: some View { Image(systemName: kind.symbol).font(.system(size: 15, weight: .semibold)) }

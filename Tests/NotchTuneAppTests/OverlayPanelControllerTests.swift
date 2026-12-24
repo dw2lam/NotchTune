@@ -184,8 +184,7 @@ struct OverlayPanelControllerTests {
         // The wing is large enough to keep the right-side tile grid outside the notch cutout.
         let width = OverlayPanelController.closedPanelWidth(
             notchWidth: 224,
-            isNotchedDisplay: true,
-            notchStatus: .closed
+            isNotchedDisplay: true
         )
         #expect(width == CGFloat(224 + (IslandChromeMetrics.regular.notchedClosedWingReserve() * 2)))
     }
@@ -204,20 +203,9 @@ struct OverlayPanelControllerTests {
         // live content width.
         let width = OverlayPanelController.closedPanelWidth(
             notchWidth: 0,
-            isNotchedDisplay: false,
-            notchStatus: .closed
+            isNotchedDisplay: false
         )
         #expect(width == CGFloat(360))
-    }
-
-    @Test
-    func poppingStatusAddsHoverBudget() {
-        let width = OverlayPanelController.closedPanelWidth(
-            notchWidth: 224,
-            isNotchedDisplay: true,
-            notchStatus: .popping
-        )
-        #expect(width == CGFloat(224 + (IslandChromeMetrics.regular.notchedClosedWingReserve() * 2) + 18))
     }
 
     @Test
@@ -714,13 +702,11 @@ struct OverlayPanelControllerTests {
         let regular = OverlayPanelController.closedPanelWidth(
             notchWidth: 224,
             isNotchedDisplay: true,
-            notchStatus: .closed,
             metrics: .regular
         )
         let compact = OverlayPanelController.closedPanelWidth(
             notchWidth: 224,
             isNotchedDisplay: true,
-            notchStatus: .closed,
             metrics: .compact
         )
         // Regular: glyph 24 + padding 14 + gap 8 = 46 (> the 44 floor).

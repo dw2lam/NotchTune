@@ -167,7 +167,6 @@ struct AirPodsGlyphArt: View {
             .font(.system(size: 60, weight: .light))
             .foregroundStyle(.white.opacity(inEar ? 0.95 : 0.3))
             .offset(y: inEar ? 0 : 10)
-            .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? true : inEar)
-            .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: inEar)
+            .animation(reduceMotion ? nil : NotchMotion.steady, value: inEar)
     }
 }

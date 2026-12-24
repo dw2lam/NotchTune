@@ -139,6 +139,25 @@ struct ScreenshotTests {
         #expect(module.lastArea?.rect.width == 100)
     }
 
+    /// To the clipboard alone: nothing lands in the folder, or anywhere else.
+    @Test
+    func aCaptureCanGoToTheClipboardAlone() async {
+        let rig = CaptureRig()
+        let module = module(rig)
+        #expect(module.options.destination == .folder, "a file, until it's changed")
+        module.options.destination = .clipboard
+        module.capture(.area)
+        await module.settle()
+        #expect(rig.files().isEmpty && rig.copiedImages.count == 1)
+        // Kept for the next launch, and read back as the same choice.
+        #expect(ScreenshotOptions(CaptureDefaults(defaults: rig.context.defaults, feature: .screenshot)).destination == .clipboard)
+        for destination in ScreenshotOptions.Destination.allCases {
+            module.options.destination = destination
+            #expect(module.options.destination == destination)
+            #expect(module.options.needsThumbnail)
+        }
+    }
+
     /// The second must not take the place of a picture on its way.
     @Test
     func twoQuickCapturesBothArrive() async throws {

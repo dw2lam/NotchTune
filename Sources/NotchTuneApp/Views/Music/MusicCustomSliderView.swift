@@ -19,7 +19,7 @@ struct MusicCustomSliderView: View {
         GeometryReader { geometry in
             LevelMeter(
                 level: value.musicMap(from: range, to: 0...1), tint: .white.opacity(0.85), height: Self.height,
-                isHeld: isHovered || isDragging, springs: false
+                isHeld: isHovered || isDragging, glides: false
             )
             .opacity(isEnabled ? 1 : 0.25)
             .contentShape(Rectangle())

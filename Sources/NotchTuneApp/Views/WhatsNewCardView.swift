@@ -308,7 +308,7 @@ private struct DialsMock: View {
             TimerDial(value: isUp ? 1500 : 600, scale: .minutes, isCompact: true)
                 .frame(width: 130, height: 34)
         }
-        .animation(.spring(response: 1.1, dampingFraction: 0.72).delay(0.25), value: self.isUp)
+        .animation(.smooth(duration: 1).delay(0.25), value: self.isUp)
         .onAppear { self.isUp = true }
     }
 }

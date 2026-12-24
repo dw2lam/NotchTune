@@ -83,7 +83,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Capture and media',
     features: [
-      { id: 'screenshot', name: 'Screenshot', line: 'Capture an area, a window or the screen, then mark it up and blur what’s private.' },
+      { id: 'screenshot', name: 'Screenshot', line: 'Capture an area, a window or the screen, to a folder or just the clipboard. Mark it up and blur what’s private.' },
       { id: 'screenRecording', name: 'Screen Recording', line: 'Record with sound and your voice, then trim it and save a video or a GIF.', radius: 999 },
       { id: 'textRecognition', name: 'Copy Text from Screen', line: 'Read text or a QR code from any part of the screen, offline.' },
       { id: 'colorPicker', name: 'Color Picker', line: 'Copy any color on screen as HEX, RGB, HSL or SwiftUI.' },

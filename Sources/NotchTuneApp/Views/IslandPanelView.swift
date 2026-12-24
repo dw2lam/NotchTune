@@ -18,7 +18,6 @@ private let openAnimation  = Animation.spring(response: 0.42, dampingFraction: 0
 // cutout just as the wings started to re-emerge).
 private let closeAnimationDuration = CloseMorph.duration
 private let closeAnimation = Animation.timingCurve(0.4, 0, 0.2, 1, duration: closeAnimationDuration)
-private let popAnimation   = Animation.spring(response: 0.35, dampingFraction: 0.65)
 private let openedSurfaceUnmountDelay = CloseMorph.surfaceUnmount
 
 // MARK: - Main island view
@@ -40,7 +39,6 @@ struct IslandPanelView: View {
     @Environment(\.openWindow) private var openWindow
     private var lang: LanguageManager { model.lang }
 
-    @State private var isHovering = false
     @State private var showingQuitConfirmation = false
     @State private var isHoveringUsage = false
     /// Which provider the header usage cycler shows; clicking steps it.
@@ -92,10 +90,6 @@ struct IslandPanelView: View {
     /// Freeze its per-frame animation in those states.
     private var closedGlyphPaused: Bool {
         usesOpenedVisualState || (model.shouldCollapseClosedNotch && !model.isPeeking)
-    }
-
-    private var isPopping: Bool {
-        model.notchStatus == .popping
     }
 
     /// Closed-island metrics for the active density. Also injected into the
@@ -405,8 +399,7 @@ struct IslandPanelView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
 
                 // File-drag approach hint: an unmistakable tray chip peeking out
-                // under the notch (the pill's own 7% swell hides behind the
-                // physical notch on MacBooks).
+                // under the notch.
                 if model.isFileDragHintReady {
                     HStack(spacing: 6) {
                         Image(systemName: "tray.and.arrow.down.fill")
@@ -423,7 +416,7 @@ struct IslandPanelView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, closedNotchHeight + 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .animation(.spring(response: 0.32, dampingFraction: 0.72), value: model.isFileDragHintReady)
+                    .animation(NotchMotion.steady, value: model.isFileDragHintReady)
                     .allowsHitTesting(false)
                 }
 
@@ -441,9 +434,9 @@ struct IslandPanelView: View {
                         // Under the panel, not under the window while that is the larger.
                         .padding(.bottom, usesOpenedVisualState ? 10 + max(0, geometry.size.height - surfaceBottom(in: geometry.size)) : 0)
                         .padding(.top, usesOpenedVisualState ? 0 : closedNotchHeight + 16)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: model.tour.phase)
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: model.notchStatus)
+                        .transition(.opacity)
+                        .animation(NotchMotion.steady, value: model.tour.phase)
+                        .animation(NotchMotion.steady, value: model.notchStatus)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -492,11 +485,10 @@ struct IslandPanelView: View {
                 // Open grows out of the pill the user is looking at.
                 setMorphCompactTarget(.pill)
                 withAnimation(openAnimation) { morphProgress = 1 }
-            case .closed, .popping:
+            case .closed:
                 // Close lands straight on what the notch is showing: the
                 // music or agent pill at its own size, in one motion. Only
-                // with nothing to show does it tuck into the hardware notch
-                // (pops don't come from open).
+                // with nothing to show does it tuck into the hardware notch.
                 if oldStatus == .opened {
                     let tucks = closedNotchState.closesIntoHardwareNotch
                     setMorphCompactTarget(tucks ? .hardwareNotch : .pill)
@@ -505,10 +497,6 @@ struct IslandPanelView: View {
                     }
                 }
                 withAnimation(closeAnimation) { morphProgress = 0 }
-                // The panel stops accepting mouse events once it closes, so
-                // SwiftUI never delivers the matching hover exit — without
-                // this the closed pill stays stuck at the hover scale.
-                isHovering = false
             }
         }
         .onChange(of: model.musicNotificationTrack) { _, track in
@@ -567,7 +555,7 @@ struct IslandPanelView: View {
                         // Always on the notch: resetting x while open made the
                         // pill slide sideways as it faded back in.
                         .offset(x: alignmentOffsetX, y: closedSurfaceVerticalOffset)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: alignmentOffsetX)
+                        .animation(NotchMotion.steady, value: alignmentOffsetX)
                         .opacity(usesOpenedVisualState ? 0 : 1)
                         .animation(
                             usesOpenedVisualState
@@ -579,10 +567,10 @@ struct IslandPanelView: View {
                                 : .easeOut(duration: CloseMorph.pillFadeDuration).delay(CloseMorph.pillFadeDelay),
                             value: usesOpenedVisualState
                         )
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.isPeeking)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.shouldCollapseClosedNotch)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isShowingMusicNotification)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: closedLyric != nil)
+                        .animation(NotchMotion.steady, value: model.isPeeking)
+                        .animation(NotchMotion.steady, value: model.shouldCollapseClosedNotch)
+                        .animation(NotchMotion.steady, value: isShowingMusicNotification)
+                        .animation(NotchMotion.steady, value: closedLyric != nil)
                         .animation(.easeInOut(duration: 0.58), value: closedMusicSurfacePhase)
                         .allowsHitTesting(!usesOpenedVisualState)
                         .opacity(model.notchHasGrown ? 0 : 1)
@@ -609,23 +597,9 @@ struct IslandPanelView: View {
                 ))
             }
         }
-        .scaleEffect(
-            x: usesOpenedVisualState || !isHovering ? 1 : chromeMetrics.closedHoverScale.width,
-            y: usesOpenedVisualState || !isHovering ? 1 : chromeMetrics.closedHoverScale.height,
-            anchor: .top
-        )
-        // A soft spring instead of a linear ease so the pill "swells" toward the
-        // cursor with a little surface-tension settle — the liquid peek before
-        // it flows open.
-        .animation(.spring(response: 0.32, dampingFraction: 0.68), value: isHovering)
         .padding(.horizontal, panelShadowHorizontalInset)
         .padding(.bottom, panelShadowBottomInset)
         .contentShape(Rectangle())
-        .onHover { hovering in
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) {
-                isHovering = hovering
-            }
-        }
         .onTapGesture {
             if model.notchStatus != .opened {
                 model.notchOpen(reason: .click)
@@ -679,7 +653,7 @@ struct IslandPanelView: View {
         switch status {
         case .opened:
             keepsOpenedSurfaceMounted = true
-        case .closed, .popping:
+        case .closed:
             guard !immediate else {
                 keepsOpenedSurfaceMounted = false
                 return
@@ -749,12 +723,6 @@ struct IslandPanelView: View {
                     liveLeftWingWidth: layout == .macbook ? liveActivityLeftWingWidth : 0,
                     liveRightWingWidth: layout == .macbook ? liveActivityRightWingWidth : 0
                 )
-                .scaleEffect(
-                    x: isPopping ? chromeMetrics.closedPopScale.width : 1,
-                    y: isPopping ? chromeMetrics.closedPopScale.height : 1,
-                    anchor: .top
-                )
-                .animation(popAnimation, value: isPopping)
                 .background(closedSurfaceWidthReader)
             }
         }
@@ -766,14 +734,6 @@ struct IslandPanelView: View {
             measuredMusicClipMetrics = metrics
             updateClosedPillWidth(metrics.width, fromMusicNotification: true)
         }
-        // File drag in the approach zone: grow slightly to signal the shelf is
-        // ready to catch the file (the character hop rides nudgeTrigger).
-        .scaleEffect(
-            x: model.isFileDragHintReady ? chromeMetrics.closedFileDragHintScale.width : 1,
-            y: model.isFileDragHintReady ? chromeMetrics.closedFileDragHintScale.height : 1,
-            anchor: .top
-        )
-        .animation(.spring(response: 0.32, dampingFraction: 0.62), value: model.isFileDragHintReady)
     }
 
     private var closedSurfaceWidthReader: some View {
@@ -806,7 +766,7 @@ struct IslandPanelView: View {
             physicalNotchWidth: macbookPhysicalNotchWidth,
             panelContentWidth: panelContentWidth
         )
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        withAnimation(NotchMotion.steady) {
             closedPillWidth = estimatedWidth
         }
     }
@@ -824,7 +784,7 @@ struct IslandPanelView: View {
         if isShowingMusicNotification && !fromMusicNotification {
             return
         }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        withAnimation(NotchMotion.steady) {
             closedPillWidth = width
         }
     }
@@ -913,7 +873,7 @@ struct IslandPanelView: View {
     /// When the wings start growing back out after a close tucks in: just
     /// as the close spring settles onto the notch.
     private static let wingsEmergeDelay: TimeInterval = closeAnimationDuration + 0.03
-    private static let wingsEmergeAnimation = Animation.spring(response: 0.38, dampingFraction: 0.82)
+    private static let wingsEmergeAnimation = NotchMotion.steady
 
     /// Compact geometry for the current target. External displays have no
     /// hardware notch, so they always use the pill.
@@ -1004,6 +964,10 @@ struct IslandPanelView: View {
         VStack(spacing: 0) {
             openedHeaderContent
                 .frame(height: closedNotchHeight)
+                // Laid out unseen before the notch opens, its parts would keep
+                // the notch's outline where it was for them then, and be cut
+                // off by it: no pencil, gear or power button.
+                .geometryGroup()
                 // A click up here is outside what's edited: it leaves the
                 // editor (and still reaches the header's own buttons).
                 .simultaneousGesture(
@@ -1227,7 +1191,7 @@ struct IslandPanelView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: model.overlay.presentedOpenReason)
-        .animation(.smooth(duration: 0.35, extraBounce: 0.1), value: model.islandActiveTab)
+        .animation(NotchMotion.steady, value: model.islandActiveTab)
         .animation(.smooth(duration: 0.25), value: model.isEditingNotch)
     }
 
@@ -1504,11 +1468,8 @@ struct IslandPanelView: View {
         }
     }
 
-    /// Tab swaps fade while gently scaling up from the top edge, so a tab reads
-    /// as growing into place rather than hard-cutting to the next one.
-    private static let tabContentTransition: AnyTransition = .opacity.combined(
-        with: .scale(scale: 0.97, anchor: .top)
-    )
+    /// One tab fades into the next, in place.
+    private static let tabContentTransition: AnyTransition = .opacity
 
     /// Persistent hint at the top of the expanded island while no agent
     /// hooks are installed. Decoupled from session presence — process

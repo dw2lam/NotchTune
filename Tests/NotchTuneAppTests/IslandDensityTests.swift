@@ -21,9 +21,6 @@ struct IslandDensityTests {
         #expect(m.playIconWidth == 18)
         #expect(m.notificationTitleFontSize == 11)
         #expect(m.notificationArtistFontSize == 10)
-        #expect(m.closedHoverScale == CGSize(width: 1.035, height: 1.035))
-        #expect(m.closedPopScale == CGSize(width: 1.04, height: 1.04))
-        #expect(m.closedFileDragHintScale == CGSize(width: 1.07, height: 1.07))
         // 24 glyph + 14 padding + 8 gap = 46 beats the 44 floor (unchanged).
         #expect(m.notchedClosedWingReserve() == 46)
         #expect(m.notchedClosedWingReserve(rightSlotWidth: 38) == 60)
@@ -52,15 +49,6 @@ struct IslandDensityTests {
         #expect(m.notchedClosedWingReserve() == 36)
         #expect(m.notchedCompactMusicLeftWingReserve() == 24)
         #expect(m.notchedCompactMusicRightWingReserve() == 24)
-    }
-
-    @Test
-    func compactScaleEffectsStayOnTheXAxis() {
-        let m = IslandChromeMetrics.compact
-        #expect(m.closedHoverScale == CGSize(width: 1.02, height: 1))
-        #expect(m.closedPopScale.height == 1)
-        #expect(m.closedFileDragHintScale.height == 1)
-        #expect(m.closedHoverScale.width < IslandChromeMetrics.regular.closedHoverScale.width)
     }
 
     @Test

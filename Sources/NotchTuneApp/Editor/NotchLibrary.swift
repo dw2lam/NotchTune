@@ -92,7 +92,7 @@ final class NotchLibrary {
     private(set) var items: [NotchLibraryItem]
     /// The first this many of `items` match; nil with nothing typed.
     private(set) var matchCount: Int?
-    /// The last one added, and how many so far: a card pops when it is.
+    /// The last one added, and how many so far: a card lights up when it is.
     private(set) var added: (item: NotchLibraryItem, count: Int)?
 
     var query = "" {
@@ -282,7 +282,7 @@ final class NotchLibrary {
         didAdd(item)
     }
 
-    /// Its card pops, and its tab comes on if that was off: it would show
+    /// Its card lights up, and its tab comes on if that was off: it would show
     /// nowhere.
     private func didAdd(_ item: NotchLibraryItem) {
         if let model, let tab = item.tab, !model.isTabVisible(tab) { model.arrangeIslandTabs { $0.show(tab) } }

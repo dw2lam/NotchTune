@@ -19,28 +19,9 @@ final class NotchGauge {
         /// The display it belongs to; nil for the one the notch is on.
         var display: UInt32?
 
-        var symbol: String {
-            switch kind {
-            case .brightness: "sun.max.fill"
-            case .volume where isMuted || level <= 0: "speaker.slash.fill"
-            case .volume: "speaker.wave.3.fill"
-            }
-        }
-
-        /// How much of the symbol is lit.
-        var symbolValue: Double { kind == .brightness || symbol == "speaker.slash.fill" ? 1 : max(level, 0.01) }
         var isOff: Bool { kind == .volume && (isMuted || level <= 0) }
         var spokenValue: String { isOff ? "Off" : SystemMetricsFormat.percent(level) }
         var label: String { [name, kind == .brightness ? "brightness" : "volume"].compactMap(\.self).joined(separator: " ") }
-    }
-
-    /// The presses it has shown: it gives a little at each one, and leans
-    /// against its end at one that had nowhere left to go.
-    struct Presses: Equatable, Sendable {
-        enum Limit: Sendable { case bottom, top }
-
-        var count = 0
-        var limit: Limit?
     }
 
     /// A hand on it: a click, or a drag it follows without a spring.
@@ -49,7 +30,6 @@ final class NotchGauge {
     /// Kept through the fade out.
     private(set) var reading: Reading?
     private(set) var isShown = false
-    private(set) var presses = Presses()
     private(set) var hand = Hand.away
 
     /// Puts it on screen, before the first frame of it growing, and again
@@ -68,11 +48,10 @@ final class NotchGauge {
     static let fade: Duration = .milliseconds(420)
 
     /// `move` sets the level when it's changed by hand, in the notch.
-    func show(_ reading: Reading, isAtLimit: Bool = false, move: (@MainActor (Double) -> Void)? = nil) {
+    func show(_ reading: Reading, move: (@MainActor (Double) -> Void)? = nil) {
         let isNew = self.reading == nil || self.reading?.display != reading.display, wasShown = isShown
         self.move = move
         if self.reading != reading { self.reading = reading }
-        presses = Presses(count: presses.count + 1, limit: isAtLimit ? (reading.level > 0.5 ? .top : .bottom) : nil)
         if isNew { onPresent?(reading) }
         if !isShown { isShown = true }
         if isNew || !wasShown { onTurnout?() }

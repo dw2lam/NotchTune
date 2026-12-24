@@ -313,7 +313,7 @@ struct TimerRow: View {
                     isOff: item.isPaused, isCompact: true
                 )
                 // It ticks, a second at a time; only more time spins it.
-                .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.72), value: item.duration)
+                .animation(reduceMotion ? nil : NotchMotion.steady, value: item.duration)
                 // Longer ticks are another dial, not a turn of this one.
                 .id(TimerDialScale.counting(down: item.duration).unit)
                 .frame(minWidth: 84, maxWidth: 168)

@@ -136,7 +136,7 @@ final class AirPodsScene {
 
     /// Lays the buds out for their in-ear state: in the ear, as the model
     /// was saved; out, dropped a little and dimmed. Animated, a bud falls
-    /// out with a soft ease and springs back up when it goes in.
+    /// out with a soft ease, and back up when it goes in.
     func apply(leftInEar: Bool?, rightInEar: Bool?, animated: Bool) {
         guard let parts else { return }
         let left = leftInEar ?? true
@@ -166,7 +166,7 @@ final class AirPodsScene {
         let node = bud.node
         node.removeAllActions()
         let target = Motion.Pose(inEar ? bud.worn : bud.out)
-        let timing: SCNActionTimingFunction = inEar ? { Motion.spring($0) } : { Motion.easeInOut($0) }
+        let timing: SCNActionTimingFunction = { Motion.easeInOut($0) }
         let duration: TimeInterval = inEar ? 0.55 : 0.45
         let fade = SCNAction.fadeOpacity(to: inEar ? 1 : Self.outOpacity, duration: inEar ? 0.25 : 0.45)
         node.runAction(.group([Motion.go(to: target, duration: duration, timing: timing), fade]))
@@ -218,10 +218,6 @@ final class AirPodsScene {
         nonisolated static func easeOut(_ t: Float) -> Float { 1 - pow(1 - t, 3) }
         nonisolated static func easeInOut(_ t: Float) -> Float {
             t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-        }
-        /// A damped spring: about 3% past the mark, then settled.
-        nonisolated static func spring(_ t: Float) -> Float {
-            t >= 1 ? 1 : 1 - exp(-5.6 * t) * cos(2 * .pi * 0.78 * t)
         }
 
         struct Pose {

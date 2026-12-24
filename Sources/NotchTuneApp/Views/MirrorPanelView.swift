@@ -325,7 +325,6 @@ private struct MirrorRowBody: View {
     var body: some View {
         configuration.label
             .brightness(configuration.isPressed ? 0.12 : (isHovering ? 0.06 : 0))
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .onHover { isHovering = $0 }
             .notchHapticOnPress(configuration.isPressed, .switches)

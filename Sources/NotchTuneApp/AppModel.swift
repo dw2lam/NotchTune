@@ -851,12 +851,11 @@ final class AppModel {
         }
     }
 
-    /// Hangs "<Agent> finished" from the notch for a few seconds and makes the
-    /// character hop. Replaces any earlier peek.
+    /// Hangs "<Agent> finished" from the notch for a few seconds. Replaces any
+    /// earlier peek.
     func beginFinishedPeek(for sessionID: String) {
         guard islandLiveActivityMode != .off else { return }
         finishedPeekSessionID = sessionID
-        nudgeTrigger = UUID()
         endFinishedPeek(after: FinishedPeek.duration)
     }
 
@@ -2316,7 +2315,6 @@ final class AppModel {
         demo.updatedAt = Date()
         state.insertSession(demo)
     }
-    func notchPop() { overlay.notchPop() }
     func presentMusicTrackNotification(track: PlayerTrack) {
         overlay.presentMusicTrackNotification(track: track)
     }
@@ -3001,20 +2999,10 @@ final class AppModel {
         case .subtle:
             // The pill flash already ran when the completion arrived. Re-arm
             // it so the settled completion still gets its silent cue.
-            showSubtleCompletion(sessionID: settled.payload.sessionID, bounce: false)
+            flashCompletion(sessionID: settled.payload.sessionID)
             keepOutOfToastIfQuiet(session)
         case .suppress:
             break
-        }
-    }
-
-    /// The `.subtle` completion cue: a silent pill flash, plus a `notchPop()`
-    /// bounce when the completion was downgraded because its terminal is
-    /// frontmost (see `NotificationCoalescer.decisionForFrontmostSession`).
-    private func showSubtleCompletion(sessionID: String, bounce: Bool) {
-        flashCompletion(sessionID: sessionID)
-        if bounce {
-            notchPop()
         }
     }
 
@@ -3078,7 +3066,7 @@ final class AppModel {
         // flash; approvals and questions still open.
         if calendar.isQuietingNow, session.phase == .completed {
             toastableCompletionAt[sessionID] = nil
-            showSubtleCompletion(sessionID: sessionID, bounce: false)
+            flashCompletion(sessionID: sessionID)
             return
         }
 
@@ -3114,7 +3102,7 @@ final class AppModel {
             let isCompletion = self.state.session(id: sessionID)?.phase == .completed
             switch NotificationCoalescer.decisionForFrontmostSession(isCompletion: isCompletion) {
             case .subtle:
-                self.showSubtleCompletion(sessionID: sessionID, bounce: true)
+                self.flashCompletion(sessionID: sessionID)
             case .present:
                 self.presentNotificationSurface(surface)
             case .suppress:
@@ -3208,7 +3196,6 @@ final class AppModel {
         }
 
         return (ingress == .bridge || !isResolvingInitialLiveSessions)
-            // Not only `.closed`: the pill's bounce would lose the card.
             && (notchStatus != .opened || notchOpenReason == .notification)
             && !isNotificationSurfaceCurrentlyPresented(surface)
             && !overlay.shouldPreserveCurrentNotificationSurface(against: surface)

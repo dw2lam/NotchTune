@@ -42,7 +42,7 @@ struct TimerDial: View {
     var isOff = false
     /// Small enough for a timer's row.
     var isCompact = false
-    /// In the hand.
+    /// In the hand: it lights up a little more.
     var isHeld = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,19 +71,19 @@ struct TimerDial: View {
             }
             .mask { fade(solid: 0.24, clear: 0.5) }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.6), value: isHeld)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHeld)
         .accessibilityHidden(true)
     }
 
     private func ticks(_ position: Double, _ wheel: TimerWheel) -> some View {
-        let squish: CGFloat = isHeld ? 1 : 0
-        let below = TimerTicks(position: position, squish: squish, scale: scale, wheel: wheel, side: .below)
-        let above = TimerTicks(position: position, squish: squish, scale: scale, wheel: wheel, side: .above)
+        let held = isHeld ? 1.0 : 0
+        let below = TimerTicks(position: position, scale: scale, wheel: wheel, side: .below)
+        let above = TimerTicks(position: position, scale: scale, wheel: wheel, side: .above)
         let size: CGFloat = isCompact ? 17 : 21
         return ZStack {
             if !isOff {
                 ZStack {
-                    below.fill(tint).blur(radius: 4).opacity(0.5 + squish * 0.3)
+                    below.fill(tint).blur(radius: 4).opacity(0.5 + held * 0.3)
                     below.fill(tint).blur(radius: 1.3).opacity(0.7)
                 }
                 .mask { fade(solid: 0.02, clear: 0.36) }
@@ -91,10 +91,10 @@ struct TimerDial: View {
             above.fill(dim)
             below.fill(isOff ? dim : tint)
             if !isOff {
-                Capsule().fill(tint).frame(width: 4, height: size + squish * 4).blur(radius: 5).opacity(0.75)
-                Capsule().fill(.white).frame(width: 3, height: size + squish * 4).blur(radius: 2).opacity(0.5)
+                Capsule().fill(tint).frame(width: 4, height: size).blur(radius: 5).opacity(0.75 + held * 0.25)
+                Capsule().fill(.white).frame(width: 3, height: size).blur(radius: 2).opacity(0.5)
             }
-            Capsule().fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: isCompact ? 2.5 : 3, height: size + squish * 4)
+            Capsule().fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: isCompact ? 2.5 : 3, height: size)
         }
         .frame(maxHeight: .infinity)
     }
@@ -140,14 +140,13 @@ struct TimerWheel: Equatable {
 
 private struct TimerTicks: Shape {
     var position: Double
-    var squish: CGFloat
     let scale: TimerDialScale
     let wheel: TimerWheel
     let side: DialTicks.Side
 
-    var animatableData: AnimatablePair<Double, CGFloat> {
-        get { AnimatablePair(position, squish) }
-        set { (position, squish) = (newValue.first, newValue.second) }
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
     }
 
     func path(in rect: CGRect) -> Path {
@@ -160,7 +159,7 @@ private struct TimerTicks: Shape {
                 // One under the needle is the needle.
                 guard side == .below ? along <= -2.2 : along >= 2.2 else { continue }
                 let isMajor = index.isMultiple(of: scale.major)
-                let half = rect.height * (isMajor ? 0.31 : 0.19) + (2.6 + squish * 3) * exp(-along * along / 420)
+                let half = rect.height * (isMajor ? 0.31 : 0.19) + 2.6 * exp(-along * along / 420)
                 // They part a little around the needle.
                 let x = rect.midX + wheel.x(along) + 3 * tanh(along / 3)
                 path.addRoundedRect(

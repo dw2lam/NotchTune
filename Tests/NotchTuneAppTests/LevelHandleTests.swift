@@ -15,7 +15,7 @@ struct LevelHandleTests {
         #expect(track.clicking(0.5, at: 20) == nil && track.clicking(0.5, at: 240) == nil, "the sign and the figure")
         for level in [0.1, 0.35, 0.8] {
             // Where the bead is drawn for a level is where a click asks for it.
-            let bar = PlushFill(level: level, squish: 0).path(in: CGRect(x: 0, y: 0, width: 160, height: 34)).boundingRect
+            let bar = PlushFill(level: level).path(in: CGRect(x: 0, y: 0, width: 160, height: 34)).boundingRect
             let bead = bar.maxX - (7 + 2.6 * min(1, level * 8))
             #expect(abs(try #require(track.clicking(0, at: meter.lowerBound + bead)) - level) < 0.001)
         }
@@ -29,11 +29,14 @@ struct LevelHandleTests {
         let track = LevelTrack(look: .dial, meter: Self.meter)
         #expect(try #require(track.clicking(0.5, at: 130)) == 0.5, "the needle")
         // Clicked, a tick comes to the needle.
-        for index in [18, 22, 27, 31] {
-            let ticks = DialTicks(level: 0.5, side: index < 24 ? .below : .above).ticks(halfWidth: 80)
-            let place = index < 24 ? index - (24 - ticks.count) : index - 25
-            let level = try #require(track.clicking(0.5, at: 130 + ticks[place].x))
-            #expect(abs(level * 48 - Double(index)) < 0.3, "tick \(index)")
+        for half: CGFloat in [80, 151] {
+            let track = LevelTrack(look: .dial, meter: (130 - half)...(130 + half))
+            for index in [18, 22, 27, 31] {
+                let ticks = DialTicks(level: 0.5, side: index < 24 ? .below : .above).ticks(halfWidth: half)
+                let place = index < 24 ? index - (24 - ticks.count) : index - 25
+                let level = try #require(track.clicking(0.5, at: 130 + ticks[place].x))
+                #expect(abs(level * 48 - Double(index)) < 0.3, "tick \(index)")
+            }
         }
         #expect(track.dragging(0.5, from: 130, to: 160) < 0.5 && track.dragging(0.5, from: 130, to: 100) > 0.5)
         #expect(track.dragging(0.05, from: 100, to: 250) == 0)

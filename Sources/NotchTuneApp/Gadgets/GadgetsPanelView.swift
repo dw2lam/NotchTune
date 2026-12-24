@@ -74,8 +74,8 @@ struct GadgetsPanelView: View {
                 Color.clear.preference(key: GadgetsContentHeightKey.self, value: geometry.size.height)
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: monitor.airPods?.id)
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: monitor.devices.map(\.id))
+        .animation(NotchMotion.steady, value: monitor.airPods?.id)
+        .animation(NotchMotion.steady, value: monitor.devices.map(\.id))
         .task(id: isLive) {
             if isLive {
                 monitor.start(owner: monitorOwner)
@@ -279,7 +279,7 @@ private struct AirPodsCard: View {
             // on where you're looking, and the × turns it off.
             HStack(spacing: 0) {
                 Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    withAnimation(NotchMotion.steady) {
                         if on, tracker.isRunning { tracker.recenter() } else { feature.followHead = true }
                     }
                 } label: {
@@ -299,7 +299,7 @@ private struct AirPodsCard: View {
                 .help(lang.t(denied ? "island.gadgets.followHead.denied" : "island.gadgets.followHead.help"))
                 if on {
                     Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { feature.followHead = false }
+                        withAnimation(NotchMotion.steady) { feature.followHead = false }
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 8.5, weight: .bold))
@@ -354,7 +354,7 @@ private struct MicAudioCard: View {
         .padding(.vertical, 8)
         .gadgetsCard()
         .help(lang.t("island.gadgets.mic.help"))
-        .animation(.spring(response: 0.35, dampingFraction: 0.88), value: controller.isEnabled)
+        .animation(NotchMotion.steady, value: controller.isEnabled)
         .animation(.easeInOut(duration: 0.2), value: controller.state)
     }
 
@@ -378,7 +378,7 @@ private struct MicAudioCard: View {
         }
         .buttonStyle(NotchPlainButtonStyle())
         .help(lang.t(denied ? "island.gadgets.mic.instant.denied" : "island.gadgets.mic.instant.help"))
-        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        .transition(.opacity)
     }
 
     private var stateText: String {
@@ -511,7 +511,7 @@ private struct ModeButton: View {
         .buttonStyle(NotchPlainButtonStyle())
         .disabled(!isEnabled)
         .onHover { hovered = $0 }
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isSelected)
+        .animation(NotchMotion.steady, value: isSelected)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -645,7 +645,7 @@ private struct GadgetsSwitch: View {
             }
             .contentShape(Capsule())
             .onTapGesture {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.78)) {
+                withAnimation(reduceMotion ? nil : NotchMotion.turns) {
                     configuration.isOn.toggle()
                 }
             }

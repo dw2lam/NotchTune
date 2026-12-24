@@ -76,12 +76,13 @@ struct ScreenshotThumbnailView: View {
 
     let picture: CaptureImage
     @State var file: URL?
+    /// It's on the clipboard already.
+    @State var copied = false
     let actions: ScreenshotThumbnailActions
     var onHover: (Bool) -> Void = { _ in }
     /// For renders: the buttons, as if hovered.
     var showsButtons = false
     @State private var isHovered = false
-    @State private var copied = false
     @State private var isSaving = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 

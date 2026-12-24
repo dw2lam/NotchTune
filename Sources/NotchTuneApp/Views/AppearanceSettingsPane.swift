@@ -180,13 +180,6 @@ struct AppearanceSettingsPane: View {
             clock.phase = phase
             clock.startedAt = Date()
         }
-        // The real island hops the character when a finish peek lands.
-        if phase == .finished, !reduceMotion {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(300))
-                clock.finishHop = UUID()
-            }
-        }
     }
 
     private struct PreviewDriver: Equatable {
@@ -1561,7 +1554,6 @@ private struct DensityPreview: View {
 final class PersonalizationPreviewClock {
     var phase: PersonalizationPreviewPhase = .idle
     var startedAt = Date()
-    var finishHop: UUID?
 }
 
 /// The pane's hero: the character mirrors the live preview, running while
@@ -1606,7 +1598,6 @@ private struct PersonalizationPreviewStageHost: View {
             glassSettings: glassSettings,
             phase: clock.phase,
             phaseStartedAt: clock.startedAt,
-            finishHop: clock.finishHop,
             isAutoCycling: isAutoCycling,
             lang: lang,
             zoneLabel: zoneLabel

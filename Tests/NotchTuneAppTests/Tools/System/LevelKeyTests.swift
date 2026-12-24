@@ -173,7 +173,7 @@ struct LevelKeyModuleTests {
     }
 
     @Test
-    func theEndOfTheRangePushesBack() async {
+    func theEndOfTheRangeStillShows() async {
         await withKeys { context in
             var bright = DisplaysModuleTests.panel
             bright.level = 1
@@ -182,7 +182,7 @@ struct LevelKeyModuleTests {
             module.start()
             await waitUntilTrue { world.gate?.keys == LevelKey.brightness }
             world.press(.brightnessUp)
-            await waitUntilTrue { context.gauge.presses.limit == .top }
+            await waitUntilTrue { context.gauge.reading != nil }
             #expect(context.gauge.reading?.level == 1)
             #expect(context.gauge.reading?.name == nil, "one display needs no name")
             module.stop()
@@ -358,25 +358,7 @@ struct NotchGaugeTests {
     }
 
     @Test
-    func aPressAtTheEndLeansOnIt() {
-        let gauge = NotchGauge()
-        gauge.show(reading(1))
-        #expect(gauge.presses == NotchGauge.Presses(count: 1, limit: nil))
-        gauge.show(reading(1), isAtLimit: true)
-        #expect(gauge.presses == NotchGauge.Presses(count: 2, limit: .top))
-        gauge.show(reading(0), isAtLimit: true)
-        #expect(gauge.presses == NotchGauge.Presses(count: 3, limit: .bottom))
-        gauge.hide()
-    }
-
-    @Test
-    func everySymbolExists() {
-        for reading in [
-            reading(0.5), NotchGauge.Reading(kind: .volume, level: 0.5), NotchGauge.Reading(kind: .volume, level: 0.5, isMuted: true),
-            NotchGauge.Reading(kind: .volume, level: 0),
-        ] {
-            #expect(NSImage(systemSymbolName: reading.symbol, accessibilityDescription: nil) != nil)
-        }
+    func aReadingKnowsItsNameAndWhenItsOff() {
         #expect(NotchGauge.Reading(kind: .volume, level: 0).isOff && !reading(0).isOff)
         #expect(reading(0.5, name: "Dell").label == "Dell brightness")
     }
