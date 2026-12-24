@@ -6,7 +6,6 @@ import NotchTuneCore
 enum NotchStatus: Equatable {
     case closed
     case opened
-    case popping
 }
 
 enum NotchOpenReason: Equatable {
@@ -71,21 +70,11 @@ enum MusicTrackNotificationOutcome: Equatable, Sendable {
     case ignore
     /// Show the new track on the music pill.
     case show
-    /// Show it and pop the notch to draw the eye.
-    case showAndPop
 
-    static func resolve(
-        trackChanged: Bool,
-        fromSwipe: Bool,
-        musicOwnsPill: Bool,
-        notchClosed: Bool
-    ) -> MusicTrackNotificationOutcome {
-        if fromSwipe {
-            // The user is looking at the pill and the arrows answered the
-            // swipe: an agent pill stays put, a music pill just updates.
-            return musicOwnsPill ? .show : .ignore
-        }
-        return trackChanged && notchClosed ? .showAndPop : .show
+    static func resolve(fromSwipe: Bool, musicOwnsPill: Bool) -> MusicTrackNotificationOutcome {
+        // After a swipe the user is looking at the pill and the arrows answered
+        // it: an agent pill stays put, a music pill just updates.
+        fromSwipe && !musicOwnsPill ? .ignore : .show
     }
 }
 

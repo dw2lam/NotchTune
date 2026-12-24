@@ -939,7 +939,6 @@ final class OverlayPanelController {
             cancelHoverOpenImmediately()
             if isPointOnClosedMusicArt(screenLocation) {
                 model.playerManager.togglePlayPause()
-                model.notchPop()
                 NotchHaptics.play(.playPause)
                 return
             }
@@ -1100,14 +1099,10 @@ final class OverlayPanelController {
         return true
     }
 
-    /// Toggle the closed pill's "ready to catch this file" hint. Entering the
-    /// hint zone also hops the character once — a nudge, not an open.
+    /// Toggle the closed pill's "ready to catch this file" hint.
     private func setFileDragHint(_ active: Bool) {
         guard let model, model.isFileDragHintReady != active else { return }
         model.isFileDragHintReady = active
-        if active {
-            model.nudgeTrigger = UUID()
-        }
     }
 
     /// Where dropped files go. With the Shelf tab or its Files turned off,
@@ -1441,14 +1436,9 @@ final class OverlayPanelController {
     nonisolated static func closedPanelWidth(
         notchWidth: CGFloat,
         isNotchedDisplay: Bool,
-        notchStatus: NotchStatus,
         metrics: IslandChromeMetrics = .regular
     ) -> CGFloat {
-        let popBonus: CGFloat = notchStatus == .popping ? 18 : 0
-        if isNotchedDisplay {
-            return notchWidth + (metrics.notchedClosedWingReserve() * 2) + popBonus
-        }
-        return 360 + popBonus
+        isNotchedDisplay ? notchWidth + (metrics.notchedClosedWingReserve() * 2) : 360
     }
 
     private func closedSurfaceRect(for model: AppModel) -> NSRect? {
@@ -1594,7 +1584,6 @@ final class OverlayPanelController {
         return Self.closedPanelWidth(
             notchWidth: notchWidth,
             isNotchedDisplay: isNotched,
-            notchStatus: model.notchStatus,
             metrics: .metrics(for: model.islandDensity)
         )
     }

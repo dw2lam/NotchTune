@@ -210,7 +210,6 @@ struct WhatsNewTests {
         #expect(!canPresent(.closed, closing: true))
         #expect(!canPresent(.closed, fullscreen: true))
         #expect(!canPresent(.closed, tour: true))
-        #expect(!canPresent(.popping))
         // After an update it never takes an open notch…
         #expect(!canPresent(.opened))
         // …a replay may, unless an agent's card or a notice is on it.

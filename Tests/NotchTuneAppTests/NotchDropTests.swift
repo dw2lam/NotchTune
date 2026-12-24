@@ -108,10 +108,13 @@ struct NotchDropTests {
                 let size = SystemAlertRow.size(for: .sample(kind), in: layout)
                 #expect(size.height <= kind.notchClass.reach && size.width <= 420, "\(kind)")
             }
-            // The meter is all under the cutout.
+            // The meter goes from one side to the other, as far from both.
             let meter = NotchLevelRow.meter(in: layout)
-            #expect(meter.lowerBound >= PopupParts.rowSign && meter.upperBound <= level.width - PopupParts.rowSign)
-            if case let .wings(cutout, _) = layout { #expect(meter.upperBound - meter.lowerBound < cutout) }
+            if case .wings = layout {
+                #expect(meter.lowerBound == PopupParts.inset && meter.upperBound == level.width - PopupParts.inset)
+            } else {
+                #expect(meter.lowerBound == PopupParts.rowSign && meter.upperBound <= level.width - PopupParts.rowSign)
+            }
         }
     }
 
@@ -150,11 +153,17 @@ struct NotchDropTests {
     @Test
     func theDialTurnsUnderItsNeedle() {
         func ticks(_ level: Double, _ side: DialTicks.Side) -> [(x: CGFloat, halfHeight: CGFloat)] {
-            DialTicks(level: level, side: side).ticks(halfWidth: 80)
+            DialTicks(level: level, side: side).ticks(halfWidth: 151)
         }
         #expect(ticks(0, .below).isEmpty && ticks(1, .above).isEmpty, "nothing beyond either end")
+        // But the rim goes on, so the wheel is as wide there.
+        #expect(ticks(0, .past).allSatisfy { $0.x < 0 } && ticks(1, .past).allSatisfy { $0.x > 0 })
+        for level in [0, 0.1, 0.5, 0.93, 1] {
+            let all = DialTicks.Side.allCases.flatMap { ticks(level, $0).map(\.x) }
+            #expect(all.min()! < -140 && all.max()! > 140 && abs(all.count - 57) <= 1, "\(level): \(all.count)")
+        }
         #expect(ticks(0.5, .below).count == ticks(0.5, .above).count && ticks(0.5, .below).count > 12)
-        #expect(ticks(0.5, .below).allSatisfy { $0.x < 0 && $0.x >= -83 } && ticks(0.5, .above).allSatisfy { $0.x > 0 })
+        #expect(ticks(0.5, .below).allSatisfy { $0.x < 0 && $0.x >= -154 } && ticks(0.5, .above).allSatisfy { $0.x > 0 })
         // Tallest at the needle, close together at the sides.
         let above = ticks(0.5, .above)
         #expect(above[0].halfHeight > above[3].halfHeight)
@@ -341,6 +350,12 @@ struct NotchDropTests {
             guard slowest < .milliseconds(45) else { return }
             #expect(found.contains { between.contains($0) }, comment ?? "\(found)")
         }
+        func reaches() throws -> [Int] {
+            try (0..<16).map { _ in
+                RunLoop.main.run(until: .now.addingTimeInterval(0.012))
+                return try reach()
+            }
+        }
         func settles(at wanted: ClosedRange<Int>) async throws -> Bool {
             for _ in 0..<60 {
                 try await Task.sleep(for: .milliseconds(50))
@@ -355,10 +370,11 @@ struct NotchDropTests {
         try moves(through: 36...60, "it grows, and isn't just there")
         #expect(try await settles(at: 63...65))
         #expect(grown == [true], "what the notch showed makes way")
-        // A press gives a little.
-        gauge.show(.init(kind: .volume, level: 0.65))
-        try moves(through: 66...70)
-        #expect(try await settles(at: 63...65))
+        // It stays as it is through a press.
+        for level in [0.65, 1, 1] {
+            gauge.show(.init(kind: .volume, level: level))
+            #expect(try reaches().allSatisfy { (63...65).contains($0) }, "\(level)")
+        }
         // What finished meanwhile comes after it, in its place.
         contents.preview(level: false, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files"))
         #expect(try await settles(at: 72...74))
@@ -421,7 +437,7 @@ struct NotchDropTests {
             ForEach([IslandAppearanceDisplayProfile.notch, .topBar], id: \.self) { profile in
                 PersonalizationPreviewStage(
                     preferences: IslandAppearancePreferences(), profile: profile, glassSettings: glass,
-                    phase: .finished, phaseStartedAt: .now, finishHop: nil, isAutoCycling: true, lang: .shared
+                    phase: .finished, phaseStartedAt: .now, isAutoCycling: true, lang: .shared
                 )
                 .frame(height: PersonalizationPreviewStage.height)
             }
@@ -430,13 +446,11 @@ struct NotchDropTests {
 
     @Test
     func theDialsUpClose() throws {
-        func row(_ kind: NotchGauge.Reading.Kind, _ level: Double, _ look: NotchLevelLook, squish: CGFloat = 0, muted: Bool = false) -> some View {
-            NotchLevelRow(
-                reading: .init(kind: kind, level: level, isMuted: muted), give: LevelGive(squish: squish)
-            )
+        func row(_ kind: NotchGauge.Reading.Kind, _ level: Double, _ look: NotchLevelLook, muted: Bool = false) -> some View {
+            NotchLevelRow(reading: .init(kind: kind, level: level, isMuted: muted), layout: .wings(cutout: 220, top: 38))
             .environment(\.levelLook, look)
-            .scaleEffect(2)
-            .frame(width: 524, height: 80)
+            .scaleEffect(1.7)
+            .frame(width: 560, height: 124)
         }
         // Not the usual way: that one leaves blurs out, and the glow is one.
         try renderBlurred(HStack(spacing: 40) {
@@ -445,12 +459,12 @@ struct NotchDropTests {
                     row(.brightness, 0.75, look)
                     row(.brightness, 0.12, look)
                     row(.volume, 0.5, look)
-                    row(.volume, 0.64, look, squish: 1)
+                    row(.volume, 0.02, look)
                     row(.volume, 1, look)
                     row(.volume, 0.4, look, muted: true)
                 }
             }
-        }.padding(30).frame(width: 1180).background(.black), name: "dials")
+        }.padding(30).frame(width: 1240).background(.black), name: "dials")
     }
 
     /// Every bar and ring that only tells how much.

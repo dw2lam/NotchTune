@@ -97,6 +97,56 @@ struct PanelFitTests {
         }
     }
 
+    /// A pointer that rests on the notch has it laid out before it opens.
+    /// The buttons at the top were missing then until something resized it.
+    @Test
+    func theTopRowIsThereHoweverItOpened() async throws {
+        try await withModel { model in
+            let screen = try #require(NSScreen.screens.first)
+            let controller = OverlayPanelController()
+            controller.model = model
+            model.overlay.appModel = nil
+            model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
+                preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
+            )
+            model.islandActiveTab = .agents
+            /// How many points of the three buttons are lit.
+            @MainActor func lit(rests: Bool) async throws -> Int {
+                model.notchStatus = .closed
+                let hosting = NSHostingView(rootView: IslandPanelView(model: model))
+                let window = NSWindow(
+                    contentRect: NSRect(origin: CGPoint(x: -20000, y: -20000), size: controller.openedPanelSizeForTests(on: screen)),
+                    styleMask: [.borderless], backing: .buffered, defer: false
+                )
+                window.isReleasedWhenClosed = false
+                window.contentView = hosting
+                window.orderFrontRegardless()
+                defer { window.close() }
+                await settle(seconds: 0.2)
+                if rests {
+                    model.isNotchAboutToOpen = true
+                    await settle(seconds: 0.2)
+                }
+                model.notchOpenReason = .hover
+                model.notchStatus = .opened
+                model.isNotchAboutToOpen = false
+                await settle(seconds: 0.9)
+                let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+                let scale = CGFloat(bitmap.pixelsWide) / hosting.bounds.width, right = hosting.bounds.width - IslandChromeMetrics.openedShadowHorizontalInset
+                return (0..<30).reduce(0) { sum, y in
+                    sum + stride(from: right - 110, to: right - 10, by: 1).count { x in
+                        (bitmap.colorAt(x: Int(x * scale), y: Int((CGFloat(y) + 4) * scale))?.brightnessComponent ?? 0) > 0.35
+                    }
+                }
+            }
+            let plain = try await lit(rests: false), rested = try await lit(rests: true)
+            #expect(plain > 60, "the pencil, the gear and the power button")
+            #expect(rested == plain)
+            model.notchStatus = .closed
+        }
+    }
+
     private func withModel(_ modules: [Card] = [], _ body: (AppModel) async throws -> Void) async throws {
         let name = scratchSuite("notchtune.tests.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: name)!

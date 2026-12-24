@@ -380,8 +380,7 @@ struct ToastButtonStyle: ButtonStyle {
                 .frame(height: 24)
                 .contentShape(Capsule())
                 .islandGlass(in: Capsule(), tint: glassTint(configuration.isPressed))
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .notchPressDim(configuration.isPressed)
         } else {
             configuration.label
                 .font(.system(size: 11, weight: .semibold))

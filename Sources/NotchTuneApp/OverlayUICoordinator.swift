@@ -633,16 +633,6 @@ final class OverlayUICoordinator {
         }
     }
 
-    func notchPop() {
-        guard notchStatus == .closed else { return }
-        islandSurface = .sessionList()
-        notchStatus = .popping
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard self?.notchStatus == .popping else { return }
-            self?.notchStatus = .closed
-        }
-    }
-
     func presentMusicTrackNotification(track: PlayerTrack) {
         guard notchStatus != .opened,
               let appModel,
@@ -651,14 +641,9 @@ final class OverlayUICoordinator {
             return
         }
 
-        let trackChanged = appModel.musicNotificationTrack?.matchesMetadata(track) != true
-        let outcome = MusicTrackNotificationOutcome.resolve(
-            trackChanged: trackChanged,
-            fromSwipe: appModel.isTrackChangeFromSwipe,
-            musicOwnsPill: appModel.shouldShowCompactMusicView,
-            notchClosed: notchStatus == .closed
-        )
-        guard outcome != .ignore else { return }
+        guard MusicTrackNotificationOutcome.resolve(
+            fromSwipe: appModel.isTrackChangeFromSwipe, musicOwnsPill: appModel.shouldShowCompactMusicView
+        ) == .show else { return }
 
         musicTrackNotificationTask?.cancel()
         ensureOverlayPanel()
@@ -670,11 +655,8 @@ final class OverlayUICoordinator {
             presentedTrack.nsAlbumArt = liveTrack.nsAlbumArt
             presentedTrack.avgAlbumColor = liveTrack.avgAlbumColor
         }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        withAnimation(NotchMotion.steady) {
             appModel.musicNotificationTrack = presentedTrack
-        }
-        if outcome == .showAndPop {
-            notchPop()
         }
 
         scheduleMusicTrackNotificationDismiss(for: track)
@@ -1392,7 +1374,7 @@ final class OverlayUICoordinator {
                     model: appModel,
                     preferredScreenID: self.preferredOverlayScreenID
                 )
-            case .closed, .popping:
+            case .closed:
                 self.refreshOverlayPlacement()
             }
             self.harnessRuntimeMonitor?.recordMilestone("overlayPresented", message: snapshot.title)

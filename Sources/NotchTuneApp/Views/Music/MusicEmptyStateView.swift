@@ -341,7 +341,7 @@ struct MusicTileMiniControls: View {
     }
 
     private var progressBar: some View {
-        LevelMeter(level: fraction, tint: .white.opacity(0.9), height: 4, springs: false)
+        LevelMeter(level: fraction, tint: .white.opacity(0.9), height: 4, glides: false)
         .accessibilityElement()
         .accessibilityLabel("Playback position")
         .accessibilityValue("\(playerManager.formattedPlaybackPosition) of \(playerManager.formattedDuration)")

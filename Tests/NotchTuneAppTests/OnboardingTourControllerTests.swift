@@ -34,9 +34,6 @@ struct OnboardingTourControllerTests {
             from: .waitHoverOpen, given: context(notch: .closed), baselineFile: Date(timeIntervalSince1970: 0)
         ) == nil)
         #expect(OnboardingTourController.nextPhase(
-            from: .waitHoverOpen, given: context(notch: .popping), baselineFile: Date(timeIntervalSince1970: 0)
-        ) == nil)
-        #expect(OnboardingTourController.nextPhase(
             from: .waitHoverOpen, given: context(notch: .opened), baselineFile: Date(timeIntervalSince1970: 0)
         ) == .waitApprovalResolved)
     }

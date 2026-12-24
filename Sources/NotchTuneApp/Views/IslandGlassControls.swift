@@ -192,8 +192,7 @@ struct IslandGlassIconDisc<Label: View>: View {
         if usesGlass, LiquidGlass.isSupported {
             glyph
                 .islandGlass(in: Circle())
-                .scaleEffect(isPressed ? 0.94 : 1)
-                .animation(.easeOut(duration: 0.12), value: isPressed)
+                .notchPressDim(isPressed)
         } else {
             glyph
                 .background(

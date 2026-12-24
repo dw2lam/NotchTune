@@ -29,27 +29,19 @@ struct MusicSwipeSkipTests {
     @Test
     func aSwipeSkipLeavesAnAgentPillAlone() {
         // The arrows answered the swipe: the new track must not swap a
-        // working agent's pill over to the music surface, or pop the notch.
-        #expect(MusicTrackNotificationOutcome.resolve(
-            trackChanged: true, fromSwipe: true, musicOwnsPill: false, notchClosed: true
-        ) == .ignore)
+        // working agent's pill over to the music surface.
+        #expect(MusicTrackNotificationOutcome.resolve(fromSwipe: true, musicOwnsPill: false) == .ignore)
     }
 
     @Test
-    func aSwipeSkipUpdatesTheMusicPillWithoutPopping() {
-        #expect(MusicTrackNotificationOutcome.resolve(
-            trackChanged: true, fromSwipe: true, musicOwnsPill: true, notchClosed: true
-        ) == .show)
+    func aSwipeSkipUpdatesTheMusicPill() {
+        #expect(MusicTrackNotificationOutcome.resolve(fromSwipe: true, musicOwnsPill: true) == .show)
     }
 
     @Test
-    func aTrackChangeFromElsewhereStillPops() {
-        #expect(MusicTrackNotificationOutcome.resolve(
-            trackChanged: true, fromSwipe: false, musicOwnsPill: false, notchClosed: true
-        ) == .showAndPop)
-        #expect(MusicTrackNotificationOutcome.resolve(
-            trackChanged: false, fromSwipe: false, musicOwnsPill: true, notchClosed: true
-        ) == .show)
+    func aTrackChangeFromElsewhereShows() {
+        #expect(MusicTrackNotificationOutcome.resolve(fromSwipe: false, musicOwnsPill: false) == .show)
+        #expect(MusicTrackNotificationOutcome.resolve(fromSwipe: false, musicOwnsPill: true) == .show)
     }
 
     @MainActor

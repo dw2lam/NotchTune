@@ -11,10 +11,10 @@ struct LevelMeter: View {
     /// Where the level goes past what's usual, and its colour from there.
     var limit: Double?
     var limitTint: Color = IslandDesignPalette.Status.waitingAggregate
-    /// In the hand: it stands a little taller.
+    /// Under the pointer or in the hand: the way it can go shows a little more.
     var isHeld = false
     /// Off for one that creeps along by itself, like a song's position.
-    var springs = true
+    var glides = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,20 +22,20 @@ struct LevelMeter: View {
         let level = level.isFinite ? min(1, max(0, level)) : 0
         let thickness = height + 1
         ZStack {
-            Capsule().fill(V6Palette.paper.opacity(0.15)).frame(height: thickness)
+            Capsule().fill(V6Palette.paper.opacity(isHeld ? 0.26 : 0.15)).frame(height: thickness)
             if let limit, level > limit {
-                PlushFill(level: level, squish: isHeld ? 1 : 0, thickness: thickness).fill(limitTint.gradient)
-                PlushFill(level: level, squish: isHeld ? 1 : 0, thickness: thickness).fill(tint.gradient)
+                PlushFill(level: level, thickness: thickness).fill(limitTint.gradient)
+                PlushFill(level: level, thickness: thickness).fill(tint.gradient)
                     .mask(alignment: .leading) { GeometryReader { Rectangle().frame(width: $0.size.width * limit).padding(.vertical, -8) } }
             } else {
-                PlushFill(level: level, squish: isHeld ? 1 : 0, thickness: thickness).fill(tint.gradient)
+                PlushFill(level: level, thickness: thickness).fill(tint.gradient)
             }
         }
         // The bead stands out of the bar.
         .padding(.vertical, -4)
         .frame(height: height)
-        .animation(reduceMotion || !springs ? nil : .spring(response: 0.36, dampingFraction: 0.72), value: level)
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.6), value: isHeld)
+        .animation(reduceMotion || !glides ? nil : NotchMotion.steady, value: level)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHeld)
         .accessibilityHidden(true)
     }
 }
@@ -75,11 +75,11 @@ struct StackedLevelMeter: View {
                     }
                 }
             }
-            .mask { PlushFill(level: level, squish: 0, thickness: height + 1) }
+            .mask { PlushFill(level: level, thickness: height + 1) }
             .padding(.vertical, -4)
         }
         .frame(height: height)
-        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.72), value: parts.map(\.to))
+        .animation(reduceMotion ? nil : NotchMotion.steady, value: parts.map(\.to))
         .accessibilityHidden(true)
     }
 }
@@ -90,7 +90,7 @@ struct LevelRing: View {
     var tint: Color = V6Palette.paper
     let size: CGFloat
     var depth: CGFloat = 4
-    var springs = true
+    var glides = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -103,7 +103,7 @@ struct LevelRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
-        .animation(reduceMotion || !springs ? nil : .spring(response: 0.6, dampingFraction: 0.8), value: level)
+        .animation(reduceMotion || !glides ? nil : NotchMotion.steady, value: level)
         .accessibilityHidden(true)
     }
 }

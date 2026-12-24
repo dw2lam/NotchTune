@@ -25,13 +25,12 @@ struct MusicAlbumArtView: View {
             .frame(width: imageSize, height: imageSize)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 4)
-            .scaleEffect(isPressed ? 0.94 : 1.0)
+            .notchPressDim(isPressed)
             .rotation3DEffect(
                 .degrees(flipAngle),
                 axis: (x: 0, y: 1, z: 0),
                 perspective: 0.5
             )
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isPressed)
             .onTapGesture {
                 isPressed = true
                 NotchHaptics.play(.jump)

@@ -41,7 +41,6 @@ struct PopupFrame<Sign: View, Figure: View, Meter: View, Words: View>: View {
                     side { figure }.frame(width: wing, height: top)
                 }
                 middle
-                    .padding(.horizontal, 16)
                     .padding(.top, 2)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
@@ -62,7 +61,7 @@ struct PopupFrame<Sign: View, Figure: View, Meter: View, Words: View>: View {
     private var middle: some View {
         VStack(spacing: 1) {
             meter.frame(width: meterWidth, height: meterWidth > 0 ? meterHeight : 0)
-            words
+            if case .row = layout { words } else { words.padding(.horizontal, 16) }
         }
     }
 }
@@ -74,8 +73,12 @@ enum PopupParts {
     /// Lines of words, under a meter or alone.
     static let words: CGFloat = 15
 
-    /// The meter's under a cutout: a little narrower than it.
-    static func meter(under cutout: CGFloat) -> CGFloat { min(210, max(150, cutout - 10)) }
+    /// From the popup's sides to its meter: as far as it is from the lower
+    /// edge, so it follows the corners.
+    static let inset: CGFloat = 13
+
+    /// The meter's under a cutout: all there is.
+    static func meter(in width: CGFloat) -> CGFloat { width - inset * 2 }
 }
 
 /// The line a popup says under its meter: what matters first, the rest
@@ -105,13 +108,24 @@ struct PopupWords: View {
     }
 }
 
-/// A popup's figure, beside the cutout.
+/// A popup's figure, beside the cutout. It keeps its end where it is as it
+/// gets longer.
 struct PopupFigure: View {
     let value: String
     var unit = ""
+    /// The longest it'll be.
+    var widest: String?
     var isDim = false
 
     var body: some View {
+        ZStack(alignment: .trailing) {
+            if let widest { text(widest).hidden() }
+            text(value)
+        }
+        .foregroundStyle(V6Palette.paper.opacity(isDim ? 0.62 : 0.96))
+    }
+
+    private func text(_ value: String) -> some View {
         (
             Text(value).font(.system(size: 14.5, weight: .semibold))
                 + Text(unit).font(.system(size: 10.5, weight: .semibold)).foregroundColor(V6Palette.paper.opacity(0.7))
@@ -119,6 +133,5 @@ struct PopupFigure: View {
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
-        .foregroundStyle(V6Palette.paper.opacity(isDim ? 0.62 : 0.96))
     }
 }

@@ -355,7 +355,7 @@ struct SystemBatteryDetails: View {
     private func glyph(_ glyph: Glyph) -> some View {
         switch glyph {
         case let .gauge(fraction, tint):
-            LevelRing(level: fraction, tint: tint, size: 11, depth: 2, springs: false)
+            LevelRing(level: fraction, tint: tint, size: 11, depth: 2, glides: false)
         case let .symbol(name, tint):
             Image(systemName: name)
                 .font(.system(size: 8.5, weight: .semibold))

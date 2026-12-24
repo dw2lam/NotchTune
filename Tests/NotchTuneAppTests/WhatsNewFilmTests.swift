@@ -300,7 +300,7 @@ private struct HandFilm: View {
 
     private static let takes = [
         Take(kind: .brightness, look: .dial, starts: 0.4, level: 0.35, from: 180, to: 110),
-        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 66 + 153.4 * 0.325, to: 66 + 153.4 * 0.92),
+        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 20 + 245.4 * 0.325, to: 20 + 245.4 * 0.92),
     ]
 
     let time: Double
@@ -322,7 +322,7 @@ private struct HandFilm: View {
             FilmDrop(out: out, size: filmLevel) {
                 NotchLevelRow(
                     reading: .init(kind: take.kind, level: take.level(at: time)), layout: FilmDrop<EmptyView>.layout,
-                    give: LevelGive(squish: 0.5 * (spring(take.arrives + 0.1) - spring(take.lets)))
+                    hand: time > take.arrives && time < take.lets ? .turning : .away
                 )
                 .environment(\.levelLook, take.look)
             }

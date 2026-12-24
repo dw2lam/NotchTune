@@ -465,8 +465,6 @@ enum HarnessArtifactRecorder {
             "closed"
         case .opened:
             "opened"
-        case .popping:
-            "popping"
         }
     }
 

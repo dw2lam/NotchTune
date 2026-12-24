@@ -77,6 +77,27 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.6", pages: [
+            WhatsNewPage(
+                id: "steady-dials",
+                visual: .dials,
+                title: "Wider dials that hold still",
+                body: "Brightness and volume fill their popup from edge to edge, and nothing in the notch jumps while you use it."
+            ),
+            WhatsNewPage(
+                id: "clipboard-screenshots",
+                visual: .symbol("camera.viewfinder", .running),
+                title: "Screenshots on the clipboard",
+                body: "Have screenshots copied, ready to paste, instead of saved to a folder. Or have both. It's your pick in Settings.",
+                button: .init(title: "Open Screenshot", action: .openSettings(.capture, anchor: ToolFeatureID.screenshot.rawValue))
+            ),
+            WhatsNewPage(
+                id: "buttons-stay",
+                visual: .symbol("gearshape.fill", .completed),
+                title: "The top buttons stay",
+                body: "The pencil, gear and power buttons no longer go missing when your pointer was on the notch before it opened."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.5", revision: 1, pages: [
             WhatsNewPage(
                 id: "sleeker-popups",
@@ -544,8 +565,6 @@ enum WhatsNewDelivery {
         switch status {
         case .closed:
             return true
-        case .popping:
-            return false
         case .opened:
             return isReplay && surface.sessionID == nil && surface != .notice
         }

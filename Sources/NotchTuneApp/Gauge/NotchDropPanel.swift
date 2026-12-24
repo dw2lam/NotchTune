@@ -254,7 +254,7 @@ final class NotchDropPresenter {
 
     // MARK: Window
 
-    /// Room for the outward curve at the top, and for the give.
+    /// Room for the outward curve at the top, and for the spring.
     static let margin: CGFloat = 40
 
     private func openMain(on screen: NSScreen) {
@@ -401,8 +401,6 @@ struct NotchDropSurface: View {
     /// Follows what's wanted a step behind, so the first frame is the notch as
     /// it was.
     @State var out: Kind?
-    @State private var give = LevelGive()
-    @State private var release: Task<Void, Never>?
     /// Kept while it slides back.
     @State private var lastPeek: FinishedPeek?
 
@@ -424,55 +422,25 @@ struct NotchDropSurface: View {
         let outline = outline(), place = Place(outline: outline, cutout: cutout, bareHeight: bareHeight)
         let hasPeek = contents.peek != nil && outline?.isOpen != true && isStillDone()
         let top = Self.shown(gauge: gauge, alerts: alerts, contents: contents), wanted = top == .peek && !hasPeek ? nil : top
-        // The press that brings it out is its growing; two springs starting
-        // at once would be the quicker one's.
-        let wasOut = out == .level
         drop(place, from: outline)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .onChange(of: wanted, initial: true) { _, wanted in
                 guard out != wanted else { return }
-                move(wanted != nil) { out = wanted }
+                move(from: out, to: wanted) { out = wanted }
                 onShown()
             }
             .onChange(of: contents.peek, initial: true) { _, peek in if let peek { lastPeek = peek } }
             .onChange(of: hasPeek) { had, has in if had, !has { onPeekGone() } }
             .onChange(of: out != nil && place.join == .closed) { _, hasGrown in onGrown(hasGrown) }
             .onChange(of: outline) { onOutline() }
-            .onChange(of: gauge.presses) { _, presses in if wasOut { press(presses) } }
-            .onChange(of: gauge.hand != .away) { _, isHeld in hold(isHeld) }
-            .onDisappear { release?.cancel() }
     }
 
-    /// In at a press, and out again with a bounce; held in while the key
-    /// repeats. Springs of its own rather than keyframes, which would take
-    /// over the growing and the turning that start with the same press.
-    private func press(_ presses: NotchGauge.Presses) {
-        guard !reduceMotion else { return }
-        let push: CGFloat = switch presses.limit {
-        case .top: 5
-        case .bottom: -5
-        case nil: 0
-        }
-        withAnimation(.spring(response: 0.12, dampingFraction: 0.9)) { give = LevelGive(squish: 1, push: push) }
-        release?.cancel()
-        release = Task {
-            try? await Task.sleep(for: .milliseconds(80))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.42)) { give = LevelGive() }
-        }
-    }
-
-    /// Pressed in for as long as there's a hand on it.
-    private func hold(_ isHeld: Bool) {
-        guard !reduceMotion else { return }
-        release?.cancel()
-        withAnimation(.spring(response: 0.26, dampingFraction: 0.6)) { give = LevelGive(squish: isHeld ? 0.7 : 0) }
-    }
-
-    private func move(_ grows: Bool, _ change: () -> Void) {
+    /// It springs out of the notch. One becoming another, and the way back,
+    /// don't.
+    private func move(from old: Kind?, to new: Kind?, _ change: () -> Void) {
         withAnimation(
             reduceMotion ? .easeOut(duration: 0.15)
-                : grows ? .spring(response: 0.36, dampingFraction: 0.72) : .smooth(duration: 0.3), change
+                : old == nil ? .spring(response: 0.36, dampingFraction: 0.72) : .smooth(duration: 0.3), change
         )
     }
 
@@ -490,7 +458,10 @@ struct NotchDropSurface: View {
             .opacity(reduceMotion && out == nil ? 0 : 1)
             // As the notch itself moves between what it shows. The open one
             // resizes step by step, and is followed step by step.
-            .animation(place.join == .closed ? .spring(response: 0.35, dampingFraction: 0.85) : nil, value: outline)
+            .animation(place.join == .closed ? NotchMotion.steady : nil, value: outline)
+            // A line more or less in the same popup, unless it's on its way
+            // out anyway.
+            .transaction(value: size(of: out, in: place.layout)) { if $0.animation == nil { $0.animation = NotchMotion.steady } }
             .id(place.join)
             .transition(.opacity.animation(.easeOut(duration: 0.14)))
     }
@@ -502,7 +473,7 @@ struct NotchDropSurface: View {
             switch out {
             case .level:
                 if let reading = gauge.reading {
-                    NotchLevelRow(reading: reading, layout: layout, give: give, isTurning: gauge.hand == .turning)
+                    NotchLevelRow(reading: reading, layout: layout, hand: gauge.hand)
                         .accessibilityHidden(gauge.isAdjustable)
                         .transition(comesAndGoes)
                 }
@@ -528,10 +499,8 @@ struct NotchDropSurface: View {
     }
 
     private var comesAndGoes: AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(
-            insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: .top)),
-            removal: .opacity.animation(.easeOut(duration: 0.14))
-        )
+        // The notch grows around it; it doesn't grow as well.
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.14)))
     }
 
     private func size(of kind: Kind?, in layout: PopupLayout) -> PopupSize? {
@@ -547,7 +516,7 @@ struct NotchDropSurface: View {
         // The bare cutout's own, a hair inside it.
         let bare = max(0, cutout / 2 - 2)
         let rest = outline ?? NotchOutline(left: bare, right: bare, height: bareHeight, radius: 10)
-        let size = size(of: out, in: place.layout), squish = out == .level ? give.squish : 0
+        let size = size(of: out, in: place.layout)
         let isClosed = place.join == .closed
         guard let size else {
             // Back to the notch as it is, or up behind the open one's edge.
@@ -557,12 +526,12 @@ struct NotchDropSurface: View {
                 radius: rest.radius, drop: 0, ear: isClosed && outline == nil ? 0 : earRadius
             )
         }
-        let half = size.width / 2 - squish * 2
+        let half = size.width / 2
         // Without a cutout it takes the notch's place, height and all.
         let covered = isClosed && cutout == 0 ? min(rest.height, size.height - 1) : 0
         return NotchDropShape(
             join: place.join, left: half, right: half, height: isClosed ? rest.height : 0, radius: rest.radius,
-            drop: size.height - covered + squish * 4 + (place.join == .floating ? NotchDropShape.gap : 0), ear: isClosed ? earRadius : 0
+            drop: size.height - covered + (place.join == .floating ? NotchDropShape.gap : 0), ear: isClosed ? earRadius : 0
         )
     }
 }

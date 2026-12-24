@@ -20,8 +20,8 @@ struct TimerRuler: View {
     var body: some View {
         TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld)
             // In the hand it's where the hand is; let go, it settles.
-            .animation(reduceMotion || turning != nil ? nil : .spring(response: 0.34, dampingFraction: 0.72), value: turning)
-            .animation(reduceMotion || turning != nil ? nil : .spring(response: 0.34, dampingFraction: 0.72), value: minutes)
+            .animation(reduceMotion || turning != nil ? nil : NotchMotion.steady, value: turning)
+            .animation(reduceMotion || turning != nil ? nil : NotchMotion.steady, value: minutes)
             .opacity(isEnabled ? 1 : 0.4)
             .overlay {
                 TimerRulerInput(minutes: $minutes, label: label) { position, isHeld in

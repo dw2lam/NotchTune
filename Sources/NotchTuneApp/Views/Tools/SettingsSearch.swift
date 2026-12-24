@@ -197,7 +197,7 @@ extension ToolFeatureID {
         case .clickFilter: "double chatter bounce"
         case .keyDebounce: "double typing chatter bounce"
         case .superKey: "hyper caps modifier escape"
-        case .screenshot: "annotate markup blur redact snip"
+        case .screenshot: "annotate markup blur redact snip clipboard copy paste folder"
         case .screenRecording: "video capture gif"
         case .textRecognition: "ocr barcode scan"
         case .colorPicker: "colour eyedropper hex"

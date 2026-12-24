@@ -29,7 +29,7 @@ struct NotchLibraryView: View {
                 NotchLibraryCard(
                     model: model, item: item, title: item.title(lang),
                     isOn: library.isOn(item), isMatch: library.matches(item),
-                    pops: library.added?.item == item ? library.added?.count ?? 0 : 0
+                    flashes: library.added?.item == item ? library.added?.count ?? 0 : 0
                 )
                 .equatable()
             }

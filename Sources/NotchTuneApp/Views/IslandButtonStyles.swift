@@ -80,8 +80,7 @@ struct IslandActionButtonStyle: ButtonStyle {
                 tint: glassTint(configuration.isPressed),
                 interactive: isEnabled
             )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .notchPressDim(configuration.isPressed)
     }
 
     private var glassForeground: Color {

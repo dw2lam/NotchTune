@@ -342,7 +342,6 @@ final class DisplaysModule: ToolModule {
                 kind: .brightness, level: level,
                 name: isAll ? "All displays" : displays.count > 1 ? shown.name : nil, display: isAll ? nil : first
             ),
-            isAtLimit: abs(level - (current[first] ?? level)) < 0.001,
             move: { [weak self] level in for id in ids { self?.put(level, on: id) } }
         )
         return true

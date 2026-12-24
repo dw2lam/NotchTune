@@ -272,7 +272,7 @@ struct VitalsWidgetGrid<Widget: View>: View {
 
     private func tune(_ item: VitalsWidget) {
         NotchHaptics.play(.switches)
-        withAnimation(.smooth(duration: 0.35, extraBounce: 0.08)) { arrange?.tune(item) }
+        withAnimation(NotchMotion.steady) { arrange?.tune(item) }
     }
 
     private func putDown() {

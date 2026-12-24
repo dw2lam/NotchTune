@@ -143,8 +143,6 @@ struct PersonalizationPreviewStage: View {
     let phase: PersonalizationPreviewPhase
     /// When the current phase began (drives the live timers).
     let phaseStartedAt: Date
-    /// Changes once a finished peek lands, so the character hops.
-    let finishHop: UUID?
     let isAutoCycling: Bool
     let lang: LanguageManager
     /// Set while synced: the caption names the display instead of the moment.
@@ -162,7 +160,6 @@ struct PersonalizationPreviewStage: View {
         glassSettings: LiquidGlassSettings,
         phase: PersonalizationPreviewPhase,
         phaseStartedAt: Date,
-        finishHop: UUID?,
         isAutoCycling: Bool,
         lang: LanguageManager,
         zoneLabel: PersonalizationPreviewZoneLabel? = nil
@@ -172,7 +169,6 @@ struct PersonalizationPreviewStage: View {
         self.glassSettings = glassSettings
         self.phase = phase
         self.phaseStartedAt = phaseStartedAt
-        self.finishHop = finishHop
         self.isAutoCycling = isAutoCycling
         self.lang = lang
         self.zoneLabel = zoneLabel
@@ -292,7 +288,7 @@ struct PersonalizationPreviewStage: View {
     // MARK: Pill
 
     private var morphAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.5, extraBounce: 0.12)
+        reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.5)
     }
 
     private var earRadius: CGFloat {
@@ -381,7 +377,6 @@ struct PersonalizationPreviewStage: View {
             physicalNotchWidth: layout == .macbook ? screen.notchWidth : 0,
             minWidth: 70,
             glyphTint: glyphTint(for: phase),
-            nudgeTrigger: reduceMotion ? nil : finishHop,
             liveActivity: activity,
             liveLeftWingWidth: left,
             liveRightWingWidth: right,

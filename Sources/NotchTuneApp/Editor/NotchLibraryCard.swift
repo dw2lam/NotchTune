@@ -8,12 +8,11 @@ struct NotchLibraryCard: View, @MainActor Equatable {
     let isOn: Bool
     let isMatch: Bool
     /// Counts up each time it's added, for the pop.
-    let pops: Int
+    let flashes: Int
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (a: Self, b: Self) -> Bool {
-        a.item == b.item && a.isOn == b.isOn && a.isMatch == b.isMatch && a.pops == b.pops && a.title == b.title
+        a.item == b.item && a.isOn == b.isOn && a.isMatch == b.isMatch && a.flashes == b.flashes && a.title == b.title
     }
 
     private static let captionHeight: CGFloat = 28
@@ -38,7 +37,7 @@ struct NotchLibraryCard: View, @MainActor Equatable {
                         .font(.system(size: 11, weight: .semibold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.black, IslandDesignPalette.Status.completed)
-                        .transition(.scale(scale: 0.2).combined(with: .opacity))
+                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, 10)
@@ -51,11 +50,11 @@ struct NotchLibraryCard: View, @MainActor Equatable {
         .saturation(isMatch ? 1 : 0)
         .opacity(isMatch ? 1 : 0.35)
         .contentShape(shape)
-        .keyframeAnimator(initialValue: 1.0, trigger: reduceMotion ? 0 : pops) { card, scale in
-            card.scaleEffect(scale)
+        .keyframeAnimator(initialValue: 0.0, trigger: flashes) { card, light in
+            card.brightness(light)
         } keyframes: { _ in
-            SpringKeyframe(1.09, duration: 0.14, spring: .snappy)
-            SpringKeyframe(1.0, duration: 0.32, spring: .bouncy)
+            LinearKeyframe(0.22, duration: 0.08)
+            CubicKeyframe(0, duration: 0.4)
         }
     }
 

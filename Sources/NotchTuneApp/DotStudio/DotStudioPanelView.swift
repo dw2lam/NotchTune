@@ -251,7 +251,6 @@ private struct DotStudioScreenSwitch: View {
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: 48, height: 48)
                         .background(Circle().fill(.black.opacity(isHovered ? 0.62 : 0.5)))
-                        .scaleEffect(isHovered ? 1.05 : 1)
                         .opacity(isPaused || isHovered ? 1 : 0)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -462,7 +461,7 @@ private struct DotStudioTile: View {
         }
         .buttonStyle(DotStudioTileStyle(isHovered: isHovered))
         .onHover { isHovered = $0 }
-        .animation(.spring(duration: 0.3, bounce: 0.3), value: isOn)
+        .animation(.smooth(duration: 0.2), value: isOn)
         .help(target == .screensaver ? "Play \(style.name) as the screensaver" : "Set \(style.name) as the wallpaper")
         .accessibilityLabel(style.name)
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -474,9 +473,9 @@ private struct DotStudioTileStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : (isHovered ? 1.03 : 1))
-            .animation(.spring(duration: 0.28, bounce: 0.4), value: configuration.isPressed)
-            .animation(.spring(duration: 0.28, bounce: 0.3), value: isHovered)
+            .brightness(isHovered && !configuration.isPressed ? 0.06 : 0)
+            .notchPressDim(configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: isHovered)
             .notchHapticOnPress(configuration.isPressed)
     }
 }

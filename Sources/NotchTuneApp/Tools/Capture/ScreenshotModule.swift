@@ -7,6 +7,9 @@ import SwiftUI
 struct ScreenshotOptions: Equatable {
     enum Naming: String, CaseIterable { case date, number }
     enum Corner: String, CaseIterable { case left, right }
+    /// Where a screenshot goes by itself. Its thumbnail can still save or
+    /// copy it.
+    enum Destination: CaseIterable { case folder, clipboard, both, neither }
 
     var folder: URL?
     var savesFile = true
@@ -67,6 +70,21 @@ struct ScreenshotOptions: Equatable {
         saved.set("delay", delay)
         saved.set("corner", corner.rawValue)
         saved.set("thumbnailSeconds", thumbnailSeconds)
+    }
+
+    var destination: Destination {
+        get {
+            switch (savesFile, copies) {
+            case (true, false): .folder
+            case (false, true): .clipboard
+            case (true, true): .both
+            case (false, false): .neither
+            }
+        }
+        set {
+            savesFile = newValue == .folder || newValue == .both
+            copies = newValue == .clipboard || newValue == .both
+        }
     }
 
     /// With saving and copying both off the thumbnail is all there is.
@@ -316,7 +334,9 @@ final class ScreenshotModule: ToolModule {
             size: ScreenshotThumbnailView.panelSize, corner: options.corner, seconds: options.thumbnailSeconds
         )
         controller.show { controller in
-            ScreenshotThumbnailView(picture: picture, file: file, actions: actions(for: picture, controller: controller), onHover: controller.hover)
+            ScreenshotThumbnailView(
+                picture: picture, file: file, copied: options.copies, actions: actions(for: picture, controller: controller), onHover: controller.hover
+            )
         }
         controller.onClose = { [weak self, weak controller] in
             if self?.thumbnail === controller { self?.thumbnail = nil }
@@ -397,16 +417,28 @@ enum CaptureTemporary {
 struct ScreenshotSettings: View {
     @Bindable var module: ScreenshotModule
 
+    private var destinationNote: String {
+        switch module.options.destination {
+        case .folder: "Each one is saved as a file."
+        case .clipboard: "Nothing is saved. Paste it where you need it."
+        case .both: "Saved as a file, and ready to paste."
+        case .neither: "Save, copy or drag it from the corner of the screen."
+        }
+    }
+
     var body: some View {
         CaptureShortcutRows(feature: .screenshot, actions: ScreenshotModule.actions, defaults: module.context.defaults, onChange: module.registerShortcuts)
         SettingsRowDivider()
-        SettingsToggleRow("Save to a folder", isOn: $module.options.savesFile)
+        SettingsPickerRow(
+            "Screenshots go to", subtitle: destinationNote, selection: $module.options.destination, segments: [
+                SettingsSegment(.folder, "A folder"), SettingsSegment(.clipboard, "The clipboard"),
+                SettingsSegment(.both, "Both"), SettingsSegment(.neither, "Just the thumbnail"),
+            ]
+        )
         if module.options.savesFile {
             SettingsRowDivider()
             CaptureFolderRow(folder: module.options.folder, fallback: "Pictures › Screenshots") { module.options.folder = $0 }
         }
-        SettingsRowDivider()
-        SettingsToggleRow("Copy to the clipboard", isOn: $module.options.copies)
         SettingsRowDivider()
         SettingsToggleRow("Show a thumbnail", subtitle: "Drag it out, copy, annotate or pin it.", isOn: $module.options.showsThumbnail)
         if module.options.needsThumbnail {
