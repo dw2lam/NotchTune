@@ -71,7 +71,7 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(version: "2.6.6", pages: [
+        WhatsNewEntry(version: "2.6.5", pages: [
             WhatsNewPage(
                 id: "sleeker-popups",
                 visual: .dials,
@@ -91,8 +91,6 @@ enum WhatsNew {
                 title: "Smaller and smoother",
                 body: "Every tab takes up less of your screen, and the notch glides from one to the next."
             ),
-        ]),
-        WhatsNewEntry(version: "2.6.5", pages: [
             WhatsNewPage(
                 id: "tabs-as-before",
                 visual: .tabs,
