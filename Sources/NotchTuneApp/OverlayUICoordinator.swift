@@ -1104,7 +1104,7 @@ final class OverlayUICoordinator {
             isTourActive: appModel.tour.isActive,
             isReplay: !fromLaunch
         ) else { return }
-        if fromLaunch, let version = appModel.whatsNew.entry?.version {
+        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
             appModel.whatsNewStore.markSeen(version)
         }
         appModel.whatsNew.didPresent()
