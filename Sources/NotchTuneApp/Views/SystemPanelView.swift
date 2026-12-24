@@ -76,7 +76,7 @@ struct SystemPanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             // In arrange mode a click on empty space leaves it.
@@ -231,7 +231,8 @@ struct SystemPanelView: View {
         @ViewBuilder _ content: () -> Content
     ) -> some View {
         content()
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -411,7 +412,7 @@ struct SystemPanelView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private static let graphHeight: CGFloat = 22
+    private static let graphHeight: CGFloat = 20
     /// One `meta` line.
     private static let footerHeight: CGFloat = 13
 
@@ -1137,7 +1138,7 @@ struct SystemPanelView: View {
         let cells = networkFrontCells
         if showsGraphs {
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 5) {
                     ForEach(cells, id: \.self) { cell in
                         networkCell(cell, network)
                     }

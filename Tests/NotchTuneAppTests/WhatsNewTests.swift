@@ -70,6 +70,33 @@ struct WhatsNewTests {
         #expect(decide("2.4.1", seen: "2.4.0") == .init(recordNow: "2.4.1"))
     }
 
+    /// The same version, shipped again with cards of its own.
+    @Test
+    func aVersionThatWentOutAgainShowsItsNewCardsOnce() {
+        let entries = [WhatsNewEntry(version: "2.4.0", revision: 1, pages: self.entries[0].pages), self.entries[1]]
+        func decide(_ current: String, seen: String?, fresh: Bool = false) -> WhatsNew.LaunchDecision {
+            WhatsNew.launchDecision(currentVersion: current, lastSeenVersion: seen, isFreshInstall: fresh, entries: entries)
+        }
+        // From its first build, and from the release before.
+        #expect(decide("2.4.0", seen: "2.4.0") == .init(show: "2.4.0"))
+        #expect(decide("2.4.0", seen: "2.3.4") == .init(show: "2.4.0"))
+        #expect(entries[0].seenVersion == "2.4.0.1")
+        // Seen, on this version and on the next.
+        #expect(decide("2.4.0", seen: "2.4.0.1") == .init())
+        #expect(decide("2.4.1", seen: "2.4.0.1") == .init(recordNow: "2.4.1"))
+        // A fresh install has nothing left to show.
+        #expect(decide("2.4.0", seen: nil, fresh: true) == .init(recordNow: "2.4.0.1"))
+    }
+
+    /// Everyone on the first 2.6.5 has its one card behind them.
+    @Test
+    func theSecondBuildOf265ShowsItsCards() {
+        #expect(
+            WhatsNew.launchDecision(currentVersion: "2.6.5", lastSeenVersion: "2.6.5", isFreshInstall: false) == .init(show: "2.6.5")
+        )
+        #expect(WhatsNew.launchDecision(currentVersion: "2.6.5", lastSeenVersion: "2.6.5.1", isFreshInstall: false) == .init())
+    }
+
     @Test
     func anUnknownVersionDoesNothing() {
         // A bare debug binary has no Info.plist.

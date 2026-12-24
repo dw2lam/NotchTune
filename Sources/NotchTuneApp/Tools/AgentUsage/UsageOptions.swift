@@ -8,9 +8,9 @@ struct UsageOptions: Equatable, Sendable {
 
         var title: String {
             switch self {
-            case .both: "Limits and today's use"
+            case .both: "Limits and tokens"
             case .limits: "Limits only"
-            case .totals: "Today's use only"
+            case .totals: "Tokens only"
             }
         }
     }

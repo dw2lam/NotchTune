@@ -6,7 +6,7 @@ import SwiftUI
 struct MusicEmptyStateView: View {
     var playerManager: MusicPlayerManager
     let player: MusicPlayerKind
-    var tileSize: CGFloat = 166
+    var tileSize = NotchCardMetrics.cover
 
     var body: some View {
         HStack(alignment: .top, spacing: 20) {
@@ -121,7 +121,7 @@ struct MusicPlayerIdentityTile: View {
 struct MusicNowPlayingLibraryView: View {
     var playerManager: MusicPlayerManager
     let player: MusicPlayerKind
-    var tileSize: CGFloat = 166
+    var tileSize = NotchCardMetrics.cover
     var showControls: () -> Void
 
     var body: some View {

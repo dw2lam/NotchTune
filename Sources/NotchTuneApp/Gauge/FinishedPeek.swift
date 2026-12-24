@@ -7,9 +7,11 @@ struct FinishedPeek: Equatable, Sendable {
     var sessionID: String
     var title: String
     var detail: String
+    var tool: AgentTool?
 
-    init(sessionID: String, title: String, detail: String) {
+    init(sessionID: String, title: String, detail: String, tool: AgentTool? = nil) {
         self.sessionID = sessionID
+        self.tool = tool
         self.title = title
         self.detail = detail
     }
@@ -18,6 +20,7 @@ struct FinishedPeek: Equatable, Sendable {
     init?(session: AgentSession?) {
         guard let session, session.phase == .completed else { return nil }
         sessionID = session.id
+        tool = session.tool
         title = "\(session.tool.displayName) finished"
         // What it did reads at a glance; the reply's first words rarely do.
         detail = IslandLiveActivity.firstNonEmpty(
@@ -27,43 +30,79 @@ struct FinishedPeek: Equatable, Sendable {
         ) ?? ""
     }
 
-    /// How long it stays before it tucks back.
+    /// How long it stays before it tucks back: less than a warning, it had a
+    /// card of its own.
     nonisolated static let duration: TimeInterval = 4
 }
 
 struct FinishedPeekRow: View {
     let peek: FinishedPeek
+    var layout = PopupLayout.row
 
-    static let height: CGFloat = 58
-    private static let sideInset: CGFloat = 18
-    private static let markSize: CGFloat = 28
-    private static let gap: CGFloat = 11
-
-    /// As wide as its words, within reason.
+    /// As wide as its words where it isn't as wide as the notch.
     @MainActor
-    static func width(for peek: FinishedPeek) -> CGFloat {
-        let title = IslandLiveActivity.textWidth(peek.title, font: .systemFont(ofSize: 13, weight: .semibold))
+    static func size(for peek: FinishedPeek, in layout: PopupLayout) -> PopupSize {
+        if case let .wings(cutout, _) = layout { return PopupSize(width: cutout + PopupParts.wing * 2, height: 42) }
+        return PopupSize(width: words(of: peek) + PopupParts.rowSign * 2, height: 46)
+    }
+
+    @MainActor
+    private static func words(of peek: FinishedPeek) -> CGFloat {
+        let title = IslandLiveActivity.textWidth(peek.title, font: .systemFont(ofSize: 12, weight: .semibold))
         let detail = IslandLiveActivity.textWidth(peek.detail, font: .systemFont(ofSize: 11))
-        return min(360, max(NotchLevelRow.width, ceil(max(title, detail)) + sideInset * 2 + markSize + gap + 4))
+        return min(250, max(150, ceil(max(title, detail)) + 6))
     }
 
     var body: some View {
-        HStack(spacing: Self.gap) {
-            PopupMark(kind: .check, tint: IslandDesignPalette.Status.completed, size: Self.markSize)
-            VStack(alignment: .leading, spacing: 2) {
+        PopupFrame(
+            layout: layout, size: Self.size(for: peek, in: layout), wing: layout == .row ? PopupParts.rowSign : PopupParts.wing,
+            meterWidth: 0
+        ) {
+            PopupCheck(tint: IslandDesignPalette.Status.completed)
+        } figure: {
+            icon
+        } meter: {
+            EmptyView()
+        } words: {
+            VStack(spacing: 1) {
                 Text(peek.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(V6Palette.paper.opacity(0.96))
                 Text(peek.detail)
                     .font(.system(size: 11))
-                    .foregroundStyle(V6Palette.paper.opacity(0.68))
+                    .foregroundStyle(V6Palette.paper.opacity(0.66))
             }
             .lineLimit(1)
             .truncationMode(.tail)
         }
-        .padding(.horizontal, Self.sideInset)
-        .frame(width: Self.width(for: peek), height: Self.height, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let icon = peek.tool.flatMap({ AgentAppIconProvider.icon(forProviderTitle: $0.displayName) }) {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 18, height: 18)
+        } else {
+            Image(systemName: "terminal").font(.system(size: 13, weight: .semibold)).foregroundStyle(V6Palette.paper.opacity(0.62))
+        }
+    }
+}
+
+/// The check a finish leads with. It draws itself.
+private struct PopupCheck: View {
+    let tint: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isIn = false
+
+    var body: some View {
+        CheckStroke()
+            .trim(from: 0, to: isIn || reduceMotion ? 1 : 0)
+            .stroke(tint, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+            .frame(width: 30, height: 30)
+            .animation(.easeOut(duration: 0.28).delay(0.16), value: isIn)
+            .onAppear { isIn = true }
+            .accessibilityHidden(true)
     }
 }
 

@@ -232,7 +232,11 @@ Where:
 
 **Shell:** `IslandPanelView.openedSurface` — `OpenedIslandSurfaceShape` (notch-aware or top-bar profile), ink fill, optional blurred album-art backdrop on Music tab.
 
-**Header (notched MacBooks):** usage lanes left/right of notch gap; gear + quit on the right. Non-notched: usage summary + buttons.
+**Header (notched MacBooks):** usage lanes left/right of notch gap; gear + quit on the right. Non-notched: usage summary + buttons. A force click, right click or long press on the numbers (`DeepPressView`) opens the Usage & Limits page (`AppModel.shownUsagePage`, `AgentUsagePage`) in place of the tabs; the back button, Esc or another tab closes it.
+
+**Popups (`Gauge/`):** `NotchClass` decides how much room something gets and how long it stays: `glance` (a level you're changing), `notice` (charger, heat, low battery), `result` (a finished agent, the only passive one that may open as a card), `request` (needs an answer, stays until it has one). Glances and notices use `PopupLayout`: sign left of the cutout, figure right of it, dial or plush bar below. Dials are for what you can turn and for time; anything that only reports an amount uses `LevelMeter`.
+
+**Sizes and motion:** cards take their spacing from `NotchCardMetrics`. A size change moves the window once (`OverlayPanelController.frameHolding`), then the outline glides to `AppModel.openSurface` inside it; never animate the window's frame.
 
 **Tabs (`islandActiveTab`):**
 

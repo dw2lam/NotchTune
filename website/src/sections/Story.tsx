@@ -15,17 +15,17 @@ type LayerId = 'pill-working' | 'agents' | 'pill-waiting' | 'summary' | 'usage' 
 // notch: how far the image's centre sits from the screen's.
 const LAYERS: { id: LayerId; src: string; w: number; h: number; top?: number; dx?: number; alt: string }[] = [
   { id: 'pill-working', src: 'pill-working', w: 468, h: 38, dx: -54, alt: 'The closed notch while Claude Code works in api: running swift test, 41 seconds in.' },
-  { id: 'agents', src: 'agents', w: 650, h: 356, alt: 'The island open under the notch: usage limits, seven tabs, then four sessions. Claude is running swift test in api, Codex fixed the checkout button in web, Claude wrote the release notes in docs, and Codex renamed the color tokens in design-system.' },
+  { id: 'agents', src: 'agents', w: 650, h: 350, alt: 'The island open under the notch: usage limits, seven tabs, then four sessions. Claude is running swift test in api, Codex fixed the checkout button in web, Claude wrote the release notes in docs, and Codex renamed the color tokens in design-system.' },
   { id: 'pill-waiting', src: 'pill-waiting', w: 488, h: 38, dx: -64, alt: 'The closed notch turned amber: Codex needs approval to run git push origin main, waiting 13 seconds.' },
   { id: 'summary', src: 'completion', w: 550, h: 203, alt: 'The island showing a finished task: Claude Code finished in web. Edited 4 files, tests passed, 3 minutes 12 seconds, with Jump to Ghostty and Reply.' },
-  { id: 'usage', src: 'usage', w: 650, h: 642, alt: 'Usage and limits under the agent list: Claude at 42% of its 5-hour limit and 63% of its weekly one, Codex at 12% and 31%, then today’s tokens by the hour, 15.2 million worth $10.87 at API prices, split by model.' },
-  { id: 'music', src: 'music', w: 650, h: 533, alt: 'The island on its Music tab: Still Water by Juniper Coast at 1:21 of 3:56 with its controls, four lines of lyrics with the current one lit, and bars moving with the sound.' },
-  { id: 'vitals', src: 'vitals', w: 650, h: 578, alt: 'The island on its Vitals tab: CPU and GPU load with temperatures, two fans with Auto, Max, Boost and Presets, memory, a battery charging at 44 watts and full in 1 hour 16 minutes, storage, and network traffic with a speed test.' },
-  { id: 'tools', src: 'tools', w: 650, h: 462, alt: 'The island on its Tools tab: a pasta timer and a focus round, Keep Awake with two hours left, eight quick toggles from Dark Mode to Screen Saver, and buttons for windows, screenshots, recording, copying text, picking a color and converting files.' },
-  { id: 'shelf', src: 'shelf', w: 650, h: 616, alt: 'The island on its Shelf tab: a box to jot something down, a reminder to check the staging deploy tomorrow at 10:00 and a note under it, three things copied earlier with a search field, then parked files and a link.' },
-  { id: 'mirror', src: 'mirror', w: 650, h: 475, alt: 'The island on its Mirror tab: a black-and-white picture across the full width, flipped like a mirror, of a woman with windswept curly hair in front of a city skyline, with a FaceTime HD Camera drop-down and zoom, flip and expand buttons underneath.' },
+  { id: 'usage', src: 'usage', w: 650, h: 415, alt: 'The Usage and Limits page in the notch: Claude at 42% of its 5-hour limit and 63% of its weekly one, Codex at 12% and 31%, then today’s tokens by the hour, 15.2 million worth $10.87 at API prices, split by model.' },
+  { id: 'music', src: 'music', w: 650, h: 410, alt: 'The island on its Music tab: Still Water by Juniper Coast at 1:21 of 3:56 with its controls, three lines of lyrics with the current one lit, and bars moving with the sound.' },
+  { id: 'vitals', src: 'vitals', w: 650, h: 533, alt: 'The island on its Vitals tab: CPU and GPU load with temperatures, two fans with Auto, Max, Boost and Presets, memory, a battery charging at 44 watts and full in 1 hour 16 minutes, storage, and network traffic with a speed test.' },
+  { id: 'tools', src: 'tools', w: 650, h: 431, alt: 'The island on its Tools tab: a pasta timer and a focus round, Keep Awake with two hours left, eight quick toggles from Dark Mode to Screen Saver, and buttons for windows, screenshots, recording, copying text, picking a color and converting files.' },
+  { id: 'shelf', src: 'shelf', w: 650, h: 557, alt: 'The island on its Shelf tab: a box to jot something down, a reminder to check the staging deploy tomorrow at 10:00 and a note under it, three things copied earlier with a search field, then parked files and a link.' },
+  { id: 'mirror', src: 'mirror', w: 650, h: 391, alt: 'The island on its Mirror tab: a black-and-white picture across the full width, flipped like a mirror, of a woman with windswept curly hair in front of a city skyline, with a FaceTime HD Camera drop-down and zoom, flip and expand buttons underneath.' },
   { id: 'pill-meeting', src: 'pill-meeting', w: 484, h: 38, dx: -17, alt: 'The closed notch four minutes before Design review, 09:45 to 10:15.' },
-  { id: 'meeting', src: 'meeting', w: 650, h: 418, alt: 'The island with the Design review banner above the agent list: in 4 minutes, 09:45 to 10:15, with Join.' },
+  { id: 'meeting', src: 'meeting', w: 650, h: 412, alt: 'The island with the Design review banner above the agent list: in 4 minutes, 09:45 to 10:15, with Join.' },
   { id: 'settings', src: 'settings', w: 960, h: 690, top: 52, alt: 'NotchTune Settings on Appearance: a live preview of the notch on a MacBook, and the first of twenty pixel characters. The sidebar has a search field, the notch’s seven tabs under Your Notch, and a page for each kind of feature.' },
 ];
 
@@ -58,7 +58,7 @@ const FRAMES: { id?: string; cam: CamId; layer: LayerId; tint: string; title?: s
   {
     id: 'usage', cam: 'notch', layer: 'usage', tint: 'rgb(222 142 104)',
     title: 'Know what’s left this week.',
-    line: 'Plan limits and when they reset, and what your tokens would cost at API prices. It reads the logs already on your Mac.',
+    line: 'Force click the numbers in the notch for every plan limit, when it resets, and what your tokens would cost at API prices.',
   },
   {
     id: 'music', cam: 'notch', layer: 'music', tint: 'rgb(150 176 214)',

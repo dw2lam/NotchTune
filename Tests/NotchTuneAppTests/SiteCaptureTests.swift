@@ -119,9 +119,8 @@ struct SiteCaptureTests {
             defer { usage.stop() }
             usage.refresh()
             await usage.finishRefresh()
-            usage.isExpanded = true
-            try card(AgentUsageCard(usage: usage, isLive: false), "agentUsage")
-            try await capture("usage", tab: .agents, [Shown(.agentUsage, AgentUsageCard(usage: usage, isLive: false))], defaults, sessions: 2)
+            try card(AgentUsagePage(usage: usage, isLive: false), "agentUsage")
+            try await capture("usage", tab: .agents, [AgentUsageModule(usage: usage)], defaults, sessions: 2, onceOpen: { $0.toggleUsagePage() })
         }
     }
 
@@ -296,8 +295,7 @@ struct SiteCaptureTests {
             model.glassSettings = glass
             model.islandUsageDisplay = usage
         }
-        // Its own card shows the limits; the header doesn't repeat them.
-        model.islandUsageDisplay = name == "usage" || name.hasPrefix("film") ? .hidden : .compact
+        model.islandUsageDisplay = name.hasPrefix("film") ? .hidden : .compact
         // Drawing a view to a picture can't draw Liquid Glass.
         model.glassSettings.isEnabled = false
         model.disablesOverlayEventMonitoringDuringHarness = true

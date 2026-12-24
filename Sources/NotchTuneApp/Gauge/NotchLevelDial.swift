@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// How a level looks: every bar and ring in the app, and the one a key
-/// brings out of the notch.
+/// How a level that's turned looks: brightness and volume, the charger, and
+/// the timers. Everything that only tells how much is always the soft bar
+/// (`LevelMeter`).
 enum NotchLevelLook: String, CaseIterable, Sendable {
     /// A knurled wheel that turns under a needle.
     case dial
@@ -39,58 +40,66 @@ struct LevelGive: Equatable {
 /// The level itself: what it is, how much, and the figure.
 struct NotchLevelRow: View {
     let reading: NotchGauge.Reading
+    var layout = PopupLayout.row
     var give = LevelGive()
     /// By a hand, which it follows as it goes.
     var isTurning = false
 
-    static let width: CGFloat = 260
-    static let height: CGFloat = 48
-    static let namedHeight: CGFloat = 60
-    /// Where the dial or bar is, from the row's left.
-    nonisolated static let meter: ClosedRange<CGFloat> = 50...210
-
     @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func height(for reading: NotchGauge.Reading) -> CGFloat { reading.name == nil ? height : namedHeight }
+    static func size(for reading: NotchGauge.Reading, in layout: PopupLayout) -> PopupSize {
+        let words: CGFloat = reading.name == nil ? 0 : 12
+        return switch layout {
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33 + words)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.wing, height: 38 + words)
+        }
+    }
+
+    /// Where the dial or bar is, from the popup's left.
+    static func meter(in layout: PopupLayout) -> ClosedRange<CGFloat> {
+        let width = meterWidth(in: layout)
+        let start = switch layout {
+        case let .wings(cutout, _): PopupParts.wing + (cutout - width) / 2
+        case .row: PopupParts.rowSign
+        }
+        return start...(start + width)
+    }
+
+    private static let rowMeter: CGFloat = 160
+
+    private static func meterWidth(in layout: PopupLayout) -> CGFloat {
+        if case let .wings(cutout, _) = layout { PopupParts.meter(under: cutout) } else { rowMeter }
+    }
 
     private var tint: Color { reading.kind == .brightness ? Self.sunlight : V6Palette.paper }
     private static let sunlight = Color(red: 1, green: 213 / 255, blue: 138 / 255)
 
     var body: some View {
-        VStack(spacing: 1) {
+        PopupFrame(
+            layout: layout, size: Self.size(for: reading, in: layout), meterWidth: Self.meterWidth(in: layout), meterHeight: 24
+        ) {
+            symbol.scaleEffect(x: 1 + give.squish * 0.12, y: 1 - give.squish * 0.08)
+        } figure: {
+            PopupFigure(value: reading.isOff ? "Off" : "\(Int((reading.level * 100).rounded()))", isDim: reading.isOff)
+        } meter: {
+            Group {
+                switch look {
+                case .dial: LevelDial(level: reading.level, tint: tint, isOff: reading.isOff, squish: give.squish)
+                case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff, squish: give.squish)
+                }
+            }
+            .animation(reduceMotion || isTurning ? nil : .spring(response: 0.32, dampingFraction: 0.62), value: reading.level)
+            .offset(x: give.push)
+        } words: {
             if let name = reading.name {
                 Text(name)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(V6Palette.paper.opacity(0.62))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .padding(.horizontal, 20)
             }
-            HStack(spacing: 0) {
-                symbol
-                    .frame(width: 26)
-                    .scaleEffect(x: 1 + give.squish * 0.12, y: 1 - give.squish * 0.08)
-                    .padding(.trailing, 10)
-                Group {
-                    switch look {
-                    case .dial: LevelDial(level: reading.level, tint: tint, isOff: reading.isOff, squish: give.squish)
-                    case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff, squish: give.squish)
-                    }
-                }
-                .frame(width: 160, height: 34)
-                .animation(reduceMotion || isTurning ? nil : .spring(response: 0.32, dampingFraction: 0.62), value: reading.level)
-                Text(reading.isOff ? "Off" : "\(Int((reading.level * 100).rounded()))")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(V6Palette.paper.opacity(reading.isOff ? 0.62 : 0.96))
-                    .frame(width: 37, alignment: .trailing)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 13)
-            .offset(x: give.push)
         }
-        .frame(width: Self.width, height: Self.height(for: reading))
         .animation(.smooth(duration: 0.2), value: reading.isOff)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.label.capitalized)

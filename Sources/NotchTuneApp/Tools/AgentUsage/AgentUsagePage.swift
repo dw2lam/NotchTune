@@ -4,59 +4,54 @@
 import AppKit
 import SwiftUI
 
-/// The Agents tab's card: a few limit bars and today's total, opening in
-/// place to periods, a chart and breakdowns.
-struct AgentUsageCard: View {
+/// Usage & Limits in the open notch, behind the numbers at its top left: the
+/// plan limits, then tokens by period with a chart and breakdowns.
+struct AgentUsagePage: View {
     let usage: AgentUsageModel
     var isLive: Bool
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        ToolCard {
-            TimelineView(UsageClock(isLive: isLive)) { timeline in
-                VStack(alignment: .leading, spacing: 10) {
-                    header
-                    UsageCardBody(usage: usage, now: max(timeline.date, usage.snapshot?.date ?? timeline.date))
-                }
+        TimelineView(UsageClock(isLive: isLive)) { timeline in
+            VStack(alignment: .leading, spacing: 12) {
+                UsagePageBody(usage: usage, now: max(timeline.date, usage.snapshot?.date ?? timeline.date))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: isLive) {
             if isLive { await usage.follow() }
         }
     }
+}
 
-    private var header: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { usage.isExpanded.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: ToolFeatureID.agentUsage.info.symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.55))
-                Text(ToolFeatureID.agentUsage.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.85))
-                Spacer(minLength: 8)
-                if let progress = usage.progress {
-                    Text("Reading logs, \(UsageFormat.percent(progress * 100))")
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(V6Palette.paper.opacity(0.5))
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.5))
-                    .rotationEffect(.degrees(usage.isExpanded ? 180 : 0))
-                    .frame(width: 16, height: 16)
+/// What's over the page in place of the tabs: the way back and its name.
+struct AgentUsagePageBar: View {
+    let usage: AgentUsageModel
+    let back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: back) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 10, weight: .bold))
+                    .frame(width: 22, height: 22)
             }
-            .contentShape(Rectangle())
+            .buttonStyle(IslandGlassIconButtonStyle(foreground: .white.opacity(0.8)))
+            .help("Back")
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("usage-page-back")
+            Text(ToolFeatureID.agentUsage.title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(V6Palette.paper.opacity(0.9))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if let progress = usage.progress {
+                Text("Reading logs, \(UsageFormat.percent(progress * 100))")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(V6Palette.paper.opacity(0.5))
+            }
         }
-        .buttonStyle(NotchPlainButtonStyle())
-        .help(usage.isExpanded ? "Show less" : "Show models, projects and agents")
-        .accessibilityLabel("Usage and limits")
-        .accessibilityValue(usage.isExpanded ? "Expanded" : "Collapsed")
-        .accessibilityHint(usage.isExpanded ? "Shows less" : "Shows models, projects and agents")
+        .frame(height: 22)
     }
 }
 
@@ -70,7 +65,7 @@ private struct UsageClock: TimelineSchedule {
     }
 }
 
-private struct UsageCardBody: View {
+private struct UsagePageBody: View {
     let usage: AgentUsageModel
     let now: Date
 
@@ -83,16 +78,11 @@ private struct UsageCardBody: View {
                 ForEach(groups) { UsageLimitGroupView(group: $0, options: options, now: now) }
             }
         }
-        if usage.isExpanded {
+        if options.showsTotals {
             if !groups.isEmpty { hairline }
             UsageDetails(usage: usage)
-        } else {
-            if options.showsTotals {
-                if !groups.isEmpty { hairline }
-                today
-            } else if groups.isEmpty {
-                note("No plan limits read yet. They appear once an agent has run.")
-            }
+        } else if groups.isEmpty {
+            note("No plan limits read yet. They appear once an agent has run.")
         }
         if let unreadable = usage.snapshot?.unreadable, !unreadable.isEmpty {
             HStack(spacing: 8) {
@@ -123,22 +113,6 @@ private struct UsageCardBody: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: 11)).foregroundStyle(V6Palette.paper.opacity(0.5))
-    }
-
-    @ViewBuilder private var today: some View {
-        if let snapshot = usage.snapshot, snapshot.agents.isEmpty, usage.progress == nil {
-            // The line about a closed or linked folder says it all.
-            if snapshot.unreadable.isEmpty, snapshot.linked.isEmpty { note("No agent use logged in the last 30 days.") }
-        } else if let snapshot = usage.snapshot {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text("Today").foregroundStyle(V6Palette.paper.opacity(0.55))
-                Spacer(minLength: 12)
-                UsageFigures(totals: snapshot.summary(.today).total, showsValue: usage.options.showsValue)
-            }
-            .font(.system(size: 11.5))
-        } else {
-            note("Adding up your agents' logs…")
-        }
     }
 }
 
@@ -273,7 +247,7 @@ private struct UsageDetails: View {
     @Bindable var usage: AgentUsageModel
     @State private var hovered: Int?
 
-    private static let rowLimit = 6
+    private static let rowLimit = 4
 
     var body: some View {
         let summary = usage.snapshot?.summary(usage.period) ?? UsagePeriodSummary()

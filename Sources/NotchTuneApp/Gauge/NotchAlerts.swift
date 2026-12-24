@@ -2,7 +2,7 @@ import Accessibility
 import Observation
 import SwiftUI
 
-/// One thing the Mac has to say, in figures: hangs from the notch for a
+/// One thing the Mac has to say, in figures: comes out of the notch for a
 /// moment (`SystemAlertRow`).
 struct SystemAlert: Equatable, Sendable {
     enum Kind: CaseIterable, Sendable { case charging, charged, lowBattery, disk, memory, cpu, heat }
@@ -27,11 +27,17 @@ struct SystemAlert: Equatable, Sendable {
     var watts: Double?
     /// Which of several, such as a disk.
     var subject: String?
-    /// How long it stays before it tucks back.
-    var seconds: TimeInterval = 7
+    /// How long it stays before it tucks back, if not for as long as its
+    /// class does.
+    var seconds: TimeInterval?
 
     /// Power is going into the battery.
     var isFlowing = false
+
+    var stays: TimeInterval {
+        // Long enough to read when it'll be full.
+        seconds ?? (kind == .charging ? 5 : kind.notchClass.stays ?? 6)
+    }
 
     var spoken: String {
         [title, [figure?.text, note].compactMap(\.self).joined(separator: " "), detail]
@@ -44,9 +50,6 @@ struct SystemAlert: Equatable, Sendable {
     /// The charger answers a low battery.
     func settles(_ other: SystemAlert) -> Bool { kind == .charging && other.kind == .lowBattery }
 
-    /// Plugging in is seen at once or not at all; a warning waits for a
-    /// moment it can be.
-    var canWait: Bool { kind != .charging }
 }
 
 /// The alert hanging from the notch, and those waiting for their turn.
@@ -73,7 +76,7 @@ final class NotchAlerts {
         waiting.removeAll { alert.isSameNews(as: $0) || alert.settles($0) }
         if isShown, let current, alert.isSameNews(as: current) || alert.settles(current) {
             present(alert)
-        } else if alert.canWait || canShow(alert) {
+        } else if alert.kind.notchClass.canWait || canShow(alert) {
             waiting.append(alert)
             showNext()
         }
@@ -117,7 +120,7 @@ final class NotchAlerts {
         onPresent?()
         isShown = true
         AccessibilityNotification.Announcement(alert.spoken).post()
-        hide(after: alert.seconds)
+        hide(after: alert.stays)
     }
 
     private func hide(after seconds: TimeInterval) {

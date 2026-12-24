@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Hangs things from the notch for a moment: the level a key is changing,
-/// what just finished, and what the Mac has to say. They share a window of their own, just under the
-/// notch's: the notch keeps its place and its content on top, and a
-/// full-screen app, which hides the notch, still gets the level.
+/// Brings things out of the notch for a moment: the level a key is changing,
+/// what just finished, and what the Mac has to say. The closed notch grows
+/// into them, around its cutout; under the open one they hang from its edge.
+/// They share a window of their own, just under the notch's, so a full-screen
+/// app, which hides the notch, still gets the level.
 @MainActor
 final class NotchDropPresenter {
     /// What a drop window shows.
@@ -38,6 +39,7 @@ final class NotchDropPresenter {
     private var buttonPeek: FinishedPeek?
     /// Over the level, for a hand to move it.
     private var handle: WindowPanel?
+    private var track: LevelTrack?
     private var peekStart: Task<Void, Never>?
     private var cleanUp: Task<Void, Never>?
 
@@ -86,25 +88,22 @@ final class NotchDropPresenter {
         closeMainIfEmpty()
     }
 
-    /// The level's row is under whatever else hangs there.
+    /// Over the part below the notch: beside the cutout, the notch is still
+    /// there to be opened.
     private func placeHandle() {
         guard let model, let gauge = Optional(model.tools.context.gauge), gauge.isShown, gauge.isAdjustable,
               let reading = gauge.reading, let drop = contents.showsLevel ? main : other
         else { return closeHandle() }
-        var top = bareHeight(of: drop.screen)
-        if contents.showsLevel {
-            top = rowsTop(on: drop.screen)
-            if contents.peek != nil, model.notchStatus != .opened { top += FinishedPeekRow.height }
-            let alerts = model.tools.context.alerts
-            if contents.showsAlert, alerts.isShown, let alert = alerts.current { top += SystemAlertRow.height(for: alert) }
-        }
+        let place = place(on: drop.screen, isNotch: contents.showsLevel)
         let panel = handle ?? WindowPanel(hasShadow: false)
-        if handle == nil { panel.contentView = LevelHandle(gauge: gauge) { [weak model] in model?.levelLook ?? .dial } }
+        if handle == nil {
+            panel.contentView = LevelHandle(gauge: gauge) { [weak self] in
+                self?.track ?? LevelTrack(look: .dial, meter: NotchLevelRow.meter(in: .row))
+            }
+        }
         handle = panel
-        panel.setFrame(
-            rowFrame(on: drop.screen, top: top, size: CGSize(width: NotchLevelRow.width, height: NotchLevelRow.height(for: reading))),
-            display: true
-        )
+        track = LevelTrack(look: model.levelLook, meter: NotchLevelRow.meter(in: place.layout))
+        panel.setFrame(rowFrame(on: drop.screen, top: place.top, size: NotchLevelRow.size(for: reading, in: place.layout)), display: true)
         panel.order(.above, relativeTo: drop.panel.windowNumber)
         model.overlay.overlayPanelController.levelArea = panel.frame
     }
@@ -152,11 +151,14 @@ final class NotchDropPresenter {
     // MARK: Alert
 
     /// In a film, or on the lock screen, only the charger that was just
-    /// plugged in is of interest; the opening flourish isn't talked over.
+    /// plugged in is of interest; the opening flourish isn't talked over, and
+    /// neither is a card that matters more.
     private func canShow(_ alert: SystemAlert) -> Bool {
         guard let model, !NSScreen.screens.isEmpty else { return false }
-        if model.isOverlayDisplayFullscreen { return alert.kind == .charging }
-        return model.notchStatus != .opened || model.notchOpenReason != .boot
+        let own = alert.kind.notchClass
+        if model.isOverlayDisplayFullscreen { return own == .glance }
+        guard model.notchStatus == .opened else { return true }
+        return model.notchOpenReason != .boot && own.comesOut(beside: model.overlay.openCard)
     }
 
     private func alertIsOut() {
@@ -190,47 +192,50 @@ final class NotchDropPresenter {
             cleanUpLater()
         }
         defer { placeHandle() }
-        var top = rowsTop(on: main.screen)
-        if let peek = contents.peek {
+        let alerts = model.tools.context.alerts, place = place(on: main.screen, isNotch: true)
+        // Only what's on top can be clicked.
+        let top = NotchDropSurface.shown(gauge: model.tools.context.gauge, alerts: alerts, contents: contents)
+        if top == .peek, let peek = contents.peek {
             if buttonPeek != peek { close(.peek) }
             buttonPeek = peek
-            place(.peek, top: top, size: CGSize(width: FinishedPeekRow.width(for: peek), height: FinishedPeekRow.height)) {
+            self.place(.peek, top: place.top, size: FinishedPeekRow.size(for: peek, in: place.layout)) {
                 DropButton(
                     label: { "\(peek.title). \(peek.detail)" }, hint: "Goes to the session",
                     onHover: { [weak model] in model?.holdFinishedPeek($0) },
                     onOpen: { [weak model] in model?.openFinishedPeek() }
                 )
             }
-            top += FinishedPeekRow.height
         } else {
             close(.peek)
         }
-        let alerts = model.tools.context.alerts
-        if contents.showsAlert, let alert = alerts.current {
-            place(.alert, top: top, size: CGSize(width: SystemAlertRow.width(for: alert), height: SystemAlertRow.height(for: alert))) {
+        if top == .alert, let alert = alerts.current {
+            self.place(.alert, top: place.top, size: SystemAlertRow.size(for: alert, in: place.layout)) {
                 DropButton(
                     label: { [weak alerts] in alerts?.current?.spoken ?? "" }, hint: model.isTabVisible(.system) ? "Opens Vitals" : "Puts it away",
                     onHover: { [weak alerts] in alerts?.hold($0) },
                     onOpen: { [weak self] in self?.openAlert() }
                 )
             }
+        } else {
+            close(.alert)
         }
     }
 
-    /// Where the first row starts.
-    private func rowsTop(on screen: NSScreen) -> CGFloat {
-        let outline = outline(on: screen)
-        return NotchDropSurface.top(of: outline, bareHeight: bareHeight(of: screen)) + (outline?.isGlass == true ? NotchDropShape.gap : 0)
+    private func place(on screen: NSScreen, isNotch: Bool) -> NotchDropSurface.Place {
+        .init(
+            outline: isNotch ? outline(on: screen) : nil, cutout: screen.isNotchedScreen ? screen.notchSize.width : 0,
+            bareHeight: bareHeight(of: screen)
+        )
     }
 
-    private func rowFrame(on screen: NSScreen, top: CGFloat, size: CGSize) -> CGRect {
+    private func rowFrame(on screen: NSScreen, top: CGFloat, size: PopupSize) -> CGRect {
         let frame = screen.frame
         return CGRect(x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - top - size.height, width: size.width, height: size.height)
     }
 
     /// The view is made once: a new one under a resting pointer would forget
     /// it's there.
-    private func place(_ row: Row, top: CGFloat, size: CGSize, view: () -> DropButton) {
+    private func place(_ row: Row, top: CGFloat, size: PopupSize, view: () -> DropButton) {
         guard let main else { return }
         let isNew = buttons[row] == nil, button = buttons[row] ?? WindowPanel(hasShadow: false)
         buttons[row] = button
@@ -285,6 +290,8 @@ final class NotchDropPresenter {
                 fit(drop)
                 if !buttons.isEmpty || self.contents.peek != nil || handle != nil { placeButtons() }
             },
+            onShown: { [weak self] in if isNotch { self?.placeButtons() } },
+            onGrown: { [weak model] in if isNotch { model?.notchHasGrown = $0 } },
             onPeekGone: { [weak self] in if isNotch { self?.closePeekButton() } }
         ))
         fit(drop)
@@ -315,7 +322,9 @@ final class NotchDropPresenter {
 
     /// Nothing is kept once it's all slid back.
     private func closeMainIfEmpty() {
-        if !contents.showsLevel, contents.peek == nil, !contents.showsAlert { close(&main) }
+        guard !contents.showsLevel, contents.peek == nil, !contents.showsAlert else { return }
+        close(&main)
+        model?.notchHasGrown = false
     }
 
     private func cleanUpLater() {
@@ -340,12 +349,38 @@ final class NotchDropPresenter {
     }
 }
 
-/// Black, growing out of whatever the notch is showing and following it.
+/// Black: the closed notch growing into one thing at a time, or that thing
+/// hanging from the open one.
 struct NotchDropSurface: View {
+    /// What can come out, from the one that goes first. A level answers a key,
+    /// and is soon gone again: the others wait behind it.
+    enum Kind { case level, alert, peek }
+
+    /// Where a popup goes, for what the notch is showing.
+    struct Place {
+        let join: NotchDropShape.Join
+        let layout: PopupLayout
+        /// Where its own part starts, down from the top of the screen: what's
+        /// above that is the notch's.
+        let top: CGFloat
+
+        init(outline: NotchOutline?, cutout: CGFloat, bareHeight: CGFloat) {
+            join = outline?.isGlass == true ? .floating : outline?.isOpen == true ? .open : .closed
+            let height = outline?.height ?? bareHeight
+            switch join {
+            case .closed where cutout > 0: (layout, top) = (.wings(cutout: cutout, top: height), height)
+            // Without a cutout it takes the notch's place.
+            case .closed: (layout, top) = (.row, 0)
+            case .open: (layout, top) = (.row, height)
+            case .floating: (layout, top) = (.row, height + NotchDropShape.gap)
+            }
+        }
+    }
+
     let gauge: NotchGauge
     let alerts: NotchAlerts
     let contents: NotchDropPresenter.Contents
-    /// Nil with nothing of ours to hang from: the bare cutout, or the top of
+    /// Nil with nothing of ours to grow from: the bare cutout, or the top of
     /// the screen.
     let outline: @MainActor () -> NotchOutline?
     /// What finished may be at work again before the row has gone.
@@ -355,50 +390,53 @@ struct NotchDropSurface: View {
     var bareHeight: CGFloat = 0
     var earRadius: CGFloat = 0
     var onOutline: @MainActor () -> Void = {}
+    /// Another one is on top.
+    var onShown: @MainActor () -> Void = {}
+    /// The closed notch has become the popup, and what it showed makes way.
+    var onGrown: @MainActor (Bool) -> Void = { _ in }
     /// The finished row is on its way back.
     var onPeekGone: @MainActor () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Follow what's wanted a step behind, so the first frame is the notch as
+    /// Follows what's wanted a step behind, so the first frame is the notch as
     /// it was.
-    @State var isLevelOut = false
-    @State var isPeekOut = false
-    @State var isAlertOut = false
+    @State var out: Kind?
     @State private var give = LevelGive()
     @State private var release: Task<Void, Never>?
     /// Kept while it slides back.
     @State private var lastPeek: FinishedPeek?
 
-    /// Where the drop starts, down from the top of the screen.
-    static func top(of outline: NotchOutline?, bareHeight: CGFloat) -> CGFloat { outline?.height ?? bareHeight }
-
-    /// The most it takes, hanging from `outline`.
+    /// The most it takes, coming out of `outline`.
     static func room(for outline: NotchOutline?, bareHeight: CGFloat) -> CGSize {
-        let reach = max(outline?.left ?? 0, outline?.right ?? 0, 190)
-        return CGSize(
-            width: (reach + NotchDropPresenter.margin) * 2,
-            height: top(of: outline, bareHeight: bareHeight) + FinishedPeekRow.height + SystemAlertRow.tallest + NotchLevelRow.namedHeight
-                + NotchDropShape.gap + NotchDropPresenter.margin
+        CGSize(
+            width: (max(outline?.left ?? 0, outline?.right ?? 0, 210) + NotchDropPresenter.margin) * 2,
+            height: (outline?.height ?? bareHeight) + NotchClass.notice.reach + NotchDropShape.gap + NotchDropPresenter.margin
         )
     }
 
+    static func shown(gauge: NotchGauge, alerts: NotchAlerts, contents: NotchDropPresenter.Contents) -> Kind? {
+        if contents.showsLevel, gauge.isShown { return .level }
+        if contents.showsAlert, alerts.isShown { return .alert }
+        return contents.peek == nil ? nil : .peek
+    }
+
     var body: some View {
-        let outline = outline()
-        let wantsLevel = gauge.isShown && contents.showsLevel
-        let wantsPeek = contents.peek != nil && outline?.isOpen != true && isStillDone()
-        let wantsAlert = alerts.isShown && contents.showsAlert
+        let outline = outline(), place = Place(outline: outline, cutout: cutout, bareHeight: bareHeight)
+        let hasPeek = contents.peek != nil && outline?.isOpen != true && isStillDone()
+        let top = Self.shown(gauge: gauge, alerts: alerts, contents: contents), wanted = top == .peek && !hasPeek ? nil : top
         // The press that brings it out is its growing; two springs starting
         // at once would be the quicker one's.
-        let wasOut = isLevelOut
-        drop(from: outline)
+        let wasOut = out == .level
+        drop(place, from: outline)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .onChange(of: contents.peek, initial: true) { _, peek in if let peek { lastPeek = peek } }
-            .onChange(of: wantsLevel, initial: true) { _, wants in move(wants) { isLevelOut = wants } }
-            .onChange(of: wantsPeek, initial: true) { wanted, wants in
-                move(wants) { isPeekOut = wants }
-                if wanted, !wants { onPeekGone() }
+            .onChange(of: wanted, initial: true) { _, wanted in
+                guard out != wanted else { return }
+                move(wanted != nil) { out = wanted }
+                onShown()
             }
-            .onChange(of: wantsAlert, initial: true) { _, wants in move(wants) { isAlertOut = wants } }
+            .onChange(of: contents.peek, initial: true) { _, peek in if let peek { lastPeek = peek } }
+            .onChange(of: hasPeek) { had, has in if had, !has { onPeekGone() } }
+            .onChange(of: out != nil && place.join == .closed) { _, hasGrown in onGrown(hasGrown) }
             .onChange(of: outline) { onOutline() }
             .onChange(of: gauge.presses) { _, presses in if wasOut { press(presses) } }
             .onChange(of: gauge.hand != .away) { _, isHeld in hold(isHeld) }
@@ -434,99 +472,98 @@ struct NotchDropSurface: View {
     private func move(_ grows: Bool, _ change: () -> Void) {
         withAnimation(
             reduceMotion ? .easeOut(duration: 0.15)
-                : grows ? .spring(response: 0.36, dampingFraction: 0.68) : .smooth(duration: 0.3), change
+                : grows ? .spring(response: 0.36, dampingFraction: 0.72) : .smooth(duration: 0.3), change
         )
     }
 
-    @ViewBuilder
-    private func drop(from outline: NotchOutline?) -> some View {
-        let join: NotchDropShape.Join = outline?.isGlass == true ? .floating : outline?.isOpen == true ? .open : .closed
-        let shape = shape(join, outline: outline)
-        shape
+    private func drop(_ place: Place, from outline: NotchOutline?) -> some View {
+        let shape = shape(place, outline: outline)
+        return shape
             .fill(V6Palette.ink)
             .overlay(alignment: .top) {
-                rows
-                    .padding(.top, (join == .closed ? shape.outline.height : 0) + (join == .floating ? NotchDropShape.gap : 0))
+                popup(in: place.layout)
+                    .padding(.top, place.join == .floating ? NotchDropShape.gap : 0)
             }
             .clipShape(shape)
-            // Everything but the closed notch's own outline is drawn from the
-            // edge it hangs from.
-            .offset(y: join == .closed ? 0 : outline?.height ?? 0)
-            .opacity(reduceMotion && !isLevelOut && !isPeekOut && !isAlertOut ? 0 : 1)
+            // The open notch's popup is drawn from the edge it hangs from.
+            .offset(y: place.join == .closed ? 0 : outline?.height ?? 0)
+            .opacity(reduceMotion && out == nil ? 0 : 1)
             // As the notch itself moves between what it shows. The open one
             // resizes step by step, and is followed step by step.
-            .animation(join == .closed ? .spring(response: 0.35, dampingFraction: 0.85) : nil, value: outline)
-            .id(join)
+            .animation(place.join == .closed ? .spring(response: 0.35, dampingFraction: 0.85) : nil, value: outline)
+            .id(place.join)
             .transition(.opacity.animation(.easeOut(duration: 0.14)))
     }
 
-    private var rows: some View {
-        VStack(spacing: 0) {
-            if let peek = contents.peek ?? lastPeek, isPeekOut || contents.peek != nil {
-                FinishedPeekRow(peek: peek)
-                    .modifier(DropRow(isOut: isPeekOut, height: FinishedPeekRow.height))
-                    // It has a button over it.
-                    .accessibilityHidden(true)
-            }
-            if contents.showsAlert, let alert = alerts.current {
-                SystemAlertRow(alert: alert)
-                    .environment(\.levelLook, look())
-                    // The next one plays from its start.
-                    .id(alerts.count)
-                    .modifier(DropRow(isOut: isAlertOut, height: SystemAlertRow.height(for: alert)))
-                    .accessibilityHidden(true)
-            }
-            if contents.showsLevel, let reading = gauge.reading {
-                NotchLevelRow(reading: reading, give: give, isTurning: gauge.hand == .turning)
-                    .environment(\.levelLook, look())
-                    .accessibilityHidden(gauge.isAdjustable)
-                    .modifier(DropRow(isOut: isLevelOut, height: NotchLevelRow.height(for: reading)))
+    /// One becomes the other in place, as the notch takes its size.
+    @ViewBuilder
+    private func popup(in layout: PopupLayout) -> some View {
+        ZStack(alignment: .top) {
+            switch out {
+            case .level:
+                if let reading = gauge.reading {
+                    NotchLevelRow(reading: reading, layout: layout, give: give, isTurning: gauge.hand == .turning)
+                        .accessibilityHidden(gauge.isAdjustable)
+                        .transition(comesAndGoes)
+                }
+            case .alert:
+                if let alert = alerts.current {
+                    SystemAlertRow(alert: alert, layout: layout)
+                        // The next one plays from its start.
+                        .id(alerts.count)
+                        // It has a button over it.
+                        .accessibilityHidden(true)
+                        .transition(comesAndGoes)
+                }
+            case .peek:
+                if let peek = contents.peek ?? lastPeek {
+                    FinishedPeekRow(peek: peek, layout: layout)
+                        .accessibilityHidden(true)
+                        .transition(comesAndGoes)
+                }
+            case nil: EmptyView()
             }
         }
+        .environment(\.levelLook, look())
     }
 
-    private func shape(_ join: NotchDropShape.Join, outline: NotchOutline?) -> NotchDropShape {
-        // The bare cutout's own, a hair inside it.
-        let outline = outline ?? NotchOutline(left: max(0, cutout / 2 - 2), right: max(0, cutout / 2 - 2), height: bareHeight, radius: 10)
-        let level = isLevelOut ? gauge.reading.map(NotchLevelRow.height(for:)) ?? 0 : 0
-        let peek = isPeekOut ? contents.peek ?? lastPeek : nil
-        let alert = isAlertOut && contents.showsAlert ? alerts.current : nil
-        var drop = level + (peek == nil ? 0 : FinishedPeekRow.height) + (alert.map(SystemAlertRow.height(for:)) ?? 0)
-        if drop > 0, join == .floating { drop += NotchDropShape.gap }
-        if isLevelOut { drop += give.squish * 5 }
-
-        let rest = outline.left + outline.right > 0 ? min(outline.left, outline.right, 98) : 98
-        let half = drop == 0 ? rest : max(
-            isLevelOut ? NotchLevelRow.width / 2 : 0, peek.map { FinishedPeekRow.width(for: $0) / 2 } ?? 0,
-            alert.map { SystemAlertRow.width(for: $0) / 2 } ?? 0,
-            // A wide cutout still shows it growing out.
-            join == .closed && cutout > 0 ? cutout / 2 + 24 : 0
-        ) - give.squish * 2
-        /// About as wide as the notch, it's exactly as wide.
-        func side(_ reach: CGFloat) -> CGFloat {
-            join == .closed && drop > 0 && reach > half && reach - half < 26 ? reach : half
-        }
-        return NotchDropShape(
-            join: join, outline: outline, left: side(outline.left), right: side(outline.right), drop: drop,
-            ear: drop == 0 && self.outline() == nil ? 0 : earRadius
+    private var comesAndGoes: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: .top)),
+            removal: .opacity.animation(.easeOut(duration: 0.14))
         )
     }
-}
 
-/// A row that comes down with the drop.
-private struct DropRow: ViewModifier {
-    let isOut: Bool
-    let height: CGFloat
+    private func size(of kind: Kind?, in layout: PopupLayout) -> PopupSize? {
+        switch kind {
+        case .level: gauge.reading.map { NotchLevelRow.size(for: $0, in: layout) }
+        case .alert: alerts.current.map { SystemAlertRow.size(for: $0, in: layout) }
+        case .peek: (contents.peek ?? lastPeek).map { FinishedPeekRow.size(for: $0, in: layout) }
+        case nil: nil
+        }
+    }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(isOut || reduceMotion ? 1 : 0.88, anchor: .top)
-            .opacity(isOut ? 1 : 0)
-            .frame(height: isOut ? height : 0, alignment: .top)
-            // Still coming down, it doesn't run into the row below.
-            .clipped()
+    private func shape(_ place: Place, outline: NotchOutline?) -> NotchDropShape {
+        // The bare cutout's own, a hair inside it.
+        let bare = max(0, cutout / 2 - 2)
+        let rest = outline ?? NotchOutline(left: bare, right: bare, height: bareHeight, radius: 10)
+        let size = size(of: out, in: place.layout), squish = out == .level ? give.squish : 0
+        let isClosed = place.join == .closed
+        guard let size else {
+            // Back to the notch as it is, or up behind the open one's edge.
+            let half: CGFloat = rest.left + rest.right > 0 ? 98 : 0
+            return NotchDropShape(
+                join: place.join, left: isClosed ? rest.left : half, right: isClosed ? rest.right : half, height: isClosed ? rest.height : 0,
+                radius: rest.radius, drop: 0, ear: isClosed && outline == nil ? 0 : earRadius
+            )
+        }
+        let half = size.width / 2 - squish * 2
+        // Without a cutout it takes the notch's place, height and all.
+        let covered = isClosed && cutout == 0 ? min(rest.height, size.height - 1) : 0
+        return NotchDropShape(
+            join: place.join, left: half, right: half, height: isClosed ? rest.height : 0, radius: rest.radius,
+            drop: size.height - covered + squish * 4 + (place.join == .floating ? NotchDropShape.gap : 0), ear: isClosed ? earRadius : 0
+        )
     }
 }
 

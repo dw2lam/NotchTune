@@ -30,8 +30,8 @@ final class OverlayPanelController {
     private static let notificationMeasuredContentPadding: CGFloat = 8
     private static let notificationEstimatedVerticalInsets: CGFloat = 36
     private static let openedEmptyStateHeight: CGFloat = 200
-    /// Tab bar (36) + notch header gap (12) around a tab's measured content.
-    private static let agentsTabChromeHeight: CGFloat = 36 + 12
+    /// The tab bar and the space around it, over a tab's measured content.
+    private static let agentsTabChromeHeight = NotchCardMetrics.chrome
     /// Breathing room kept between the opened panel and the bottom of the
     /// usable screen.
     private static let openedScreenBottomMargin: CGFloat = 24
@@ -58,6 +58,10 @@ final class OverlayPanelController {
     /// would yank the morph's start out from under it. The coordinator sets
     /// this and places the panel once the close has settled.
     var isHoldingFrameForClose = false
+    /// The window's step down once the surface in it has shrunk.
+    private var settling: (frame: NSRect, work: DispatchWorkItem)?
+    /// Lays the open notch out before it opens (`isNotchAboutToOpen`).
+    private var preparing: DispatchWorkItem?
     /// The tallest opened content height seen while this tab's cards are
     /// being edited.
     private var editingHeldContentHeight: (tab: IslandTab, height: CGFloat)?
@@ -399,10 +403,16 @@ final class OverlayPanelController {
         }
     }
 
-    /// The notch editor's keys: Esc steps back out of it, and in the library
-    /// the arrows roll the wheel and Return adds what's in the middle.
+    /// The usage page's Esc, and the notch editor's keys: Esc steps back out
+    /// of it, and in the library the arrows roll the wheel and Return adds
+    /// what's in the middle.
     private func consumeEditorKey(_ event: NSEvent) -> Bool {
-        guard let panel, event.window === panel, let model, model.isEditingNotch else { return false }
+        guard let panel, event.window === panel, let model else { return false }
+        if event.keyCode == 53, model.shownUsagePage != nil { // kVK_Escape
+            model.closeUsagePage()
+            return true
+        }
+        guard model.isEditingNotch else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 { // kVK_Escape
             withAnimation(.smooth(duration: 0.25)) { model.stepBackInNotchEditor() }
@@ -564,14 +574,20 @@ final class OverlayPanelController {
 
         // The window is ALWAYS opened-size, so the closed↔open morph never
         // resizes it — that transition is pure SwiftUI inside a fixed window.
-        // The window only resizes when the *opened* content height changes
-        // (switching tabs, the session list growing/shrinking). Those resizes
-        // are therefore safe to animate: there's no SwiftUI open/close spring
-        // running to collide with. SwiftUI relayout tracks the window each
-        // frame (GeometryReader), so the glass + content morph height in step
-        // with the window. Open/close, first present, and display moves still
-        // snap instantly (see `shouldAnimateResize`).
-        if panel.frame != windowFrame {
+        // Nor does a new height while it's open (another tab, the session
+        // list growing): laying everything out again at every step cost more
+        // than a frame has. The window takes the larger of the two sizes once,
+        // the surface inside glides to the new one (`OpenSurface`), and the
+        // window follows when it's there. Open/close, first present, and
+        // display moves still snap instantly (see `shouldAnimateResize`).
+        // Placed again on the way there: it's still on its way.
+        if let settling, settling.frame != windowFrame || !animated {
+            settling.work.cancel()
+            self.settling = nil
+        }
+        if panel.frame == windowFrame {
+            publishSurface(for: windowFrame, glides: true)
+        } else {
             if isHoldingFrameForClose, Self.isSameDisplayPlacement(panel.frame, windowFrame) {
                 // The coordinator re-places the panel when the close settles.
                 let held = Self.heldCloseFrame(current: panel.frame, target: windowFrame)
@@ -579,13 +595,12 @@ final class OverlayPanelController {
                     panel.setFrame(held, display: true)
                 }
             } else if animated, shouldAnimateResize(panel: panel, to: windowFrame) {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = Self.panelResizeAnimationDuration
-                    context.timingFunction = Self.panelResizeTimingFunction
-                    context.allowsImplicitAnimation = true
-                    panel.animator().setFrame(windowFrame, display: true)
-                }
+                publishSurface(for: windowFrame, glides: true)
+                let roomy = Self.frameHolding(panel.frame, windowFrame)
+                if panel.frame != roomy { panel.setFrame(roomy, display: false) }
+                if roomy != windowFrame { settle(panel, to: windowFrame) }
             } else {
+                publishSurface(for: windowFrame, glides: false)
                 panel.setFrame(windowFrame, display: true)
             }
         }
@@ -595,6 +610,31 @@ final class OverlayPanelController {
             preferredScreenID: targetID,
             panelSize: panel.frame.size
         )
+    }
+
+    /// The window's last step, once the surface has shrunk to what it needs.
+    private func settle(_ panel: NSPanel, to frame: NSRect) {
+        guard settling == nil else { return }
+        let work = DispatchWorkItem { [weak self, weak panel] in
+            self?.settling = nil
+            panel?.setFrame(frame, display: true)
+        }
+        settling = (frame, work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + OpenSurface.settled, execute: work)
+    }
+
+    private func publishSurface(for frame: NSRect, glides: Bool) {
+        guard let model else { return }
+        let insets = panelShadowInsets
+        let size = CGSize(width: max(0, frame.width - insets.horizontal * 2), height: max(0, frame.height - insets.bottom))
+        guard model.openSurface?.size != size else { return }
+        model.openSurface = OpenSurface(size: size, glides: glides)
+    }
+
+    /// Both, hanging from the same middle.
+    nonisolated static func frameHolding(_ a: NSRect, _ b: NSRect) -> NSRect {
+        let width = max(a.width, b.width), height = max(a.height, b.height)
+        return NSRect(x: b.midX - width / 2, y: b.maxY - height, width: width, height: height)
     }
 
     /// The display to place the panel on; nil for the one with the keyboard.
@@ -653,16 +693,6 @@ final class OverlayPanelController {
 
     static let noticeBannerBottomInset: CGFloat = 8
     static let noticeToastBottomInset: CGFloat = 6
-
-    /// How long the opened panel takes to morph to a new height. Tuned to sit
-    /// just under the SwiftUI tab-content transition (`.smooth(0.35)`) so the
-    /// window and its content settle together.
-    private static let panelResizeAnimationDuration: TimeInterval = 0.34
-
-    /// A soft decelerating curve (no overshoot) so the height settles like a
-    /// liquid surface rather than a linear slide.
-    private static let panelResizeTimingFunction =
-        CAMediaTimingFunction(controlPoints: 0.22, 0.85, 0.25, 1)
 
     /// A frame change is safe to animate only when the island is already open
     /// and on-screen and *only its height* is changing. That isolates content /
@@ -805,7 +835,7 @@ final class OverlayPanelController {
 
     private func handleMouseMoved(_ screenLocation: NSPoint) {
         guard let model else { return }
-        guard !model.isOverlayDisplayFullscreen else { return }
+        guard !model.isOverlayDisplayFullscreen else { return stopPreparing() }
 
         let inClosedSurfaceArea = isPointInClosedSurfaceArea(screenLocation)
 
@@ -813,6 +843,12 @@ final class OverlayPanelController {
             model.notePointerInsideClosedArea()
         } else {
             model.notePointerExitedClosedArea()
+        }
+
+        if model.notchStatus == .closed, inClosedSurfaceArea, NSEvent.pressedMouseButtons == 0 {
+            prepareToOpen()
+        } else {
+            stopPreparing()
         }
 
         if model.notchStatus == .closed && inClosedSurfaceArea {
@@ -1170,6 +1206,28 @@ final class OverlayPanelController {
     /// across the (sometimes wide) pill on its way to the menu bar or a tab
     /// strip never opens it.
     private static let hoverStillnessRadius: CGFloat = 24
+
+    /// A pointer that stays on the pill is about to open it, by resting or
+    /// with a click: what it opens on is laid out in the meantime, so the
+    /// first frame of the opening has nothing left to build.
+    private static let prepareDelay: TimeInterval = 0.08
+
+    private func prepareToOpen() {
+        guard preparing == nil, let model, !model.isNotchAboutToOpen else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.preparing = nil
+            guard let model = self?.model, model.notchStatus == .closed else { return }
+            model.isNotchAboutToOpen = true
+        }
+        preparing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.prepareDelay, execute: work)
+    }
+
+    private func stopPreparing() {
+        preparing?.cancel()
+        preparing = nil
+        if model?.isNotchAboutToOpen == true { model?.isNotchAboutToOpen = false }
+    }
 
     private func scheduleHoverOpen(at point: NSPoint) {
         // Suppressed right after an auto-collapse until the cursor leaves the
@@ -1603,6 +1661,12 @@ final class OverlayPanelController {
             return NotchLibraryView.height + Self.agentsTabChromeHeight
         }
 
+        if model.shownUsagePage != nil {
+            // About right until SwiftUI has measured it.
+            let height = model.measuredUsagePageHeight > 0 ? model.measuredUsagePageHeight : 340
+            return min(cardsHeightCap(on: screen), height + Self.agentsTabChromeHeight)
+        }
+
         if model.islandActiveTab == .mirror {
             // Worked out, not measured: the picture fills whatever height the
             // window gives it, so Expand animates as one window resize.
@@ -1619,10 +1683,9 @@ final class OverlayPanelController {
 
         if model.islandActiveTab == .music {
             // Music content height:
-            // 166 (album art) + 12 (top pad) + 8 (bottom chin) +
-            // 42 (tab bar + breathing room) + 8 (spacing) + 8 (margin).
-            // Understating this clips the bottom chin off the panel.
-            return 166 + 12 + 8 + 42 + 8 + 8 + model.measuredMusicSlotHeight
+            // the cover + 8 (top pad) + 8 (bottom chin) + the bar's chrome +
+            // 8 (margin). Understating this clips the bottom chin off the panel.
+            return NotchCardMetrics.cover + 8 + 8 + Self.agentsTabChromeHeight + 8 + model.measuredMusicSlotHeight
         }
 
         if model.islandActiveTab == .system {

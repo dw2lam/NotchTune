@@ -148,7 +148,7 @@ struct MirrorCameraTests {
     func theMirrorSpansTheWidthAndExpandOnlyMakesItTaller() {
         let normal = MirrorPanelView.pictureHeight(width: 600, isExpanded: false, cap: 2000)
         let expanded = MirrorPanelView.pictureHeight(width: 600, isExpanded: true, cap: 2000)
-        #expect(normal == 338) // 16:9 across the full width
+        #expect(normal == 264) // a wide strip across the full width
         #expect(expanded == 600)
     }
 

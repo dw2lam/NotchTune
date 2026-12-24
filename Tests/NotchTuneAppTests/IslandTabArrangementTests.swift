@@ -232,6 +232,9 @@ struct IslandTabArrangementTests {
             model.notchStatus = .opened
             model.notchOpenReason = .click
             model.islandActiveTab = .music
+            // Something under the player: on its own it's as short as the
+            // notch opens, and so is an empty Agents tab.
+            model.measuredMusicSlotHeight = 90
             let musicHeight = controller.openedPanelSizeForTests(on: screen).height
 
             model.beginEditingNotch()

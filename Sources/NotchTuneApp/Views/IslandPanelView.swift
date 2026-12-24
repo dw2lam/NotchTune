@@ -31,8 +31,8 @@ struct IslandPanelView: View {
     private static let headerHorizontalPadding: CGFloat = 18
     private static let headerTopPadding: CGFloat = 2
     private static let notchHeaderHorizontalPadding: CGFloat = 16
-    private static let openedTabBarTopPadding: CGFloat = 10
-    private static let openedTabBarBottomPadding: CGFloat = 8
+    private static let openedTabBarTopPadding = NotchCardMetrics.barTop
+    private static let openedTabBarBottomPadding = NotchCardMetrics.barBottom
     private static let notchLaneSafetyInset: CGFloat = 12
     private static let minimumRightUsageLaneWidth: CGFloat = 58
 
@@ -69,6 +69,22 @@ struct IslandPanelView: View {
 
     private var shouldRenderOpenedSurface: Bool {
         usesOpenedVisualState || keepsOpenedSurfaceMounted
+    }
+
+    /// The panel's own size where it glides from one to the next; nil until
+    /// the first one.
+    @State private var surfaceSize: CGSize?
+
+    /// Whether what's open fills whatever height it's given, and so has to
+    /// follow the outline's glide. The rest is laid out once, from the top.
+    private var contentFillsHeight: Bool {
+        if model.overlay.presentedOpenReason == .drag { return true }
+        guard model.shownUsagePage == nil, model.overlay.library == nil, !isNotificationMode else { return false }
+        return switch model.islandActiveTab {
+        case .mirror: true
+        case .agents: !showsSessionRows
+        default: false
+        }
     }
 
     /// The closed-pill glyph isn't visible while the island is opened or while
@@ -422,7 +438,8 @@ struct IslandPanelView: View {
                             maxHeight: .infinity,
                             alignment: usesOpenedVisualState ? .bottom : .top
                         )
-                        .padding(.bottom, usesOpenedVisualState ? 10 : 0)
+                        // Under the panel, not under the window while that is the larger.
+                        .padding(.bottom, usesOpenedVisualState ? 10 + max(0, geometry.size.height - surfaceBottom(in: geometry.size)) : 0)
                         .padding(.top, usesOpenedVisualState ? 0 : closedNotchHeight + 16)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: model.tour.phase)
@@ -517,8 +534,11 @@ struct IslandPanelView: View {
 
         let outerHorizontalPadding: CGFloat = 0
         let outerBottomPadding: CGFloat = 0
-        let openedWidth = model.overlay.presentedContentWidth ?? max(0, layoutWidth - outerHorizontalPadding)
-        let openedHeight = max(closedNotchHeight, layoutHeight - outerBottomPadding)
+        let surface = model.openSurface.map { surfaceSize ?? $0.size } ?? CGSize(width: layoutWidth, height: layoutHeight)
+        let openedWidth = model.overlay.presentedContentWidth ?? max(0, surface.width - outerHorizontalPadding)
+        let openedHeight = max(closedNotchHeight, surface.height - outerBottomPadding)
+        // The window's height: the larger of two while the outline glides.
+        let roomHeight = max(closedNotchHeight, layoutHeight - outerBottomPadding)
         // Read once per pass: each of these walks the wing math, which resolves
         // `model.islandLiveActivity` several times over.
         let compact = morphCompact
@@ -530,7 +550,7 @@ struct IslandPanelView: View {
                 // renders clear from the first frame (the animating clip is what
                 // makes Liquid Glass flip between blur fallback and clear).
                 if shouldRenderOpenedSurface {
-                    openGlassBackground(width: openedWidth, height: openedHeight)
+                    openGlassBackground(width: openedWidth, height: openedHeight, room: roomHeight)
                         .allowsHitTesting(false)
                         // Identity change = fresh material render; resolves the
                         // blur fallback left behind by an animated window resize.
@@ -538,8 +558,8 @@ struct IslandPanelView: View {
                 }
 
                 ZStack(alignment: .top) {
-                    if shouldRenderOpenedSurface {
-                        openedSurfaceContent(width: openedWidth, height: openedHeight)
+                    if shouldRenderOpenedSurface || model.isNotchAboutToOpen {
+                        openedSurfaceContent(width: openedWidth, height: contentFillsHeight ? openedHeight : roomHeight)
                             .allowsHitTesting(usesOpenedVisualState)
                     }
 
@@ -565,6 +585,11 @@ struct IslandPanelView: View {
                         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: closedLyric != nil)
                         .animation(.easeInOut(duration: 0.58), value: closedMusicSurfacePhase)
                         .allowsHitTesting(!usesOpenedVisualState)
+                        .opacity(model.notchHasGrown ? 0 : 1)
+                        // Back before the popup under it has shrunk to it.
+                        .animation(
+                            model.notchHasGrown ? .easeOut(duration: 0.12).delay(0.03) : .easeOut(duration: 0.16), value: model.notchHasGrown
+                        )
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
                 .modifier(NotchSurfaceClipModifier(
@@ -613,6 +638,12 @@ struct IslandPanelView: View {
         .onChange(of: outline(of: compact, openedWidth: openedWidth, openedHeight: openedHeight), initial: true) { _, outline in
             model.notchOutline = outline
         }
+        .onChange(of: model.openSurface, initial: true) { _, new in
+            guard let new else { return }
+            var glide = Transaction(animation: new.glides ? OpenSurface.glide : nil)
+            glide.disablesAnimations = !new.glides
+            withTransaction(glide) { surfaceSize = new.size }
+        }
         .onChange(of: layoutWidth, initial: true) { _, newWidth in
             if newWidth > 0 {
                 panelContentWidth = closedLayoutWidth(fallback: newWidth)
@@ -620,19 +651,25 @@ struct IslandPanelView: View {
         }
     }
 
+    /// Where the panel and its shadow end in the window.
+    private func surfaceBottom(in window: CGSize) -> CGFloat {
+        (surfaceSize?.height).map { $0 + IslandChromeMetrics.openedShadowBottomInset } ?? window.height
+    }
+
     /// Debounced: bump `glassResolveTick` ~0.3s after the last opened-state
     /// height change so the glass backdrop re-renders exactly once per settle
-    /// (the resize animation streams height changes every frame).
+    /// (a glide changes the window's height once, or twice when it shrinks).
     private func scheduleGlassResolve(for newHeight: CGFloat) {
         glassResolveDebounce?.cancel()
         guard model.notchStatus == .opened, morphProgress == 1 else { return }
 
+        // Not in the middle of the glide.
         let work = DispatchWorkItem {
             guard model.notchStatus == .opened else { return }
             glassResolveTick &+= 1
         }
         glassResolveDebounce = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: work)
     }
 
     private func syncOpenedSurfaceMount(with status: NotchStatus, immediate: Bool = false) {
@@ -804,14 +841,15 @@ struct IslandPanelView: View {
     /// identity (1.0) on open (no offscreen compositing → no frosted fallback),
     /// fading out only on close.
     @ViewBuilder
-    private func openGlassBackground(width openedWidth: CGFloat, height openedHeight: CGFloat) -> some View {
+    /// The outline glides inside `room`, which holds still.
+    private func openGlassBackground(width openedWidth: CGFloat, height openedHeight: CGFloat, room: CGFloat) -> some View {
         let surfaceShape = morphShape(openedWidth: openedWidth, openedHeight: openedHeight)
         IslandSurfaceBackground(shape: surfaceShape, glass: model.glassSettings.openGlass)
             .overlay {
                 surfaceShape
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
             }
-            .frame(width: openedWidth, height: openedHeight)
+            .frame(width: openedWidth, height: room)
             .overlay {
                 if model.islandActiveTab == .music, let tintArt = model.musicTabTintArt {
                     // Pin the (aspect-fill, oversized) cover to the panel's
@@ -1157,7 +1195,15 @@ struct IslandPanelView: View {
                     // Notifications are toasts, not a browsing surface: no
                     // tab bar, the card starts right under the notch.
                     if !isNotificationMode {
-                        islandTabBar
+                        ZStack {
+                            if let usage = model.shownUsagePage {
+                                AgentUsagePageBar(usage: usage) { model.closeUsagePage() }
+                                    .transition(.opacity)
+                            } else {
+                                islandTabBar
+                                    .transition(.opacity)
+                            }
+                        }
                             .padding(.horizontal, sessionListSideInset)
                             .padding(.top, Self.openedTabBarTopPadding)
                             .padding(.bottom, Self.openedTabBarBottomPadding)
@@ -1168,6 +1214,9 @@ struct IslandPanelView: View {
 
                     if let library = model.overlay.library, !isNotificationMode {
                         NotchLibraryView(model: model, library: library, horizontalPadding: toolHorizontalPadding)
+                            .transition(.opacity.combined(with: .offset(y: 14)))
+                    } else if let usage = model.shownUsagePage, !isNotificationMode {
+                        usagePage(usage)
                             .transition(.opacity.combined(with: .offset(y: 14)))
                     } else {
                         tabContent
@@ -1300,7 +1349,21 @@ struct IslandPanelView: View {
         usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
     }
 
-    /// Usage and limits, under the sessions.
+    /// Usage & Limits, over the tabs. Scrolls past the panel's height cap.
+    private func usagePage(_ usage: AgentUsageModel) -> some View {
+        ScrollView(.vertical) {
+            AgentUsagePage(usage: usage, isLive: model.notchStatus == .opened)
+                .padding(.horizontal, toolHorizontalPadding)
+                .padding(.vertical, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    model.measuredUsagePageHeight = $0
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// What features add under the sessions.
     private var agentsToolSlot: some View {
         ToolSlot(host: model.tools, home: .agents, isLive: model.notchStatus == .opened)
             .padding(.horizontal, sessionListSideInset)
@@ -1986,20 +2049,28 @@ struct IslandPanelView: View {
 
         if providers.isEmpty == false {
             usageCycler(providers)
+        } else if showsUsageDoor {
+            usageDoor
         } else {
             Color.clear
         }
     }
 
-    /// The Usage & Limits card on the Agents tab already shows the plan
-    /// limits; the header needn't repeat them right above it.
-    private var usageCardShowsLimits: Bool {
-        model.islandActiveTab == .agents
-            && (model.tools.module(.agentUsage) as? AgentUsageModule)?.showsLimits == true
+    /// With the numbers turned off, or none read yet, Usage & Limits still
+    /// needs a way in.
+    private var showsUsageDoor: Bool {
+        model.islandActiveTab == .agents && showsEditButton && model.agentUsage != nil
+    }
+
+    private var usageDoor: some View {
+        headerIconButton(
+            systemName: ToolFeatureID.agentUsage.info.symbol, tint: .white.opacity(0.62), accessibilityLabel: ToolFeatureID.agentUsage.title
+        ) { model.toggleUsagePage() }
+            .help(ToolFeatureID.agentUsage.title)
     }
 
     private var openedUsageProviders: [UsageProviderPresentation] {
-        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits else {
+        guard model.islandUsageDisplay == .compact else {
             return []
         }
 
@@ -2096,8 +2167,10 @@ struct IslandPanelView: View {
         alignment: Alignment
     ) -> some View {
         if providers.isEmpty {
-            Color.clear
-                .frame(maxWidth: .infinity)
+            ZStack {
+                Color.clear
+                if showsUsageDoor { usageDoor.frame(maxWidth: .infinity, alignment: alignment) }
+            }
         } else {
             usageCycler(providers)
                 .frame(maxWidth: .infinity, alignment: alignment)
@@ -2106,54 +2179,57 @@ struct IslandPanelView: View {
 
     /// One provider's windows at a time ("5h 0% | 7d 83%"); a click steps to
     /// the next provider, so the header never has to widen for more agents.
+    /// Everything else about usage is behind a force click.
     @ViewBuilder
     private func usageCycler(_ providers: [UsageProviderPresentation]) -> some View {
         let index = providers.firstIndex { $0.id == selectedUsageProviderID } ?? 0
         let provider = providers[index]
+        let details: (() -> Void)? = model.agentUsage == nil ? nil : { model.toggleUsagePage() }
 
-        Button {
-            let next = providers[(index + 1) % providers.count]
-            withAnimation(.easeInOut(duration: 0.32)) {
-                selectedUsageProviderID = next.id
-            }
-        } label: {
-            HStack(spacing: 7) {
-                // Crossfade in place: both providers share one ZStack slot, so
-                // the outgoing one fades out under the incoming one instead of
-                // the two sitting side by side mid-transition.
-                ZStack(alignment: .leading) {
-                    ViewThatFits(in: .horizontal) {
-                        usageProviderLine(provider, leading: .appIcon, showsResets: true)
-                        usageProviderLine(provider, leading: .appIcon)
-                        usageProviderLine(provider, leading: .appIcon, peakOnly: true)
-                    }
-                    .id(provider.id)
-                    .transition(.opacity)
+        HStack(spacing: 7) {
+            // Crossfade in place: both providers share one ZStack slot, so
+            // the outgoing one fades out under the incoming one instead of
+            // the two sitting side by side mid-transition.
+            ZStack(alignment: .leading) {
+                ViewThatFits(in: .horizontal) {
+                    usageProviderLine(provider, leading: .appIcon, showsResets: true)
+                    usageProviderLine(provider, leading: .appIcon)
+                    usageProviderLine(provider, leading: .appIcon, peakOnly: true)
                 }
+                .id(provider.id)
+                .transition(.opacity)
+            }
 
-                if providers.count > 1 {
-                    HStack(spacing: 3) {
-                        ForEach(providers.indices, id: \.self) { dot in
-                            Circle()
-                                .fill(.white.opacity(dot == index ? 0.62 : 0.2))
-                                .frame(width: 4, height: 4)
-                        }
+            if providers.count > 1 {
+                HStack(spacing: 3) {
+                    ForEach(providers.indices, id: \.self) { dot in
+                        Circle()
+                            .fill(.white.opacity(dot == index ? 0.62 : 0.2))
+                            .frame(width: 4, height: 4)
                     }
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(.white.opacity(isHoveringUsage ? 0.07 : 0))
-            )
-            .contentShape(Capsule())
-            .clipped()
         }
-        .buttonStyle(NotchPlainButtonStyle(haptic: .tabs))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            Capsule().fill(.white.opacity(model.shownUsagePage != nil ? 0.1 : isHoveringUsage ? 0.07 : 0))
+        )
+        .contentShape(Capsule())
+        .clipped()
+        .onDeepPress(details) {
+            // With one agent there's nothing to step to.
+            guard providers.count > 1 else { return details?() ?? () }
+            withAnimation(.easeInOut(duration: 0.32)) {
+                selectedUsageProviderID = providers[(index + 1) % providers.count].id
+            }
+        }
         .onHover { isHoveringUsage = $0 }
-        .help(providers.count > 1
-            ? "\(usageHelpText(for: provider)) — click for \(providers[(index + 1) % providers.count].title)"
-            : usageHelpText(for: provider))
+        .help([
+            usageHelpText(for: provider),
+            providers.count > 1 ? "Click for \(providers[(index + 1) % providers.count].title)." : nil,
+            details == nil ? nil : "\(providers.count > 1 ? "Force click" : "Click") for usage and limits.",
+        ].compactMap { $0 }.joined(separator: "\n"))
         .accessibilityIdentifier("island-usage-cycler")
     }
 
@@ -2192,7 +2268,7 @@ struct IslandPanelView: View {
     /// An update that's ready takes their place: there isn't room for both
     /// beside the notch.
     private var modelWeeklyUsage: [UsageWindowPresentation] {
-        guard model.islandUsageDisplay == .compact, !usageCardShowsLimits, model.updateChecker.readyVersion == nil,
+        guard model.islandUsageDisplay == .compact, model.updateChecker.readyVersion == nil,
               let windows = model.claudeUsageSnapshot?.modelWeekly else { return [] }
         return windows.map {
             UsageWindowPresentation(

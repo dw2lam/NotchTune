@@ -162,7 +162,7 @@ enum ToolFeatureID: String, CaseIterable, Identifiable, Sendable {
                  symbol: "folder", home: .background, permissions: [.accessibility, .automation])
 
         case .agentUsage:
-            Info(title: "Usage & Limits", summary: "Tokens, API value, models and projects, with plan limits and resets.",
+            Info(title: "Usage & Limits", summary: "Force click the numbers in the notch for plan limits, tokens and their API value.",
                  symbol: "gauge.with.dots.needle.50percent", home: .agents, defaultOn: true)
 
         case .volumeMixer:

@@ -42,13 +42,13 @@ struct MusicPanelView: View {
                         setBrowsingLibrary(false)
                     }
                     .padding(.horizontal, horizontalPadding)
-                    .padding(.top, 12)
+                    .padding(.top, 8)
                     .padding(.bottom, 8)
                     .transition(.opacity)
                 case .empty(let player):
                     MusicEmptyStateView(playerManager: playerManager, player: player)
                         .padding(.horizontal, horizontalPadding)
-                        .padding(.top, 12)
+                        .padding(.top, 8)
                         .padding(.bottom, 8)
                         .transition(.opacity)
                 case .none:
@@ -107,9 +107,9 @@ struct MusicPanelView: View {
 
     private var musicControls: some View {
         HStack(spacing: 20) {
-            MusicAlbumArtView(playerManager: playerManager, imageSize: 166)
+            MusicAlbumArtView(playerManager: playerManager, imageSize: NotchCardMetrics.cover)
 
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
                 PlayerTrackDetailsView(playerManager: playerManager)
                     // Room for the library button, keeping the title centred.
                     .padding(.horizontal, playerManager.playerKind == nil ? 0 : MusicLibraryButton.side + 6)
@@ -129,7 +129,7 @@ struct MusicPanelView: View {
             .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, horizontalPadding)
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, 8)
         .onAppear {
             playerManager.beginPositionUpdates()

@@ -22,7 +22,7 @@ struct ToolHomePanelView: View {
 
     var body: some View {
         let modules = host.enabledModules(in: home)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: NotchCardMetrics.spacing) {
             EditableToolCards(host: host, modules: modules, isLive: isLive)
             if !tiles.isEmpty {
                 ToolTileGrid(tiles: tiles) { tile in
@@ -41,7 +41,7 @@ struct ToolHomePanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
         .fixedSize(horizontal: false, vertical: true)
         .clickEndsEditing()
         .background {
@@ -65,7 +65,7 @@ struct ToolSlot: View {
         let modules = host.enabledModules(in: home)
         let isEditing = editing?.isActive == true
         if !modules.isEmpty || isEditing {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: NotchCardMetrics.spacing) {
                 EditableToolCards(host: host, modules: modules, isLive: isLive)
                 if isEditing { AddToTabSlot(home: home) }
             }
@@ -94,7 +94,7 @@ struct ToolCard<Accessory: View, Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             if let title {
                 HStack(spacing: 6) {
                     if let symbol {
@@ -111,7 +111,7 @@ struct ToolCard<Accessory: View, Content: View>: View {
             }
             content()
         }
-        .padding(12)
+        .padding(NotchCardMetrics.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)

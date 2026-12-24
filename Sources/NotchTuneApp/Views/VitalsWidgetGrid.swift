@@ -22,7 +22,7 @@ import SwiftUI
 /// - the hold fires → arrange mode, never a click; keep dragging and the
 ///   same press moves the widget.
 struct VitalsWidgetGrid<Widget: View>: View {
-    nonisolated static var spacing: CGFloat { 8 }
+    nonisolated static var spacing: CGFloat { 7 }
     static var space: String { "vitalsGrid" }
 
     var store: VitalsLayoutStore

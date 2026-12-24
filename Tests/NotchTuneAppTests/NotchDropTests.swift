@@ -10,9 +10,12 @@ import Testing
 struct NotchDropTests {
     private static let working = NotchOutline(left: 306, right: 158, height: 32, radius: 16)
     private static let glassPanel = NotchOutline(left: 260, right: 260, height: 180, radius: 22, isOpen: true, isGlass: true)
+    private static let wings = PopupLayout.wings(cutout: 200, top: 32)
 
-    private func shape(_ outline: NotchOutline, join: NotchDropShape.Join = .closed, half: CGFloat = 130, drop: CGFloat = 48) -> NotchDropShape {
-        NotchDropShape(join: join, outline: outline, left: half, right: half, drop: drop, ear: 6)
+    private func shape(
+        join: NotchDropShape.Join = .closed, half: CGFloat = 154, height: CGFloat = 32, drop: CGFloat = 33
+    ) -> NotchDropShape {
+        NotchDropShape(join: join, left: half, right: half, height: join == .closed ? height : 0, radius: 10, drop: drop, ear: 6)
     }
 
     private let rect = CGRect(x: 0, y: 0, width: 800, height: 400)
@@ -23,44 +26,39 @@ struct NotchDropTests {
     }
 
     @Test
-    func itHangsFromTheMiddleOfALopsidedNotch() {
-        let drop = shape(Self.working)
-        #expect(covers(drop, 0, 78) && covers(drop, -128, 55) && covers(drop, 128, 55))
-        #expect(!covers(drop, -133, 60) && !covers(drop, 133, 60), "no wider than itself below the notch")
-        #expect(covers(drop, -300, 10) && !covers(drop, 162, 10), "the notch keeps its own sides")
-        // Soft inner corners where they meet.
-        #expect(covers(drop, -132, 33) && covers(drop, 132, 33))
-        let box = drop.path(in: rect).boundingRect
-        #expect(abs(box.maxY - 80) < 0.01 && abs(box.minX - (400 - 306 - 6)) < 0.5 && abs(box.maxX - (400 + 158 + 6)) < 0.5)
-    }
-
-    @Test
-    func itIsTheNotchsOwnSideWhereTheNotchIsNoWider() {
-        let bare = shape(NotchOutline(left: 98, right: 98, height: 32, radius: 10))
-        #expect(covers(bare, 128, 16) && covers(bare, -128, 16), "straight down from the top of the screen")
-        #expect(shape(Self.working, drop: 0).path(in: rect).isEmpty)
+    func theClosedNotchItselfGrows() {
+        let grown = shape()
+        // Straight down from the top of the screen: no card under a pill.
+        #expect(covers(grown, 152, 12) && covers(grown, -152, 40) && covers(grown, 0, 64))
+        #expect(!covers(grown, 156, 40) && !covers(grown, 0, 66) && !covers(grown, 153, 64), "round at the bottom")
+        let box = grown.path(in: rect).boundingRect
+        #expect(abs(box.maxY - 65) < 0.01 && abs(box.width - 320) < 0.5)
+        #expect(shape(drop: 0).path(in: rect).isEmpty)
     }
 
     @Test
     func underTheOpenNotchItStartsAtItsEdge() {
-        let solid = shape(Self.glassPanel, join: .open)
+        let solid = shape(join: .open, half: 130, drop: 48)
         #expect(covers(solid, 0, 1) && covers(solid, 132, 0.5) && !covers(solid, 200, 1))
         #expect(abs(solid.path(in: rect).boundingRect.maxY - 48) < 0.01)
         // Nothing black joins glass: it floats a little below.
-        let floating = shape(Self.glassPanel, join: .floating, drop: 56)
+        let floating = shape(join: .floating, half: 130, drop: 56)
         #expect(!covers(floating, 0, 4) && covers(floating, 0, 12))
         #expect(abs(floating.path(in: rect).boundingRect.height - 48) < 0.01)
     }
 
     @Test
     func everyFrameOfItIsInOnePiece() {
-        // Half grown, half squeezed, or beside a notch just as wide.
-        for outline in [Self.working, NotchOutline(left: 131, right: 140, height: 24, radius: 12), NotchOutline(left: 0, right: 0, height: 0, radius: 0)] {
-            for drop in stride(from: CGFloat(1), through: 120, by: 7) {
-                for half in stride(from: CGFloat(60), through: 180, by: 24) {
-                    let path = shape(outline, half: half, drop: drop).path(in: rect), box = path.boundingRect
-                    #expect(box.width.isFinite && box.maxY <= outline.height + drop + 0.01 && box.minY >= -1)
-                    #expect(path.contains(CGPoint(x: 400, y: outline.height + drop / 2)))
+        // Half grown, half squeezed, from a pill or from nothing.
+        for join in [NotchDropShape.Join.closed, .open] {
+            for height in [CGFloat(0), 24, 38] {
+                for drop in stride(from: CGFloat(1), through: 60, by: 7) {
+                    for half in stride(from: CGFloat(60), through: 200, by: 28) {
+                        let shape = shape(join: join, half: half, height: height, drop: drop)
+                        let path = shape.path(in: rect), box = path.boundingRect
+                        #expect(box.width.isFinite && box.maxY <= shape.height + drop + 0.01 && box.minY >= -1)
+                        #expect(path.contains(CGPoint(x: 400, y: shape.height + drop / 2)))
+                    }
                 }
             }
         }
@@ -68,15 +66,85 @@ struct NotchDropTests {
 
     @Test
     func theShapesNumbersComeBackAsTheyWere() {
-        var drop = shape(Self.working)
+        var drop = shape()
         let numbers = drop.animatableData
         drop.animatableData = .zero
-        #expect(drop.drop == 0 && drop.outline.left == 0)
+        #expect(drop.drop == 0 && drop.left == 0)
         drop.animatableData = numbers
-        #expect(drop.outline == Self.working && drop.left == 130 && drop.drop == 48 && drop.ear == 6)
+        #expect(drop.left == 154 && drop.height == 32 && drop.radius == 10 && drop.drop == 33 && drop.ear == 6)
         var half = numbers + numbers
         half.scale(by: 0.5)
         #expect(half == numbers && (numbers - numbers).magnitudeSquared == 0)
+    }
+
+    /// Around the cutout where there is one, in the pill's place on another
+    /// display, and under the open notch.
+    @Test
+    func whereItGoes() {
+        func place(_ outline: NotchOutline?, cutout: CGFloat = 200) -> NotchDropSurface.Place {
+            .init(outline: outline, cutout: cutout, bareHeight: cutout > 0 ? 32 : 0)
+        }
+        #expect(place(nil).layout == Self.wings && place(nil).top == 32)
+        #expect(place(Self.working).layout == Self.wings)
+        #expect(place(nil, cutout: 0).layout == .row && place(nil, cutout: 0).top == 0)
+        #expect(place(NotchOutline(left: 60, right: 60, height: 24, radius: 12), cutout: 0).top == 0, "in the pill's place")
+        let glass = place(Self.glassPanel)
+        #expect(glass.join == .floating && glass.layout == .row && glass.top == 188)
+        var solid = Self.glassPanel
+        solid.isGlass = false
+        #expect(place(solid).join == .open && place(solid).top == 180)
+    }
+
+    /// What it may take is its class's, wherever it is.
+    @Test
+    func nothingOutgrowsItsClass() {
+        let peek = FinishedPeek(sessionID: "a", title: "Codex finished", detail: String(repeating: "Edited files ", count: 20))
+        for layout in [Self.wings, .wings(cutout: 162, top: 24), .wings(cutout: 230, top: 38), .row] {
+            let level = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: layout)
+            #expect(level.height <= NotchClass.glance.reach)
+            #expect(NotchLevelRow.size(for: .init(kind: .volume, level: 1, name: "DELL"), in: layout).height <= NotchClass.notice.reach)
+            #expect(FinishedPeekRow.size(for: peek, in: layout).height <= NotchClass.notice.reach)
+            for kind in SystemAlert.Kind.allCases {
+                let size = SystemAlertRow.size(for: .sample(kind), in: layout)
+                #expect(size.height <= kind.notchClass.reach && size.width <= 420, "\(kind)")
+            }
+            // The meter is all under the cutout.
+            let meter = NotchLevelRow.meter(in: layout)
+            #expect(meter.lowerBound >= PopupParts.rowSign && meter.upperBound <= level.width - PopupParts.rowSign)
+            if case let .wings(cutout, _) = layout { #expect(meter.upperBound - meter.lowerBound < cutout) }
+        }
+    }
+
+    @Test
+    func theClassesAreInOrder() {
+        #expect(NotchClass.glance < .notice && NotchClass.notice < .result && NotchClass.result < .request)
+        #expect(NotchClass.allCases.filter(\.isCard) == [.result, .request])
+        #expect(NotchClass(card: .completed) == .result && NotchClass(card: .waitingForApproval) == .request)
+        #expect(NotchClass(card: .waitingForAnswer) == .request && NotchClass(card: nil) == .result)
+        // A key's answer always comes out; a warning waits for a card to go.
+        #expect(NotchClass.glance.comesOut(beside: .request) && !NotchClass.glance.canWait)
+        #expect(!NotchClass.notice.comesOut(beside: .result) && NotchClass.notice.comesOut(beside: nil) && NotchClass.notice.canWait)
+        #expect(NotchClass.request.stays == nil && NotchClass.request.screenShare > NotchClass.result.screenShare)
+        #expect(SystemAlert.Kind.allCases.filter { $0.notchClass == .glance } == [.charging])
+    }
+
+    /// One at a time, and the one behind it is still there after.
+    @Test
+    func aLevelGoesFirst() {
+        let gauge = NotchGauge(), alerts = NotchAlerts(), contents = NotchDropPresenter.Contents()
+        alerts.canShow = { _ in true }
+        func shown() -> NotchDropSurface.Kind? { NotchDropSurface.shown(gauge: gauge, alerts: alerts, contents: contents) }
+        #expect(shown() == nil)
+        alerts.show(.sample(.lowBattery))
+        contents.preview(level: false, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "storefront"), alert: true)
+        #expect(shown() == .alert)
+        gauge.show(.init(kind: .volume, level: 0.4))
+        contents.preview(level: true, peek: contents.peek, alert: true)
+        #expect(shown() == .level)
+        gauge.hide()
+        #expect(shown() == .alert)
+        contents.preview(level: false, peek: contents.peek)
+        #expect(shown() == .peek)
     }
 
     @Test
@@ -95,10 +163,12 @@ struct NotchDropTests {
 
     @Test
     func theFinishedRowIsAsWideAsItsWords() {
-        let short = FinishedPeek(sessionID: "a", title: "Codex finished", detail: "storefront")
-        let long = FinishedPeek(sessionID: "a", title: "Codex finished", detail: String(repeating: "Edited files ", count: 20))
-        #expect(FinishedPeekRow.width(for: short) == NotchLevelRow.width)
-        #expect(FinishedPeekRow.width(for: long) == 360)
+        func size(_ detail: String, _ layout: PopupLayout) -> PopupSize {
+            FinishedPeekRow.size(for: FinishedPeek(sessionID: "a", title: "Codex finished", detail: detail), in: layout)
+        }
+        let long = String(repeating: "Edited files ", count: 20)
+        #expect(size("storefront", .row).width == 246 && size(long, .row).width == 346)
+        #expect(size("storefront", Self.wings) == size(long, Self.wings), "as wide as the notch and its wings")
     }
 
     @Test
@@ -138,13 +208,17 @@ struct NotchDropTests {
         contents.preview(level: scene.reading != nil, peek: scene.peek, alert: scene.alert != nil)
         let surface = NotchDropSurface(
             gauge: gauge, alerts: alerts, contents: contents, outline: { scene.outline }, look: { scene.look }, cutout: scene.cutout, bareHeight: scene.cutout > 0 ? 32 : 0,
-            earRadius: 6, isLevelOut: scene.reading != nil, isPeekOut: scene.peek != nil,
-            isAlertOut: scene.alert != nil
+            earRadius: 6, out: NotchDropSurface.shown(gauge: gauge, alerts: alerts, contents: contents)
         )
         return ZStack(alignment: .top) {
             LinearGradient(colors: [.teal, .indigo], startPoint: .top, endPoint: .bottom)
             surface
-            if let outline = scene.outline {
+            if scene.cutout > 0, scene.outline?.isOpen != true {
+                // Where nothing can be drawn.
+                UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10)
+                    .fill(Color(white: 0.13)).frame(width: scene.cutout, height: 31)
+            }
+            if let outline = scene.outline, outline.isOpen {
                 // The notch itself, which is drawn over it.
                 UnevenRoundedRectangle(bottomLeadingRadius: outline.radius, bottomTrailingRadius: outline.radius)
                     .fill(outline.isGlass ? Color.white.opacity(0.2) : .black)
@@ -152,7 +226,7 @@ struct NotchDropTests {
                     .offset(x: (outline.right - outline.left) / 2)
             }
         }
-        .frame(width: 700, height: scene.outline?.isOpen == true ? 300 : 210)
+        .frame(width: 700, height: scene.outline?.isOpen == true ? 260 : 110)
         .clipped()
     }
 
@@ -170,13 +244,17 @@ struct NotchDropTests {
             Scene(name: "muted", reading: volume(0.5, muted: true)),
             Scene(name: "monitor", cutout: 0, reading: brightness(0.3, "DELL U2723QE")),
             Scene(name: "finished", outline: NotchOutline(left: 134, right: 134, height: 32, radius: 16), peek: peek),
-            Scene(name: "finished-level", outline: Self.working, reading: volume(1), peek: peek),
+            Scene(name: "full", outline: Self.working, reading: volume(1), peek: peek),
             Scene(name: "open", outline: solidPanel, reading: brightness(0.5)),
             Scene(name: "open-glass", outline: Self.glassPanel, reading: brightness(0.5), look: .bar),
             Scene(name: "charging", alert: .sample(.charging)),
             Scene(name: "charging-bar", outline: Self.working, alert: .sample(.charging), look: .bar),
-            Scene(name: "all", outline: Self.working, reading: volume(0.4), peek: peek, alert: .heat(nil, isThrottled: true)),
+            Scene(name: "hot", outline: Self.working, alert: .heat(nil, isThrottled: true)),
             Scene(name: "monitor-low", cutout: 0, alert: .sample(.lowBattery)),
+            Scene(name: "low", alert: .sample(.lowBattery)),
+            Scene(name: "disk", alert: .sample(.disk)),
+            Scene(name: "monitor-finished", cutout: 0, peek: peek),
+            Scene(name: "monitor-charging", cutout: 0, alert: .sample(.charging)),
             Scene(name: "open-disk", outline: solidPanel, alert: .sample(.disk)),
             Scene(name: "open-glass-charging", outline: Self.glassPanel, alert: .sample(.charging)),
         ]
@@ -191,14 +269,44 @@ struct NotchDropTests {
         try renderToolView(sheet, name: "notch-drop", width: 1408, settles: 1.6)
     }
 
+    /// Against the very top of the screen, where its glow has no room.
+    @Test
+    func aMonitorsAlertKeepsItsMeter() throws {
+        for alert in [SystemAlert.sample(.charging), .sample(.disk), .sample(.charged)] {
+            for look in NotchLevelLook.allCases {
+                let host = NSHostingView(rootView: picture(Scene(name: "monitor", cutout: 0, alert: alert, look: look)))
+                let window = NSWindow(contentRect: CGRect(x: -9000, y: -9000, width: 700, height: 110), styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                host.setFrameSize(CGSize(width: 700, height: 110))
+                RunLoop.main.run(until: .now.addingTimeInterval(1.2))
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                window.orderOut(nil)
+                let size = SystemAlertRow.size(for: alert, in: .row), scale = CGFloat(bitmap.pixelsHigh) / 110
+                let left = 350 - size.width / 2 + PopupParts.rowSign
+                // Along its middle, from its start to a little before its end.
+                let lit = stride(from: left + 4, to: left + 150, by: 0.5).filter { x in
+                    (bitmap.colorAt(x: Int(x * scale), y: Int(16 * scale))?.brightnessComponent ?? 0) > 0.15
+                }
+                #expect(lit.count > 80, "\(alert.kind) \(look): \(lit.count)")
+            }
+        }
+    }
+
     /// Drawn as it moves: out of a lopsided notch, then with a finish on top.
     @Test
     func itGrowsOutOfTheNotch() async throws {
         let gauge = NotchGauge(), contents = NotchDropPresenter.Contents()
         gauge.linger = .seconds(60)
+        var grown: [Bool] = []
         let host = NSHostingView(rootView: ZStack(alignment: .top) {
             Color.teal
-            NotchDropSurface(gauge: gauge, alerts: NotchAlerts(), contents: contents, outline: { Self.working }, cutout: 200, bareHeight: 32, earRadius: 6)
+            NotchDropSurface(
+                gauge: gauge, alerts: NotchAlerts(), contents: contents, outline: { Self.working }, cutout: 200, bareHeight: 32, earRadius: 6,
+                onGrown: { grown.append($0) }
+            )
         }.frame(width: 700, height: 160))
         let size = CGSize(width: 700, height: 160)
         let window = NSWindow(contentRect: CGRect(x: -9000, y: -9000, width: 700, height: 160), styleMask: .borderless, backing: .buffered, defer: false)
@@ -215,8 +323,8 @@ struct NotchDropTests {
             let image = NSImage(size: size)
             image.addRepresentation(bitmap)
             frames.append(image)
-            // Between the icon and the dial, where nothing else is drawn.
-            let scale = bitmap.pixelsHigh / 160, x = (350 - 88) * scale
+            // Beside the dial, where nothing else is drawn.
+            let scale = bitmap.pixelsHigh / 160, x = (350 - 105) * scale
             return (0..<160).last { y in (bitmap.colorAt(x: x, y: y * scale)?.brightnessComponent ?? 1) < 0.1 } ?? 0
         }
         /// Its reach as it moves. Not a sleep, in which another test could
@@ -244,18 +352,20 @@ struct NotchDropTests {
         #expect(try reach() <= 32)
         gauge.show(.init(kind: .volume, level: 0.4))
         contents.preview(level: true, peek: nil)
-        try moves(through: 36...74, "it grows, and isn't just there")
-        #expect(try await settles(at: 79...81))
+        try moves(through: 36...60, "it grows, and isn't just there")
+        #expect(try await settles(at: 63...65))
+        #expect(grown == [true], "what the notch showed makes way")
         // A press gives a little.
         gauge.show(.init(kind: .volume, level: 0.65))
-        try moves(through: 82...88)
-        #expect(try await settles(at: 79...81))
-        contents.preview(level: true, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files"))
-        try moves(through: 84...132)
-        #expect(try await settles(at: 137...139))
+        try moves(through: 66...70)
+        #expect(try await settles(at: 63...65))
+        // What finished meanwhile comes after it, in its place.
+        contents.preview(level: false, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files"))
+        #expect(try await settles(at: 72...74))
         contents.preview(level: false, peek: nil)
-        try moves(through: 40...130)
+        try moves(through: 36...68)
         #expect(try await settles(at: 0...32))
+        #expect(grown == [true, false])
         window.orderOut(nil)
         try renderToolView(LazyVGrid(columns: [GridItem(), GridItem(), GridItem()], spacing: 4) {
             ForEach(Array(frames.enumerated()).filter { $0.offset % 3 == 1 }.prefix(48), id: \.offset) { _, frame in
@@ -326,7 +436,7 @@ struct NotchDropTests {
             )
             .environment(\.levelLook, look)
             .scaleEffect(2)
-            .frame(width: NotchLevelRow.width * 2, height: NotchLevelRow.height * 2)
+            .frame(width: 524, height: 80)
         }
         // Not the usual way: that one leaves blurs out, and the glow is one.
         try renderBlurred(HStack(spacing: 40) {
@@ -343,33 +453,28 @@ struct NotchDropTests {
         }.padding(30).frame(width: 1180).background(.black), name: "dials")
     }
 
-    /// Every bar and ring in the app, both ways.
+    /// Every bar and ring that only tells how much.
     @Test
     func theBarsAndRings() throws {
         let tints = [IslandDesignPalette.Status.completed, IslandDesignPalette.Status.running, IslandDesignPalette.Status.waitingAggregate]
-        let sheet = HStack(alignment: .top, spacing: 40) {
-            ForEach(NotchLevelLook.allCases, id: \.self) { look in
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach([0, 0.04, 0.37, 0.72, 1, .nan], id: \.self) { level in
-                        HStack(spacing: 16) {
-                            LevelMeter(level: level, tint: tints[0])
-                            LevelMeter(level: level, tint: tints[1], height: 4)
-                        }
-                    }
-                    LevelMeter(level: 0.6, height: 8)
-                    LevelMeter(level: 0.6, height: 8, isHeld: true)
-                    LevelMeter(level: 0.75, height: 8, limit: 0.5)
-                    LevelMeter(level: 0.3, height: 8, limit: 0.5)
-                    StackedLevelMeter(parts: [(0.34, tints[0]), (0.16, tints[1]), (0.1, tints[2])])
-                    HStack(spacing: 16) {
-                        ForEach([0, 0.18, 0.64, 1], id: \.self) { LevelRing(level: $0, size: 46, depth: 4.5) }
-                        LevelRing(level: 0.4, tint: tints[2], size: 11, depth: 2)
-                    }
+        let sheet = VStack(alignment: .leading, spacing: 14) {
+            ForEach([0, 0.04, 0.37, 0.72, 1, .nan], id: \.self) { level in
+                HStack(spacing: 16) {
+                    LevelMeter(level: level, tint: tints[0])
+                    LevelMeter(level: level, tint: tints[1], height: 4)
                 }
-                .frame(width: 320)
-                .environment(\.levelLook, look)
+            }
+            LevelMeter(level: 0.6, height: 8)
+            LevelMeter(level: 0.6, height: 8, isHeld: true)
+            LevelMeter(level: 0.75, height: 8, limit: 0.5)
+            LevelMeter(level: 0.3, height: 8, limit: 0.5)
+            StackedLevelMeter(parts: [(0.34, tints[0]), (0.16, tints[1]), (0.1, tints[2])])
+            HStack(spacing: 16) {
+                ForEach([0, 0.18, 0.64, 1], id: \.self) { LevelRing(level: $0, size: 46, depth: 4.5) }
+                LevelRing(level: 0.4, tint: tints[2], size: 11, depth: 2)
             }
         }
+        .frame(width: 320)
         try renderBlurred(sheet.padding(30).background(.black), name: "bars")
     }
 
@@ -379,25 +484,6 @@ struct NotchDropTests {
         #expect(NotchLevelLook.saved(in: defaults) == .dial)
         NotchLevelLook.bar.save(in: defaults)
         #expect(NotchLevelLook.saved(in: defaults) == .bar)
-    }
-
-    /// What's lit and what isn't never share a tick, and none is left out but
-    /// the one the needle is on.
-    @Test
-    func theNeedleDividesTheTicks() {
-        let rect = CGRect(x: 0, y: 0, width: 200, height: 8)
-        func count(_ level: Double, _ side: DialTicks.Side) -> Int {
-            var ticks = 0
-            ScaleTicks(from: 0, to: 1, level: level, side: side, give: 0).path(in: rect).forEach { if case .move = $0 { ticks += 1 } }
-            return ticks
-        }
-        let all = count(0, .above)
-        #expect(all > 20)
-        #expect(count(0, .below) == 0)
-        #expect(count(1, .above) == 0)
-        for level in stride(from: 0.05, through: 1, by: 0.05) {
-            #expect((all - 1...all).contains(count(level, .below) + count(level, .above)), "\(level)")
-        }
     }
 
     private func renderBlurred(_ view: some View, name: String) throws {

@@ -62,16 +62,41 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
 struct WhatsNewEntry: Identifiable, Equatable, Sendable {
     /// `CFBundleShortVersionString`, no "v" (tags are `v2.4.0`, this is "2.4.0").
     let version: String
+    /// Counts up when the same version goes out again with cards of its own.
+    var revision = 0
     let pages: [WhatsNewPage]
 
     var id: String { version }
+
+    /// What's stored once it was seen: above the version for a later
+    /// revision ("2.6.5.1"), and still below the next one.
+    var seenVersion: String { revision == 0 ? version : "\(version).\(revision)" }
 }
 
 enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(version: "2.6.5", pages: [
+        WhatsNewEntry(version: "2.6.5", revision: 1, pages: [
+            WhatsNewPage(
+                id: "sleeker-popups",
+                visual: .dials,
+                title: "Popups that fit the notch",
+                body: "Charging, brightness and volume keep to the notch: the icon on its left, the number on its right, the dial below."
+            ),
+            WhatsNewPage(
+                id: "usage-page",
+                visual: .symbol("gauge.with.dots.needle.50percent", .running),
+                title: "Force click for your limits",
+                body: "Press harder on the usage numbers at the top left for every limit and your tokens. Right click works too.",
+                button: .init(title: "Open Usage & Limits", action: .openSettings(.agents, anchor: ToolFeatureID.agentUsage.rawValue))
+            ),
+            WhatsNewPage(
+                id: "smaller-tabs",
+                visual: .symbol("arrow.down.right.and.arrow.up.left", .completed),
+                title: "Smaller and smoother",
+                body: "Every tab takes up less of your screen, and the notch glides from one to the next."
+            ),
             WhatsNewPage(
                 id: "tabs-as-before",
                 visual: .tabs,
@@ -111,8 +136,8 @@ enum WhatsNew {
             WhatsNewPage(
                 id: "level-dial",
                 visual: .dials,
-                title: "Dials, everywhere",
-                body: "Timers, brightness, volume, batteries and progress share one soft, glowing dial. Prefer a bar? Pick Plush bar.",
+                title: "A dial to turn",
+                body: "Timers, brightness and volume share one soft, glowing dial. Prefer a bar? Pick Plush bar.",
                 button: .init(title: "Dial or Plush Bar", action: .openSettings(.appearance, anchor: SettingsAnchor.levels))
             ),
             WhatsNewPage(
@@ -386,20 +411,22 @@ enum WhatsNew {
     /// What a launch does: after an update, the newest walkthrough the user
     /// hasn't seen (stored as seen once it is on screen); on a fresh install
     /// (onboarding's tour runs instead), nothing, the version only recorded;
-    /// on the same version or a downgrade, nothing at all.
+    /// on the same version or a downgrade, nothing at all, unless the version
+    /// went out again with new cards (`WhatsNewEntry.revision`).
     static func launchDecision(
         currentVersion: String?,
         lastSeenVersion: String?,
         isFreshInstall: Bool,
         entries: [WhatsNewEntry] = entries
     ) -> LaunchDecision {
-        guard let current = currentVersion?.trimmingCharacters(in: .whitespaces), !current.isEmpty else {
+        guard let version = currentVersion?.trimmingCharacters(in: .whitespaces), !version.isEmpty else {
             return LaunchDecision()
         }
+        let current = entry(for: version, in: entries)?.seenVersion ?? version
         if let lastSeen = lastSeenVersion {
             guard compare(current, lastSeen) == .orderedDescending else { return LaunchDecision() }
             let unseen = entries
-                .filter { compare($0.version, lastSeen) == .orderedDescending && compare($0.version, current) != .orderedDescending }
+                .filter { compare($0.seenVersion, lastSeen) == .orderedDescending && compare($0.version, current) != .orderedDescending }
                 .sorted { compare($0.version, $1.version) == .orderedDescending }
                 .first
             return unseen.map { LaunchDecision(show: $0.version) } ?? LaunchDecision(recordNow: current)

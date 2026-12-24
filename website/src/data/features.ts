@@ -36,7 +36,7 @@ export const GROUPS: { title: string; features: Feature[] }[] = [
   {
     title: 'Agents',
     features: [
-      { id: 'agentUsage', name: 'Usage and Limits', line: 'Tokens, API value, and when your plan’s limits reset.' },
+      { id: 'agentUsage', name: 'Usage and Limits', line: 'Force click the numbers in the notch for your plan’s limits, tokens and API value.' },
     ],
   },
   {

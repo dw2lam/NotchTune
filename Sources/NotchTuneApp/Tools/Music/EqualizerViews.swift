@@ -10,7 +10,7 @@ struct EqualizerSection: View {
     var isLive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let height: CGFloat = 44
+    static let height: CGFloat = 32
 
     var body: some View {
         ToolCard {

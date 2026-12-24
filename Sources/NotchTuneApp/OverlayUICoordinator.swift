@@ -36,6 +36,7 @@ final class OverlayUICoordinator {
         didSet {
             guard isEditing != oldValue else { return }
             if isEditing {
+                isShowingUsage = false
                 cancelPendingPointerExitCollapse()
             } else {
                 editorPage = .cards
@@ -56,6 +57,12 @@ final class OverlayUICoordinator {
 
     /// The library, while it's open.
     var library: NotchLibrary?
+
+    /// Usage & Limits is over the tabs (`AppModel+UsagePage`). It stays on the
+    /// panel through a close and is gone at the next opening.
+    var isShowingUsage = false {
+        didSet { if isShowingUsage != oldValue { replaceAfterEditing() } }
+    }
 
     /// The panel takes the size of what the editor shows now.
     private func replaceAfterEditing() {
@@ -441,6 +448,15 @@ final class OverlayUICoordinator {
         closingPresentation.map(\.openReason) ?? notchOpenReason
     }
 
+    /// The card the open notch is showing by itself, if it isn't the tabs.
+    var openCard: NotchClass? {
+        guard notchStatus == .opened else { return nil }
+        switch islandSurface {
+        case let .sessionList(sessionID): return sessionID.map { NotchClass(card: appModel?.state.session(id: $0)?.phase) }
+        case .notice, .whatsNew: return .result
+        }
+    }
+
     /// The notice the open panel draws. A close keeps it on the panel, since
     /// closing is often what clears it.
     var presentedNotice: AppNotice? {
@@ -461,6 +477,7 @@ final class OverlayUICoordinator {
             closeMorphGeneration &+= 1
             closingPresentation = nil
             overlayPanelController.isHoldingFrameForClose = false
+            isShowingUsage = false
             // A reopen must not land back on Mirror: only a click on the
             // tab turns the camera on.
             leaveMirrorOnClose()
@@ -481,6 +498,7 @@ final class OverlayUICoordinator {
             guard let self, self.closeMorphGeneration == generation else { return }
             self.closingPresentation = nil
             self.overlayPanelController.isHoldingFrameForClose = false
+            self.isShowingUsage = false
             self.leaveMirrorOnClose()
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
@@ -1086,7 +1104,7 @@ final class OverlayUICoordinator {
             isTourActive: appModel.tour.isActive,
             isReplay: !fromLaunch
         ) else { return }
-        if fromLaunch, let version = appModel.whatsNew.entry?.version {
+        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
             appModel.whatsNewStore.markSeen(version)
         }
         appModel.whatsNew.didPresent()

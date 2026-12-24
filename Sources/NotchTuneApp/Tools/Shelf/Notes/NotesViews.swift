@@ -12,7 +12,7 @@ struct NotesSection: View {
     @State private var showsDone: Bool
     @State private var opened: UUID?
 
-    private static let shortCount = 4
+    private static let shortCount = 3
 
     init(module: NotesModule, isLive: Bool, draft: String = "", isReminder: Bool = false, showsDone: Bool = false, opened: UUID? = nil) {
         self.module = module

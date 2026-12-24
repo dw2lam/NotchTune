@@ -84,7 +84,7 @@ struct FileShelfSection: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 52)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
@@ -136,8 +136,8 @@ private struct ShelfTileView: View {
         }
         .opacity(isMissing ? 0.5 : 1)
         .padding(.horizontal, 4)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.top, 5)
+        .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -180,7 +180,7 @@ private struct ShelfTileView: View {
                     .brightness(isStack && index > 0 ? -0.12 : 0)
             }
         }
-        .frame(width: 52, height: 48)
+        .frame(width: 44, height: 40)
         .overlay(alignment: .bottomTrailing) {
             if isStack {
                 Text("\(stack.items.count)")
@@ -269,20 +269,20 @@ private struct ShelfItemPicture: View {
                     .font(.system(size: 5.5, weight: .medium))
                     .foregroundStyle(V6Palette.ink.opacity(0.75))
                     .lineLimit(6)
-                    .padding(5)
-                    .frame(width: 38, height: 46, alignment: .topLeading)
+                    .padding(4)
+                    .frame(width: 32, height: 39, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(V6Palette.paper))
             case .link:
                 Image(systemName: "link")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(V6Palette.paper.opacity(0.85))
-                    .frame(width: 42, height: 42)
+                    .frame(width: 36, height: 36)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous).fill(IslandDesignPalette.Status.running.opacity(0.32))
                     )
             }
         }
-        .frame(maxWidth: 52, maxHeight: 48)
+        .frame(maxWidth: 44, maxHeight: 40)
         .task(id: item.path) { if image == nil { image = await module.thumbnail(item) } }
     }
 }
