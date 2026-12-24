@@ -7,33 +7,33 @@
         <language>en</language>
         <item>
             <title>Version 2.6.5</title>
-            <sparkle:version>1869</sparkle:version>
+            <sparkle:version>1876</sparkle:version>
             <sparkle:shortVersionString>2.6.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <pubDate>Wed, 23 Dec 2026 23:46:59 GMT</pubDate>
+            <pubDate>Thu, 24 Dec 2026 02:28:06 GMT</pubDate>
             <enclosure
                 url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune.zip"
                 type="application/octet-stream"
-                sparkle:edSignature="XfOf6njGWS/hs1AJ7jdNrq1YhbMVYt3vmK1hYHphLCvzWt5qW8JGxFczkaLsNRM7sWh4iTzdp++ZA5FhifGZDQ==" length="20556917"
+                sparkle:edSignature="zqh+oVgaI5NBGWc0HVLQKf527UMJWgdH6d6fPzZZCT/V4jhE6yzuFytJJ6QU9rydeIAQXoCJ2CYlZbuTM1T8BQ==" length="20574653"
             />
             <sparkle:deltas>
                 <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1869-from-1866.delta"
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1876-from-1869.delta"
+                    sparkle:deltaFrom="1869"
+                    type="application/octet-stream"
+                    sparkle:edSignature="V7DRbOmXkflnoi5+D49gy2yHW1dzpSYvn1HBPKmkB36vi10Epmc4ccizu00d2pX+1szRrM6UpOu/RF8dVd15DQ==" length="2561766"
+                />
+                <enclosure
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1876-from-1866.delta"
                     sparkle:deltaFrom="1866"
                     type="application/octet-stream"
-                    sparkle:edSignature="va4EX2fYyUVE+ye8FlZ4F4vZ/YK6eRKM6WtkmFvb3J0IRm8C2dvefmx6pJez1NfHma9HuS3BnD1SLnhbQEqNCw==" length="1872294"
+                    sparkle:edSignature="j3gtbDounEu5uB9vUQMWYtvrsJ4fV1p1+YICjqYh24cORaDpmuJfqp85MAbBoQyJzG+RcZB68X3WWPHN+UKkDA==" length="2602850"
                 />
                 <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1869-from-1859.delta"
+                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1876-from-1859.delta"
                     sparkle:deltaFrom="1859"
                     type="application/octet-stream"
-                    sparkle:edSignature="KHMjk9JA+k7jEQ6sX7Zz3Ocv/IP+A7MztFKnh9+1/h7LScn3hlQ+0G5IXfLb/szAxw00yVEHzM57nPFSMj9mBg==" length="1799930"
-                />
-                <enclosure
-                    url="https://github.com/dw2lam/NotchTune/releases/download/2.6.5/NotchTune-1869-from-1852.delta"
-                    sparkle:deltaFrom="1852"
-                    type="application/octet-stream"
-                    sparkle:edSignature="P9j75Xt2FZ6dNDYdd9K17g0tQJk4RS/TYc5KU/LCOZ+gpjOGE+XsONdbBXceNv2jDNyz9iv/Sin+WiCygfGWAQ==" length="2264646"
+                    sparkle:edSignature="hv5Qu9sfR+Yz/4suXCZgAHlVxRGOqRa8KQwHjjx/rr69vSYz+PiKlAsXvFHTB2x86bD3YhF1kg9+Qzfa1xhyDQ==" length="2596538"
                 />
             </sparkle:deltas>
         </item>
