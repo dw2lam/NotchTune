@@ -34,15 +34,15 @@ struct GrowingNotchShape: Shape {
     /// clipped view's identity (see `NotchSurfaceClipModifier`).
     var isUnbounded = false
 
-    /// Progress + the compact geometry, so switching the compact target
-    /// (pill ↔ hardware notch) animates instead of jumping.
+    /// Progress + both geometries, so switching the compact target (pill ↔
+    /// hardware notch) or the open size animates instead of jumping.
     var animatableData: AnimatablePair<
-        AnimatablePair<CGFloat, CGFloat>,
+        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>,
         AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>
     > {
         get {
             AnimatablePair(
-                AnimatablePair(progress, compactW),
+                AnimatablePair(AnimatablePair(progress, compactW), AnimatablePair(expandedW, expandedH)),
                 AnimatablePair(
                     AnimatablePair(compactLeftWingWidth, compactR),
                     AnimatablePair(compactH, compactEarRadius)
@@ -50,8 +50,10 @@ struct GrowingNotchShape: Shape {
             )
         }
         set {
-            progress = newValue.first.first
-            compactW = newValue.first.second
+            progress = newValue.first.first.first
+            compactW = newValue.first.first.second
+            expandedW = newValue.first.second.first
+            expandedH = newValue.first.second.second
             compactLeftWingWidth = newValue.second.first.first
             compactR = newValue.second.first.second
             compactH = newValue.second.second.first

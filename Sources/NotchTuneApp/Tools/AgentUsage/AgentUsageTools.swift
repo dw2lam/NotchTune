@@ -32,6 +32,9 @@ final class AgentUsageModule: ToolModule {
         )
     }
 
+    /// Around one that has read its logs (previews, tests).
+    init(usage: AgentUsageModel) { self.usage = usage }
+
     nonisolated static var cacheURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("NotchTune/AgentUsage/usage.cache")
@@ -43,12 +46,5 @@ final class AgentUsageModule: ToolModule {
     /// save is read again next time, so quitting needn't wait for a write.
     func prepareForQuit() {}
 
-    func notchSection(isLive: Bool) -> AnyView? {
-        AnyView(AgentUsageCard(usage: usage, isLive: isLive))
-    }
-
     var settingsView: AnyView? { AnyView(AgentUsageSettings(usage: usage)) }
-
-    /// The card shows plan limits, so the header needn't on the same tab.
-    var showsLimits: Bool { usage.isRunning && usage.options.showsLimits }
 }

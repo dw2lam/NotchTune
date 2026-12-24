@@ -2,7 +2,7 @@ import AppKit
 import NotchTuneCore
 import Observation
 
-/// What the Usage & Limits card and its settings show, and when the logs are
+/// What the Usage & Limits page and its settings show, and when the logs are
 /// looked at again.
 @MainActor
 @Observable
@@ -38,8 +38,7 @@ final class AgentUsageModel {
         }
     }
 
-    // Kept while the app runs, so the card reopens as it was left.
-    var isExpanded = false
+    // Kept while the app runs, so the page reopens as it was left.
     var period: UsagePeriod
     var breakdown = Breakdown.models
     var showsAllRows = false

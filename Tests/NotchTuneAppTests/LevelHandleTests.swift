@@ -5,10 +5,12 @@ import Testing
 /// A hand on the level that hangs from the notch.
 @MainActor
 struct LevelHandleTests {
+    private static let meter: ClosedRange<CGFloat> = 50...210
+
     @Test
     func theBarsBeadStaysUnderTheHand() throws {
-        let track = LevelTrack(look: .bar)
-        let meter = NotchLevelRow.meter
+        let track = LevelTrack(look: .bar, meter: Self.meter)
+        let meter = Self.meter
         #expect(track.clicking(0.5, at: meter.lowerBound) == 0 && track.clicking(0.5, at: meter.upperBound) == 1)
         #expect(track.clicking(0.5, at: 20) == nil && track.clicking(0.5, at: 240) == nil, "the sign and the figure")
         for level in [0.1, 0.35, 0.8] {
@@ -24,7 +26,7 @@ struct LevelHandleTests {
 
     @Test
     func theWheelTurnsWithTheHand() throws {
-        let track = LevelTrack(look: .dial)
+        let track = LevelTrack(look: .dial, meter: Self.meter)
         #expect(try #require(track.clicking(0.5, at: 130)) == 0.5, "the needle")
         // Clicked, a tick comes to the needle.
         for index in [18, 22, 27, 31] {
@@ -51,7 +53,7 @@ struct LevelHandleTests {
         init(_ look: NotchLevelLook, level: Double = 0.5) {
             window = NSWindow(contentRect: CGRect(x: -9000, y: -9000, width: 260, height: 48), styleMask: .borderless, backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
-            handle = LevelHandle(gauge: gauge, look: { look }, restingAt: CGPoint(x: -8900, y: -8980))
+            handle = LevelHandle(gauge: gauge, track: { LevelTrack(look: look, meter: LevelHandleTests.meter) }, restingAt: CGPoint(x: -8900, y: -8980))
             window.contentView = handle
             gauge.linger = .seconds(60)
             gauge.show(.init(kind: .volume, level: level), move: { [unowned self] in moved.append($0) })

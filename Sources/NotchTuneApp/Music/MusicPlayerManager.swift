@@ -331,7 +331,7 @@ final class MusicPlayerManager {
         }
     }
 
-    /// Twice the widest cover the notch shows (166 points) and some to spare.
+    /// Twice the widest cover the notch shows (`NotchCardMetrics.cover`) and some to spare.
     /// A cover from a music library can be 3000 pixels wide, 36 MB decoded.
     static let albumArtMaxPixels = 640
 

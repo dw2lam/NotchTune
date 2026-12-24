@@ -117,7 +117,7 @@ struct LyricsLines: View {
         }
         .frame(height: size.viewportHeight, alignment: .top)
         .clipped()
-        .mask(LyricsFade(length: 26))
+        .mask(LyricsFade(length: 14))
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: current)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Lyrics")

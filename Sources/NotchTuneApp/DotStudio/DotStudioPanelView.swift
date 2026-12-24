@@ -10,7 +10,7 @@ struct DotStudioPanelView: View {
     var horizontalPadding: CGFloat = 16
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: NotchCardMetrics.spacing) {
             if link.phase == .connected, let state = link.state {
                 ForEach(state.notices ?? []) { DotStudioNoticeRow(link: link, notice: $0) }
                 DotStudioHero(link: link, state: state)
@@ -23,7 +23,7 @@ struct DotStudioPanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             GeometryReader { geometry in

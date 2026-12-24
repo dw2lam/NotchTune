@@ -179,7 +179,7 @@ struct DisplaysSettings: View {
         if module.takesBrightnessKeys || module.takesVolumeKeys {
             SettingsRowDivider()
             SettingsLinkRow(
-                title: "Dial or plush bar", subtitle: "How levels look, everywhere in the app.", detail: look.title,
+                title: "Dial or plush bar", subtitle: "How the level looks as it comes out of the notch.", detail: look.title,
                 systemImage: "dial.medium", tint: SettingsTab.appearance.tint
             ) { navigate(.appearance, SettingsAnchor.levels) }
         }

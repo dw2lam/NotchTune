@@ -80,7 +80,7 @@ extension SystemAlert {
     static func charged(_ percent: Int) -> SystemAlert {
         SystemAlert(
             kind: .charged, title: percent >= 100 ? "Battery full" : "Battery charged", detail: "You can unplug",
-            figure: Figure(value: percent, unit: "%"), level: Double(percent) / 100, seconds: 6
+            figure: Figure(value: percent, unit: "%"), level: Double(percent) / 100
         )
     }
 

@@ -1,96 +1,89 @@
 import SwiftUI
 
-/// An alert, hanging from the notch: what it is, the figure that matters,
-/// and a meter that acts it out. A charger's light runs along it into the
+/// An alert, grown out of the notch: what it is on one side of the cutout,
+/// the figure that matters on the other, and below them a meter that acts it
+/// out over a line of words. A charger's light runs along it into the
 /// battery; a low battery sinks and breathes.
 struct SystemAlertRow: View {
     let alert: SystemAlert
+    var layout = PopupLayout.row
     /// Seconds since it came out, for a picture; nil plays it.
     var time: Double?
 
-    private static let sideInset: CGFloat = 18
-    private static let markSize: CGFloat = 28
-    private static let gap: CGFloat = 11
+    @Environment(\.levelLook) private var look
 
-    static let tallest: CGFloat = 94
-    static func height(for alert: SystemAlert) -> CGFloat { alert.level == nil ? FinishedPeekRow.height : tallest }
+    @MainActor
+    static func size(for alert: SystemAlert, in layout: PopupLayout) -> PopupSize {
+        let height: CGFloat = alert.level == nil ? 26 : 44
+        return switch layout {
+        case let .wings(cutout, _): PopupSize(width: cutout + wing(for: alert) * 2, height: height)
+        case .row: PopupSize(width: PopupParts.rowSign + rowWords(of: alert) + wing(for: alert), height: alert.level == nil ? 38 : 48)
+        }
+    }
+
+    /// The figure's, and as much for the sign: the cutout is in the middle.
+    @MainActor
+    private static func wing(for alert: SystemAlert) -> CGFloat {
+        guard let figure = alert.figure else { return PopupParts.wing }
+        let width = IslandLiveActivity.textWidth("\(figure.value)", font: .systemFont(ofSize: 14.5, weight: .semibold))
+            + IslandLiveActivity.textWidth(figure.unit, font: .systemFont(ofSize: 10.5, weight: .semibold))
+        return max(PopupParts.wing, ceil(width) + 22)
+    }
 
     /// As wide as its words, within reason.
     @MainActor
-    static func width(for alert: SystemAlert) -> CGFloat {
-        let title = IslandLiveActivity.textWidth(alert.title, font: .systemFont(ofSize: 13, weight: .semibold))
-        let detail = IslandLiveActivity.textWidth(alert.detail ?? "", font: .systemFont(ofSize: 11))
-        let figure = IslandLiveActivity.textWidth(alert.figure?.text ?? "", font: .systemFont(ofSize: 21, weight: .semibold))
-        return min(380, max(300, ceil(max(title, detail) + figure) + sideInset * 2 + markSize + gap + 22))
+    private static func rowWords(of alert: SystemAlert) -> CGFloat {
+        let words = alert.words
+        let width = IslandLiveActivity.textWidth(words.first, font: .systemFont(ofSize: 11, weight: .semibold))
+            + (words.second.map { IslandLiveActivity.textWidth("  \($0)", font: .systemFont(ofSize: 11)) } ?? 0)
+        return min(290, max(170, ceil(width) + 6))
+    }
+
+    private var meterWidth: CGFloat {
+        guard alert.level != nil else { return 0 }
+        return if case let .wings(cutout, _) = layout { PopupParts.meter(under: cutout) } else { Self.rowWords(of: alert) }
     }
 
     var body: some View {
-        let palette = AlertPalette(alert.kind)
-        VStack(spacing: 9) {
-            Playing(until: 1.7, time: time) { header(at: $0, palette) }
-                .frame(height: 38)
+        let words = alert.words
+        PopupFrame(
+            layout: layout, size: Self.size(for: alert, in: layout), wing: Self.wing(for: alert), meterWidth: meterWidth, meterHeight: 17
+        ) {
+            Playing(until: 1.7, time: time) { AlertSign(kind: alert.kind, tint: AlertPalette(alert.kind).color, time: $0) }
+        } figure: {
+            if let figure = alert.figure { Playing(until: 1.7, time: time) { self.figure(figure, at: $0) } }
+        } meter: {
             if let level = alert.level {
                 Playing(until: alert.isFlowing ? nil : AlertMotion.end, time: time) {
-                    AlertMeter(alert: alert, level: level, time: $0)
+                    // Only what a hand did gets the dial; a warning is no wheel.
+                    AlertMeter(alert: alert, level: level, time: $0, look: alert.kind.notchClass == .glance ? look : .bar)
                 }
-                .frame(height: 20)
             }
+        } words: {
+            Playing(until: 1.7, time: time) {
+                PopupWords(first: words.first, second: words.second).opacity(AlertMotion.ease($0, from: 0.3, over: 0.5))
+            }
+            .animation(.smooth(duration: 0.35), value: words.first)
+            .animation(.smooth(duration: 0.35), value: words.second)
         }
-        .padding(.horizontal, Self.sideInset)
-        .frame(width: Self.width(for: alert), height: Self.height(for: alert), alignment: .center)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(alert.spoken)
     }
 
-    private func header(at time: Double, _ palette: AlertPalette) -> some View {
-        HStack(spacing: Self.gap) {
-            AlertMark(kind: alert.kind, tint: palette.color, time: time, size: Self.markSize)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(alert.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(V6Palette.paper.opacity(0.96))
-                    .contentTransition(.opacity)
-                if let detail = alert.detail {
-                    Text(detail)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(V6Palette.paper.opacity(0.62))
-                        .contentTransition(.opacity)
-                        .transition(.opacity)
-                        .opacity(AlertMotion.ease(time, from: 0.5, over: 0.5))
-                }
-            }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .animation(.smooth(duration: 0.35), value: alert.title)
-            .animation(.smooth(duration: 0.35), value: alert.detail)
-            Spacer(minLength: 8)
-            if let figure = alert.figure {
-                VStack(alignment: .trailing, spacing: 0) {
-                    figureText(figure, at: time)
-                    if let note = alert.note {
-                        Text(note)
-                            .font(.system(size: 11, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(V6Palette.paper.opacity(0.62))
-                            .opacity(AlertMotion.ease(time, from: 0.5, over: 0.5))
-                    }
-                }
-                .fixedSize()
-            }
-        }
-    }
-
     /// Counts to its value: up, or down to what's left of a battery.
-    private func figureText(_ figure: SystemAlert.Figure, at time: Double) -> some View {
+    private func figure(_ figure: SystemAlert.Figure, at time: Double) -> some View {
         let start = alert.kind == .lowBattery ? Double(min(100, figure.value + 30)) : 0
         let value = start + (Double(figure.value) - start) * AlertMotion.ease(time, from: 0.15, over: 0.95)
-        return (
-            Text("\(Int(value.rounded()))").font(.system(size: 21, weight: .semibold))
-                + Text(figure.unit).font(.system(size: 13, weight: .semibold)).foregroundColor(V6Palette.paper.opacity(0.7))
-        )
-        .monospacedDigit()
-        .foregroundStyle(V6Palette.paper.opacity(0.98))
+        return PopupFigure(value: "\(Int(value.rounded()))", unit: figure.unit)
+    }
+}
+
+extension SystemAlert {
+    /// What it says under its meter. Power that's coming in needs no name:
+    /// how full it is, and when it'll be done.
+    var words: (first: String, second: String?) {
+        if isFlowing, let note, let detail { return (note, detail) }
+        return (title, detail)
     }
 }
 
@@ -242,12 +235,13 @@ private struct AlertMeter: View {
     let alert: SystemAlert
     let level: Double
     let time: Double
+    let look: NotchLevelLook
 
-    @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Room around it for its glow.
-    private static let bleed: CGFloat = 14
+    /// Room around it for its glow. No more than a row has above its meter:
+    /// past the top of the screen, a canvas loses what's in it.
+    private static let bleed = CGSize(width: 14, height: 7)
 
     var body: some View {
         let motion = AlertMotion(
@@ -255,13 +249,14 @@ private struct AlertMeter: View {
         )
         let palette = AlertPalette(alert.kind)
         Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size).insetBy(dx: Self.bleed, dy: Self.bleed)
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: Self.bleed.width, dy: Self.bleed.height)
             switch look {
             case .dial: Self.drawTicks(motion, palette, in: rect, &context)
             case .bar: Self.drawBar(motion, palette, in: rect, &context)
             }
         }
-        .padding(-Self.bleed)
+        .padding(.horizontal, -Self.bleed.width)
+        .padding(.vertical, -Self.bleed.height)
         .accessibilityHidden(true)
     }
 
@@ -287,11 +282,11 @@ private struct AlertMeter: View {
             if away < 0 {
                 let light = motion.light(at: share), along = shown > 0 ? share / shown : 1
                 lit.append(Tick(
-                    path: capsule(at: x, half: 5.4 + 3 * near + 3 * CGFloat(light), width: 2, in: rect),
+                    path: capsule(at: x, half: 3.8 + 2.6 * near + 2.4 * CGFloat(light), width: 2, in: rect),
                     color: palette.color(along: along, light: light), light: light
                 ))
             } else {
-                unlit.addPath(capsule(at: x, half: 4.6 + 2.4 * near, width: 2, in: rect))
+                unlit.addPath(capsule(at: x, half: 3.4 + 2.2 * near, width: 2, in: rect))
             }
         }
         context.fill(unlit, with: .color(V6Palette.paper.opacity(0.2)))
@@ -304,7 +299,7 @@ private struct AlertMeter: View {
         }
         for tick in lit { context.fill(tick.path, with: .color(tick.color.opacity(0.35 + 0.65 * motion.glow))) }
 
-        let arriving = motion.light(at: shown), half = 11 + 1.6 * CGFloat(arriving)
+        let arriving = motion.light(at: shown), half = 8.5 + 1.4 * CGFloat(arriving)
         context.drawLayer { layer in
             layer.addFilter(.blur(radius: 5 + 2 * CGFloat(arriving)))
             layer.fill(
@@ -316,7 +311,7 @@ private struct AlertMeter: View {
     }
 
     private static func drawBar(_ motion: AlertMotion, _ palette: AlertPalette, in rect: CGRect, _ context: inout GraphicsContext) {
-        let thickness: CGFloat = 13, shown = motion.shown, arriving = motion.light(at: shown)
+        let thickness: CGFloat = 9, shown = motion.shown, arriving = motion.light(at: shown)
         let track = CGRect(x: rect.minX, y: rect.midY - thickness / 2, width: rect.width, height: thickness)
         context.fill(Path(roundedRect: track, cornerRadius: thickness / 2), with: .color(V6Palette.paper.opacity(0.15)))
         guard shown > 0.002 else { return }
@@ -339,9 +334,9 @@ private struct AlertMeter: View {
         context.drawLayer { layer in
             layer.clip(to: fill)
             for light in motion.lights {
-                let x = rect.minX + rect.width * CGFloat(light), tail: CGFloat = 58, front: CGFloat = 12
+                let x = rect.minX + rect.width * CGFloat(light), tail: CGFloat = 46, front: CGFloat = 12
                 layer.fill(
-                    Path(CGRect(x: x - tail, y: rect.minY - bleed, width: tail + front, height: rect.height + bleed * 2)),
+                    Path(CGRect(x: x - tail, y: rect.minY, width: tail + front, height: rect.height)),
                     with: .linearGradient(
                         Gradient(stops: [
                             .init(color: .white.opacity(0), location: 0), .init(color: .white.opacity(0.62), location: 0.8),
@@ -355,48 +350,31 @@ private struct AlertMeter: View {
     }
 }
 
-/// The round mark it leads with. A bolt strikes and sends two rings out; a
-/// check draws itself.
-private struct AlertMark: View {
+/// What it leads with. A bolt strikes, and a check draws itself.
+private struct AlertSign: View {
     let kind: SystemAlert.Kind
     let tint: Color
     let time: Double
-    let size: CGFloat
-
-    private var symbol: String { kind.symbol }
 
     var body: some View {
         let grown = AlertMotion.spring(time, from: 0.02, response: 0.42, damping: 0.52)
-        let flash = kind == .charging ? max(0, 1 - max(0, time - 0.12) / 0.45) * (time > 0.12 ? 1 : 0) : 0
+        let flash = kind == .charging && time > 0.12 ? max(0, 1 - (time - 0.12) / 0.6) : 0
         ZStack {
-            if kind == .charging {
-                ForEach(0..<2, id: \.self) { ring in
-                    let out = AlertMotion.ease(time, from: 0.14 + 0.2 * Double(ring), over: 1)
-                    if out > 0, out < 1 {
-                        Circle().stroke(tint.opacity(0.6 * (1 - out)), lineWidth: 1.6 - out)
-                            .frame(width: size + 26 * out, height: size + 26 * out)
-                    }
-                }
+            if kind == .charged {
+                CheckStroke()
+                    .trim(from: 0, to: AlertMotion.ease(time, from: 0.16, over: 0.34))
+                    .stroke(tint, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+                    .frame(width: 30, height: 30)
+            } else {
+                if flash > 0 { symbol.foregroundStyle(tint).blur(radius: 7).opacity(flash) }
+                symbol.foregroundStyle(tint)
+                if flash > 0 { symbol.foregroundStyle(.white.opacity(flash)) }
             }
-            ZStack {
-                Circle().fill(tint)
-                Circle().fill(.white.opacity(0.75 * flash))
-                if kind == .charged {
-                    CheckStroke()
-                        .trim(from: 0, to: AlertMotion.ease(time, from: 0.16, over: 0.34))
-                        .stroke(V6Palette.ink.opacity(0.86), style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: size * (kind == .lowBattery ? 0.4 : 0.48), weight: .bold))
-                        .foregroundStyle(V6Palette.ink.opacity(0.86))
-                        .scaleEffect(1 + 0.3 * flash)
-                }
-            }
-            .frame(width: size, height: size)
-            .scaleEffect(max(0.01, 0.4 + 0.6 * grown))
         }
-        .frame(width: size, height: size)
+        .scaleEffect(max(0.01, 0.5 + 0.5 * grown) * (1 + 0.16 * flash))
     }
+
+    private var symbol: some View { Image(systemName: kind.symbol).font(.system(size: 15, weight: .semibold)) }
 }
 
 extension SystemAlert.Kind {

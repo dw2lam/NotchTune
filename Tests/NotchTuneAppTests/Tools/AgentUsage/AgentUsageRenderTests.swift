@@ -61,35 +61,41 @@ struct AgentUsageRenderTests {
         try await body(usage)
     }
 
-    @Test func theCardStaysSmallUntilOpened() async throws {
-        try await withUsage(readings) { usage in
-            let card = AgentUsageCard(usage: usage, isLive: false)
-            let compact = try renderToolView(card, name: "agent-usage-compact")
-            #expect(compact.height < 190)
-            usage.options.showsRemaining = true
-            usage.options.content = .limits
-            try renderToolView(card, name: "agent-usage-limits-left")
-            usage.options = UsageOptions()
-            usage.isExpanded = true
-            #expect(try renderToolView(card, name: "agent-usage-expanded-today").height > compact.height + 100)
-            usage.period = .week
-            usage.breakdown = .projects
-            try renderToolView(card, name: "agent-usage-expanded-week-projects")
-            usage.period = .month
-            usage.breakdown = .agents
-            try renderToolView(card, name: "agent-usage-expanded-month-agents")
-            usage.options.showsValue = false
-            usage.breakdown = .models
-            try renderToolView(card, name: "agent-usage-expanded-no-value")
+    private func page(_ usage: AgentUsageModel) -> some View {
+        VStack(spacing: 14) {
+            AgentUsagePageBar(usage: usage) {}
+            AgentUsagePage(usage: usage, isLive: false)
         }
     }
 
-    @Test func theCardHasSomethingToSayWhenEmpty() async throws {
+    @Test func thePageShowsLimitsThenTokens() async throws {
+        try await withUsage(readings) { usage in
+            let page = page(usage)
+            let whole = try renderToolView(page, name: "agent-usage-today")
+            #expect(whole.height < 460, "it fits the notch without scrolling")
+            usage.options.showsRemaining = true
+            usage.options.content = .limits
+            #expect(try renderToolView(page, name: "agent-usage-limits-left").height < whole.height - 100)
+            usage.options.content = .totals
+            #expect(try renderToolView(page, name: "agent-usage-tokens").height < whole.height)
+            usage.options = UsageOptions()
+            usage.period = .week
+            usage.breakdown = .projects
+            try renderToolView(page, name: "agent-usage-week-projects")
+            usage.period = .month
+            usage.breakdown = .agents
+            try renderToolView(page, name: "agent-usage-month-agents")
+            usage.options.showsValue = false
+            usage.breakdown = .models
+            try renderToolView(page, name: "agent-usage-no-value")
+        }
+    }
+
+    @Test func thePageHasSomethingToSayWhenEmpty() async throws {
         try await withUsage(UsageLimitReadings(), filled: false) { usage in
-            let card = AgentUsageCard(usage: usage, isLive: false)
-            #expect(try renderToolView(card, name: "agent-usage-empty").height > 60)
-            usage.isExpanded = true
-            try renderToolView(card, name: "agent-usage-empty-expanded")
+            #expect(try renderToolView(page(usage), name: "agent-usage-empty").height > 60)
+            usage.options.content = .limits
+            try renderToolView(page(usage), name: "agent-usage-empty-limits")
         }
     }
 
@@ -110,7 +116,7 @@ struct AgentUsageRenderTests {
         usage.refresh()
         await usage.finishRefresh()
         #expect(usage.snapshot?.unreadable == [.codex])
-        try renderToolView(AgentUsageCard(usage: usage, isLive: false), name: "agent-usage-closed-folder")
+        try renderToolView(page(usage), name: "agent-usage-closed-folder")
     }
 
     @Test func aLinkedFolderGetsOneLine() async throws {
@@ -130,7 +136,7 @@ struct AgentUsageRenderTests {
         usage.refresh()
         await usage.finishRefresh()
         #expect(usage.snapshot?.linked == [.claude, .codex])
-        try renderToolView(AgentUsageCard(usage: usage, isLive: false), name: "agent-usage-linked-folder")
+        try renderToolView(page(usage), name: "agent-usage-linked-folder")
     }
 
     @Test func theOptionsFit() async throws {

@@ -170,26 +170,27 @@ private struct FilmArrow: View {
 
 /// What hangs from the closed notch, `out` of the way out.
 private struct FilmDrop<Row: View>: View {
+    static var layout: PopupLayout { .wings(cutout: 180, top: 32) }
+
     let out: Double
-    let half: Double
-    let height: CGFloat
+    let size: PopupSize
     @ViewBuilder let row: Row
 
     var body: some View {
-        let shape = NotchDropShape(
-            join: .closed, outline: NotchOutline(left: 90, right: 90, height: 32, radius: 10), left: half, right: half, drop: height * out, ear: 6
-        )
+        let half = WhatsNewFilm.mix(90, size.width / 2, min(1, out))
+        let shape = NotchDropShape(join: .closed, left: half, right: half, height: 32, radius: 10, drop: size.height * out, ear: 6)
         ZStack(alignment: .top) {
             shape.fill(.black)
             row
                 .opacity(max(0, min(1, out * 1.4 - 0.4)))
-                .offset(y: 32)
             UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 180, height: 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipShape(shape)
     }
 }
+
+@MainActor private let filmLevel = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: FilmDrop<EmptyView>.layout)
 
 private struct Arrow: Shape {
     func path(in rect: CGRect) -> Path {
@@ -269,7 +270,7 @@ private struct HandFilm: View {
         let starts: Double, level: Double, from: CGFloat, to: CGFloat
 
         /// Where the row starts on the desktop.
-        static let left = (WhatsNewFilm.size.width - NotchLevelRow.width) / 2
+        static let left = (WhatsNewFilm.size.width - filmLevel.width) / 2
         var arrives: Double { starts + 1.7 }
         var turns: Double { arrives + 0.25 }
         var lets: Double { turns + 1.45 }
@@ -285,7 +286,7 @@ private struct HandFilm: View {
             guard time > turns else {
                 return level + (0..<2).reduce(0) { $0 + WhatsNewFilm.spring(time, from: starts + 0.5 + Double($1) * 0.35) } / 16
             }
-            return min(1, max(0, LevelTrack(look: look).dragging(pressed, from: from, to: x(at: time))))
+            return min(1, max(0, LevelTrack(look: look, meter: NotchLevelRow.meter(in: FilmDrop<EmptyView>.layout)).dragging(pressed, from: from, to: x(at: time))))
         }
 
         /// When the hand passes a step, and at which level.
@@ -298,8 +299,8 @@ private struct HandFilm: View {
     }
 
     private static let takes = [
-        Take(kind: .brightness, look: .dial, starts: 0.4, level: 0.35, from: 166, to: 96),
-        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 50 + 143.4 * 0.325, to: 50 + 143.4 * 0.92),
+        Take(kind: .brightness, look: .dial, starts: 0.4, level: 0.35, from: 180, to: 110),
+        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 66 + 153.4 * 0.325, to: 66 + 153.4 * 0.92),
     ]
 
     let time: Double
@@ -318,9 +319,9 @@ private struct HandFilm: View {
             }
         } notch: {
             let out = max(0, min(1.04, spring(take.starts) - spring(take.ends)))
-            FilmDrop(out: out, half: WhatsNewFilm.mix(90, 130, min(1, out)), height: NotchLevelRow.height) {
+            FilmDrop(out: out, size: filmLevel) {
                 NotchLevelRow(
-                    reading: .init(kind: take.kind, level: take.level(at: time)),
+                    reading: .init(kind: take.kind, level: take.level(at: time)), layout: FilmDrop<EmptyView>.layout,
                     give: LevelGive(squish: 0.5 * (spring(take.arrives + 0.1) - spring(take.lets)))
                 )
                 .environment(\.levelLook, take.look)
@@ -336,7 +337,7 @@ private struct HandFilm: View {
         .clipped()
     }
 
-    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 60) }
+    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 47) }
 
     private func hand(_ take: Take) -> some View {
         let away = CGPoint(x: Take.left + 250, y: 190), on = place(take, at: time)
@@ -426,17 +427,18 @@ private struct DialFilm: View {
     }
 
     private var level: some View {
-        let isVolume = time > 3, out = max(0, min(1.04, spring(0.5) - spring(4.8))), wide = WhatsNewFilm.mix(90, 130, min(1, out))
-        return FilmDrop(out: out, half: wide, height: NotchLevelRow.height) {
-            NotchLevelRow(reading: .init(kind: isVolume ? .volume : .brightness, level: isVolume ? volume : brightness))
+        let isVolume = time > 3, out = max(0, min(1.04, spring(0.5) - spring(4.8)))
+        return FilmDrop(out: out, size: filmLevel) {
+            NotchLevelRow(
+                reading: .init(kind: isVolume ? .volume : .brightness, level: isVolume ? volume : brightness), layout: FilmDrop<EmptyView>.layout
+            )
         }
     }
 
     private var charger: some View {
         let alert = SystemAlert.sample(.charging), out = max(0, min(1.04, spring(Self.charges) - spring(Self.unplugs)))
-        let half = WhatsNewFilm.mix(90, SystemAlertRow.width(for: alert) / 2, min(1, out))
-        return FilmDrop(out: out, half: half, height: SystemAlertRow.height(for: alert)) {
-            SystemAlertRow(alert: alert, time: max(0, time - Self.charges))
+        return FilmDrop(out: out, size: SystemAlertRow.size(for: alert, in: FilmDrop<EmptyView>.layout)) {
+            SystemAlertRow(alert: alert, layout: FilmDrop<EmptyView>.layout, time: max(0, time - Self.charges))
         }
     }
 

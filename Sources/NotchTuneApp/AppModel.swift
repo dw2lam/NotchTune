@@ -85,6 +85,7 @@ final class AppModel {
                 islandActiveTab = fallbackTab
             }
             if islandActiveTab != oldValue {
+                overlay.isShowingUsage = false
                 DispatchQueue.main.async { [weak self] in
                     self?.refreshOverlayPlacementIfVisible()
                 }
@@ -437,7 +438,7 @@ final class AppModel {
             UserDefaults.standard.set(islandTabBarLayout.rawValue, forKey: Self.islandTabBarLayoutDefaultsKey)
         }
     }
-    /// Dial or plush, for every bar and ring there is.
+    /// Dial or plush, for the levels that come out of the notch.
     var levelLook = NotchLevelLook.dial {
         didSet {
             guard hasFinishedInit, levelLook != oldValue else { return }
@@ -764,6 +765,14 @@ final class AppModel {
     /// The closed or open notch as the view draws it; nil while it's tucked
     /// away.
     var notchOutline: NotchOutline?
+    /// The closed notch has grown into something for a moment, such as a
+    /// level: what it shows otherwise makes way (`NotchDropPresenter`).
+    var notchHasGrown = false
+    /// How big the open notch is to be; nil until a window holds it.
+    var openSurface: OpenSurface?
+    /// The pointer rests on the closed notch: its content is laid out, unseen,
+    /// so that opening it only has to move.
+    var isNotchAboutToOpen = false
 
     /// Everything `islandLiveActivity` depends on, compared to reuse the last
     /// resolution. The closed pill reads the activity many times per render.
@@ -1712,8 +1721,18 @@ final class AppModel {
         }
     }
 
-    /// Usage and limits under the Agents tab's empty state (with sessions
-    /// it's part of the measured list).
+    /// The Usage & Limits page, over the tabs.
+    var measuredUsagePageHeight: CGFloat = 0 {
+        didSet {
+            guard abs(measuredUsagePageHeight - oldValue) >= 2 else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.overlay.refreshOverlayPlacementIfVisible()
+            }
+        }
+    }
+
+    /// The cards under the Agents tab's empty state (with sessions they're
+    /// part of the measured list).
     var measuredAgentsSlotHeight: CGFloat = 0 {
         didSet {
             guard abs(measuredAgentsSlotHeight - oldValue) >= 2 else { return }

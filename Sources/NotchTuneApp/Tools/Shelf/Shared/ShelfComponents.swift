@@ -193,7 +193,7 @@ struct ShelfRow<Leading: View, Detail: View, Actions: View>: View {
             .fixedSize()
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+        .padding(.vertical, 2.5)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous).fill(showsActions ? ShelfInk.hover : .clear)
         )
@@ -246,7 +246,7 @@ struct ShelfConfirmBar: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: 34)
+        .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(V6Palette.paper.opacity(0.07)))
     }
 }

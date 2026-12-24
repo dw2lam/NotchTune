@@ -22,11 +22,12 @@ struct MirrorPanelView: View {
     @State private var cameraOwner = UUID()
 
     static let controlsHeight: CGFloat = 30
-    static let spacing: CGFloat = 10
+    static let spacing: CGFloat = 8
     static let topPadding: CGFloat = 4
-    static let bottomPadding: CGFloat = 14
-    /// Height / width of the picture: a wide 16:9, or square when expanded.
-    static let aspect: CGFloat = 9.0 / 16.0
+    static let bottomPadding: CGFloat = 10
+    /// Height / width of the picture: a wide strip that a face fits in, or
+    /// square when expanded.
+    static let aspect: CGFloat = 0.44
     static let expandedAspect: CGFloat = 1
     private static let cornerRadius: CGFloat = 16
 

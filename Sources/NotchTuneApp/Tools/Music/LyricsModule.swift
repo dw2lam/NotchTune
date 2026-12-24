@@ -22,8 +22,9 @@ enum LyricsTextSize: String, CaseIterable, Sendable {
 
     var spacing: CGFloat { (points * 0.52).rounded() }
 
-    /// Five lines, whatever the track: the notch doesn't resize as it plays.
-    var viewportHeight: CGFloat { ((points * 1.2 + spacing) * 5 - spacing).rounded(.up) }
+    /// The line before, the one sung and the next, whatever the track: the
+    /// notch doesn't resize as it plays.
+    var viewportHeight: CGFloat { ((points * 1.2 + spacing) * 3 - spacing).rounded(.up) }
 }
 
 struct LyricsOptions: Equatable, Sendable {

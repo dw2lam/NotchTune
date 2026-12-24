@@ -24,14 +24,16 @@ struct AgentUsageSettings: View {
             }
         }
         SettingsRowDivider()
-        SettingsPickerRow("Compact card", subtitle: "What shows before the card is opened up.", selection: $usage.options.content,
+        SettingsPickerRow("In the notch", subtitle: "Force click the usage numbers at the top of the notch to see it. A right click or a long press works too.", selection: $usage.options.content,
                           segments: UsageOptions.Content.allCases.map { SettingsSegment($0, $0.title) })
-        SettingsRowDivider()
-        SettingsPickerRow("Default period", subtitle: "What the opened card starts with.", selection: $usage.options.period, style: .segmented,
-                          segments: UsagePeriod.allCases.map { SettingsSegment($0, $0.title) })
-        SettingsRowDivider()
-        SettingsToggleRow("Show API value", subtitle: "What the same tokens would cost at list prices. A plan doesn't bill this.",
-                          isOn: $usage.options.showsValue)
+        if options.showsTotals {
+            SettingsRowDivider()
+            SettingsPickerRow("Default period", subtitle: "What the chart starts with.", selection: $usage.options.period, style: .segmented,
+                              segments: UsagePeriod.allCases.map { SettingsSegment($0, $0.title) })
+            SettingsRowDivider()
+            SettingsToggleRow("Show API value", subtitle: "What the same tokens would cost at list prices. A plan doesn't bill this.",
+                              isOn: $usage.options.showsValue)
+        }
         SettingsRowDivider()
         SettingsPickerRow("Show limits as", selection: $usage.options.showsRemaining, style: .segmented,
                           segments: [SettingsSegment(false, "Used"), SettingsSegment(true, "Left")])

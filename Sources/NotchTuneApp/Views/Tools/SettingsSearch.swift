@@ -103,7 +103,7 @@ enum SettingsSearch {
         ("settings.appearance.keepVisible.title", .appearance, nil, "show always"),
         ("settings.appearance.autoHide.title", .appearance, nil, "disappear"),
         ("settings.appearance.glass.enabled", .appearance, nil, "transparent tint material blur"),
-        ("Dial or plush bar", .appearance, SettingsAnchor.levels, "progress bar brightness volume gauge ring look"),
+        ("Dial or plush bar", .appearance, SettingsAnchor.levels, "brightness volume charger level gauge look"),
         ("settings.appearance.haptics.title", .appearance, "haptics", "vibration trackpad feedback"),
         ("settings.display.position", .display, nil, "monitor screen external notch"),
         ("settings.display.hideOnSmall", .display, nil, "monitor screen"),

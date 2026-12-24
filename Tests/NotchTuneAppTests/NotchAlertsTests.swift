@@ -170,12 +170,30 @@ struct NotchAlertsTests {
 
     @Test
     func itIsNoWiderThanItsRoom() {
-        for kind in SystemAlert.Kind.allCases { #expect((300...380).contains(SystemAlertRow.width(for: .sample(kind)))) }
+        let wings = PopupLayout.wings(cutout: 200, top: 32)
         let long = SystemAlert.disk(VolumeReading(
             name: "A drive with a very long name indeed, longer than most", path: "/", totalBytes: 100, availableBytes: 1, isStartupDisk: false
         ))
-        #expect(SystemAlertRow.width(for: long) == 380)
-        #expect(NotchDropSurface.room(for: nil, bareHeight: 32).width >= 380 + NotchDropPresenter.margin)
+        let room = NotchDropSurface.room(for: nil, bareHeight: 32)
+        for alert in SystemAlert.Kind.allCases.map(SystemAlert.sample) + [long] {
+            for layout in [wings, .row] {
+                let size = SystemAlertRow.size(for: alert, in: layout)
+                #expect(room.width >= size.width + NotchDropPresenter.margin && room.height >= size.height + 32)
+            }
+            // The wings are as wide as each other: the cutout's in the middle.
+            #expect((308...360).contains(SystemAlertRow.size(for: alert, in: wings).width))
+        }
+    }
+
+    /// The charger says when it'll be full; the others what they are.
+    @Test
+    func whatIsUnderTheMeter() {
+        let charging = SystemAlert.sample(.charging).words
+        #expect(charging.first == "62%" && charging.second == "Full in 48m")
+        let low = SystemAlert.sample(.lowBattery).words
+        #expect(low.first == "Battery low" && low.second == "About 35m left")
+        #expect(SystemAlert.heat(nil, isThrottled: false).words == ("Your Mac is hot", nil))
+        #expect(SystemAlert.lowBattery(12, minutesLeft: nil).stays == NotchClass.notice.stays && SystemAlert.sample(.charging).stays == 3.6)
     }
 
     // MARK: Pictures
@@ -183,7 +201,7 @@ struct NotchAlertsTests {
     @Test
     func renders() throws {
         func row(_ alert: SystemAlert, _ look: NotchLevelLook, _ time: Double) -> some View {
-            SystemAlertRow(alert: alert, time: time)
+            SystemAlertRow(alert: alert, layout: .wings(cutout: 200, top: 32), time: time)
                 .environment(\.levelLook, look)
                 .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 21, bottomTrailingRadius: 21))
         }
@@ -238,8 +256,8 @@ struct NotchAlertsTests {
                 let image = NSImage(size: size)
                 image.addRepresentation(bitmap)
                 frames.append(image)
-                let scale = bitmap.pixelsHigh / Int(size.height), y = (Int(outline?.height ?? 32) + 68) * scale
-                return stride(from: 185 * scale, to: 455 * scale, by: 1).compactMap { x in
+                let scale = bitmap.pixelsHigh / Int(size.height), y = (outline?.isOpen == true ? 100 + 15 : 32 + 10) * scale
+                return stride(from: 230 * scale, to: 410 * scale, by: 1).compactMap { x in
                     guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return nil }
                     return color.greenComponent > 0.4 && color.greenComponent > color.blueComponent * 1.05 ? x : nil
                 }

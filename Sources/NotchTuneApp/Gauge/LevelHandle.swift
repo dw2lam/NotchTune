@@ -3,19 +3,20 @@ import AppKit
 /// From a place on the level's row to a level, in both looks.
 struct LevelTrack: Equatable {
     let look: NotchLevelLook
+    /// Where the meter is in the row.
+    let meter: ClosedRange<CGFloat>
 
-    /// Where the meter is in the row, and a little to each side.
-    private static let meter = NotchLevelRow.meter
-    static let clickable = (meter.lowerBound - 8)...(meter.upperBound + 8)
-    private static var middle: CGFloat { (meter.lowerBound + meter.upperBound) / 2 }
-    private static var halfWidth: CGFloat { (meter.upperBound - meter.lowerBound) / 2 }
+    /// And a little to each side.
+    private var clickable: ClosedRange<CGFloat> { (meter.lowerBound - 8)...(meter.upperBound + 8) }
+    private var middle: CGFloat { (meter.lowerBound + meter.upperBound) / 2 }
+    private var halfWidth: CGFloat { (meter.upperBound - meter.lowerBound) / 2 }
 
     /// Where along the level's whole range `x` is. On the bar that's the
     /// level there; on the wheel, how far it is from the needle.
     private func along(_ x: CGFloat) -> Double {
         switch look {
-        case .bar: Double(PlushFill.level(at: x - Self.meter.lowerBound, width: Self.halfWidth * 2))
-        case .dial: DialTicks.away(x - Self.middle, halfWidth: Self.halfWidth)
+        case .bar: Double(PlushFill.level(at: x - meter.lowerBound, width: halfWidth * 2))
+        case .dial: DialTicks.away(x - middle, halfWidth: halfWidth)
         }
     }
 
@@ -28,7 +29,7 @@ struct LevelTrack: Equatable {
 
     /// The level a click at `x` asks for; nil beside the meter.
     func clicking(_ level: Double, at x: CGFloat) -> Double? {
-        guard Self.clickable.contains(x) else { return nil }
+        guard clickable.contains(x) else { return nil }
         return min(1, max(0, look == .bar ? along(x) : level + along(x)))
     }
 }
@@ -37,16 +38,16 @@ struct LevelTrack: Equatable {
 /// it's drawn in lets every click through.
 final class LevelHandle: NSView {
     private let gauge: NotchGauge
-    private let look: () -> NotchLevelLook
+    private let track: () -> LevelTrack
     /// Where the pointer was when this came out. One that only rests there
     /// doesn't keep it out.
     private let restingAt: CGPoint
     private var drag: (x: CGFloat, level: Double)?
     private var hasMoved = false
 
-    init(gauge: NotchGauge, look: @escaping () -> NotchLevelLook, restingAt: CGPoint = NSEvent.mouseLocation) {
+    init(gauge: NotchGauge, track: @escaping () -> LevelTrack, restingAt: CGPoint = NSEvent.mouseLocation) {
         self.gauge = gauge
-        self.look = look
+        self.track = track
         self.restingAt = restingAt
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(
@@ -71,7 +72,7 @@ final class LevelHandle: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let level = gauge.reading?.level else { return }
-        let x = x(event), track = LevelTrack(look: look())
+        let x = x(event), track = track()
         hasMoved = false
         gauge.take(.pressed)
         // The bead comes to the hand; the wheel waits to see if it's turned.
@@ -88,7 +89,7 @@ final class LevelHandle: NSView {
             hasMoved = true
             gauge.take(.turning)
         }
-        let level = LevelTrack(look: look()).dragging(last.level, from: last.x, to: x)
+        let level = track().dragging(last.level, from: last.x, to: x)
         drag = (x, level)
         set(level)
     }
@@ -96,7 +97,7 @@ final class LevelHandle: NSView {
     override func mouseUp(with event: NSEvent) {
         guard drag != nil else { return }
         drag = nil
-        let track = LevelTrack(look: look())
+        let track = track()
         if !hasMoved, track.look == .dial, let level = gauge.reading?.level, let new = track.clicking(level, at: x(event)) { set(new) }
         gauge.point(bounds.contains(convert(event.locationInWindow, from: nil)))
         gauge.take(.away)

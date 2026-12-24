@@ -479,9 +479,9 @@ struct AppearanceSettingsPane: View {
     // MARK: - Levels
 
     private var levelsCard: some View {
-        SettingsCard(title: "Levels and progress") {
+        SettingsCard(title: "Brightness and volume") {
             SettingsTileRow(
-                title: "They look like", detail: "Brightness, volume, batteries, storage, limits, songs and everything else that fills up."
+                title: "They look like", detail: "Also the charger. This is what comes out of the notch when a key changes one."
             ) {
                 ForEach(NotchLevelLook.allCases, id: \.self) { look in
                     SettingsTile(title: look.title, isSelected: model.levelLook == look) {
@@ -490,7 +490,7 @@ struct AppearanceSettingsPane: View {
                         NotchLevelRow(reading: .init(kind: .brightness, level: 0.7))
                             .environment(\.levelLook, look)
                             .scaleEffect(0.62)
-                            .frame(width: NotchLevelRow.width * 0.62, height: 44)
+                            .frame(width: 162, height: 44)
                     }
                 }
             }

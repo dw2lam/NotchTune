@@ -11,7 +11,7 @@ struct ClipboardSection: View {
     @State private var previewed: UUID?
     @State private var isClearing = false
 
-    private static let shortCount = 5
+    private static let shortCount = 4
     private static let longCount = 40
 
     init(module: ClipboardHistoryModule, isLive: Bool, previewed: UUID? = nil) {

@@ -25,7 +25,7 @@ extension EnvironmentValues {
 /// notch, then drag to reorder or take one away with its minus, as on Vitals
 /// (`VitalsWidgetGrid`).
 struct EditableToolCards: View {
-    static let spacing: CGFloat = 10
+    static let spacing = NotchCardMetrics.spacing
 
     var host: ToolHost
     let modules: [any ToolModule]

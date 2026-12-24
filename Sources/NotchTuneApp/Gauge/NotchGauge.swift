@@ -58,7 +58,7 @@ final class NotchGauge {
     @ObservationIgnored var onDismiss: (() -> Void)?
     /// It's out, or on its way back: when a hand can be on it.
     @ObservationIgnored var onTurnout: (() -> Void)?
-    @ObservationIgnored var linger: Duration = .milliseconds(1400)
+    @ObservationIgnored var linger: Duration = .seconds(NotchClass.glance.stays ?? 1.4)
     @ObservationIgnored private var hiding: Task<Void, Never>?
     @ObservationIgnored private var isPointedAt = false
     /// Moves the thing itself.

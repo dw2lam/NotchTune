@@ -12,12 +12,12 @@ struct NotchOutline: Equatable, Sendable {
     var isGlass = false
 }
 
-/// What hangs from the notch, joined to it by soft inner corners, or just
-/// below it when the notch is glass.
+/// A popup's surface. Closed, it's the notch itself that grows; under the
+/// open one it hangs from its edge by soft inner corners, or just below it
+/// when that's glass.
 struct NotchDropShape: Shape {
     enum Join: Hashable {
-        /// Drawn with the notch's own outline behind it, whose corners give
-        /// way where the two are about as wide.
+        /// The closed notch, or the bare cutout, growing.
         case closed
         /// Under the open notch, from its lower edge.
         case open
@@ -25,12 +25,14 @@ struct NotchDropShape: Shape {
     }
 
     var join: Join
-    /// The closed notch's; zero height with nothing to hang from.
-    var outline: NotchOutline
-    /// Half of its width, a side each.
+    /// What it reaches to each side of the middle.
     var left: CGFloat
     var right: CGFloat
-    /// How far it hangs.
+    /// The closed notch's own height; 0 under the open one.
+    var height: CGFloat = 0
+    /// Its corners, at rest.
+    var radius: CGFloat = 0
+    /// How far it comes down from there.
     var drop: CGFloat
     var ear: CGFloat = 0
 
@@ -38,11 +40,11 @@ struct NotchDropShape: Shape {
     static let gap: CGFloat = 8
 
     var animatableData: DropVector {
-        get { DropVector([outline.left, outline.right, outline.height, outline.radius, left, right, drop, ear].map(Double.init)) }
+        get { DropVector([left, right, height, radius, drop, ear, 0, 0].map(Double.init)) }
         set {
             let v = newValue.values
-            (outline.left, outline.right, outline.height, outline.radius) = (CGFloat(v[0]), CGFloat(v[1]), CGFloat(v[2]), CGFloat(v[3]))
-            (left, right, drop, ear) = (CGFloat(v[4]), CGFloat(v[5]), CGFloat(v[6]), CGFloat(v[7]))
+            (left, right, height) = (CGFloat(v[0]), CGFloat(v[1]), CGFloat(v[2]))
+            (radius, drop, ear) = (CGFloat(v[3]), CGFloat(v[4]), CGFloat(v[5]))
         }
     }
 
@@ -51,76 +53,40 @@ struct NotchDropShape: Shape {
     func path(in rect: CGRect) -> Path {
         guard drop > 0.5, left + right > 1 else { return Path() }
         let path = switch join {
-        case .closed: joinedPath(height: outline.height)
-        case .open: joinedPath(height: 0)
+        case .closed: grownPath
+        case .open: hangingPath
         case .floating: floatingPath
         }
         return path.offsetBy(dx: rect.midX, dy: rect.minY)
     }
 
+    /// The notch's own outline, only larger: its corners soften as it grows.
+    private var grownPath: Path {
+        let bottom = height + drop, soft = radius + (max(radius, 20) - radius) * min(1, drop / 24)
+        let corner = min(soft, bottom / 2, (left + right) / 2)
+        return GrowingNotchShape.surfacePath(
+            x: -left, width: left + right, height: bottom, bottomRadius: corner, earRadius: min(ear, max(0, bottom - corner))
+        )
+    }
+
     private var floatingPath: Path {
         let top = min(Self.gap, drop / 2), height = drop - top
-        let radius = min(24, height / 2, (left + right) / 2)
+        let radius = min(22, height / 2, (left + right) / 2)
         return Path(roundedRect: CGRect(x: -left, y: top, width: left + right, height: height), cornerRadius: radius, style: .circular)
     }
 
-    /// Where the notch goes on beyond the drop: its lower corner, and the
-    /// inner one the two meet in.
-    private func corners(from edge: CGFloat, to reach: CGFloat, height: CGFloat) -> (inner: CGFloat, outer: CGFloat)? {
-        let beyond = reach - edge
-        guard beyond > 0.5 else { return nil }
-        let inner = min(16, drop * 0.45), outer = min(outline.radius, height / 2)
-        let fits = min(1, beyond / max(1, inner + outer))
-        return (inner * fits, outer * fits)
-    }
-
-    private func joinedPath(height: CGFloat) -> Path {
-        let bottom = height + drop, radius = min(21, drop / 2 + 2, bottom / 2, (left + right) / 2)
-        let ear = min(ear, max(0, bottom - radius))
-        // The open notch covers whatever is above its edge.
-        let isOpen = join == .open, reach = isOpen ? CGFloat.infinity : 0
-        let onRight = corners(from: right, to: max(reach, outline.right), height: height)
-        let onLeft = corners(from: left, to: max(reach, outline.left), height: height)
-        let top: CGFloat = isOpen ? -1 : 0
+    private var hangingPath: Path {
+        let radius = min(20, drop / 2, (left + right) / 2), inner = min(14, drop * 0.4)
         return Path { p in
-            if let onRight, isOpen {
-                p.move(to: CGPoint(x: right + onRight.inner, y: top))
-                p.addLine(to: CGPoint(x: right + onRight.inner, y: 0))
-            } else {
-                let edge = onRight == nil ? right : outline.right
-                p.move(to: CGPoint(x: edge + ear, y: 0))
-                p.addQuadCurve(to: CGPoint(x: edge, y: ear), control: CGPoint(x: edge, y: 0))
-                if let onRight {
-                    p.addLine(to: CGPoint(x: edge, y: height - onRight.outer))
-                    p.addArc(tangent1End: CGPoint(x: edge, y: height), tangent2End: CGPoint(x: right, y: height), radius: onRight.outer)
-                    p.addLine(to: CGPoint(x: right + onRight.inner, y: height))
-                }
-            }
-            if let onRight {
-                p.addArc(tangent1End: CGPoint(x: right, y: height), tangent2End: CGPoint(x: right, y: bottom), radius: onRight.inner)
-            }
-            p.addLine(to: CGPoint(x: right, y: bottom - radius))
-            p.addArc(tangent1End: CGPoint(x: right, y: bottom), tangent2End: CGPoint(x: -left, y: bottom), radius: radius)
-            p.addLine(to: CGPoint(x: -left + radius, y: bottom))
-            p.addArc(tangent1End: CGPoint(x: -left, y: bottom), tangent2End: CGPoint(x: -left, y: 0), radius: radius)
-            if let onLeft {
-                p.addLine(to: CGPoint(x: -left, y: height + onLeft.inner))
-                p.addArc(
-                    tangent1End: CGPoint(x: -left, y: height), tangent2End: CGPoint(x: -left - onLeft.inner - 1, y: height),
-                    radius: onLeft.inner
-                )
-            }
-            if let onLeft, isOpen {
-                p.addLine(to: CGPoint(x: -left - onLeft.inner, y: top))
-            } else {
-                let edge = onLeft == nil ? -left : -outline.left
-                if let onLeft {
-                    p.addLine(to: CGPoint(x: edge + onLeft.outer, y: height))
-                    p.addArc(tangent1End: CGPoint(x: edge, y: height), tangent2End: CGPoint(x: edge, y: 0), radius: onLeft.outer)
-                }
-                p.addLine(to: CGPoint(x: edge, y: ear))
-                p.addQuadCurve(to: CGPoint(x: edge - ear, y: 0), control: CGPoint(x: edge, y: 0))
-            }
+            // The open notch covers what's above its edge.
+            p.move(to: CGPoint(x: right + inner, y: -1))
+            p.addLine(to: CGPoint(x: right + inner, y: 0))
+            p.addArc(tangent1End: CGPoint(x: right, y: 0), tangent2End: CGPoint(x: right, y: drop), radius: inner)
+            p.addArc(tangent1End: CGPoint(x: right, y: drop), tangent2End: CGPoint(x: -left, y: drop), radius: radius)
+            p.addArc(tangent1End: CGPoint(x: -left, y: drop), tangent2End: CGPoint(x: -left, y: 0), radius: radius)
+            p.addLine(to: CGPoint(x: -left, y: inner))
+            p.addArc(tangent1End: CGPoint(x: -left, y: 0), tangent2End: CGPoint(x: -left - inner - 1, y: 0), radius: inner)
+            p.addLine(to: CGPoint(x: -left - inner, y: -1))
             p.closeSubpath()
         }
     }

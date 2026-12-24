@@ -31,7 +31,7 @@ struct GadgetsPanelView: View {
     private var monitor: GadgetsMonitor { feature.monitor }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: NotchCardMetrics.spacing) {
             if let airPods = monitor.airPods {
                 AirPodsCard(
                     airPods: airPods,
@@ -66,7 +66,7 @@ struct GadgetsPanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
         .fixedSize(horizontal: false, vertical: true)
         .clickEndsEditing()
         .background {

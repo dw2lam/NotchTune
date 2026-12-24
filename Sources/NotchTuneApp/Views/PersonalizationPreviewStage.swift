@@ -219,12 +219,15 @@ struct PersonalizationPreviewStage: View {
                     )
                     .animation(morphAnimation, value: outerWidth)
 
-                    finishedDrop(outerWidth: outerWidth)
-
                     pillSurface(pill: pill, outerWidth: outerWidth)
+                        // The notch grows into the row; under glass it hangs
+                        // below, and the notch stays as it is.
+                        .opacity(isFinishOut && !dropFloats ? 0 : 1)
                         .offset(x: offsetX)
                         .animation(morphAnimation, value: outerWidth)
                         .animation(morphAnimation, value: offsetX)
+
+                    finishedDrop(outerWidth: outerWidth)
 
                     if layout == .macbook {
                         HardwareNotchShape()
@@ -325,26 +328,29 @@ struct PersonalizationPreviewStage: View {
         .frame(height: screen.pillHeight)
     }
 
+    private var isFinishOut: Bool { phase == .finished && preferences.liveActivity != .off }
+    private var dropFloats: Bool { resolvedGlass != nil && LiquidGlass.isSupported }
+
     /// What hangs from the notch once an agent is done.
     private func finishedDrop(outerWidth: CGFloat) -> some View {
         let peek = FinishedPeek(
             sessionID: "preview-finished", title: "\(AgentTool.geminiCLI.displayName) finished",
             detail: lang.t("settings.appearance.preview.live.finished")
         )
-        let isOut = phase == .finished && preferences.liveActivity != .off
-        let floats = resolvedGlass != nil && LiquidGlass.isSupported
-        let half = isOut ? FinishedPeekRow.width(for: peek) / 2 : min(98, outerWidth / 2)
+        let isOut = isFinishOut, floats = dropFloats
+        let place = PopupLayout.around(layout == .macbook ? screen.notchWidth : 0, top: screen.pillHeight)
+        let size = FinishedPeekRow.size(for: peek, in: place), covered = place == .row && !floats ? screen.pillHeight : 0
+        let half = isOut ? size.width / 2 : floats ? min(98, outerWidth / 2) : outerWidth / 2
         let shape = NotchDropShape(
-            join: floats ? .floating : .closed,
-            outline: NotchOutline(left: outerWidth / 2, right: outerWidth / 2, height: screen.pillHeight, radius: screen.pillHeight / 2),
-            left: half, right: half, drop: isOut ? FinishedPeekRow.height + (floats ? NotchDropShape.gap : 0) : 0, ear: earRadius
+            join: floats ? .floating : .closed, left: half, right: half, height: floats ? 0 : screen.pillHeight,
+            radius: screen.pillHeight / 2, drop: isOut ? size.height - covered + (floats ? NotchDropShape.gap : 0) : 0, ear: earRadius
         )
         return shape
             .fill(V6Palette.ink)
             .overlay(alignment: .top) {
                 if isOut {
-                    FinishedPeekRow(peek: peek)
-                        .padding(.top, floats ? NotchDropShape.gap : screen.pillHeight)
+                    FinishedPeekRow(peek: peek, layout: place)
+                        .padding(.top, floats ? NotchDropShape.gap : 0)
                         .transition(.opacity)
                 }
             }
