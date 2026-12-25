@@ -118,81 +118,81 @@ private struct TurnedOnRow: View {
 struct ToolFeatureRows: View {
     var host: ToolHost
     let features: [ToolFeatureID]
+    /// Their cards can be put in another order: the notch's.
+    var isMovable = false
+    @State private var dragged: ToolFeatureID?
 
     var body: some View {
-        ForEach(features) { id in
-            if id != features.first { SettingsRowDivider() }
-            ToolFeatureRow(host: host, id: id)
-                .id(id.rawValue)
+        let shown = isMovable ? host.store.arranged(ToolFeatureID.allCases.filter(features.contains)) : features
+        ForEach(shown) { id in
+            if id != shown.first {
+                SettingsRowDivider(leadingInset: SettingsOpeningRow<EmptyView>.inset(isMovable: isMovable))
+            }
+            if isMovable { movable(id, among: shown) } else { ToolFeatureRow(host: host, id: id).id(id.rawValue) }
         }
+        .animation(.smooth(duration: 0.25), value: shown)
         .onAppear { host.lookForSimilarApps() }
         // Allowed in System Settings, or the other app closed, meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             host.lookForSimilarApps()
         }
     }
+
+    private func movable(_ id: ToolFeatureID, among shown: [ToolFeatureID]) -> some View {
+        let index = shown.firstIndex(of: id) ?? 0
+        let up = index > 0 ? shown[index - 1] : nil, down = index + 1 < shown.count ? shown[index + 1] : nil
+        return ToolFeatureRow(host: host, id: id) {
+            dragged = id
+            return NSItemProvider(object: id.rawValue as NSString)
+        }
+        .onDrop(of: [.text], delegate: SettingsRowDrop(target: id, dragged: $dragged) { host.store.moveCard($0, toPlaceOf: id) })
+        .contextMenu {
+            Button("Move Up") { if let up { host.store.moveCard(id, toPlaceOf: up) } }.disabled(up == nil)
+            Button("Move Down") { if let down { host.store.moveCard(id, toPlaceOf: down) } }.disabled(down == nil)
+        }
+        .accessibilityAction(named: "Move Up") { if let up { host.store.moveCard(id, toPlaceOf: up) } }
+        .accessibilityAction(named: "Move Down") { if let down { host.store.moveCard(id, toPlaceOf: down) } }
+        .id(id.rawValue)
+    }
 }
 
-/// One feature: switch, missing permissions, and its options once it's on.
+/// One feature: its switch, what it still needs to work, and its options
+/// once it's on.
 struct ToolFeatureRow: View {
     var host: ToolHost
     let id: ToolFeatureID
+    /// Picks its card up, where cards have an order.
+    var drag: (() -> NSItemProvider)?
     @State private var showsOptions = false
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
 
-    private var isOn: Bool { host.store.isEnabled(id) }
+    init(host: ToolHost, id: ToolFeatureID, drag: (() -> NSItemProvider)? = nil) {
+        (self.host, self.id, self.drag) = (host, id, drag)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            let unavailable = host.module(id)?.unavailableReason
-            SettingsToggleRow(id.title, subtitle: id.info.summary, isOn: Binding(
-                get: { isOn && unavailable == nil },
-                set: { host.store.setEnabled(id, $0) }
-            ))
-            .disabled(unavailable != nil)
-            if unavailable == nil { TakeoverNote(host: host, id: id) }
-            if let unavailable {
-                Label(unavailable, systemImage: "info.circle")
-                    .font(SettingsMetrics.rowSubtitleFont)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 10)
-            } else if isOn {
-                if host.permissions.stuck.contains(id) { StuckNote(permissions: host.permissions).padding(.bottom, 10) }
-                ForEach(Self.permissionNotes(for: id, status: host.permissions.status)) { note in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Image(systemName: note.isBlocking ? "exclamationmark.circle.fill" : "info.circle.fill")
-                                .foregroundStyle(
-                                    note.isBlocking ? IslandDesignPalette.Status.waitingAggregate : SettingsTheme.paper.opacity(0.5)
-                                )
-                                .accessibilityHidden(true)
-                            Text(note.text).font(SettingsMetrics.rowSubtitleFont)
-                            Spacer()
-                            Button(note.isForAllApps ? "Allow All…" : "Allow…") { host.permissions.request(note.kind) }
-                                .accessibilityLabel("\(note.isForAllApps ? "Allow all apps for" : "Allow") \(note.kind.title)")
-                        }
-                        if host.permissions.guideShown == note.kind {
-                            PermissionGuideView(permissions: host.permissions, kind: note.kind, isCompact: true)
-                        }
-                    }
-                    .padding(.bottom, 10)
+        let unavailable = host.module(id)?.unavailableReason
+        let isOn = host.store.isEnabled(id) && unavailable == nil
+        let options = isOn ? host.module(id)?.settingsView : nil
+        SettingsOpeningRow(
+            title: id.title, subtitle: id.info.summary, systemImage: id.info.symbol, tint: id.settingsPage.tint,
+            isOn: Binding(get: { isOn }, set: { host.store.setEnabled(id, $0) }),
+            lock: unavailable, opens: options != nil, isOpen: $showsOptions, drag: drag, identifier: "feature-\(id.rawValue)"
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let unavailable {
+                    Label(unavailable, systemImage: "info.circle")
+                        .font(SettingsMetrics.rowSubtitleFont)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 10)
+                } else {
+                    TakeoverNote(host: host, id: id)
+                    if isOn { needs }
                 }
-                if let options = host.module(id)?.settingsView {
-                    Button {
-                        withAnimation(.smooth(duration: 0.22)) { showsOptions.toggle() }
-                    } label: {
-                        Label("Options", systemImage: showsOptions ? "chevron.down" : "chevron.right")
-                            .font(SettingsMetrics.rowSubtitleFont.weight(.medium))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 12)
-                    if showsOptions {
-                        VStack(alignment: .leading, spacing: 0) { options }
-                            .padding(.leading, 16)
-                            .padding(.bottom, 8)
-                    }
+                if let options, showsOptions {
+                    VStack(alignment: .leading, spacing: 0) { options }
+                        .padding(.bottom, 8)
+                        .transition(.opacity)
                 }
             }
         }
@@ -203,6 +203,30 @@ struct ToolFeatureRow: View {
             }
         }
         .onChange(of: scrollAnchor) { _, anchor in if anchor == id.rawValue { showsOptions = true } }
+    }
+
+    /// Shown without opening it: until these are answered, it doesn't work.
+    @ViewBuilder private var needs: some View {
+        if host.permissions.stuck.contains(id) { StuckNote(permissions: host.permissions).padding(.bottom, 10) }
+        ForEach(Self.permissionNotes(for: id, status: host.permissions.status)) { note in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: note.isBlocking ? "exclamationmark.circle.fill" : "info.circle.fill")
+                        .foregroundStyle(
+                            note.isBlocking ? IslandDesignPalette.Status.waitingAggregate : SettingsTheme.paper.opacity(0.5)
+                        )
+                        .accessibilityHidden(true)
+                    Text(note.text).font(SettingsMetrics.rowSubtitleFont)
+                    Spacer()
+                    Button(note.isForAllApps ? "Allow All…" : "Allow…") { host.permissions.request(note.kind) }
+                        .accessibilityLabel("\(note.isForAllApps ? "Allow all apps for" : "Allow") \(note.kind.title)")
+                }
+                if host.permissions.guideShown == note.kind {
+                    PermissionGuideView(permissions: host.permissions, kind: note.kind, isCompact: true)
+                }
+            }
+            .padding(.bottom, 10)
+        }
     }
 }
 

@@ -706,11 +706,9 @@
 "vitals.widgets.settings.title" = "Vitals Widgets";
 "vitals.widgets.settings.subtitle" = "What the Vitals tab shows, in this order. Click one for its options, or hold it in the notch.";
 "vitals.widgets.settings.reset" = "Reset";
-"vitals.widgets.settings.dragHelp" = "Drag to reorder";
 "vitals.widgets.settings.moveUp" = "Move Up";
 "vitals.widgets.settings.moveDown" = "Move Down";
 "vitals.widgets.settings.lastOn" = "The Vitals tab keeps at least one widget.";
-"vitals.widgets.settings.options" = "Options";
 "vitals.widgets.storage.volumes" = "Volumes";
 "vitals.widgets.storage.all" = "All volumes";
 "vitals.widgets.storage.hideEjectable" = "Hide removable";

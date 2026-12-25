@@ -18,9 +18,8 @@ extension SettingsTab {
     var featureSections: [FeatureSection] {
         switch self {
         case .tools:
-            [FeatureSection("Everyday", [.timers, .quickToggles, .quitApps, .cleaningMode]),
-             FeatureSection("Sleep & Displays", [.keepAwake, .displays, .extraBrightness, .bluetoothSleep]),
-             FeatureSection("Launchers", [.commandBar, .radialMenu, .quickPanel])]
+            [FeatureSection("In the Notch", [.timers, .keepAwake, .quickToggles, .quitApps, .quickPanel, .displays]),
+             FeatureSection("Away from the Notch", [.commandBar, .radialMenu, .cleaningMode, .extraBrightness, .bluetoothSleep])]
         case .shelf:
             [FeatureSection("On the Shelf", [.notes, .fileShelf, .clipboardHistory, .downloads, .snippets, .notificationFeed]),
              FeatureSection("Copy & Paste", [.plainPaste, .cleanURL, .clipboardAutoClear, .finderShortcuts])]
@@ -79,8 +78,12 @@ struct FeatureSectionCards: View {
         ForEach(page.featureSections) { section in
             let features = section.features.filter(host.available.contains)
             if !features.isEmpty {
-                SettingsCard(title: section.title, footer: hiddenTabNote(for: features)) {
-                    ToolFeatureRows(host: host, features: features)
+                let isMovable = features.count > 1 && features.allSatisfy { $0.home.islandTab != nil && $0.home.islandTab == page.islandTab }
+                SettingsCard(
+                    title: section.title, subtitle: isMovable ? "In the order the notch shows them. Drag one to move it." : nil,
+                    footer: hiddenTabNote(for: features)
+                ) {
+                    ToolFeatureRows(host: host, features: features, isMovable: isMovable)
                 }
             }
         }

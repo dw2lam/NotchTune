@@ -95,6 +95,23 @@ struct NotchEditorTests {
         #expect(again.arranged([.fileShelf, .clipboardHistory, .snippets]) == [.snippets, .fileShelf, .clipboardHistory])
     }
 
+    /// From Settings, where the features that are off have places too.
+    @Test
+    func aCardTakesAnothersPlaceAmongItsOwnTabs() {
+        let (model, defaults) = NotchLibraryTests.model()
+        let store = model.tools.store
+        store.setCardOrder([.snippets, .fileShelf])
+        store.moveCard(.displays, toPlaceOf: .timers)
+        let tools = ToolFeatureID.allCases.filter { $0.home == .tools }
+        #expect(store.arranged(tools) == [.displays] + tools.filter { $0 != .displays })
+        store.moveCard(.displays, toPlaceOf: .keepAwake)
+        #expect(store.arranged(tools).prefix(3) == [.timers, .keepAwake, .displays])
+        // Not onto another tab, and that one keeps its order.
+        store.moveCard(.displays, toPlaceOf: .notes)
+        #expect(store.arranged(tools).prefix(3) == [.timers, .keepAwake, .displays])
+        #expect(ToolFeatureStore(defaults: defaults).arranged([.fileShelf, .snippets]) == [.snippets, .fileShelf])
+    }
+
     @Test
     func aTallCardAndAShortOneDoNotTradePlacesBackAndForth() {
         // The tall one (200) held where the short one (40) was: its place

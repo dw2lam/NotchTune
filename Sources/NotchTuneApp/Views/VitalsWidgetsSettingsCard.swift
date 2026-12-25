@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Settings for the Vitals tab's widgets: one row per widget in the tab's
 /// order (drag a row to move it, the switch shows or hides it, a click opens
@@ -80,68 +79,50 @@ struct VitalsWidgetsSettingsCard: View {
         }
     }
 
-    /// Where row text starts: past the handle and the glyph tile.
-    private static let labelInset: CGFloat = 14 + 10 + 28 + 12
+    private static let labelInset = SettingsOpeningRow<EmptyView>.inset(isMovable: true)
 
     // MARK: Widget rows
 
     private func widgetRow(_ widget: VitalsWidget) -> some View {
-        let isShown = layout.isShown(widget)
-        let isLastShown = isShown && !layout.canHide(widget)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 0) {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SettingsTheme.paper.opacity(0.32))
-                    .frame(width: 14)
-                    .help(lang.t("vitals.widgets.settings.dragHelp"))
-                    .padding(.trailing, 10)
-                SettingsGlyphTile(systemName: widget.systemImage, size: 28, tint: isShown ? .graphite : nil)
-                    .opacity(isShown ? 1 : 0.55)
-                    .padding(.trailing, 12)
-                SettingsRowLabel(title: lang.t(widget.titleKey), subtitle: lang.t("\(widget.titleKey).detail"))
-                    .opacity(isShown ? 1 : 0.6)
-                    .accessibilityHidden(true)
-                HStack(spacing: 12) {
-                    if canOpen(widget) { opener(widget) }
-                    Toggle(lang.t(widget.titleKey), isOn: Binding(
-                        get: { layout.isShown(widget) },
-                        set: { isOn in store.update { $0.setShown(widget, isOn) } }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(SettingsSwitchToggleStyle())
-                    .disabled(isLastShown)
-                    .help(isLastShown ? lang.t("vitals.widgets.settings.lastOn") : "")
-                    .accessibilityIdentifier("vitals-widgets-toggle-\(widget.rawValue)")
-                }
-                .fixedSize()
-                .padding(.leading, 12)
-            }
+        let isLastShown = layout.isShown(widget) && !layout.canHide(widget)
+        let on = widget.alerts.filter { alerts?.isOn($0) == true }.count
+        return SettingsOpeningRow(
+            title: lang.t(widget.titleKey), subtitle: lang.t("\(widget.titleKey).detail"), systemImage: widget.systemImage,
+            detail: on == 0 ? nil : on == 1 ? "1 alert" : "\(on) alerts",
+            isOn: Binding(
+                get: { layout.isShown(widget) },
+                set: { isOn in store.update { $0.setShown(widget, isOn) } }
+            ),
+            lock: isLastShown ? lang.t("vitals.widgets.settings.lastOn") : nil,
+            opens: canOpen(widget),
+            isOpen: Binding(
+                get: { opened.contains(widget) },
+                set: { if $0 { opened.insert(widget) } else { opened.remove(widget) } }
+            ),
+            drag: {
+                dragged = widget
+                return NSItemProvider(object: widget.rawValue as NSString)
+            },
+            identifier: "vitals-\(widget.rawValue)"
+        ) {
             if canOpen(widget), opened.contains(widget) {
                 options(widget)
-                    .padding(.leading, Self.labelInset)
+                    .padding(.bottom, 8)
                     .transition(.opacity)
             }
         }
-        .padding(.vertical, 11)
-        .contentShape(Rectangle())
-        .onTapGesture { if canOpen(widget) { toggle(widget) } }
-        .onDrag {
-            dragged = widget
-            return NSItemProvider(object: widget.rawValue as NSString)
-        }
-        .onDrop(of: [.text], delegate: VitalsRowDropDelegate(target: widget, store: store, dragged: $dragged))
+        .onDrop(of: [.text], delegate: SettingsRowDrop(target: widget, dragged: $dragged) { moved in
+            guard let index = store.layout.order.firstIndex(of: widget) else { return }
+            store.update { $0.move(moved, toOrderIndex: index) }
+        })
         .contextMenu {
             Button(lang.t("vitals.widgets.settings.moveUp")) { move(widget, by: -1) }
                 .disabled(widget == layout.order.first)
             Button(lang.t("vitals.widgets.settings.moveDown")) { move(widget, by: 1) }
                 .disabled(widget == layout.order.last)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(lang.t(widget.titleKey))
         .accessibilityAction(named: lang.t("vitals.widgets.settings.moveUp")) { move(widget, by: -1) }
         .accessibilityAction(named: lang.t("vitals.widgets.settings.moveDown")) { move(widget, by: 1) }
-        .accessibilityIdentifier("vitals-widgets-row-\(widget.rawValue)")
     }
 
     /// What there is to choose about a widget: how it reads only while it's
@@ -151,12 +132,6 @@ struct VitalsWidgetsSettingsCard: View {
     }
 
     private func hasAlerts(_ widget: VitalsWidget) -> Bool { alerts != nil && !widget.alerts.isEmpty }
-
-    private func toggle(_ widget: VitalsWidget) {
-        withAnimation(.smooth(duration: 0.2)) {
-            if opened.remove(widget) == nil { opened.insert(widget) }
-        }
-    }
 
     /// The same options, in the same order, as the widget's in the notch.
     private func options(_ widget: VitalsWidget) -> some View {
@@ -195,32 +170,6 @@ struct VitalsWidgetsSettingsCard: View {
                 SettingsSegment($0, lang.t("vitals.widgets.storage.\($0.rawValue)"))
             }
         )
-    }
-
-    /// Points down once open; says how many alerts are on, so a row needn't
-    /// be opened to tell.
-    private func opener(_ widget: VitalsWidget) -> some View {
-        let isOpen = opened.contains(widget)
-        let on = widget.alerts.filter { alerts?.isOn($0) == true }.count
-        return Button { toggle(widget) } label: {
-            HStack(spacing: 8) {
-                if on > 0 {
-                    Text(on == 1 ? "1 alert" : "\(on) alerts")
-                        .font(SettingsMetrics.rowSubtitleFont)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: 22, height: 22)
-            }
-            .foregroundStyle(.secondary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(lang.t("vitals.widgets.settings.options"))
-        .accessibilityLabel(lang.t("vitals.widgets.settings.options"))
-        .accessibilityValue([isOpen ? "Open" : "Closed", on > 0 ? "\(on) alerts on" : nil].compactMap(\.self).joined(separator: ", "))
-        .accessibilityIdentifier("vitals-widgets-open-\(widget.rawValue)")
     }
 
     /// The Network card's lines as chips: click one to show or hide it.
@@ -293,30 +242,5 @@ struct VitalsWidgetsSettingsCard: View {
             get: { store.layout[keyPath: keyPath] },
             set: { value in store.update { $0[keyPath: keyPath] = value } }
         )
-    }
-}
-
-/// Reorders as a dragged row passes over another, so the list shows the
-/// result before the drop (as Notch Tabs' chips do).
-private struct VitalsRowDropDelegate: DropDelegate {
-    let target: VitalsWidget
-    let store: VitalsLayoutStore
-    @Binding var dragged: VitalsWidget?
-
-    @MainActor
-    func dropEntered(info: DropInfo) {
-        guard let dragged, dragged != target, let index = store.layout.order.firstIndex(of: target) else { return }
-        withAnimation(.smooth(duration: 0.25)) {
-            store.update { $0.move(dragged, toOrderIndex: index) }
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        dragged = nil
-        return true
     }
 }

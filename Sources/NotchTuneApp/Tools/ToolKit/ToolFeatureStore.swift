@@ -58,6 +58,16 @@ final class ToolFeatureStore {
         defaults.set(new.map(\.rawValue), forKey: Self.cardOrderKey)
     }
 
+    /// Puts a card where another one is, among all of its tab's, those of
+    /// features that are off included.
+    func moveCard(_ id: ToolFeatureID, toPlaceOf target: ToolFeatureID) {
+        var order = arranged(ToolFeatureID.allCases.filter { $0.home == id.home })
+        guard id != target, let from = order.firstIndex(of: id), let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(id, at: to)
+        setCardOrder(order)
+    }
+
     /// `ids` (in catalog order) as their cards were arranged.
     func arranged(_ ids: [ToolFeatureID]) -> [ToolFeatureID] {
         cardOrder.filter(ids.contains) + ids.filter { !cardOrder.contains($0) }
