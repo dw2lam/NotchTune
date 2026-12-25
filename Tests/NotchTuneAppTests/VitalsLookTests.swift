@@ -28,10 +28,10 @@ struct VitalsLookTests {
 
     @Test @MainActor
     func resettingTheWidgetsKeepsTheLook() {
-        let store = VitalsLayoutStore(layout: VitalsLayout(hidden: [.gpu], look: .summary))
-        store.resetKeepingFigures()
-        #expect(store.layout == VitalsLayout(look: .summary))
-        #expect(store.layout.withDefaultFigures == .default)
+        let store = VitalsLayoutStore(layout: VitalsLayout(hidden: [.gpu], figureStyles: [.cpu: .value], look: .summary))
+        #expect(store.layout.hasChangedWidgets)
+        store.resetWidgets()
+        #expect(store.layout == VitalsLayout(look: .summary) && !store.layout.hasChangedWidgets)
     }
 
     // MARK: Places

@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings for the Vitals tab's widgets: one row per widget in the tab's
-/// order (drag a row by its handle to move it, the switch shows or hides
-/// it), each widget's few options inline, the display options (graphs,
+/// order (drag a row to move it, the switch shows or hides it, a click opens
+/// everything there is to choose about it), what every widget shares (graphs,
 /// temperature unit) under them, and Reset. Edits the same saved layout as
 /// the notch's press-and-hold arrange mode (`VitalsLayoutStore`), so the
 /// two always agree.
@@ -16,7 +16,7 @@ struct VitalsWidgetsSettingsCard: View {
 
     @State private var dragged: VitalsWidget?
     private let alerts: VitalsAlerts?
-    /// The rows opened to their alerts, or the network's lines.
+    /// The rows opened to their options.
     @State private var opened: Set<VitalsWidget>
 
     init(model: AppModel) {
@@ -31,6 +31,8 @@ struct VitalsWidgetsSettingsCard: View {
         _opened = State(initialValue: opened)
     }
 
+    @Environment(\.settingsScrollAnchor) private var scrollAnchor
+
     private var layout: VitalsLayout { store.layout }
 
     var body: some View {
@@ -38,11 +40,11 @@ struct VitalsWidgetsSettingsCard: View {
             title: lang.t("vitals.widgets.settings.title"),
             subtitle: lang.t("vitals.widgets.settings.subtitle")
         ) {
-            // The layout and the figures have cards of their own, so this
-            // leaves them be. The alerts aren't part of the tab.
-            if layout.withDefaultFigures != .default {
+            // The tab's look is picked in a card of its own, and the alerts
+            // aren't part of the tab.
+            if layout.hasChangedWidgets {
                 Button(lang.t("vitals.widgets.settings.reset")) {
-                    withAnimation(.smooth(duration: 0.25)) { store.resetKeepingFigures() }
+                    withAnimation(.smooth(duration: 0.25)) { store.resetWidgets() }
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle())
                 .accessibilityIdentifier("vitals-widgets-reset")
@@ -72,6 +74,10 @@ struct VitalsWidgetsSettingsCard: View {
             )
         }
         .animation(.smooth(duration: 0.25), value: layout)
+        // Asked for the figures (Settings' search): they're in the rows.
+        .onChange(of: scrollAnchor, initial: true) { _, anchor in
+            if anchor == SettingsAnchor.vitalsFigures { opened.formUnion(VitalsWidget.withFigureChoice) }
+        }
     }
 
     /// Where row text starts: past the handle and the glyph tile.
@@ -97,7 +103,6 @@ struct VitalsWidgetsSettingsCard: View {
                     .opacity(isShown ? 1 : 0.6)
                     .accessibilityHidden(true)
                 HStack(spacing: 12) {
-                    if isShown, widget == .storage { volumesMenu }
                     if canOpen(widget) { opener(widget) }
                     Toggle(lang.t(widget.titleKey), isOn: Binding(
                         get: { layout.isShown(widget) },
@@ -113,19 +118,14 @@ struct VitalsWidgetsSettingsCard: View {
                 .padding(.leading, 12)
             }
             if canOpen(widget), opened.contains(widget) {
-                Group {
-                    if widget == .network {
-                        networkLines
-                    } else if let alerts {
-                        VitalsAlertRows(alerts: alerts, kinds: widget.alerts)
-                    }
-                }
-                .padding(.leading, Self.labelInset)
-                .transition(.opacity)
+                options(widget)
+                    .padding(.leading, Self.labelInset)
+                    .transition(.opacity)
             }
         }
         .padding(.vertical, 11)
         .contentShape(Rectangle())
+        .onTapGesture { if canOpen(widget) { toggle(widget) } }
         .onDrag {
             dragged = widget
             return NSItemProvider(object: widget.rawValue as NSString)
@@ -144,9 +144,47 @@ struct VitalsWidgetsSettingsCard: View {
         .accessibilityIdentifier("vitals-widgets-row-\(widget.rawValue)")
     }
 
-    /// An alert speaks up whether or not its widget is on the tab.
+    /// What there is to choose about a widget: how it reads only while it's
+    /// on the tab, its alerts either way.
     private func canOpen(_ widget: VitalsWidget) -> Bool {
-        widget == .network ? layout.isShown(.network) : alerts != nil && !widget.alerts.isEmpty
+        hasAlerts(widget) || layout.isShown(widget) && (widget.hasFigureChoice || widget == .network)
+    }
+
+    private func hasAlerts(_ widget: VitalsWidget) -> Bool { alerts != nil && !widget.alerts.isEmpty }
+
+    private func toggle(_ widget: VitalsWidget) {
+        withAnimation(.smooth(duration: 0.2)) {
+            if opened.remove(widget) == nil { opened.insert(widget) }
+        }
+    }
+
+    /// The same options, in the same order, as the widget's in the notch.
+    private func options(_ widget: VitalsWidget) -> some View {
+        let isShown = layout.isShown(widget)
+        let hasFigures = isShown && widget.hasFigureChoice
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasFigures {
+                SettingsPickerRow(
+                    lang.t("vitals.figures.title"), subtitle: lang.t("vitals.figures.\(widget.rawValue).detail"),
+                    selection: Binding(
+                        get: { store.layout.figureStyle(for: widget) },
+                        set: { style in store.update { $0.setFigureStyle(style, for: widget) } }
+                    ),
+                    style: .segmented,
+                    segments: VitalsFigureStyle.allCases.map { SettingsSegment($0, lang.t("vitals.figures.\($0.rawValue)")) }
+                )
+                .accessibilityIdentifier("vitals-figures-\(widget.rawValue)")
+            }
+            if isShown, widget == .storage {
+                SettingsRowDivider()
+                SettingsRow(lang.t("vitals.widgets.storage.volumes")) { volumesMenu }
+            }
+            if isShown, widget == .network { networkLines }
+            if hasAlerts(widget), let alerts {
+                if hasFigures { SettingsRowDivider() }
+                VitalsAlertRows(alerts: alerts, kinds: widget.alerts)
+            }
+        }
     }
 
     private var volumesMenu: some View {
@@ -159,25 +197,29 @@ struct VitalsWidgetsSettingsCard: View {
         )
     }
 
-    /// "Lines", or "Alerts" with how many are on.
+    /// Points down once open; says how many alerts are on, so a row needn't
+    /// be opened to tell.
     private func opener(_ widget: VitalsWidget) -> some View {
         let isOpen = opened.contains(widget)
         let on = widget.alerts.filter { alerts?.isOn($0) == true }.count
-        let title = widget == .network ? lang.t("vitals.widgets.network.lines") : on > 0 ? "Alerts · \(on) on" : "Alerts"
-        return Button {
-            withAnimation(.smooth(duration: 0.2)) {
-                if isOpen { opened.remove(widget) } else { opened.insert(widget) }
+        return Button { toggle(widget) } label: {
+            HStack(spacing: 8) {
+                if on > 0 {
+                    Text(on == 1 ? "1 alert" : "\(on) alerts")
+                        .font(SettingsMetrics.rowSubtitleFont)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 22, height: 22)
             }
-        } label: {
-            HStack(spacing: 4) {
-                Text(title)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .rotationEffect(.degrees(isOpen ? 180 : 0))
-            }
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(SettingsCapsuleButtonStyle())
-        .accessibilityValue(isOpen ? lang.t("vitals.widgets.settings.options") : "")
+        .buttonStyle(.plain)
+        .help(lang.t("vitals.widgets.settings.options"))
+        .accessibilityLabel(lang.t("vitals.widgets.settings.options"))
+        .accessibilityValue([isOpen ? "Open" : "Closed", on > 0 ? "\(on) alerts on" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityIdentifier("vitals-widgets-open-\(widget.rawValue)")
     }
 

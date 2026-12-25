@@ -257,7 +257,7 @@ private struct SystemAlertsSettings: View {
     @Bindable var module: SystemAlertsModule
 
     var body: some View {
-        SettingsRow("See them in the notch", subtitle: "Plays the ones that are on. Each widget below has its own.") {
+        SettingsRow("See them in the notch", subtitle: "Plays the ones that are on. Each is with its widget below.") {
             Button("Play") { module.preview() }
                 .buttonStyle(SettingsCapsuleButtonStyle())
                 .disabled(module.chosen.isEmpty)

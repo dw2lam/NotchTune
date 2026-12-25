@@ -383,20 +383,8 @@ struct VitalsLayout: Equatable, Sendable {
         setFigureStyle(figureStyle(for: widget).toggled, for: widget)
     }
 
-    /// Every widget back to its default figures.
-    mutating func resetFigureStyles() {
-        figureStyles = [:]
-    }
-
-    /// This layout with the default figures and look, which have their own
-    /// cards in Settings: what its widget list compares to decide whether it
-    /// has anything to reset.
-    var withDefaultFigures: VitalsLayout {
-        var layout = self
-        layout.resetFigureStyles()
-        layout.look = .detailed
-        return layout
-    }
+    /// Anything for Settings' widget list to reset: all but the look.
+    var hasChangedWidgets: Bool { self != VitalsLayout(look: look) }
 
     // MARK: Sampling
 

@@ -36,24 +36,24 @@ struct VitalsWidgetsSettingsTests {
         }
     }
 
+    /// A row opens to what there is to choose; GPU has nothing.
     @Test
-    func theFiguresCardRendersStandalone() throws {
-        let untouched = try render(VitalsFiguresSettingsCard(store: VitalsLayoutStore(layout: .default)), name: "vitals-figures-card-default")
-        // One row per widget with the choice (five), in the tab's order.
-        #expect(untouched > 300)
-
-        var layout = VitalsLayout(order: [.memory, .cpu, .gpu, .fans, .battery, .storage, .network])
-        layout.setFigureStyle(.percent, for: .memory)
-        layout.setFigureStyle(.value, for: .cpu)
-        let changed = try render(VitalsFiguresSettingsCard(store: VitalsLayoutStore(layout: layout)), name: "vitals-figures-card-changed")
-        #expect(changed >= untouched)
+    func aRowOpensToItsFigures() throws {
+        func height(_ opened: Set<VitalsWidget>, hidden: Set<VitalsWidget> = []) throws -> CGFloat {
+            try render(VitalsWidgetsSettingsCard(store: VitalsLayoutStore(layout: VitalsLayout(hidden: hidden)), opened: opened), name: "vitals-settings-figures")
+        }
+        let closed = try height([])
+        #expect(try height([.gpu]) == closed)
+        #expect(try height([.cpu]) > closed + 30)
+        // Off the tab, how it reads doesn't matter.
+        #expect(try height([.cpu], hidden: [.cpu]) == height([], hidden: [.cpu]))
+        #expect(try height(Set(VitalsWidget.allCases)) > closed + 200)
     }
 
     @Test
     func theCardBuildsFromTheAppModel() {
         let model = AppModel()
         _ = VitalsWidgetsSettingsCard(model: model).body
-        _ = VitalsFiguresSettingsCard(model: model).body
     }
 
     @Test
