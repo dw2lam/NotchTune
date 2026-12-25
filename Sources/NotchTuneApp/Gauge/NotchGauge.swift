@@ -14,7 +14,8 @@ final class NotchGauge {
         /// 0…1
         var level: Double
         var isMuted = false
-        /// What's being changed, when it could be more than one thing.
+        /// What's being changed, when it could be more than one thing. For
+        /// VoiceOver: on screen, it would only push the notch out.
         var name: String?
         /// The display it belongs to; nil for the one the notch is on.
         var display: UInt32?

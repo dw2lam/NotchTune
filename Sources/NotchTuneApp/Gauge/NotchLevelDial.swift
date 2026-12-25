@@ -40,11 +40,12 @@ struct NotchLevelRow: View {
     @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func size(for reading: NotchGauge.Reading, in layout: PopupLayout) -> PopupSize {
-        let words: CGFloat = reading.name == nil ? 0 : 12
-        return switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33 + words)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 34 + words)
+    /// The same whichever display it's for: it comes out on that one, so
+    /// only VoiceOver says its name.
+    static func size(in layout: PopupLayout) -> PopupSize {
+        switch layout {
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 34)
         }
     }
 
@@ -65,7 +66,7 @@ struct NotchLevelRow: View {
 
     var body: some View {
         PopupFrame(
-            layout: layout, size: Self.size(for: reading, in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
+            layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
             meterWidth: Self.meterWidth(in: layout), meterHeight: 24
         ) {
             symbol
@@ -77,13 +78,7 @@ struct NotchLevelRow: View {
             case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff)
             }
         } words: {
-            if let name = reading.name {
-                Text(name)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(V6Palette.paper.opacity(0.62))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            EmptyView()
         }
         .animation(reduceMotion || hand == .turning ? nil : NotchMotion.turns, value: reading.level)
         .animation(.smooth(duration: 0.2), value: reading.isOff)

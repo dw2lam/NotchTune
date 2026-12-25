@@ -206,13 +206,13 @@ struct ChargingStyleTests {
     func rendersWithoutANotch() throws {
         func level(_ name: String, _ kind: NotchGauge.Reading.Kind, _ level: Double, _ look: NotchLevelLook, monitor: String? = nil, dark: Bool = true) -> some View {
             let reading = NotchGauge.Reading(kind: kind, level: level, name: monitor)
-            return scene(name, NotchLevelRow.size(for: reading, in: .row), dark: dark) { NotchLevelRow(reading: reading).environment(\.levelLook, look) }
+            return scene(name, NotchLevelRow.size(in: .row), dark: dark) { NotchLevelRow(reading: reading).environment(\.levelLook, look) }
         }
         func alert(_ name: String, _ kind: SystemAlert.Kind, dark: Bool = true) -> some View { charging(name, .meter, 1.1, dark: dark, kind: kind) }
         let peek = FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files · Tests passed · 3m 12s")
         try render(Grid(horizontalSpacing: 16, verticalSpacing: 16) {
             GridRow { level("Brightness", .brightness, 0.7, .dial); level("Volume, plush bar", .volume, 0.55, .bar, dark: false) }
-            GridRow { level("Brightness of a monitor by name", .brightness, 0.4, .dial, monitor: "Studio Display"); charging("Charging, dial", .meter, 2) }
+            GridRow { level("Brightness of another monitor", .brightness, 0.4, .dial, monitor: "Studio Display"); charging("Charging, dial", .meter, 2) }
             GridRow { charging("Charging, one line, first", .oneLine, 1.5); charging("Charging, one line, then", .oneLine, 3) }
             GridRow { charging("Charging, two lines", .twoLines, 1.6); charging("Charging, two lines, light desktop", .twoLines, 1.6, dark: false) }
             GridRow { alert("Battery low", .lowBattery); alert("Disk nearly full", .disk, dark: false) }

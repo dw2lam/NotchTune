@@ -21,7 +21,7 @@ struct LevelPopupTests {
         func light(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)?.brightnessComponent ?? 0 }
         let meter = NotchLevelRow.meter(in: layout), columns = Int(meter.lowerBound * 2)..<Int(meter.upperBound * 2)
         // In points: the meter's middle, which is 24 tall.
-        let middle: CGFloat = if case let .wings(_, top) = layout { top + 14 } else { NotchLevelRow.size(for: .init(kind: .volume, level: level), in: layout).height / 2 }
+        let middle: CGFloat = if case let .wings(_, top) = layout { top + 14 } else { NotchLevelRow.size(in: layout).height / 2 }
         if look == .dial {
             // Only the needle reaches this far from the middle.
             let lit = columns.filter { light($0, Int((middle - 10.5) * 2)) > 0.8 }

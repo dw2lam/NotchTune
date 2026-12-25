@@ -103,7 +103,7 @@ final class NotchDropPresenter {
         }
         handle = panel
         track = LevelTrack(look: model.levelLook, meter: NotchLevelRow.meter(in: place.layout))
-        panel.setFrame(rowFrame(on: drop.screen, top: place.top, size: NotchLevelRow.size(for: reading, in: place.layout)), display: true)
+        panel.setFrame(rowFrame(on: drop.screen, top: place.top, size: NotchLevelRow.size(in: place.layout)), display: true)
         panel.order(.above, relativeTo: drop.panel.windowNumber)
         model.overlay.overlayPanelController.levelArea = panel.frame
     }
@@ -524,7 +524,7 @@ struct NotchDropSurface: View {
 
     private func size(of kind: Kind?, in layout: PopupLayout) -> PopupSize? {
         switch kind {
-        case .level: gauge.reading.map { NotchLevelRow.size(for: $0, in: layout) }
+        case .level: gauge.reading == nil ? nil : NotchLevelRow.size(in: layout)
         case .alert: alerts.current.map { SystemAlertRow.size(for: $0, in: layout, charging: charging().look) }
         case .peek: (contents.peek ?? lastPeek).map { FinishedPeekRow.size(for: $0, in: layout) }
         case nil: nil

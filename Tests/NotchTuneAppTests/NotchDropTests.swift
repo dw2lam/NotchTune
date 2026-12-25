@@ -93,9 +93,8 @@ struct NotchDropTests {
     func nothingOutgrowsItsClass() {
         let peek = FinishedPeek(sessionID: "a", title: "Codex finished", detail: String(repeating: "Edited files ", count: 20))
         for layout in [Self.wings, .wings(cutout: 162, top: 24), .wings(cutout: 230, top: 38), .row] {
-            let level = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: layout)
+            let level = NotchLevelRow.size(in: layout)
             #expect(level.height <= NotchClass.glance.reach)
-            #expect(NotchLevelRow.size(for: .init(kind: .volume, level: 1, name: "DELL"), in: layout).height <= NotchClass.notice.reach)
             #expect(FinishedPeekRow.size(for: peek, in: layout).height <= NotchClass.notice.reach)
             for kind in SystemAlert.Kind.allCases {
                 let size = SystemAlertRow.size(for: .sample(kind), in: layout)

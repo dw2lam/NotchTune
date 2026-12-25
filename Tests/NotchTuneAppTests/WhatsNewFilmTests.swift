@@ -190,7 +190,7 @@ private struct FilmDrop<Row: View>: View {
     }
 }
 
-@MainActor private let filmLevel = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: FilmDrop<EmptyView>.layout)
+@MainActor private let filmLevel = NotchLevelRow.size(in: FilmDrop<EmptyView>.layout)
 
 private struct Arrow: Shape {
     func path(in rect: CGRect) -> Path {
