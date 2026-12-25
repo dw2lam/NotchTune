@@ -5,6 +5,8 @@ import SwiftUI
 /// brief "Copied" in its place after. The tooltip carries the full value
 /// (handy when an IPv6 address is cut short).
 struct SystemCopyableValue: View {
+    @Environment(\.vitalsLook) private var look
+
     var text: String
     /// What goes on the clipboard, when it differs from what's shown.
     var copyText: String?
@@ -17,7 +19,7 @@ struct SystemCopyableValue: View {
     var body: some View {
         Button(action: copy) {
             Text(text)
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 10.5, weight: .medium, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(isHovered ? 1 : 0.86))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -66,6 +68,8 @@ struct SystemCopyableValue: View {
 /// The top three processes, filling the space a tile's graph and footer
 /// normally take (so flipping a tile never changes the panel's height).
 struct SystemProcessList: View {
+    @Environment(\.vitalsLook) private var look
+
     /// Nil while the first figures are measured.
     var rows: [TopProcessesMonitor.Row]?
     var lang: LanguageManager = .shared
@@ -114,7 +118,7 @@ struct SystemProcessList: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             Text(row.valueText)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.86))
                 .fixedSize()
                 .contentTransition(.numericText())
@@ -131,9 +135,13 @@ struct SystemProcessList: View {
 /// has a scale, an icon when it doesn't. Three rows, so it fits where the
 /// bar and footer were.
 struct SystemBatteryDetails: View {
+    @Environment(\.vitalsLook) private var look
+
     var battery: BatteryReading
     var power: BatteryPower?
     var page: BatteryDetailPage = .battery
+    /// Off where the other page is on show too.
+    var showsDots = true
     var lang: LanguageManager = .shared
     /// Told whether the tile is wide enough for both pages at once.
     var onLayout: (Bool) -> Void = { _ in }
@@ -170,7 +178,7 @@ struct SystemBatteryDetails: View {
                 } else {
                     HStack(alignment: .center, spacing: 8) {
                         grid(page == .battery ? batteryItems : powerItems)
-                        pageDots
+                        if showsDots { pageDots }
                     }
                     .id(page)
                     .transition(.opacity)
@@ -202,10 +210,10 @@ struct SystemBatteryDetails: View {
         let health = battery.health
         let needsService = health?.condition == .serviceRecommended
         let warn = Color.orange.opacity(0.9)
-        let good = IslandDesignPalette.Status.completed
+        let good = look.good
 
         let capacity = health?.capacityPercent
-        let capacityTint = needsService ? warn : IslandDesignPalette.Usage.tint(for: Double(100 - (capacity ?? 100)) * 2.5)
+        let capacityTint = needsService ? warn : look.tint(for: Double(100 - (capacity ?? 100)) * 2.5)
 
         let cycles = health?.cycleCount
         let rated = health?.designCycleCount ?? 1000
@@ -232,13 +240,13 @@ struct SystemBatteryDetails: View {
             Item(
                 key: "island.system.battery.cycles",
                 value: cycles.map { $0.formatted(.number.grouping(.automatic)) },
-                glyph: .gauge(cyclesFraction, IslandDesignPalette.Usage.tint(for: cyclesFraction * 100)),
+                glyph: .gauge(cyclesFraction, look.tint(for: cyclesFraction * 100)),
                 help: cycles.map { lang.t("island.system.battery.cyclesHelp", $0.formatted(), rated.formatted()) } ?? ""
             ),
             Item(
                 key: "island.system.battery.detail.charge",
                 value: charge.map { lang.t("island.system.battery.mAh", $0.formatted(.number.grouping(.automatic))) },
-                glyph: .gauge(Double(battery.percent) / 100, battery.isPluggedIn ? good : IslandDesignPalette.Usage.tint(for: Double(100 - battery.percent))),
+                glyph: .gauge(Double(battery.percent) / 100, battery.isPluggedIn ? good : look.tint(for: Double(100 - battery.percent))),
                 help: (charge != nil && full != nil)
                     ? lang.t("island.system.battery.chargeHelp", charge!.formatted(), full!.formatted())
                     : ""
@@ -264,7 +272,7 @@ struct SystemBatteryDetails: View {
     }
 
     private var powerItems: [Item] {
-        let good = IslandDesignPalette.Status.completed
+        let good = look.good
         let warn = Color.orange.opacity(0.9)
         let milliamps = power?.milliamps
         let into = (milliamps ?? 0) > 0
@@ -367,15 +375,15 @@ struct SystemBatteryDetails: View {
     private func cell(_ item: Item) -> some View {
         HStack(alignment: .center, spacing: 5) {
             glyph(item.glyph)
-            Text(lang.t(item.key).uppercased())
-                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                .tracking(0.4)
-                .foregroundStyle(.white.opacity(0.4))
+            Text(look == .detailed ? lang.t(item.key).uppercased() : lang.t(item.key))
+                .font(look == .detailed ? .system(size: 8.5, weight: .bold, design: .monospaced) : .system(size: 10))
+                .tracking(look == .detailed ? 0.4 : 0)
+                .foregroundStyle(.white.opacity(look == .detailed ? 0.4 : 0.5))
                 .lineLimit(1)
                 .fixedSize()
             Spacer(minLength: 2)
             Text(item.value ?? "—")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(item.tint ?? .white.opacity(item.value == nil ? 0.3 : 0.86))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)

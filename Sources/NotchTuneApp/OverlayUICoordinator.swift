@@ -37,6 +37,7 @@ final class OverlayUICoordinator {
             guard isEditing != oldValue else { return }
             if isEditing {
                 isShowingUsage = false
+                search = nil
                 cancelPendingPointerExitCollapse()
             } else {
                 editorPage = .cards
@@ -64,6 +65,16 @@ final class OverlayUICoordinator {
         didSet { if isShowingUsage != oldValue { replaceAfterEditing() } }
     }
 
+    /// The search is over the tabs (`NotchSearch`). It stays on the panel
+    /// through a close and is gone at the next opening.
+    var search: NotchSearch? {
+        didSet {
+            guard (search == nil) != (oldValue == nil) else { return }
+            if search != nil { cancelPendingPointerExitCollapse() }
+            replaceAfterEditing()
+        }
+    }
+
     /// The panel takes the size of what the editor shows now.
     private func replaceAfterEditing() {
         DispatchQueue.main.async { [weak self] in
@@ -75,17 +86,23 @@ final class OverlayUICoordinator {
     /// goes: the notch closing, or turning into a notification card, notice
     /// or file-drop target.
     private func endEditingIfBarGone() {
-        guard isEditing else { return }
+        guard isEditing || search != nil else { return }
         let barGone = notchStatus != .opened
             || notchOpenReason == .notification
             || notchOpenReason == .drag
             || islandSurface == .notice
-        if barGone { isEditing = false }
+        guard barGone else { return }
+        isEditing = false
+        // A close keeps it on the panel until it has shut.
+        if notchStatus == .opened { search = nil }
     }
     var isOverlayVisible: Bool { notchStatus != .closed }
 
     var overlayDisplayOptions: [OverlayDisplayOption] = []
     var overlayPlacementDiagnostics: OverlayPlacementDiagnostics?
+
+    /// Where the choice of display is kept.
+    @ObservationIgnored var defaults = UserDefaults.standard
 
     var overlayDisplaySelectionID = OverlayDisplayOption.automaticID {
         didSet {
@@ -344,7 +361,7 @@ final class OverlayUICoordinator {
     }
 
     func restoreDisplayPreference() {
-        overlayDisplaySelectionID = UserDefaults.standard.string(
+        overlayDisplaySelectionID = defaults.string(
             forKey: "overlay.display.preference"
         ) ?? OverlayDisplayOption.automaticID
     }
@@ -473,11 +490,15 @@ final class OverlayUICoordinator {
     /// under the morph. Reopening ends it early; a second close changes nothing.
     private func updateCloseMorph(wasOpened: Bool, status: NotchStatus) {
         if status == .opened {
+            // However it closed, it opens on its tabs.
+            if !wasOpened {
+                isShowingUsage = false
+                search = nil
+            }
             guard closingPresentation != nil else { return }
             closeMorphGeneration &+= 1
             closingPresentation = nil
             overlayPanelController.isHoldingFrameForClose = false
-            isShowingUsage = false
             // A reopen must not land back on Mirror: only a click on the
             // tab turns the camera on.
             leaveMirrorOnClose()
@@ -499,6 +520,7 @@ final class OverlayUICoordinator {
             self.closingPresentation = nil
             self.overlayPanelController.isHoldingFrameForClose = false
             self.isShowingUsage = false
+            self.search = nil
             self.leaveMirrorOnClose()
             self.refreshOverlayPlacementIfVisible()
             self.deliverNotice()
@@ -889,8 +911,9 @@ final class OverlayUICoordinator {
             return false
         }
 
-        // Editing the notch: a drag may wander past its edge.
-        if isEditing {
+        // Editing the notch: a drag may wander past its edge. Searching it:
+        // the hand is on the keyboard.
+        if isEditing || search != nil {
             return false
         }
 
@@ -1384,7 +1407,6 @@ final class OverlayUICoordinator {
     // MARK: - Persistence
 
     private func persistOverlayDisplayPreference() {
-        let defaults = UserDefaults.standard
         if overlayDisplaySelectionID == OverlayDisplayOption.automaticID {
             defaults.removeObject(forKey: "overlay.display.preference")
         } else {

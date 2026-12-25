@@ -43,7 +43,7 @@ struct FinishedPeekRow: View {
     @MainActor
     static func size(for peek: FinishedPeek, in layout: PopupLayout) -> PopupSize {
         if case let .wings(cutout, _) = layout { return PopupSize(width: cutout + PopupParts.wing * 2, height: 42) }
-        return PopupSize(width: words(of: peek) + PopupParts.rowSign * 2, height: 46)
+        return PopupSize(width: words(of: peek) + PopupParts.rowSign * 2, height: 42)
     }
 
     @MainActor

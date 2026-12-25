@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct NotchDropTests {
     private static let working = NotchOutline(left: 306, right: 158, height: 32, radius: 16)
-    private static let glassPanel = NotchOutline(left: 260, right: 260, height: 180, radius: 22, isOpen: true, isGlass: true)
+    private static let openPanel = NotchOutline(left: 260, right: 260, height: 180, radius: 22, isOpen: true)
     private static let wings = PopupLayout.wings(cutout: 200, top: 32)
 
     private func shape(
@@ -41,10 +41,6 @@ struct NotchDropTests {
         let solid = shape(join: .open, half: 130, drop: 48)
         #expect(covers(solid, 0, 1) && covers(solid, 132, 0.5) && !covers(solid, 200, 1))
         #expect(abs(solid.path(in: rect).boundingRect.maxY - 48) < 0.01)
-        // Nothing black joins glass: it floats a little below.
-        let floating = shape(join: .floating, half: 130, drop: 56)
-        #expect(!covers(floating, 0, 4) && covers(floating, 0, 12))
-        #expect(abs(floating.path(in: rect).boundingRect.height - 48) < 0.01)
     }
 
     @Test
@@ -88,11 +84,23 @@ struct NotchDropTests {
         #expect(place(Self.working).layout == Self.wings)
         #expect(place(nil, cutout: 0).layout == .row && place(nil, cutout: 0).top == 0)
         #expect(place(NotchOutline(left: 60, right: 60, height: 24, radius: 12), cutout: 0).top == 0, "in the pill's place")
-        let glass = place(Self.glassPanel)
-        #expect(glass.join == .floating && glass.layout == .row && glass.top == 188)
-        var solid = Self.glassPanel
-        solid.isGlass = false
-        #expect(place(solid).join == .open && place(solid).top == 180)
+        // Never a card of its own, glass or not.
+        #expect(place(Self.openPanel).join == .open && place(Self.openPanel).layout == .row && place(Self.openPanel).top == 180)
+    }
+
+    /// One line is all beside the cutout, so that's where the pointer finds
+    /// it; what's under the notch leaves the notch itself alone.
+    @Test
+    func thePointerCanReachEveryPopup() {
+        let place = NotchDropSurface.Place(outline: nil, cutout: 200, bareHeight: 32)
+        for look in ChargingStyle.Look.allCases {
+            let size = SystemAlertRow.size(for: .sample(.charging), in: place.layout, charging: look), target = place.target(for: size)
+            #expect(target.size.height >= 20 && target.size.width == size.width, "\(look)")
+            #expect(target.top + target.size.height == place.top + size.height, "\(look)")
+            #expect((target.top == 0) == (look == .oneLine), "\(look)")
+        }
+        let row = NotchDropSurface.Place(outline: nil, cutout: 0, bareHeight: 0)
+        #expect(row.target(for: PopupSize(width: 200, height: 32)).size.height == 32)
     }
 
     /// What it may take is its class's, wherever it is.
@@ -100,9 +108,8 @@ struct NotchDropTests {
     func nothingOutgrowsItsClass() {
         let peek = FinishedPeek(sessionID: "a", title: "Codex finished", detail: String(repeating: "Edited files ", count: 20))
         for layout in [Self.wings, .wings(cutout: 162, top: 24), .wings(cutout: 230, top: 38), .row] {
-            let level = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: layout)
+            let level = NotchLevelRow.size(in: layout)
             #expect(level.height <= NotchClass.glance.reach)
-            #expect(NotchLevelRow.size(for: .init(kind: .volume, level: 1, name: "DELL"), in: layout).height <= NotchClass.notice.reach)
             #expect(FinishedPeekRow.size(for: peek, in: layout).height <= NotchClass.notice.reach)
             for kind in SystemAlert.Kind.allCases {
                 let size = SystemAlertRow.size(for: .sample(kind), in: layout)
@@ -176,7 +183,7 @@ struct NotchDropTests {
             FinishedPeekRow.size(for: FinishedPeek(sessionID: "a", title: "Codex finished", detail: detail), in: layout)
         }
         let long = String(repeating: "Edited files ", count: 20)
-        #expect(size("storefront", .row).width == 246 && size(long, .row).width == 346)
+        #expect(size("storefront", .row).width == 226 && size(long, .row).width == 326)
         #expect(size("storefront", Self.wings) == size(long, Self.wings), "as wide as the notch and its wings")
     }
 
@@ -230,7 +237,7 @@ struct NotchDropTests {
             if let outline = scene.outline, outline.isOpen {
                 // The notch itself, which is drawn over it.
                 UnevenRoundedRectangle(bottomLeadingRadius: outline.radius, bottomTrailingRadius: outline.radius)
-                    .fill(outline.isGlass ? Color.white.opacity(0.2) : .black)
+                    .fill(.black)
                     .frame(width: outline.left + outline.right, height: outline.height)
                     .offset(x: (outline.right - outline.left) / 2)
             }
@@ -255,7 +262,7 @@ struct NotchDropTests {
             Scene(name: "finished", outline: NotchOutline(left: 134, right: 134, height: 32, radius: 16), peek: peek),
             Scene(name: "full", outline: Self.working, reading: volume(1), peek: peek),
             Scene(name: "open", outline: solidPanel, reading: brightness(0.5)),
-            Scene(name: "open-glass", outline: Self.glassPanel, reading: brightness(0.5), look: .bar),
+            Scene(name: "open-bar", outline: Self.openPanel, reading: brightness(0.5), look: .bar),
             Scene(name: "charging", alert: .sample(.charging)),
             Scene(name: "charging-bar", outline: Self.working, alert: .sample(.charging), look: .bar),
             Scene(name: "hot", outline: Self.working, alert: .heat(nil, isThrottled: true)),
@@ -265,7 +272,7 @@ struct NotchDropTests {
             Scene(name: "monitor-finished", cutout: 0, peek: peek),
             Scene(name: "monitor-charging", cutout: 0, alert: .sample(.charging)),
             Scene(name: "open-disk", outline: solidPanel, alert: .sample(.disk)),
-            Scene(name: "open-glass-charging", outline: Self.glassPanel, alert: .sample(.charging)),
+            Scene(name: "open-charging", outline: Self.openPanel, alert: .sample(.charging)),
         ]
         let sheet = VStack(spacing: 8) {
             ForEach(Array(stride(from: 0, to: scenes.count, by: 2)), id: \.self) { index in

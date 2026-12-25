@@ -17,7 +17,7 @@ struct WhatsNewCardView: View {
 
     /// The card's own height; the panel adds `bottomInset` under it.
     static let height: CGFloat = 200
-    static let bottomInset: CGFloat = 8
+    static let bottomInset = NotchCardMetrics.edge
     static let visualSize = CGSize(width: 172, height: 112)
 
     private var page: WhatsNewPage? {

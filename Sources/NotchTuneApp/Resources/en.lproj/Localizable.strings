@@ -704,13 +704,11 @@
 "vitals.widgets.arrange" = "Arrange Widgets";
 "vitals.widgets.arrangeHint" = "Click a widget to change it. Drag to move it.";
 "vitals.widgets.settings.title" = "Vitals Widgets";
-"vitals.widgets.settings.subtitle" = "What the Vitals tab shows, in this order. You can also press and hold a widget in the notch.";
+"vitals.widgets.settings.subtitle" = "What the Vitals tab shows, in this order. Click one for its options, or hold it in the notch.";
 "vitals.widgets.settings.reset" = "Reset";
-"vitals.widgets.settings.dragHelp" = "Drag to reorder";
 "vitals.widgets.settings.moveUp" = "Move Up";
 "vitals.widgets.settings.moveDown" = "Move Down";
 "vitals.widgets.settings.lastOn" = "The Vitals tab keeps at least one widget.";
-"vitals.widgets.settings.options" = "Options";
 "vitals.widgets.storage.volumes" = "Volumes";
 "vitals.widgets.storage.all" = "All volumes";
 "vitals.widgets.storage.hideEjectable" = "Hide removable";
@@ -725,9 +723,6 @@
 "vitals.widgets.temperature.celsius" = "°C";
 "vitals.widgets.temperature.fahrenheit" = "°F";
 "vitals.figures.title" = "Figures";
-"vitals.figures.subtitle" = "Show each widget's figures as the real amount or as a percentage. You can also right-click a widget in the notch.";
-"vitals.figures.footer" = "GPU load is only ever a percentage, and network speeds have nothing to be a percentage of, so they have no choice.";
-"vitals.figures.reset" = "Reset";
 "vitals.figures.value" = "Value";
 "vitals.figures.percent" = "Percentage";
 "vitals.figures.showAs.value" = "Show as Value";

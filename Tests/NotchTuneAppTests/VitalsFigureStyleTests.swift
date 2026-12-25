@@ -17,7 +17,7 @@ struct VitalsFigureStyleTests {
         #expect(layout.figureStyle(for: .storage) == .value)
         #expect(layout.figureStyle(for: .fans) == .value)
         #expect(layout.figureStyles.isEmpty)
-        #expect(layout.withDefaultFigures == layout)
+        #expect(!layout.hasChangedWidgets)
     }
 
     @Test
@@ -42,7 +42,7 @@ struct VitalsFigureStyleTests {
         #expect(layout.figureStyle(for: .storage) == .value)
         #expect(layout.figureStyles == [.memory: .percent, .cpu: .value])
         #expect(layout != .default)
-        #expect(layout.withDefaultFigures == .default)
+        #expect(layout.hasChangedWidgets)
 
         // Back to the default: nothing left stored, equal to the default.
         layout.setFigureStyle(.value, for: .memory)
@@ -163,7 +163,7 @@ struct VitalsFigureStyleTests {
 @MainActor
 struct VitalsFigureStyleStoreTests {
     @Test
-    func theChoicePersistsAndEachResetDoesItsOwnPart() {
+    func theChoicePersistsAndResets() {
         let name = "VitalsFigureStyleStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: scratchSuite(name))!
         defer { defaults.removePersistentDomain(forName: scratchSuite(name)) }
@@ -180,14 +180,7 @@ struct VitalsFigureStyleStoreTests {
         #expect(reloaded.layout.figureStyle(for: .memory) == .percent)
         #expect(reloaded.layout.figureStyle(for: .fans) == .percent)
 
-        // The widget list's Reset: arrangement back, figures kept.
-        reloaded.resetKeepingFigures()
-        #expect(reloaded.layout.isShown(.gpu))
-        #expect(reloaded.layout.figureStyle(for: .memory) == .percent)
-        #expect(VitalsLayoutStore(defaults: defaults).layout == reloaded.layout)
-
-        // The Figures card's Reset: the defaults, nothing else to save.
-        reloaded.update { $0.resetFigureStyles() }
+        reloaded.resetWidgets()
         #expect(VitalsLayoutStore(defaults: defaults).layout == .default)
     }
 }

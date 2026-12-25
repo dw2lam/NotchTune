@@ -52,6 +52,21 @@ final class TimersModule: ToolModule {
 
     var closedActivity: ToolClosedActivity? { store.closedActivity }
 
+    var searchActions: [ToolTile] {
+        func start(_ name: String, _ title: String, _ symbol: String, _ action: @escaping (TimersStore) -> Void) -> ToolTile {
+            ToolTile(id: "timers.\(name)", feature: id, title: title, symbol: symbol, closesNotch: false) { [weak self] in
+                if let self { action(store) }
+            }
+        }
+        guard store.canAdd else { return [] }
+        return store.options.presets.map { seconds in
+            start("preset.\(seconds)", "Start \(TimerText.short(seconds)) Timer", "timer") { $0.startCountdown(TimeInterval(seconds)) }
+        } + [
+            start("focus", "Start Focus Session", "brain.head.profile") { $0.startFocus() },
+            start("stopwatch", "Start Stopwatch", "stopwatch") { $0.startStopwatch() },
+        ]
+    }
+
     var settingsView: AnyView? {
         AnyView(TimersSettings(store: store, defaults: context.defaults, onShortcutChange: { [weak self] in
             self?.registerShortcuts()

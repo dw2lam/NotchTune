@@ -117,6 +117,7 @@ extension AppModel {
             overlay.editorPage = widget.map(NotchEditorPage.tune) ?? .cards
         }
         control.openLibrary = { [weak self] in self?.openNotchLibrary() }
+        control.alerts = VitalsAlerts(tools)
         return control
     }
 

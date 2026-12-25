@@ -15,6 +15,9 @@ struct SystemThermalCard: View {
     var lang: LanguageManager = .shared
 
     @Environment(FanController.self) private var fans: FanController?
+    @Environment(\.vitalsLook) private var look
+    /// Off inside another card.
+    var hasCard = true
     @State private var picker: Picker?
 
     /// The chip row swaps in place for a short choice, so the card never
@@ -24,7 +27,8 @@ struct SystemThermalCard: View {
         case preset
     }
 
-    init(thermal: ThermalReading?, figures: VitalsFigureStyle = .value, lang: LanguageManager = .shared, picker: Picker? = nil) {
+    init(thermal: ThermalReading?, figures: VitalsFigureStyle = .value, lang: LanguageManager = .shared, picker: Picker? = nil, hasCard: Bool = true) {
+        self.hasCard = hasCard
         self.thermal = thermal
         self.figures = figures
         self.lang = lang
@@ -36,7 +40,14 @@ struct SystemThermalCard: View {
         // the same height as the Memory tile beside it.
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                label(lang.t("island.system.fans"))
+                if hasCard {
+                    label(lang.t("island.system.fans"))
+                } else {
+                    Text(lang.t("island.system.fans"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .fixedSize()
+                }
                 if let fans, thermal?.fans.isEmpty == false {
                     controls(fans)
                 } else {
@@ -48,17 +59,19 @@ struct SystemThermalCard: View {
                 fanRow(fan)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, hasCard ? 10 : 0)
+        .padding(.vertical, hasCard ? 8 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.white.opacity(0.035))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(.white.opacity(0.08), lineWidth: 0.5)
-                )
-        )
+        .background {
+            if hasCard {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.white.opacity(0.035))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(.white.opacity(0.08), lineWidth: 0.5)
+                    )
+            }
+        }
         .task(id: fans == nil) {
             // Only asks the installed helper its version (a stat when none
             // is installed); nothing runs while the card sits on screen.
@@ -88,7 +101,7 @@ struct SystemThermalCard: View {
                 }
             // Apple silicon stops its fans when cool: say so rather than "0 rpm".
             Text(fan.rpm < 1 ? lang.t("island.system.fan.off") : SystemMetricsFormat.fan(fan, style: figures))
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10.5, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.86))
                 .fixedSize()
                 .contentTransition(.numericText())
@@ -339,11 +352,7 @@ struct SystemThermalCard: View {
     // MARK: Chrome
 
     private func label(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 9, weight: .bold, design: .monospaced))
-            .tracking(0.6)
-            .foregroundStyle(.white.opacity(0.42))
-            .lineLimit(1)
+        VitalsLabel(text: text, look: look)
     }
 
     static func temperatureTint(_ celsius: Double?) -> Color {

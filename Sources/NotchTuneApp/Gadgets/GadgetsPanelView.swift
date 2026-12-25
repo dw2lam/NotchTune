@@ -66,7 +66,7 @@ struct GadgetsPanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, NotchCardMetrics.edge)
         .fixedSize(horizontal: false, vertical: true)
         .clickEndsEditing()
         .background {
@@ -621,7 +621,7 @@ struct GadgetsSectionHeader: View {
 
 /// A small switch drawn in SwiftUI (the AppKit one goes grey in the
 /// non-key notch panel): Control Center blue with a white knob when on.
-private struct GadgetsSwitchStyle: ToggleStyle {
+struct GadgetsSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         GadgetsSwitch(configuration: configuration)
     }

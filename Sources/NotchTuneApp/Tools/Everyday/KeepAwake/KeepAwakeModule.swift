@@ -61,6 +61,18 @@ final class KeepAwakeModule: ToolModule {
 
     var closedActivity: ToolClosedActivity? { controller.closedActivity }
 
+    var searchActions: [ToolTile] {
+        let isOn = controller.session != nil
+        return [ToolTile(
+            id: "keepAwake.toggle", feature: id, title: isOn ? "Let Your Mac Sleep" : "Keep Your Mac Awake",
+            symbol: id.info.symbol, isActive: isOn, closesNotch: false
+        ) { [weak self] in
+            guard let self else { return }
+            // Its card shows it; without the tab, it says so.
+            if context.model?.isTabVisible(.tools) == true { controller.toggle() } else { toggleFromShortcut() }
+        }]
+    }
+
     var settingsView: AnyView? {
         AnyView(KeepAwakeSettings(controller: controller, defaults: context.defaults) { [weak self] in
             self?.registerShortcut()

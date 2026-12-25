@@ -1,4 +1,5 @@
 import AppKit
+import NotchTuneCore
 import SwiftUI
 import Testing
 @testable import NotchTuneApp
@@ -25,6 +26,10 @@ struct PanelFitTests {
         let size: CGSize
         /// The tab's scroll view, if it has one.
         let scroll: NSScrollView?
+        /// From the lowest thing in it to the notch's lower edge, and from the
+        /// leftmost to its left one.
+        var below: CGFloat = 0
+        var beside: CGFloat = 0
         /// What can't be seen without scrolling.
         var hidden: CGFloat { (scroll?.documentView?.frame.height ?? 0) - (scroll?.contentView.bounds.height ?? 0) }
         var showsScrollBar: Bool { scroll?.verticalScroller.map { !$0.isHidden && $0.alphaValue > 0 } ?? false }
@@ -32,17 +37,12 @@ struct PanelFitTests {
 
     /// Opens it on `tab`, takes each of `steps`, and looks.
     func open(
-        _ model: AppModel, on tab: IslandTab, name: String, steps: [@MainActor () -> Void] = []
+        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = []
     ) async throws -> Panel {
-        let screen = try #require(NSScreen.screens.first)
+        let screen = try #require(screen ?? NSScreen.screens.first)
         let controller = OverlayPanelController()
         controller.model = model
-        // The view and the controller size for the same display, whichever
-        // one the user is working on.
-        model.overlay.appModel = nil
-        model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
-            preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
-        )
+        pin(model, to: screen)
         model.islandActiveTab = tab
         model.notchStatus = .opened
         model.notchOpenReason = .click
@@ -76,7 +76,54 @@ struct PanelFitTests {
         func scrollView(in view: NSView) -> NSScrollView? {
             (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
         }
-        return Panel(size: size, scroll: scrollView(in: hosting))
+        let gaps = try gaps(in: hosting)
+        return Panel(size: size, scroll: scrollView(in: hosting), below: gaps.below, beside: gaps.beside)
+    }
+
+    /// The view and the controller size for the same display, whichever one
+    /// the user is working on: it's placed again as what's in it is measured.
+    private func pin(_ model: AppModel, to screen: NSScreen) {
+        model.overlay.appModel = nil
+        model.overlay.overlayDisplaySelectionID = screen.placementID
+        model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
+            preferredScreenID: screen.placementID, panelSize: .zero
+        )
+    }
+
+    /// Everything on the notch is lighter than the notch, if only a little.
+    private func gaps(in view: NSView) throws -> (below: CGFloat, beside: CGFloat) {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width, left = IslandChromeMetrics.openedShadowHorizontalInset
+        let bottom = view.bounds.height - IslandChromeMetrics.openedShadowBottomInset
+        func isLit(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            guard let color = bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.deviceRGB) else { return false }
+            return color.alphaComponent > 0.9 && max(color.redComponent, color.greenComponent, color.blueComponent) > 0.03
+        }
+        let columns = Array(stride(from: left + 30, to: view.bounds.width - left - 30, by: 3))
+        let below = stride(from: CGFloat(1.5), to: 120, by: 0.5).first { up in columns.count { isLit($0, bottom - up) } > 3 } ?? 120
+        let rows = Array(stride(from: bottom - below - 60, to: bottom - below - 4, by: 1))
+        let beside = stride(from: CGFloat(2), to: 120, by: 0.5).first { across in rows.count { isLit(left + across, $0) } > 6 } ?? 120
+        return (below, beside)
+    }
+
+    /// The search is one size whatever's found, so typing never moves the
+    /// notch.
+    @Test
+    func theSearchHoldsStill() async throws {
+        let (model, defaults) = NotchLibraryTests.model()
+        model.overlay.defaults = defaults
+        var sizes: Set<CGFloat> = []
+        for query in ["", "screen", "keep awake", "xqzzy"] {
+            let panel = try await open(model, on: .tools, name: "search-\(query.isEmpty ? "empty" : query)", steps: [
+                { model.toggleNotchSearch(); model.overlay.search?.query = query },
+            ])
+            #expect(model.overlay.search != nil)
+            sizes.insert(panel.size.height)
+            if query != "xqzzy" { #expect(abs(panel.below - NotchCardMetrics.edge) <= 5, "\(panel)") }
+            model.closeNotchSearch()
+        }
+        #expect(sizes.count == 1, "\(sizes)")
     }
 
     /// The pencil beside the gear starts the editing, and isn't there while
@@ -105,10 +152,7 @@ struct PanelFitTests {
             let screen = try #require(NSScreen.screens.first)
             let controller = OverlayPanelController()
             controller.model = model
-            model.overlay.appModel = nil
-            model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
-                preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
-            )
+            pin(model, to: screen)
             model.islandActiveTab = .agents
             /// How many points of the three buttons are lit.
             @MainActor func lit(rests: Bool) async throws -> Int {
@@ -152,6 +196,8 @@ struct PanelFitTests {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let model = AppModel()
+        // The tests that run beside these keep their own display.
+        model.overlay.defaults = defaults
         model.tools = ToolHost(defaults: defaults, permissions: PermissionCenter(probe: PermissionProbe(
             status: { _ in .allowed }, notifications: { .allowed }
         ))) { _ in modules }
@@ -222,12 +268,60 @@ struct PanelFitTests {
         }
         try await withModel([Card(.agentUsage, height: 150)]) { model in
             _ = try await open(model, on: .agents, name: "agents-off", steps: [
-                { #expect(model.measuredAgentsSlotHeight == 162) },
+                { #expect(model.measuredAgentsSlotHeight == 172) },
                 { model.islandActiveTab = .tools },
                 { model.tools.store.setEnabled(.agentUsage, false) },
                 { model.islandActiveTab = .agents },
             ])
             #expect(model.measuredAgentsSlotHeight == 0)
+        }
+    }
+
+    /// On the other displays too, with no notch and a lower bar. (Here, with
+    /// whichever are connected.)
+    @Test
+    func soDoTheyOnEveryDisplay() async throws {
+        for screen in NSScreen.screens.dropFirst() {
+            try await withModel([Card(.timers, height: 120), Card(.notes, height: 120), Card(.agentUsage, height: 90)]) { model in
+                for tab in [IslandTab.agents, .music, .system, .tools] {
+                    let panel = try await open(model, on: tab, name: "space-\(tab.rawValue)-\(screen.placementID)", screen: screen)
+                    #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5 && abs(panel.beside - NotchCardMetrics.edge) <= 1.5, "\(tab) on \(screen.localizedName): \(panel)")
+                }
+            }
+        }
+    }
+
+    /// Every tab ends as far above the notch's lower edge as it is from its
+    /// sides.
+    @Test
+    func everyTabHasTheSameSpaceUnderIt() async throws {
+        try await withModel([Card(.timers, height: 120), Card(.notes, height: 120), Card(.agentUsage, height: 90)]) { model in
+            model.gadgets = audio(devices: 4)
+            for tab in IslandTab.allCases {
+                let panel = try await open(model, on: tab, name: "space-\(tab.rawValue)")
+                // Hairlines and round corners take a point.
+                #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5 && abs(panel.beside - NotchCardMetrics.edge) <= 1.5, "\(tab): \(panel)")
+            }
+            // With one card fewer, or a page or the library over them, too.
+            model.tools.store.setEnabled(.notes, false)
+            let one = try await open(model, on: .tools, name: "space-one")
+            #expect(abs(one.below - NotchCardMetrics.edge) <= 1.5, "\(one)")
+            let editing = try await open(model, on: .tools, name: "space-editing", steps: [{ model.beginEditingNotch() }])
+            #expect(abs(editing.below - NotchCardMetrics.edge) <= 1.5, "\(editing)")
+            let library = try await open(model, on: .tools, name: "space-library", steps: [{ model.openNotchLibrary() }])
+            #expect(abs(library.below - NotchCardMetrics.edge) <= 2, "\(library)")
+            model.endEditingNotch()
+        }
+        try await withModel([Card(.agentUsage, height: 90)]) { model in
+            // Sessions, and a card under them.
+            var session = AgentSession(
+                id: "s", title: "Fix the build", tool: .claudeCode, origin: .live, attachmentState: .attached, phase: .running,
+                summary: "Working", updatedAt: .now
+            )
+            session.isProcessAlive = true
+            model.state = SessionState(sessions: [session])
+            let panel = try await open(model, on: .agents, name: "space-sessions")
+            #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5, "\(panel)")
         }
     }
 }

@@ -244,19 +244,7 @@ final class SystemAlertsModule: ToolModule {
     private func say(_ found: [SystemAlert]) { found.forEach(alerts.show) }
 
     /// The kinds that are on, for the preview.
-    var chosen: [SystemAlert.Kind] {
-        SystemAlert.Kind.allCases.filter {
-            switch $0 {
-            case .charging: settings.charger
-            case .charged: settings.fullBattery
-            case .lowBattery: settings.lowBattery
-            case .disk: settings.disk
-            case .memory: settings.memory
-            case .cpu: settings.cpu
-            case .heat: settings.heat
-            }
-        }
-    }
+    var chosen: [SystemAlert.Kind] { SystemAlert.Kind.allCases.filter { settings[keyPath: $0.isOn] } }
 
     /// Shows what they look like, with made-up figures.
     func preview() { say(chosen.map(SystemAlert.sample)) }
@@ -264,47 +252,15 @@ final class SystemAlertsModule: ToolModule {
     var settingsView: AnyView? { AnyView(SystemAlertsSettings(module: self)) }
 }
 
+/// The alerts themselves are with the widget each is about.
 private struct SystemAlertsSettings: View {
     @Bindable var module: SystemAlertsModule
 
     var body: some View {
-        typealias S = SystemAlertSettings
-        return Group {
-            row("Battery low", "At or below", $module.settings.lowBattery, $module.settings.lowBatteryPercent, S.lowBatteryChoices) { "\($0)%" }
-            SettingsRowDivider()
-            row("Battery charged", "While plugged in, at", $module.settings.fullBattery, $module.settings.fullBatteryPercent, S.fullBatteryChoices) { "\($0)%" }
-            SettingsRowDivider()
-            SettingsToggleRow("Charger connected", subtitle: "Its wattage, and the time to full.", isOn: $module.settings.charger)
-            SettingsRowDivider()
-            row("Disk nearly full", "When there's less free than", $module.settings.disk, $module.settings.diskFreePercent, S.diskChoices) { "\($0)%" }
-            SettingsRowDivider()
-            SettingsToggleRow("Memory running out", subtitle: "When macOS says memory pressure is critical.", isOn: $module.settings.memory)
-            SettingsRowDivider()
-            row("High CPU", "For a whole minute, above", $module.settings.cpu, $module.settings.cpuPercent, S.cpuChoices) { "\($0)%" }
-            SettingsRowDivider()
-            row("Hot CPU", "At or above", $module.settings.heat, $module.settings.heatCelsius, S.heatChoices) { "\($0)°C" }
-            SettingsRowDivider()
-            SettingsRow("See them in the notch", subtitle: "Plays the ones that are on, with made-up figures.") {
-                Button("Play") { module.preview() }
-                    .buttonStyle(SettingsCapsuleButtonStyle())
-                    .disabled(module.chosen.isEmpty)
-            }
-        }
-    }
-
-    private func row(
-        _ title: String, _ subtitle: String, _ isOn: Binding<Bool>, _ value: Binding<Int>, _ choices: [Int],
-        _ text: @escaping (Int) -> String
-    ) -> some View {
-        SettingsRow(title, subtitle: isOn.wrappedValue ? "\(subtitle) \(text(value.wrappedValue))." : nil) {
-            HStack(spacing: 12) {
-                if isOn.wrappedValue {
-                    SettingsMenuPicker("\(title) limit", selection: value, segments: choices.map { .init($0, text($0)) })
-                }
-                Toggle(title, isOn: isOn)
-                    .labelsHidden()
-                    .toggleStyle(SettingsSwitchToggleStyle())
-            }
+        SettingsRow("See them in the notch", subtitle: "Plays the ones that are on. Each is with its widget below.") {
+            Button("Play") { module.preview() }
+                .buttonStyle(SettingsCapsuleButtonStyle())
+                .disabled(module.chosen.isEmpty)
         }
     }
 }

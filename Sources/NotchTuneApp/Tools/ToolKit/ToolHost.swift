@@ -104,6 +104,7 @@ final class ToolHost {
     }
 
     var tiles: [ToolTile] { usableModules.flatMap(\.tiles) }
+    var searchActions: [ToolTile] { usableModules.flatMap(\.searchActions) }
 
     /// Opens the notch where the feature lives: its tab, or the Tools tab
     /// for one that works in the background. A tab that's turned off stays

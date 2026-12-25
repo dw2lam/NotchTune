@@ -15,13 +15,47 @@ struct WhatsNewFilmTests {
     @Test func hand() throws { try film("hand", seconds: HandFilm.length) { HandFilm(time: $0, set: $1) } }
     @Test func dotStudio() throws { try film("dotstudio", seconds: DotStudioFilm.length) { DotStudioFilm(time: $0, set: $1) } }
 
+    /// Over pictures of the open notch `searchPages` takes.
+    @Test func search() throws {
+        let folder = try #require(WhatsNewFilm.folder).appendingPathComponent("in", isDirectory: true)
+        let pages = try (["tools", "dark"] + SearchFilm.typed.indices.map { "search-\($0)" }).map { name in
+            try #require(NSImage(contentsOf: folder.appendingPathComponent("\(name).png")), "\(name)")
+        }
+        try frames("search", seconds: SearchFilm.length) { SearchFilm(time: $0, before: pages[0], after: pages[1], searches: Array(pages.dropFirst(2))) }
+    }
+
+    /// The pictures: `NOTCHTUNE_PANEL_RENDER_DIR` is the film's `in`.
+    @Test func searchPages() async throws {
+        let (model, defaults) = NotchLibraryTests.model()
+        model.overlay.defaults = defaults
+        let mac = QuickTogglesTests.Rig(defaults)
+        model.tools = ToolHost(defaults: defaults, permissions: PermissionCenter(probe: PermissionProbe(
+            status: { _ in .allowed }, notifications: { .allowed }
+        ))) { [QuickTogglesModule($0) { mac.system }] + ToolRegistry.modules($0) }
+        let panel = PanelFitTests()
+        _ = try await panel.open(model, on: .tools, name: "tools")
+        mac.isDark = true
+        _ = try await panel.open(model, on: .tools, name: "dark")
+        for (index, text) in SearchFilm.typed.enumerated() {
+            _ = try await panel.open(model, on: .tools, name: "search-\(index)", steps: [
+                { model.toggleNotchSearch() }, { model.overlay.search?.query = text },
+            ])
+            model.closeNotchSearch()
+        }
+    }
+
     private func film(_ name: String, seconds: Double, _ content: (Double, FilmSet) -> some View) throws {
-        let folder = try #require(WhatsNewFilm.folder), out = folder.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let folder = try #require(WhatsNewFilm.folder)
         let set = try #require(FilmSet(folder.appendingPathComponent("in", isDirectory: true)))
+        try frames(name, seconds: seconds) { content($0, set) }
+    }
+
+    private func frames(_ name: String, seconds: Double, _ content: (Double) -> some View) throws {
+        let out = try #require(WhatsNewFilm.folder).appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         for frame in 0..<Int((seconds * 30).rounded()) where frame % WhatsNewFilm.parts == WhatsNewFilm.part {
             try autoreleasepool {
-                let renderer = ImageRenderer(content: content(Double(frame) / 30, set).environment(\.colorScheme, .dark))
+                let renderer = ImageRenderer(content: content(Double(frame) / 30).environment(\.colorScheme, .dark))
                 renderer.scale = 1280 / WhatsNewFilm.size.width
                 let image = try #require(renderer.cgImage)
                 try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
@@ -190,7 +224,7 @@ private struct FilmDrop<Row: View>: View {
     }
 }
 
-@MainActor private let filmLevel = NotchLevelRow.size(for: .init(kind: .volume, level: 1), in: FilmDrop<EmptyView>.layout)
+@MainActor private let filmLevel = NotchLevelRow.size(in: FilmDrop<EmptyView>.layout)
 
 private struct Arrow: Shape {
     func path(in rect: CGRect) -> Path {
@@ -513,4 +547,127 @@ private struct DialFilm: View {
 private extension FilmPlaces {
     /// How far down Tools' first card starts.
     static let card: CGFloat = 88
+}
+
+/// Command-K in the open notch, "dark", and Return turns the desktop dark;
+/// then a charger goes in, on one line with its light around it.
+private struct SearchFilm: View {
+    static let typed = ["", "d", "da", "dar", "dark"]
+    static let length = 11.2
+    private static let opens = 0.7, asks = 1.9, types = 2.9, runs = 4.5, closes = 5.9, charges = 6.8, unplugs = 10.1
+
+    let time: Double
+    let before: NSImage, after: NSImage
+    let searches: [NSImage]
+
+    private func spring(_ start: Double) -> Double { WhatsNewFilm.spring(time, from: start) }
+    private func ramp(_ start: Double, _ seconds: Double) -> Double { min(1, max(0, (time - start) / seconds)) }
+
+    /// The notch's own part of a picture.
+    private func page(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .frame(width: Self.width(of: image), height: Self.height(of: image), alignment: .top)
+            .clipped()
+    }
+
+    private static func points(_ image: NSImage) -> CGSize {
+        let rep = image.representations[0]
+        return CGSize(width: rep.pixelsWide / 2, height: rep.pixelsHigh / 2)
+    }
+
+    // Less the shadow's room, and the outline.
+    private static func width(of image: NSImage) -> CGFloat { points(image).width - IslandChromeMetrics.openedShadowHorizontalInset * 2 - 3 }
+    private static func height(of image: NSImage) -> CGFloat { points(image).height - IslandChromeMetrics.openedShadowBottomInset - 2 }
+
+    var body: some View {
+        let open = spring(Self.opens) - spring(Self.closes)
+        let asked = min(1, max(0, WhatsNewFilm.spring(time, from: Self.asks, damping: 1) - WhatsNewFilm.spring(time, from: Self.runs, damping: 1)))
+        let letter = min(Self.typed.count - 1, max(0, Int((time - Self.types) / 0.2) + 1)), search = searches[time < Self.types ? 0 : letter]
+        let page = time < Self.runs ? before : after
+        let dark = ramp(Self.runs + 0.1, 0.6) - ramp(Self.length - 0.7, 0.7)
+        let near = WhatsNewFilm.mix(1.75, 1.36, min(1, max(0, open)))
+        FilmDesktop(bar: 0) {
+            ZStack {
+                FilmSky(isDark: false)
+                FilmSky(isDark: true).opacity(dark)
+            }
+        } notch: {
+            ZStack(alignment: .top) {
+                charger
+                FilmIsland(open: open, size: CGSize(
+                    width: Self.width(of: page), height: WhatsNewFilm.mix(Self.height(of: page), Self.height(of: search), asked)
+                )) {
+                    ZStack(alignment: .top) {
+                        self.page(page).opacity(1 - min(1, asked * 2))
+                        self.page(search).opacity(max(0, asked * 2 - 1))
+                    }
+                }
+                .opacity(open > 0.001 ? 1 : 0)
+            }
+        }
+        .scaleEffect(near, anchor: .top)
+        .clipped()
+        .overlay(alignment: .bottom) {
+            ZStack {
+                keys(["⌘", "K"], at: Self.asks)
+                keys(["return"], at: Self.runs)
+            }
+            .padding(.bottom, 34)
+        }
+        .frame(width: WhatsNewFilm.size.width, height: WhatsNewFilm.size.height)
+    }
+
+    private func keys(_ names: [String], at press: Double) -> some View {
+        let shown = ramp(press - 0.45, 0.2) - ramp(press + 0.6, 0.25), isDown = time > press - 0.06 && time < press + 0.14
+        return HStack(spacing: 9) {
+            ForEach(names, id: \.self) { name in
+                Text(name)
+                    .font(.system(size: name.count > 1 ? 19 : 27, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: name.count > 1 ? 96 : 60, height: 56)
+                    .background(Color(white: isDown ? 0.3 : 0.16), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1) }
+                    .scaleEffect(isDown ? 0.94 : 1)
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+        .opacity(shown)
+    }
+
+    @ViewBuilder private var charger: some View {
+        let out = max(0, min(1.04, spring(Self.charges) - spring(Self.unplugs)))
+        if out > 0.001 {
+            let alert = SystemAlert.sample(.charging), layout = FilmDrop<EmptyView>.layout
+            let size = SystemAlertRow.size(for: alert, in: layout, charging: .oneLine), at = max(0, time - Self.charges)
+            let half = WhatsNewFilm.mix(90, size.width / 2, min(1, out))
+            let shape = NotchDropShape(join: .closed, left: half, right: half, height: 32, radius: 10, drop: size.height * out, ear: 6)
+            FilmDrop(out: out, size: size) {
+                SystemAlertRow(alert: alert, layout: layout, time: at, charging: .oneLine)
+            }
+            .background {
+                ChargeHalo(
+                    shape: shape, size: CGSize(width: size.width, height: size.height + 32), strength: ChargingStyle.Glow.soft.strength * min(1, out),
+                    alert: alert, time: at
+                )
+            }
+        }
+    }
+}
+
+/// A desktop by day, and the same one dark.
+private struct FilmSky: View {
+    let isDark: Bool
+
+    var body: some View {
+        let sky = isDark
+            ? [Color(red: 0.05, green: 0.06, blue: 0.16), Color(red: 0.16, green: 0.12, blue: 0.33), Color(red: 0.36, green: 0.17, blue: 0.36)]
+            : [Color(red: 0.42, green: 0.66, blue: 0.93), Color(red: 0.73, green: 0.82, blue: 0.95), Color(red: 0.99, green: 0.84, blue: 0.74)]
+        ZStack {
+            LinearGradient(colors: sky, startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(
+                colors: [isDark ? Color(red: 0.4, green: 0.3, blue: 0.75).opacity(0.5) : Color.white.opacity(0.6), .clear],
+                center: UnitPoint(x: 0.78, y: 0.7), startRadius: 0, endRadius: 420
+            )
+        }
+    }
 }

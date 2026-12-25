@@ -12,6 +12,8 @@ struct VitalsArrangeControl {
     /// Opens a widget's options, or goes back to all of them (nil).
     var tune: (VitalsWidget?) -> Void = { _ in }
     var openLibrary: () -> Void = {}
+    /// The alerts each widget's options offer.
+    var alerts: VitalsAlerts? = nil
 }
 
 /// Each widget's span, read by `VitalsGridLayout`.
@@ -31,6 +33,8 @@ struct VitalsSpanKey: LayoutValueKey {
 struct VitalsGridLayout: Layout {
     var spacing: CGFloat = 8
     var lifted: Lifted?
+    /// Draws them as figures, in one of the looks that do.
+    var figures: (look: VitalsLook, widgets: [VitalsWidget])?
 
     struct Lifted: Equatable {
         /// The subview's index.
@@ -41,11 +45,21 @@ struct VitalsGridLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        if let packed = packed(subviews, width: width) { return CGSize(width: width, height: packed.height) }
         let heights = rowHeights(subviews, width: width)
         return CGSize(width: width, height: Self.totalHeight(heights, spacing: spacing))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if let packed = packed(subviews, width: bounds.width) {
+            for (index, frame) in packed.frames.enumerated() {
+                let origin = lifted.flatMap { $0.index == index ? $0.origin : nil } ?? frame.origin
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), anchor: .topLeading, proposal: ProposedViewSize(frame.size)
+                )
+            }
+            return
+        }
         let rows = Self.rows(subviews)
         let heights = rowHeights(subviews, width: bounds.width)
         var y = bounds.minY
@@ -60,6 +74,13 @@ struct VitalsGridLayout: Layout {
             }
             y += height + spacing
         }
+    }
+
+    /// Nil too while a widget is on its way in or out of the grid and the
+    /// views don't match the list yet.
+    private func packed(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat)? {
+        guard let figures, figures.widgets.count == subviews.count else { return nil }
+        return VitalsFigurePacking.frames(figures.look, figures.widgets, width: width)
     }
 
     static func rows(_ subviews: Subviews) -> [[Int]] {

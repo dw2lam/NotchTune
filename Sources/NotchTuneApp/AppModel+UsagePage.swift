@@ -17,6 +17,7 @@ extension AppModel {
         guard notchStatus == .opened, overlay.isShowingUsage || agentUsage != nil else { return }
         withAnimation(.smooth(duration: 0.3)) {
             endEditingNotch()
+            overlay.search = nil
             overlay.isShowingUsage.toggle()
         }
     }

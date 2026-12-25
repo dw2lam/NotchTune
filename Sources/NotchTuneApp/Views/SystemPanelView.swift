@@ -37,6 +37,8 @@ struct SystemPanelView: View {
     @State private var ejectFailedVolume: String?
     @State private var ejectFailureReset: Task<Void, Never>?
     @State private var isNetworkHovered = false
+    /// The widget whose details are open, in the looks that draw figures.
+    @State var opened: VitalsWidget?
 
     /// Rows the storage card has room for. Past that the last row becomes
     /// "+N more", so a desk full of drives can't push the panel past its
@@ -50,9 +52,11 @@ struct SystemPanelView: View {
         return (shown, volumes.count - shown.count)
     }
 
-    private var layout: VitalsLayout { layoutStore.layout }
-    private var isArranging: Bool { arrange?.isArranging == true }
-    private var showsGraphs: Bool { layout.showsGraphs }
+    var layout: VitalsLayout { layoutStore.layout }
+    var isArranging: Bool { arrange?.isArranging == true }
+    var showsGraphs: Bool { layout.showsGraphs }
+    /// The library shows a widget as its own card.
+    var look: VitalsLook { preview == nil ? layout.look : .detailed }
 
     /// Arrange mode shows the hidden widgets too (dimmed), so it reads
     /// everything while it lasts; otherwise only what's on screen.
@@ -70,13 +74,19 @@ struct SystemPanelView: View {
 
     private var tab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VitalsWidgetGrid(store: layoutStore, arrange: arrange, lang: lang, isBare: isBare, onClick: click) { widget in
-                widgetView(widget)
+            VitalsWidgetGrid(
+                store: layoutStore, arrange: arrange, lang: lang, isBare: isBare, onClick: click,
+                above: look == .overview || look == .summary ? AnyView(aboveFigures) : nil,
+                beside: look == .list ? AnyView(besideList) : nil,
+                alone: look == .detailed ? nil : { AnyView(detailCard($0)) }
+            ) { widget in
+                if look == .detailed { widgetView(widget) } else { figureTile(widget) }
             }
         }
+        .environment(\.vitalsLook, look)
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, NotchCardMetrics.edge)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             // In arrange mode a click on empty space leaves it.
@@ -103,8 +113,8 @@ struct SystemPanelView: View {
             }
         }
         // The process list samples only while it shows in the open notch.
-        .task(id: ProcessSamplingKey(isLive: isLive, kind: sampler.vitalsDetail.focus?.processKind)) {
-            guard isLive, let kind = sampler.vitalsDetail.focus?.processKind else { return }
+        .task(id: ProcessSamplingKey(isLive: isLive, kind: listedProcesses)) {
+            guard isLive, let kind = listedProcesses else { return }
             await sampler.vitalsDetail.run(kind)
         }
         .onChange(of: isLive) { _, live in
@@ -112,6 +122,7 @@ struct SystemPanelView: View {
             if !live {
                 sampler.vitalsDetail.hide()
                 sampler.networkShowsBack = false
+                opened = nil
                 setArranging(false)
                 // A speed test outlives a quick close, not a long one.
                 sampler.speedTest.viewWentAway()
@@ -126,7 +137,13 @@ struct SystemPanelView: View {
                 sampler.networkShowsBack = false
             }
         }
+        .onChange(of: layout.look) { _, _ in
+            sampler.vitalsDetail.hide()
+            sampler.networkShowsBack = false
+            opened = nil
+        }
         .onChange(of: layout.hidden) { _, hidden in
+            if let widget = opened, hidden.contains(widget) { opened = nil }
             // A hidden tile's detail face (and its process sampling) goes too.
             if let focus = sampler.vitalsDetail.focus, hidden.contains(focus.widget) {
                 sampler.vitalsDetail.hide()
@@ -150,7 +167,14 @@ struct SystemPanelView: View {
 
     /// A click on a widget outside arrange mode: CPU, Memory and Battery
     /// flip to their detail face, Network to its back.
-    private func click(_ widget: VitalsWidget) {
+    func click(_ widget: VitalsWidget) {
+        guard look == .detailed else {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                opened = opened == widget && look != .list ? nil : widget
+                sampler.networkShowsBack = false
+            }
+            return
+        }
         if widget == .network {
             toggleNetworkBack()
             return
@@ -167,7 +191,7 @@ struct SystemPanelView: View {
 
     /// Its tile stands in for what this Mac hasn't got: no fans, or no
     /// battery (known once it's been looked for).
-    private func isBare(_ widget: VitalsWidget) -> Bool {
+    func isBare(_ widget: VitalsWidget) -> Bool {
         switch widget {
         case .fans: sampler.thermal?.fans.isEmpty == true
         case .battery: sampler.hasReadSlowMetrics && sampler.battery == nil
@@ -201,6 +225,17 @@ struct SystemPanelView: View {
             storageCard
         case .network:
             networkCard
+        }
+    }
+
+    /// The process list on show, if any.
+    var listedProcesses: TopProcessKind? {
+        guard look != .detailed else { return sampler.vitalsDetail.focus?.processKind }
+        // Its options have its details over them.
+        return switch arrange?.tuned ?? (isArranging ? nil : shownDetail) {
+        case .cpu: .cpu
+        case .memory: .memory
+        default: nil
         }
     }
 
@@ -246,23 +281,19 @@ struct SystemPanelView: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 9, weight: .bold, design: .monospaced))
-            .tracking(0.6)
-            .foregroundStyle(.white.opacity(0.42))
-            .lineLimit(1)
+        VitalsLabel(text: text, look: look)
     }
 
     private func value(_ text: String, tint: Color = .white.opacity(0.9), size: CGFloat = 13) -> some View {
         Text(text)
-            .font(.system(size: size, weight: .bold, design: .monospaced))
+            .font(.system(size: size, weight: .bold, design: look.figures).monospacedDigit())
             .foregroundStyle(tint)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .contentTransition(.numericText())
     }
 
-    private func meta(_ text: String, tint: Color = .white.opacity(0.4)) -> some View {
+    func meta(_ text: String, tint: Color = .white.opacity(0.4)) -> some View {
         Text(text)
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(tint)
@@ -286,7 +317,7 @@ struct SystemPanelView: View {
         }
     }
 
-    private static let placeholder = "—"
+    static let placeholder = "—"
 
     // MARK: Vitals
 
@@ -444,7 +475,7 @@ struct SystemPanelView: View {
 
     // MARK: Figures
 
-    private func figureStyle(_ widget: VitalsWidget) -> VitalsFigureStyle {
+    func figureStyle(_ widget: VitalsWidget) -> VitalsFigureStyle {
         layout.figureStyle(for: widget)
     }
 
@@ -468,7 +499,7 @@ struct SystemPanelView: View {
     }
 
     @ViewBuilder
-    private func figureMenuButton(_ widget: VitalsWidget) -> some View {
+    func figureMenuButton(_ widget: VitalsWidget) -> some View {
         if let item = figureMenuItem(widget) {
             Button(item.title, action: item.action)
         }
@@ -483,7 +514,7 @@ struct SystemPanelView: View {
 
     private func temperatureBadge(_ temperature: TileTemperature) -> some View {
         Text(layout.temperatureUnit.format(temperature.celsius))
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.system(size: 10, weight: .semibold, design: look.figures).monospacedDigit())
             .foregroundStyle(SystemThermalCard.temperatureTint(temperature.celsius).opacity(temperature.celsius == nil ? 1 : 0.9))
             .lineLimit(1)
             .fixedSize()
@@ -502,7 +533,7 @@ struct SystemPanelView: View {
     }
 
     /// "15 cores", or the thermal state when macOS is throttling.
-    private var cpuFooter: (text: String, tint: Color) {
+    var cpuFooter: (text: String, tint: Color) {
         let cores = lang.t("island.system.cpu.cores", ProcessInfo.processInfo.activeProcessorCount)
         guard let state = sampler.thermal?.thermalState, state != .nominal, state != .fair else {
             return (cores, .white.opacity(0.4))
@@ -512,7 +543,7 @@ struct SystemPanelView: View {
 
     private var gpuTile: some View {
         let gpu = sampler.gpu
-        let tint = gpu.map { IslandDesignPalette.Usage.tint(for: $0.utilization * 100) } ?? .white.opacity(0.6)
+        let tint = gpu.map { look.tint(for: $0.utilization * 100) } ?? .white.opacity(0.6)
         var footer: [String] = []
         if let cores = gpu?.coreCount { footer.append(lang.t("island.system.gpu.cores", cores)) }
         if let bytes = gpu?.memoryInUseBytes, bytes > 0 {
@@ -555,7 +586,7 @@ struct SystemPanelView: View {
 
     private var cpuTile: some View {
         let load = sampler.cpuLoad
-        let tint = load.map { IslandDesignPalette.Usage.tint(for: $0 * 100) } ?? .white.opacity(0.6)
+        let tint = load.map { look.tint(for: $0 * 100) } ?? .white.opacity(0.6)
         return focusableTile(
             .cpu,
             "island.system.cpu",
@@ -596,15 +627,15 @@ struct SystemPanelView: View {
                     if let memory, memory.appBytes + memory.wiredBytes + memory.compressedBytes > 0 {
                         StackedLevelMeter(parts: [
                             (memory.appFraction, pressureTint(memory.pressure, fraction: fraction)),
-                            (memory.wiredFraction, Self.wiredTint),
-                            (memory.compressedFraction, Self.compressedTint),
+                            (memory.wiredFraction, wiredTint),
+                            (memory.compressedFraction, compressedTint),
                         ], height: 5)
                         HStack(spacing: 9) {
                             memoryLegend("island.system.memory.app", memory.appBytes, of: memory, style: style,
                                          tint: pressureTint(memory.pressure, fraction: fraction))
-                            memoryLegend("island.system.memory.wired", memory.wiredBytes, of: memory, style: style, tint: Self.wiredTint)
+                            memoryLegend("island.system.memory.wired", memory.wiredBytes, of: memory, style: style, tint: wiredTint)
                             memoryLegend("island.system.memory.compressed", memory.compressedBytes, of: memory, style: style,
-                                         tint: Self.compressedTint)
+                                         tint: compressedTint)
                         }
                     } else {
                         LevelMeter(level: fraction, tint: pressureTint(memory?.pressure ?? .normal, fraction: fraction), height: 5)
@@ -623,12 +654,14 @@ struct SystemPanelView: View {
         )
     }
 
-    private static let wiredTint = Color.white.opacity(0.55)
-    private static let compressedTint = Color(red: 0.62, green: 0.55, blue: 0.98).opacity(0.9)
+    var wiredTint: Color { .white.opacity(look == .detailed ? 0.55 : 0.5) }
+    var compressedTint: Color {
+        look == .detailed ? Color(red: 0.62, green: 0.55, blue: 0.98).opacity(0.9) : .white.opacity(0.3)
+    }
 
     /// A part of the memory under the bar, in the tile's figures (GB, or
     /// its share of the RAM).
-    private func memoryLegend(
+    func memoryLegend(
         _ key: String,
         _ bytes: UInt64,
         of memory: MemoryReading,
@@ -640,7 +673,7 @@ struct SystemPanelView: View {
             Text(lang.t(key))
                 .foregroundStyle(.white.opacity(0.4))
             Text(SystemMetricsFormat.memoryPart(bytes, of: memory, style: style))
-                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .font(.system(size: 9, weight: .semibold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.62))
         }
         .font(.system(size: 9, weight: .medium))
@@ -650,16 +683,16 @@ struct SystemPanelView: View {
 
     /// "Pressure normal · Swap 0 MB": swap is the other half of the story,
     /// since memory spills to disk before pressure turns red.
-    private func memoryFooter(_ memory: MemoryReading) -> String {
+    func memoryFooter(_ memory: MemoryReading) -> String {
         let pressure = pressureText(memory.pressure)
         guard let swap = memory.swapUsedBytes else { return pressure }
         guard swap > 0 else { return "\(pressure) · \(lang.t("island.system.memory.noSwap"))" }
         return "\(pressure) · \(lang.t("island.system.memory.swap", SystemMetricsFormat.bytes(swap)))"
     }
 
-    private func pressureTint(_ pressure: MemoryPressure, fraction: Double) -> Color {
+    func pressureTint(_ pressure: MemoryPressure, fraction: Double) -> Color {
         switch pressure {
-        case .normal: IslandDesignPalette.Usage.tint(for: min(fraction * 100, 69))
+        case .normal: look.tint(for: min(fraction * 100, 69))
         case .warning: .orange.opacity(0.95)
         case .critical: .red.opacity(0.95)
         }
@@ -682,7 +715,7 @@ struct SystemPanelView: View {
                 .font(.system(size: 8, weight: .heavy))
                 .foregroundStyle(tint)
             Text(text ?? Self.placeholder)
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11.5, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(text == nil ? 0.4 : 0.9))
                 .lineLimit(1)
                 .contentTransition(.numericText())
@@ -693,8 +726,8 @@ struct SystemPanelView: View {
         let fraction = Double(battery.percent) / 100
         // Low charge is the worry here, so the scale runs the other way.
         let tint: Color = battery.isCharging || battery.isPluggedIn
-            ? IslandDesignPalette.Status.completed
-            : IslandDesignPalette.Usage.tint(for: (1 - fraction) * 100 + (battery.percent <= 20 ? 30 : 0))
+            ? look.good
+            : look.tint(for: (1 - fraction) * 100 + (battery.percent <= 20 ? 30 : 0))
         let needsService = battery.health?.condition == .serviceRecommended
         return focusableTile(
             .battery,
@@ -734,7 +767,7 @@ struct SystemPanelView: View {
     /// charger, what the Mac is using, and into (+) or out of (−) the
     /// battery. Without live readings, the charger's rating.
     @ViewBuilder
-    private func batteryPowerRow(_ battery: BatteryReading) -> some View {
+    func batteryPowerRow(_ battery: BatteryReading) -> some View {
         let readings = batteryPowerReadings(battery)
         if readings.isEmpty {
             Color.clear.frame(height: 12)
@@ -801,7 +834,7 @@ struct SystemPanelView: View {
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.42))
                     Text(reading.value)
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10.5, weight: .bold, design: look.figures).monospacedDigit())
                         .foregroundStyle(reading.tint)
                         .contentTransition(.numericText())
                 }
@@ -834,7 +867,7 @@ struct SystemPanelView: View {
         if let minutes = battery.minutesRemaining {
             // "Full in 1h 16m" / "5h 12m left": the time is the figure.
             let time = Text(SystemMetricsFormat.duration(minutes))
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10.5, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.92))
             line = line + dot + (battery.isCharging
                 ? Text(lang.t("island.system.battery.fullIn") + " ").foregroundStyle(.white.opacity(0.45)) + time
@@ -846,13 +879,13 @@ struct SystemPanelView: View {
         return line
     }
 
-    private func batteryStateText(_ battery: BatteryReading) -> String {
+    func batteryStateText(_ battery: BatteryReading) -> String {
         battery.isCharging
             ? lang.t("island.system.battery.charging")
             : lang.t(battery.isPluggedIn ? "island.system.battery.pluggedIn" : "island.system.battery.onBattery")
     }
 
-    private func batteryTimeText(_ battery: BatteryReading) -> String? {
+    func batteryTimeText(_ battery: BatteryReading) -> String? {
         battery.minutesRemaining.map {
             battery.isCharging
                 ? lang.t("island.system.battery.fullIn") + " " + SystemMetricsFormat.duration($0)
@@ -876,7 +909,7 @@ struct SystemPanelView: View {
         )
     }
 
-    private var uptimeText: String {
+    var uptimeText: String {
         sampler.bootTime.map { SystemMetricsFormat.uptime(Date().timeIntervalSince($0)) } ?? Self.placeholder
     }
 
@@ -920,7 +953,7 @@ struct SystemPanelView: View {
     /// Click shows the volume in Finder; external and ejectable volumes get
     /// an eject button. A refused eject says so in place of the free space
     /// for a few seconds (no extra line, so the card keeps its height).
-    private func volumeRow(_ volume: VolumeReading) -> some View {
+    func volumeRow(_ volume: VolumeReading) -> some View {
         let isEjecting = ejectingVolume == volume.path
         let ejectFailed = ejectFailedVolume == volume.path
         return VStack(alignment: .leading, spacing: 4) {
@@ -949,7 +982,7 @@ struct SystemPanelView: View {
                             .foregroundStyle(.white.opacity(0.72))
                     }
                 }
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10.5, weight: .bold, design: look.figures).monospacedDigit())
                 .fixedSize()
                 if volume.canEject {
                     ejectButton(volume, isEjecting: isEjecting)
@@ -957,7 +990,8 @@ struct SystemPanelView: View {
             }
             LevelMeter(
                 level: volume.usedFraction,
-                tint: IslandDesignPalette.Usage.tint(for: volume.usedFraction * 100).opacity(0.85),
+                tint: look == .detailed
+                    ? look.tint(for: volume.usedFraction * 100).opacity(0.85) : VitalsConcern.volume(volume).tint,
                 height: 4
             )
         }
@@ -1082,7 +1116,7 @@ struct SystemPanelView: View {
         }
     }
 
-    private func toggleNetworkBack() {
+    func toggleNetworkBack() {
         guard sampler.network?.interfaceName != nil, !networkBackRows.isEmpty else { return }
         withAnimation(.easeInOut(duration: 0.18)) { sampler.networkShowsBack.toggle() }
     }
@@ -1114,11 +1148,11 @@ struct SystemPanelView: View {
     /// Download and upload on one scale, never below 1 KB/s so an idle
     /// link stays a flat line instead of magnifying noise. Fills whatever
     /// height it's given.
-    private var trafficGraph: some View {
+    var trafficGraph: some View {
         let ceiling = max(1_000, (sampler.downloadHistory + sampler.uploadHistory).max() ?? 0)
         return ZStack {
             Sparkline(values: sampler.downloadHistory, tint: Self.downloadTint, ceiling: ceiling)
-            Sparkline(values: sampler.uploadHistory, tint: Self.uploadTint, ceiling: ceiling)
+            Sparkline(values: sampler.uploadHistory, tint: look == .detailed ? Self.uploadTint : .white.opacity(0.4), ceiling: ceiling)
         }
         .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1172,7 +1206,7 @@ struct SystemPanelView: View {
     }
 
     /// IPv6, DNS and uptime, one to a line.
-    private func networkBack(_ network: NetworkDetails) -> some View {
+    func networkBack(_ network: NetworkDetails) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(networkBackRows, id: \.self) { row in
                 switch row {
@@ -1193,18 +1227,18 @@ struct SystemPanelView: View {
 
     /// The front's lines, two to a row in reading order, less the ones the
     /// user turned off (the interface always shows).
-    private var networkFrontCells: [NetworkCell] {
+    var networkFrontCells: [NetworkCell] {
         NetworkCell.allCases.filter { cell in
             cell.row.map(layout.showsNetworkRow) ?? true
         }
     }
 
     /// The back's lines the user kept.
-    private var networkBackRows: [VitalsNetworkRow] {
+    var networkBackRows: [VitalsNetworkRow] {
         VitalsNetworkRow.allCases.filter { $0.isOnBack && layout.showsNetworkRow($0) }
     }
 
-    private enum NetworkCell: CaseIterable {
+    enum NetworkCell: CaseIterable {
         case interface, publicIP, ipv4, router
 
         var row: VitalsNetworkRow? {
@@ -1218,7 +1252,7 @@ struct SystemPanelView: View {
     }
 
     @ViewBuilder
-    private func networkCell(_ cell: NetworkCell, _ network: NetworkDetails) -> some View {
+    func networkCell(_ cell: NetworkCell, _ network: NetworkDetails) -> some View {
         switch cell {
         case .interface:
             interfaceDetail(network)
@@ -1234,7 +1268,8 @@ struct SystemPanelView: View {
     /// "WI-FI  en0 · -61 dBm · 866 Mbps": the kind is the label, the BSD
     /// name copies on click, and the signal follows (when its line is on).
     private func interfaceDetail(_ network: NetworkDetails) -> some View {
-        let signal = layout.showsNetworkRow(.signal) ? signalText(network) : nil
+        // The other looks say it beside the card's name.
+        let signal = look == .detailed && layout.showsNetworkRow(.signal) ? signalText(network) : nil
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             label(kindText(network.kind))
                 .frame(width: 58, alignment: .leading)
@@ -1245,7 +1280,7 @@ struct SystemPanelView: View {
                 }
                 if let signal {
                     Text(" · \(signal)")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .font(.system(size: 10.5, weight: .medium, design: look.figures).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1257,14 +1292,14 @@ struct SystemPanelView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func signalText(_ network: NetworkDetails) -> String? {
+    func signalText(_ network: NetworkDetails) -> String? {
         var parts: [String] = []
         if let rssi = network.rssi { parts.append("\(rssi) dBm") }
         if let rate = network.transmitRateMbps { parts.append(SystemMetricsFormat.linkRate(rate)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private func kindText(_ kind: NetworkInterfaceKind) -> String {
+    func kindText(_ kind: NetworkInterfaceKind) -> String {
         switch kind {
         case .wifi: lang.t("island.system.net.kind.wifi")
         case .ethernet: lang.t("island.system.net.kind.ethernet")
@@ -1285,7 +1320,7 @@ struct SystemPanelView: View {
                 SystemCopyableValue(text: text, copyText: copy == text ? nil : copy, lang: lang)
             } else {
                 Text(text ?? Self.placeholder)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10.5, weight: .medium, design: look.figures).monospacedDigit())
                     .foregroundStyle(.white.opacity(text == nil ? 0.3 : 0.86))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1353,7 +1388,7 @@ struct SystemPanelView: View {
     /// progress bar with Cancel, then "↓ 160 Mbps  ↑ 51.8 Mbps  213 RPM".
     /// `wide`: the line has the card's full width, room for the
     /// responsiveness and the time it ran (otherwise they're in the help).
-    private func speedTestLine(wide: Bool) -> some View {
+    func speedTestLine(wide: Bool) -> some View {
         let speedTest = sampler.speedTest
         return HStack(alignment: .center, spacing: 8) {
             label(lang.t("island.system.net.speed"))
@@ -1425,7 +1460,7 @@ struct SystemPanelView: View {
                 )
                 .frame(maxWidth: .infinity)
                 Text(lang.t("island.system.net.speedTest.running", Int(elapsed)))
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10, weight: .medium, design: look.figures).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
                     .fixedSize()
@@ -1442,7 +1477,7 @@ struct SystemPanelView: View {
             speedFigure("arrow.up", SpeedTestFormat.bitrate(result.uploadBitsPerSecond), tint: Self.uploadTint)
             if showsResponsiveness, let rpm = SpeedTestFormat.responsiveness(result.responsivenessRPM) {
                 Text(rpm)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10.5, weight: .medium, design: look.figures).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
                     .fixedSize()
@@ -1459,7 +1494,7 @@ struct SystemPanelView: View {
                 .font(.system(size: 8, weight: .heavy))
                 .foregroundStyle(tint)
             Text(text ?? Self.placeholder)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10.5, weight: .bold, design: look.figures).monospacedDigit())
                 .foregroundStyle(.white.opacity(text == nil ? 0.4 : 0.9))
                 .lineLimit(1)
         }
@@ -1507,7 +1542,7 @@ struct SystemPanelView: View {
         .fixedSize()
     }
 
-    private var offlineState: some View {
+    var offlineState: some View {
         VStack(spacing: 6) {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 20, weight: .light))

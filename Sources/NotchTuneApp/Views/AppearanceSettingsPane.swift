@@ -51,6 +51,7 @@ struct AppearanceSettingsPane: View {
             liquidGlassCard
             levelsCard
                 .id(SettingsAnchor.levels)
+            chargerCard
             hapticsCard
                 .id(SettingsAnchor.haptics)
         }
@@ -474,7 +475,7 @@ struct AppearanceSettingsPane: View {
     private var levelsCard: some View {
         SettingsCard(title: "Brightness and volume") {
             SettingsTileRow(
-                title: "They look like", detail: "Also the charger. This is what comes out of the notch when a key changes one."
+                title: "They look like", detail: "This is what comes out of the notch when a key changes one."
             ) {
                 ForEach(NotchLevelLook.allCases, id: \.self) { look in
                     SettingsTile(title: look.title, isSelected: model.levelLook == look) {
@@ -487,6 +488,51 @@ struct AppearanceSettingsPane: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Charger
+
+    /// Only with the alerts on: there's nothing to look like without them.
+    @ViewBuilder
+    private var chargerCard: some View {
+        if model.tools.store.isEnabled(.systemAlerts) {
+            SettingsCard(title: "Charging") {
+                SettingsTileRow(title: "The charger looks like", detail: "Comes out of the notch as you plug in, and when the battery is full.") {
+                    ForEach(ChargingStyle.Look.allCases, id: \.self) { look in
+                        SettingsTile(title: title(for: look), isSelected: model.chargingStyle.look == look) {
+                            model.chargingStyle.look = look
+                        } thumbnail: {
+                            SystemAlertRow(alert: .sample(.charging), time: AlertMotion.still, charging: look)
+                                .environment(\.levelLook, model.levelLook)
+                                .scaleEffect(0.6)
+                                .frame(width: 150, height: 44)
+                        }
+                    }
+                }
+                if model.chargingStyle.look != .meter {
+                    SettingsRowDivider()
+                    SettingsPickerRow(
+                        "Green glow", subtitle: "Soft light around the notch, breathing faster with a stronger charger.",
+                        selection: Binding(get: { model.chargingStyle.glow }, set: { model.chargingStyle.glow = $0 }),
+                        segments: ChargingStyle.Glow.allCases.map { SettingsSegment($0, $0.title) }
+                    )
+                }
+                SettingsRowDivider()
+                SettingsRow("See it in the notch", subtitle: "Plays it with made-up figures.") {
+                    Button("Play") { model.tools.context.alerts.show(.sample(.charging)) }
+                        .buttonStyle(SettingsCapsuleButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func title(for look: ChargingStyle.Look) -> String {
+        switch look {
+        // As the levels above it.
+        case .meter: model.levelLook.title
+        case .oneLine: "One line"
+        case .twoLines: "Two lines"
         }
     }
 

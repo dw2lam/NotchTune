@@ -86,6 +86,7 @@ final class AppModel {
             }
             if islandActiveTab != oldValue {
                 overlay.isShowingUsage = false
+                overlay.search = nil
                 DispatchQueue.main.async { [weak self] in
                     self?.refreshOverlayPlacementIfVisible()
                 }
@@ -443,6 +444,13 @@ final class AppModel {
         didSet {
             guard hasFinishedInit, levelLook != oldValue else { return }
             levelLook.save()
+        }
+    }
+    /// How the charger comes out of the notch.
+    var chargingStyle = ChargingStyle() {
+        didSet {
+            guard hasFinishedInit, chargingStyle != oldValue else { return }
+            chargingStyle.save()
         }
     }
     /// The tabs the notch shows, left to right.
@@ -1365,6 +1373,7 @@ final class AppModel {
             rawValue: UserDefaults.standard.string(forKey: Self.islandTabBarLayoutDefaultsKey) ?? ""
         ) ?? .leading
         levelLook = .saved()
+        chargingStyle = .saved()
         // The notch first opens on the first tab in the user's order.
         islandActiveTab = fallbackTab
         hoverOpenMode = HoverOpenMode(

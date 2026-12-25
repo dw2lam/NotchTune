@@ -29,7 +29,7 @@ struct IslandPanelView: View {
     private static let headerControlCount = 2
     private static let headerHorizontalPadding: CGFloat = 18
     private static let headerTopPadding: CGFloat = 2
-    private static let notchHeaderHorizontalPadding: CGFloat = 16
+    private static let notchHeaderHorizontalPadding = NotchCardMetrics.edge
     private static let openedTabBarTopPadding = NotchCardMetrics.barTop
     private static let openedTabBarBottomPadding = NotchCardMetrics.barBottom
     private static let notchLaneSafetyInset: CGFloat = 12
@@ -77,7 +77,7 @@ struct IslandPanelView: View {
     /// follow the outline's glide. The rest is laid out once, from the top.
     private var contentFillsHeight: Bool {
         if model.overlay.presentedOpenReason == .drag { return true }
-        guard model.shownUsagePage == nil, model.overlay.library == nil, !isNotificationMode else { return false }
+        guard model.shownUsagePage == nil, model.overlay.library == nil, model.overlay.search == nil, !isNotificationMode else { return false }
         return switch model.islandActiveTab {
         case .mirror: true
         case .agents: !showsSessionRows
@@ -912,16 +912,12 @@ struct IslandPanelView: View {
         if usesOpenedVisualState {
             return NotchOutline(
                 left: openedWidth / 2, right: openedWidth / 2, height: openedHeight, radius: OpenedIslandSurfaceShape.openedBottomRadius,
-                isOpen: true, isGlass: LiquidGlass.isSupported && model.glassSettings.openGlass != nil
+                isOpen: true
             )
         }
         guard closedNotchState != .hidden, morphCompactTarget == .pill else { return nil }
         let left = compact.notchGap > 0 ? compact.leftWing + compact.notchGap / 2 : compact.width / 2
-        let layout: V6ClosedLayout = isExternalDisplayPlacement ? .external : .macbook
-        return NotchOutline(
-            left: left, right: compact.width - left, height: compact.height, radius: compact.radius,
-            isGlass: LiquidGlass.isSupported && model.glassSettings.closedGlass(layout: layout) != nil
-        )
+        return NotchOutline(left: left, right: compact.width - left, height: compact.height, radius: compact.radius)
     }
 
     /// Swap the compact target without animating the swap itself (the
@@ -1160,7 +1156,10 @@ struct IslandPanelView: View {
                     // tab bar, the card starts right under the notch.
                     if !isNotificationMode {
                         ZStack {
-                            if let usage = model.shownUsagePage {
+                            if let search = model.overlay.search {
+                                NotchSearchField(search: search) { model.closeNotchSearch() }
+                                    .transition(.opacity)
+                            } else if let usage = model.shownUsagePage {
                                 AgentUsagePageBar(usage: usage) { model.closeUsagePage() }
                                     .transition(.opacity)
                             } else {
@@ -1176,7 +1175,10 @@ struct IslandPanelView: View {
                             .padding(.bottom, OverlayPanelController.noticeBannerBottomInset)
                     }
 
-                    if let library = model.overlay.library, !isNotificationMode {
+                    if let search = model.overlay.search, !isNotificationMode {
+                        NotchSearchView(search: search, horizontalPadding: toolHorizontalPadding)
+                            .transition(.opacity.combined(with: .offset(y: 14)))
+                    } else if let library = model.overlay.library, !isNotificationMode {
                         NotchLibraryView(model: model, library: library, horizontalPadding: toolHorizontalPadding)
                             .transition(.opacity.combined(with: .offset(y: 14)))
                     } else if let usage = model.shownUsagePage, !isNotificationMode {
@@ -1310,7 +1312,7 @@ struct IslandPanelView: View {
     }
 
     private var toolHorizontalPadding: CGFloat {
-        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : NotchCardMetrics.edge
     }
 
     /// Usage & Limits, over the tabs. Scrolls past the panel's height cap.
@@ -1318,7 +1320,8 @@ struct IslandPanelView: View {
         ScrollView(.vertical) {
             AgentUsagePage(usage: usage, isLive: model.notchStatus == .opened)
                 .padding(.horizontal, toolHorizontalPadding)
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, NotchCardMetrics.edge)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                     model.measuredUsagePageHeight = $0
                 }
@@ -1328,10 +1331,12 @@ struct IslandPanelView: View {
     }
 
     /// What features add under the sessions.
-    private var agentsToolSlot: some View {
+    private func agentsToolSlot(above: CGFloat = 0) -> some View {
         ToolSlot(host: model.tools, home: .agents, isLive: model.notchStatus == .opened)
             .padding(.horizontal, sessionListSideInset)
-            .padding(.vertical, 6)
+            .padding(.top, 6)
+            // `above`: what's under it already.
+            .padding(.bottom, NotchCardMetrics.edge - above)
     }
 
     /// The notice, while there is one (nothing, padding included, otherwise).
@@ -1432,7 +1437,7 @@ struct IslandPanelView: View {
                                 .padding(.top, 8)
                                 .stepsBackWhileEditing()
                             if !isNotificationMode {
-                                agentsToolSlot
+                                agentsToolSlot()
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                         model.measuredAgentsSlotHeight = $0
                                     }
@@ -1601,7 +1606,7 @@ struct IslandPanelView: View {
     }
 
     private var sessionListSideInset: CGFloat {
-        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : NotchCardMetrics.edge
     }
 
     private var sessionList: some View {
@@ -1686,7 +1691,7 @@ struct IslandPanelView: View {
                        .stepsBackWhileEditing()
 
                    if !isNotificationMode {
-                       agentsToolSlot
+                       agentsToolSlot(above: 2)
                    }
                }
                .padding(.vertical, 2)

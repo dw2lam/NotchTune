@@ -8,20 +8,17 @@ struct NotchOutline: Equatable, Sendable {
     var height: CGFloat
     var radius: CGFloat
     var isOpen = false
-    /// See-through: nothing black can be joined to it.
-    var isGlass = false
 }
 
 /// A popup's surface. Closed, it's the notch itself that grows; under the
-/// open one it hangs from its edge by soft inner corners, or just below it
-/// when that's glass.
+/// open one it hangs from its edge by soft inner corners. It's never a card
+/// of its own, on any screen.
 struct NotchDropShape: Shape {
     enum Join: Hashable {
         /// The closed notch, or the bare cutout, growing.
         case closed
         /// Under the open notch, from its lower edge.
         case open
-        case floating
     }
 
     var join: Join
@@ -35,9 +32,6 @@ struct NotchDropShape: Shape {
     /// How far it comes down from there.
     var drop: CGFloat
     var ear: CGFloat = 0
-
-    /// Between the open glass notch and what floats below it.
-    static let gap: CGFloat = 8
 
     var animatableData: DropVector {
         get { DropVector([left, right, height, radius, drop, ear, 0, 0].map(Double.init)) }
@@ -55,7 +49,6 @@ struct NotchDropShape: Shape {
         let path = switch join {
         case .closed: grownPath
         case .open: hangingPath
-        case .floating: floatingPath
         }
         return path.offsetBy(dx: rect.midX, dy: rect.minY)
     }
@@ -67,12 +60,6 @@ struct NotchDropShape: Shape {
         return GrowingNotchShape.surfacePath(
             x: -left, width: left + right, height: bottom, bottomRadius: corner, earRadius: min(ear, max(0, bottom - corner))
         )
-    }
-
-    private var floatingPath: Path {
-        let top = min(Self.gap, drop / 2), height = drop - top
-        let radius = min(22, height / 2, (left + right) / 2)
-        return Path(roundedRect: CGRect(x: -left, y: top, width: left + right, height: height), cornerRadius: radius, style: .circular)
     }
 
     private var hangingPath: Path {
