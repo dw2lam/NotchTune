@@ -48,6 +48,9 @@ enum QuickToggle: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Nothing is left to see in the notch.
+    var takesScreen: Bool { [.lockScreen, .screenOff, .screenSaver].contains(self) }
+
     /// Settings' line about it, where the name isn't enough.
     var detail: String? {
         switch self {

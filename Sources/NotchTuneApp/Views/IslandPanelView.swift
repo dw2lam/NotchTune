@@ -77,7 +77,7 @@ struct IslandPanelView: View {
     /// follow the outline's glide. The rest is laid out once, from the top.
     private var contentFillsHeight: Bool {
         if model.overlay.presentedOpenReason == .drag { return true }
-        guard model.shownUsagePage == nil, model.overlay.library == nil, !isNotificationMode else { return false }
+        guard model.shownUsagePage == nil, model.overlay.library == nil, model.overlay.search == nil, !isNotificationMode else { return false }
         return switch model.islandActiveTab {
         case .mirror: true
         case .agents: !showsSessionRows
@@ -1156,7 +1156,10 @@ struct IslandPanelView: View {
                     // tab bar, the card starts right under the notch.
                     if !isNotificationMode {
                         ZStack {
-                            if let usage = model.shownUsagePage {
+                            if let search = model.overlay.search {
+                                NotchSearchField(search: search) { model.closeNotchSearch() }
+                                    .transition(.opacity)
+                            } else if let usage = model.shownUsagePage {
                                 AgentUsagePageBar(usage: usage) { model.closeUsagePage() }
                                     .transition(.opacity)
                             } else {
@@ -1172,7 +1175,10 @@ struct IslandPanelView: View {
                             .padding(.bottom, OverlayPanelController.noticeBannerBottomInset)
                     }
 
-                    if let library = model.overlay.library, !isNotificationMode {
+                    if let search = model.overlay.search, !isNotificationMode {
+                        NotchSearchView(search: search, horizontalPadding: toolHorizontalPadding)
+                            .transition(.opacity.combined(with: .offset(y: 14)))
+                    } else if let library = model.overlay.library, !isNotificationMode {
                         NotchLibraryView(model: model, library: library, horizontalPadding: toolHorizontalPadding)
                             .transition(.opacity.combined(with: .offset(y: 14)))
                     } else if let usage = model.shownUsagePage, !isNotificationMode {

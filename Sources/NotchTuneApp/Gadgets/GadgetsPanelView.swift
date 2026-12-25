@@ -621,7 +621,7 @@ struct GadgetsSectionHeader: View {
 
 /// A small switch drawn in SwiftUI (the AppKit one goes grey in the
 /// non-key notch panel): Control Center blue with a white knob when on.
-private struct GadgetsSwitchStyle: ToggleStyle {
+struct GadgetsSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         GadgetsSwitch(configuration: configuration)
     }

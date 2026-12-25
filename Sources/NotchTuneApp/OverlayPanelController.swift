@@ -396,11 +396,23 @@ final class OverlayPanelController {
             // Local monitors run on the main thread.
             nonisolated(unsafe) let keyEvent = event
             let consumed = MainActor.assumeIsolated {
-                (self?.consumeEditorKey(keyEvent) ?? false)
+                (self?.consumeSearchKey(keyEvent) ?? false)
+                    || (self?.consumeEditorKey(keyEvent) ?? false)
                     || (self?.consumeNotificationCardKey(keyEvent) ?? false)
             }
             return consumed ? nil : event
         }
+    }
+
+    /// The search's keys (`handleNotchSearchKey`). ⌘K is only the notch's
+    /// while the notch has the keyboard: in any other app it's theirs.
+    private func consumeSearchKey(_ event: NSEvent) -> Bool {
+        guard let panel, event.window === panel, let model else { return false }
+        // An input method's own Return, Escape and arrows.
+        if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        return model.handleNotchSearchKey(
+            event.keyCode, event.modifierFlags.intersection([.command, .option, .control, .shift]), isRepeat: event.isARepeat
+        )
     }
 
     /// The usage page's Esc, and the notch editor's keys: Esc steps back out
@@ -1646,6 +1658,10 @@ final class OverlayPanelController {
                 return min(cap, rowHeight + bodyHeight + Self.notificationEstimatedVerticalInsets)
             }
             return min(cap, 160)
+        }
+
+        if model.overlay.search != nil {
+            return NotchSearchView.height + Self.agentsTabChromeHeight
         }
 
         if model.isEditingNotch, model.overlay.editorPage == .library {

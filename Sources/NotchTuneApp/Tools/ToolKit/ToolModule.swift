@@ -20,6 +20,9 @@ protocol ToolModule: AnyObject {
     func notchSection(isLive: Bool) -> AnyView?
     /// Tiles for the Tools tab's launcher grid.
     var tiles: [ToolTile] { get }
+    /// What the search in the notch can run: the tiles, and what else the
+    /// feature's card does.
+    var searchActions: [ToolTile] { get }
     /// What the closed notch shows while the feature is busy.
     var closedActivity: ToolClosedActivity? { get }
     /// Why the feature can't work on this Mac ("Needs macOS 14.4 or later"),
@@ -37,6 +40,7 @@ extension ToolModule {
     func prepareForQuit() { stop() }
     func notchSection(isLive: Bool) -> AnyView? { nil }
     var tiles: [ToolTile] { [] }
+    var searchActions: [ToolTile] { tiles }
     var closedActivity: ToolClosedActivity? { nil }
     func adopt(_ app: SimilarApp) -> Adoption? { nil }
     var settingsView: AnyView? { nil }

@@ -86,6 +86,7 @@ final class AppModel {
             }
             if islandActiveTab != oldValue {
                 overlay.isShowingUsage = false
+                overlay.search = nil
                 DispatchQueue.main.async { [weak self] in
                     self?.refreshOverlayPlacementIfVisible()
                 }

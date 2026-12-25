@@ -26,6 +26,20 @@ final class QuickTogglesModule: ToolModule {
     }
 
     var settingsView: AnyView? { AnyView(QuickTogglesSettings(store: store)) }
+
+    /// The ones that take the screen over close the notch. The rest show on
+    /// the card, which is also where the Trash asks first, so without the tab
+    /// there's no emptying it.
+    var searchActions: [ToolTile] {
+        QuickToggle.allCases.filter { toggle in
+            store.isAvailable(toggle) && (toggle != .emptyTrash || context.model?.isTabVisible(.tools) == true)
+        }.map { toggle in
+            ToolTile(
+                id: "quickToggles.\(toggle.rawValue)", feature: id, title: toggle.title, symbol: toggle.symbol,
+                closesNotch: toggle.takesScreen
+            ) { [weak self] in self?.store.press(toggle) }
+        }
+    }
 }
 
 struct QuickTogglesSettings: View {

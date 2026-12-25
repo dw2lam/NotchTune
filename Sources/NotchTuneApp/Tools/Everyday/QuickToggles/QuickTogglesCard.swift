@@ -45,7 +45,7 @@ struct QuickTogglesCard: View {
             ForEach(toggles) { toggle in
                 QuickToggleButton(store: store, toggle: toggle) {
                     // These take the screen over.
-                    if [.lockScreen, .screenOff, .screenSaver].contains(toggle) { closeNotch() }
+                    if toggle.takesScreen { closeNotch() }
                     store.press(toggle)
                 }
                 .frame(maxWidth: .infinity)

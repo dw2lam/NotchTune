@@ -107,6 +107,25 @@ struct PanelFitTests {
         return (below, beside)
     }
 
+    /// The search is one size whatever's found, so typing never moves the
+    /// notch.
+    @Test
+    func theSearchHoldsStill() async throws {
+        let (model, defaults) = NotchLibraryTests.model()
+        model.overlay.defaults = defaults
+        var sizes: Set<CGFloat> = []
+        for query in ["", "screen", "keep awake", "xqzzy"] {
+            let panel = try await open(model, on: .tools, name: "search-\(query.isEmpty ? "empty" : query)", steps: [
+                { model.toggleNotchSearch(); model.overlay.search?.query = query },
+            ])
+            #expect(model.overlay.search != nil)
+            sizes.insert(panel.size.height)
+            if query != "xqzzy" { #expect(abs(panel.below - NotchCardMetrics.edge) <= 5, "\(panel)") }
+            model.closeNotchSearch()
+        }
+        #expect(sizes.count == 1, "\(sizes)")
+    }
+
     /// The pencil beside the gear starts the editing, and isn't there while
     /// it goes on: the check mark ends it.
     @Test
