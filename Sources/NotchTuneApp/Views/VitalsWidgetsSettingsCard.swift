@@ -15,17 +15,20 @@ struct VitalsWidgetsSettingsCard: View {
     private let lang: LanguageManager
 
     @State private var dragged: VitalsWidget?
-    @State private var showsNetworkLines: Bool
+    private let alerts: VitalsAlerts?
+    /// The rows opened to their alerts, or the network's lines.
+    @State private var opened: Set<VitalsWidget>
 
     init(model: AppModel) {
-        self.init(store: model.vitalsLayout, lang: model.lang)
+        self.init(store: model.vitalsLayout, lang: model.lang, alerts: VitalsAlerts(model.tools))
     }
 
-    /// `showsNetworkLines` opens the Network row's line choices (for renders).
-    init(store: VitalsLayoutStore, lang: LanguageManager = .shared, showsNetworkLines: Bool = false) {
+    /// `opened` shows those rows' choices from the start (for renders).
+    init(store: VitalsLayoutStore, lang: LanguageManager = .shared, alerts: VitalsAlerts? = nil, opened: Set<VitalsWidget> = []) {
         self.store = store
         self.lang = lang
-        _showsNetworkLines = State(initialValue: showsNetworkLines)
+        self.alerts = alerts
+        _opened = State(initialValue: opened)
     }
 
     private var layout: VitalsLayout { store.layout }
@@ -35,8 +38,8 @@ struct VitalsWidgetsSettingsCard: View {
             title: lang.t("vitals.widgets.settings.title"),
             subtitle: lang.t("vitals.widgets.settings.subtitle")
         ) {
-            // The Figures card has its own Reset, so this one leaves the
-            // figures be.
+            // The layout and the figures have cards of their own, so this
+            // leaves them be. The alerts aren't part of the tab.
             if layout.withDefaultFigures != .default {
                 Button(lang.t("vitals.widgets.settings.reset")) {
                     withAnimation(.smooth(duration: 0.25)) { store.resetKeepingFigures() }
@@ -94,9 +97,8 @@ struct VitalsWidgetsSettingsCard: View {
                     .opacity(isShown ? 1 : 0.6)
                     .accessibilityHidden(true)
                 HStack(spacing: 12) {
-                    if isShown {
-                        option(widget)
-                    }
+                    if isShown, widget == .storage { volumesMenu }
+                    if canOpen(widget) { opener(widget) }
                     Toggle(lang.t(widget.titleKey), isOn: Binding(
                         get: { layout.isShown(widget) },
                         set: { isOn in store.update { $0.setShown(widget, isOn) } }
@@ -110,10 +112,16 @@ struct VitalsWidgetsSettingsCard: View {
                 .fixedSize()
                 .padding(.leading, 12)
             }
-            if widget == .network, isShown, showsNetworkLines {
-                networkLines
-                    .padding(.leading, Self.labelInset)
-                    .transition(.opacity)
+            if canOpen(widget), opened.contains(widget) {
+                Group {
+                    if widget == .network {
+                        networkLines
+                    } else if let alerts {
+                        VitalsAlertRows(alerts: alerts, kinds: widget.alerts)
+                    }
+                }
+                .padding(.leading, Self.labelInset)
+                .transition(.opacity)
             }
         }
         .padding(.vertical, 11)
@@ -136,35 +144,41 @@ struct VitalsWidgetsSettingsCard: View {
         .accessibilityIdentifier("vitals-widgets-row-\(widget.rawValue)")
     }
 
-    /// The one option a widget has, beside its switch.
-    @ViewBuilder
-    private func option(_ widget: VitalsWidget) -> some View {
-        switch widget {
-        case .storage:
-            SettingsMenuPicker(
-                lang.t("vitals.widgets.storage.volumes"),
-                selection: binding(\.storageVolumes),
-                segments: VitalsStorageVolumes.allCases.map {
-                    SettingsSegment($0, lang.t("vitals.widgets.storage.\($0.rawValue)"))
-                }
-            )
-        case .network:
-            Button {
-                withAnimation(.smooth(duration: 0.2)) { showsNetworkLines.toggle() }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(lang.t("vitals.widgets.network.lines"))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(showsNetworkLines ? 180 : 0))
-                }
+    /// An alert speaks up whether or not its widget is on the tab.
+    private func canOpen(_ widget: VitalsWidget) -> Bool {
+        widget == .network ? layout.isShown(.network) : alerts != nil && !widget.alerts.isEmpty
+    }
+
+    private var volumesMenu: some View {
+        SettingsMenuPicker(
+            lang.t("vitals.widgets.storage.volumes"),
+            selection: binding(\.storageVolumes),
+            segments: VitalsStorageVolumes.allCases.map {
+                SettingsSegment($0, lang.t("vitals.widgets.storage.\($0.rawValue)"))
             }
-            .buttonStyle(SettingsCapsuleButtonStyle())
-            .accessibilityValue(showsNetworkLines ? lang.t("vitals.widgets.settings.options") : "")
-            .accessibilityIdentifier("vitals-widgets-network-lines")
-        default:
-            EmptyView()
+        )
+    }
+
+    /// "Lines", or "Alerts" with how many are on.
+    private func opener(_ widget: VitalsWidget) -> some View {
+        let isOpen = opened.contains(widget)
+        let on = widget.alerts.filter { alerts?.isOn($0) == true }.count
+        let title = widget == .network ? lang.t("vitals.widgets.network.lines") : on > 0 ? "Alerts · \(on) on" : "Alerts"
+        return Button {
+            withAnimation(.smooth(duration: 0.2)) {
+                if isOpen { opened.remove(widget) } else { opened.insert(widget) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
         }
+        .buttonStyle(SettingsCapsuleButtonStyle())
+        .accessibilityValue(isOpen ? lang.t("vitals.widgets.settings.options") : "")
+        .accessibilityIdentifier("vitals-widgets-open-\(widget.rawValue)")
     }
 
     /// The Network card's lines as chips: click one to show or hide it.

@@ -204,6 +204,7 @@ struct VitalsLayout: Equatable, Sendable {
     private(set) var order: [VitalsWidget]
     /// Never every widget: the tab always keeps at least one.
     private(set) var hidden: Set<VitalsWidget>
+    var look: VitalsLook
     /// Sparklines and bars on the tiles. Off is the compact look: shorter
     /// tiles with just the figure and its footer.
     var showsGraphs: Bool
@@ -222,8 +223,10 @@ struct VitalsLayout: Equatable, Sendable {
         temperatureUnit: VitalsTemperatureUnit = .system,
         storageVolumes: VitalsStorageVolumes = .all,
         hiddenNetworkRows: Set<VitalsNetworkRow> = [],
-        figureStyles: [VitalsWidget: VitalsFigureStyle] = [:]
+        figureStyles: [VitalsWidget: VitalsFigureStyle] = [:],
+        look: VitalsLook = .detailed
     ) {
+        self.look = look
         self.order = Self.normalizedOrder(order)
         self.hidden = Self.normalizedHidden(hidden, order: self.order)
         self.showsGraphs = showsGraphs
@@ -385,11 +388,13 @@ struct VitalsLayout: Equatable, Sendable {
         figureStyles = [:]
     }
 
-    /// This layout with the default figures: what Settings' widget list
-    /// compares to decide whether it has anything of its own to reset.
+    /// This layout with the default figures and look, which have their own
+    /// cards in Settings: what its widget list compares to decide whether it
+    /// has anything to reset.
     var withDefaultFigures: VitalsLayout {
         var layout = self
         layout.resetFigureStyles()
+        layout.look = .detailed
         return layout
     }
 
@@ -417,6 +422,7 @@ extension VitalsLayout: Codable {
         case storageVolumes
         case hiddenNetworkRows
         case figureStyles
+        case look
     }
 
     /// Lenient on purpose: ids this build doesn't know are dropped, widgets
@@ -452,7 +458,8 @@ extension VitalsLayout: Codable {
             temperatureUnit: option(.temperatureUnit, VitalsTemperatureUnit.system),
             storageVolumes: option(.storageVolumes, VitalsStorageVolumes.all),
             hiddenNetworkRows: Set(rows.compactMap(VitalsNetworkRow.init(rawValue:))),
-            figureStyles: figures
+            figureStyles: figures,
+            look: option(.look, VitalsLook.detailed)
         )
     }
 
@@ -480,6 +487,7 @@ extension VitalsLayout: Codable {
                 forKey: .figureStyles
             )
         }
+        if look != .detailed { try container.encode(look.rawValue, forKey: .look) }
     }
 }
 

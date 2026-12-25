@@ -14,11 +14,26 @@ struct VitalsWidgetsSettingsTests {
         layout.setNetworkRow(.ipv6, shown: false)
         layout.setNetworkRow(.publicIP, shown: false)
         let store = VitalsLayoutStore(layout: layout)
-        let height = try render(VitalsWidgetsSettingsCard(store: store, showsNetworkLines: true), name: "vitals-settings-card")
+        let height = try render(VitalsWidgetsSettingsCard(store: store, opened: [.network]), name: "vitals-settings-card")
         #expect(height > 400)
 
         // The default layout has nothing to reset.
         _ = try render(VitalsWidgetsSettingsCard(store: VitalsLayoutStore(layout: .default)), name: "vitals-settings-card-default")
+    }
+
+    @Test
+    func theLayoutsAndTheAlertsRender() async throws {
+        #expect(try render(VitalsLookSettingsCard(store: VitalsLayoutStore(layout: VitalsLayout(look: .overview))), name: "vitals-look-card") > 100)
+        try await withSystemContext { context in
+            let alerts = VitalsAlerts(store: context.store, module: SystemAlertsModule(context))
+            alerts.set(.lowBattery, true)
+            alerts.set(.cpu, true)
+            let closed = try render(VitalsWidgetsSettingsCard(store: VitalsLayoutStore(layout: .default), alerts: alerts), name: "vitals-settings-alerts-closed")
+            let open = try render(VitalsWidgetsSettingsCard(
+                store: VitalsLayoutStore(layout: VitalsLayout(hidden: [.battery])), alerts: alerts, opened: [.cpu, .memory, .battery, .storage]
+            ), name: "vitals-settings-alerts")
+            #expect(open > closed + 200)
+        }
     }
 
     @Test

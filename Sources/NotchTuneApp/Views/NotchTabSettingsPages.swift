@@ -79,7 +79,10 @@ private struct VitalsSettingsContent: View {
     private var lang: LanguageManager { model.lang }
 
     var body: some View {
+        VitalsLookSettingsCard(store: model.vitalsLayout)
+            .id(SettingsAnchor.vitalsLook)
         VitalsWidgetsSettingsCard(model: model)
+            .id(SettingsAnchor.vitalsWidgets)
         VitalsFiguresSettingsCard(model: model)
             .id(SettingsAnchor.vitalsFigures)
 

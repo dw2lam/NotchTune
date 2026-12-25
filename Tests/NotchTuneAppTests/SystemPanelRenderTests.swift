@@ -285,6 +285,44 @@ struct SystemPanelRenderTests {
         print("vitals worst-order height:", height, "budget:", Self.contentBudget)
     }
 
+    // MARK: - The other looks
+
+    /// Clicking around never changes how tall the tab is.
+    @Test(arguments: [VitalsLook.overview, .list, .summary])
+    func aLookKeepsItsHeightWhateverIsOpen(_ look: VitalsLook) throws {
+        let sampler = Self.sampler(battery: true, fans: 2, volumes: 2, offline: false,
+                                   power: BatteryPower(inputWatts: 62.4, systemWatts: 18.2, batteryWatts: 43.6, celsius: 31.2))
+        let layout = VitalsLayout(look: look)
+        let closed = try render(sampler, name: "look-\(look.rawValue)", layout: layout)
+        #expect(closed < 300)
+        for widget in VitalsWidget.allCases {
+            let kind: TopProcessKind? = widget == .cpu ? .cpu : widget == .memory ? .memory : nil
+            sampler.vitalsDetail.load(focus: nil, kind: kind, rows: kind == nil ? [] : Self.processRows([
+                ("Google Chrome Helper (Renderer)", "142%"), ("Xcode", "38%"), ("WindowServer helper", "4.2%"),
+            ]))
+            let height = try render(sampler, name: "look-\(look.rawValue)-\(widget.rawValue)", layout: layout, opened: widget)
+            #expect(abs(height - closed) < 0.5, "\(widget)")
+        }
+        sampler.networkShowsBack = true
+        #expect(abs(try render(sampler, name: "look-\(look.rawValue)-network-back", layout: layout, opened: .network) - closed) < 0.5)
+        sampler.networkShowsBack = false
+
+        let hidden = VitalsLayout(hidden: [.gpu], look: look)
+        #expect(try render(sampler, name: "look-\(look.rawValue)-editing", layout: hidden, arranging: true) > closed)
+        _ = try render(sampler, name: "look-\(look.rawValue)-tuned", layout: layout, arranging: true, tuned: .battery)
+        // Percentages the other way round, and a crowded, offline desktop.
+        var bare = layout
+        bare.showsGraphs = false
+        for widget in VitalsWidget.allCases {
+            bare.setFigureStyle(layout.figureStyle(for: widget) == .value ? .percent : .value, for: widget)
+        }
+        #expect(abs(try render(sampler, name: "look-\(look.rawValue)-bare", layout: bare) - closed) < 0.5)
+        let desk = Self.sampler(battery: false, fans: 0, volumes: 5, offline: true, temperature: false)
+        for widget in [VitalsWidget.storage, .network, .fans, .battery] {
+            #expect(abs(try render(desk, name: "look-\(look.rawValue)-desk-\(widget.rawValue)", layout: layout, opened: widget) - closed) < 0.5)
+        }
+    }
+
     // MARK: - Network card
 
     /// The Network card alone, in the states it can be in.
@@ -363,11 +401,14 @@ struct SystemPanelRenderTests {
         _ sampler: SystemMetricsSampler,
         name: String?,
         layout: VitalsLayout = .default,
-        arranging: Bool = false
+        arranging: Bool = false,
+        opened: VitalsWidget? = nil,
+        tuned: VitalsWidget? = nil,
+        alerts: VitalsAlerts? = nil
     ) throws -> CGFloat {
         let width = OverlayPanelController.preferredNotchOpenedPanelWidth
-        let arrange = arranging ? VitalsArrangeControl(isArranging: true, setArranging: { _ in }) : nil
-        let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: layout), isLive: false, arrange: arrange)
+        let arrange = arranging ? VitalsArrangeControl(isArranging: true, setArranging: { _ in }, tuned: tuned, alerts: alerts) : nil
+        let view = SystemPanelView(sampler: sampler, layoutStore: VitalsLayoutStore(layout: layout), isLive: false, arrange: arrange, opened: opened)
             .frame(width: width)
             .padding(.top, 10)
             .background(Color(red: 0.035, green: 0.035, blue: 0.04))

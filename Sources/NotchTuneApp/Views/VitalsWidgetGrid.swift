@@ -31,6 +31,12 @@ struct VitalsWidgetGrid<Widget: View>: View {
     /// Widgets for something this Mac hasn't got.
     var isBare: (VitalsWidget) -> Bool = { _ in false }
     var onClick: (VitalsWidget) -> Void = { _ in }
+    /// What some looks put over the widgets, or beside them: no widget, so it
+    /// steps back while they're arranged.
+    var above: AnyView? = nil
+    var beside: AnyView? = nil
+    /// The widget with its options open, where it isn't its own card.
+    var alone: ((VitalsWidget) -> AnyView)? = nil
     @ViewBuilder var widget: (VitalsWidget) -> Widget
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -57,9 +63,21 @@ struct VitalsWidgetGrid<Widget: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            grid
+            if let tuned, let alone {
+                alone(tuned)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            } else {
+                VStack(spacing: Self.spacing) {
+                    above?.modifier(StepsBack(isBack: isArranging))
+                    HStack(alignment: .top, spacing: Self.spacing) {
+                        grid.frame(width: beside == nil ? nil : VitalsFigurePacking.listWidth)
+                        beside?.modifier(StepsBack(isBack: isArranging))
+                    }
+                }
+            }
             if let tuned {
-                VitalsTunePanel(widget: tuned, store: store, lang: lang, isBare: isBare(tuned)) {
+                VitalsTunePanel(widget: tuned, store: store, lang: lang, alerts: arrange?.alerts, isBare: isBare(tuned)) {
                     withAnimation(.smooth(duration: 0.3)) { arrange?.tune(nil) }
                 }
                 .transition(.opacity)
@@ -77,7 +95,9 @@ struct VitalsWidgetGrid<Widget: View>: View {
         // cell it grows from its place to the full width.
         let widgets = tuned.map { [$0] } ?? layout.shown
 
-        return VitalsGridLayout(spacing: Self.spacing, lifted: lifted(in: widgets)) {
+        return VitalsGridLayout(
+            spacing: Self.spacing, lifted: lifted(in: widgets), figures: layout.look == .detailed ? nil : (layout.look, widgets)
+        ) {
             ForEach(widgets) { item in
                 cell(item, layout: layout, arranging: arranging)
                     .layoutValue(key: VitalsSpanKey.self, value: item.isFullWidth ? .full : .half)
@@ -106,20 +126,23 @@ struct VitalsWidgetGrid<Widget: View>: View {
     private func cell(_ item: VitalsWidget, layout: VitalsLayout, arranging: Bool) -> some View {
         let isLifted = drag?.widget == item
         let seed = VitalsWidget.allCases.firstIndex(of: item) ?? 0
+        let isRow = layout.look == .list
 
         widget(item)
             .overlay {
-                if arranging || tuned != nil { CardEditSheet(cornerRadius: 12, isLifted: isLifted) }
+                if arranging || tuned != nil { CardEditSheet(cornerRadius: isRow ? 10 : 12, isLifted: isLifted) }
             }
             .reportsFrame(of: item, in: .named(Self.space))
             .gesture(pressGesture(item))
-            .overlay(alignment: .topLeading) {
+            .overlay(alignment: isRow ? .leading : .topLeading) {
                 if arranging {
                     badge(item, layout: layout)
+                        // On the row's middle.
+                        .offset(y: isRow ? 5 : 0)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
             }
-            .modifier(VitalsWidgetJiggle(isActive: arranging && !reduceMotion && !isLifted, seed: seed, isWide: item.isFullWidth))
+            .modifier(VitalsWidgetJiggle(isActive: arranging && !reduceMotion && !isLifted, seed: seed, isWide: isRow || item.isFullWidth))
             .scaleEffect(isLifted ? 1.025 : 1)
             .shadow(color: .black.opacity(isLifted ? 0.5 : 0), radius: 10, y: 4)
             // The lifted widget tracks the pointer exactly.
@@ -181,6 +204,16 @@ struct VitalsWidgetGrid<Widget: View>: View {
                 }
                 .padding(.top, 4)
                 .padding(.leading, 4)
+            }
+            HStack(spacing: 8) {
+                Text("Layout")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer(minLength: 8)
+                RollDial("Layout", options: VitalsLook.allCases.map { (value: $0, label: $0.title) }, selection: Binding(
+                    get: { store.layout.look },
+                    set: { look in withAnimation(.smooth(duration: 0.3)) { store.update { $0.look = look } } }
+                ))
             }
             AddCardSlot(title: "Add to the notch") {
                 withAnimation(.smooth(duration: 0.3)) { arrange?.openLibrary() }
@@ -296,13 +329,10 @@ struct VitalsWidgetGrid<Widget: View>: View {
     /// others make room as the drag goes.
     private func reflow(_ item: VitalsWidget, pointer: CGPoint) {
         let layout = store.layout
-        guard let to = VitalsGridPacking.dropIndex(
-            dragged: item,
-            at: pointer,
-            shown: layout.shown,
-            frames: frames,
-            gridWidth: gridSize.width
-        ) else { return }
+        let to = layout.look == .detailed
+            ? VitalsGridPacking.dropIndex(dragged: item, at: pointer, shown: layout.shown, frames: frames, gridWidth: gridSize.width)
+            : VitalsFigurePacking.dropIndex(dragged: item, at: pointer, look: layout.look, shown: layout.shown, width: gridSize.width)
+        guard let to else { return }
         NotchHaptics.play(.tabs)
         withAnimation(.smooth(duration: 0.22)) {
             store.update { $0.move(item, toShownIndex: to) }
@@ -321,6 +351,13 @@ struct VitalsWidgetGrid<Widget: View>: View {
                 y: min(max(y, 0), max(0, gridSize.height - drag.size.height))
             )
         )
+    }
+}
+
+private struct StepsBack: ViewModifier {
+    let isBack: Bool
+    func body(content: Content) -> some View {
+        content.opacity(isBack ? 0.35 : 1).allowsHitTesting(!isBack)
     }
 }
 

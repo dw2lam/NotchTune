@@ -41,12 +41,12 @@ final class VitalsLayoutStore {
         update { $0 = .default }
     }
 
-    /// The same, but each widget keeps its Value / Percentage choice
-    /// (Settings' Figures card resets those on its own).
+    /// The same, but each widget keeps its Value / Percentage choice and the
+    /// tab its look (their own cards in Settings).
     func resetKeepingFigures() {
         update { layout in
             let figures = layout.figureStyles
-            layout = VitalsLayout(figureStyles: figures)
+            layout = VitalsLayout(figureStyles: figures, look: layout.look)
         }
     }
 

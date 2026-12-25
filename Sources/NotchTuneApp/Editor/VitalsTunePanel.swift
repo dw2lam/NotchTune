@@ -6,6 +6,7 @@ struct VitalsTunePanel: View {
     let widget: VitalsWidget
     var store: VitalsLayoutStore
     var lang: LanguageManager
+    var alerts: VitalsAlerts? = nil
     /// This Mac hasn't got what it shows (fans, a battery), so none of its
     /// options would change anything.
     var isBare = false
@@ -54,6 +55,11 @@ struct VitalsTunePanel: View {
                     [(false, "Off"), (true, "On")], binding(\.showsGraphs), title: lang.t("vitals.widgets.graphs")
                 ))
             }
+            if let alerts {
+                ForEach(widget.alerts, id: \.self) { kind in
+                    row(kind.settingsTitle, note: "Alert", alertDial(kind, alerts))
+                }
+            }
             if widget == .network { lines }
         }
     }
@@ -99,6 +105,19 @@ struct VitalsTunePanel: View {
             dial
         }
         .frame(minHeight: 32)
+    }
+
+    /// Off, or what it speaks up at.
+    private func alertDial(_ kind: SystemAlert.Kind, _ alerts: VitalsAlerts) -> some View {
+        let limit = alerts.limit(kind)
+        let choices: [(Int?, String)] = kind.limit.map { limit in limit.choices.map { ($0, "\($0)\(limit.unit)") } } ?? [(1, "On")]
+        return dial([(nil, "Off")] + choices, Binding<Int?>(
+            get: { alerts.isOn(kind) ? limit?.wrappedValue ?? 1 : nil },
+            set: { value in
+                if let value { limit?.wrappedValue = value }
+                alerts.set(kind, value != nil)
+            }
+        ), title: kind.settingsTitle)
     }
 
     private func dial<Value: Hashable>(

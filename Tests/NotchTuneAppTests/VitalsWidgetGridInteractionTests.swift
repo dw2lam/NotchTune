@@ -166,7 +166,7 @@ struct VitalsWidgetGridInteractionTests {
 
             // Under the grid and its hint: the way into the library.
             let bottom = rig.state.frames.values.map(\.maxY).max() ?? 0
-            await click(rig, at: rig.point(x: 100, y: bottom + 10 + 12 + 10 + 20))
+            await click(rig, at: rig.point(x: 100, y: bottom + 10 + 12 + 10 + RollDial<Int>.size.height + 10 + 20))
             #expect(rig.state.openedLibrary)
             #expect(rig.state.isArranging)
         }
@@ -210,6 +210,74 @@ struct VitalsWidgetGridInteractionTests {
             // Back to all of them.
             await click(rig, at: rig.point(x: 30, y: tile.maxY + 10 + 2 + 13))
             #expect(rig.state.tuned == nil && rig.state.isArranging)
+        }
+    }
+
+    // MARK: - The other looks
+
+    @Test(arguments: [VitalsLook.overview, .list, .summary])
+    func aFigureOpensItsDetailsAndCanBeMovedAndHidden(_ look: VitalsLook) async throws {
+        try await withHostedTab(layout: VitalsLayout(look: look)) { rig in
+            // What's over the figures isn't in the grid's own coordinates.
+            let above = look == .list ? 0 : VitalsFigurePacking.cardHeight + VitalsFigurePacking.spacing
+            @MainActor func center(_ widget: VitalsWidget) throws -> CGPoint {
+                let point = try rig.center(widget)
+                return CGPoint(x: point.x, y: point.y - above)
+            }
+            // Nothing jumps on a click.
+            let before = rig.state.frames
+            #expect(before.count == 7)
+            await click(rig, at: try center(.memory))
+            await settle(seconds: 0.3)
+            #expect(rig.state.frames == before && !rig.state.isArranging)
+            #expect(rig.sampler.vitalsDetail.focus == nil)
+
+            // A hold edits.
+            let point = try center(.cpu)
+            send(.leftMouseDown, at: point, in: rig.window)
+            await settle(seconds: HoldToEdit.duration + 0.25)
+            #expect(rig.state.isArranging)
+            send(.leftMouseUp, at: point, in: rig.window)
+            await settle(seconds: 0.4)
+
+            // CPU onto Memory: it takes its place.
+            var at = try center(.cpu)
+            let target = try center(.memory)
+            let step = CGVector(dx: (target.x - at.x) / 24, dy: (target.y - at.y) / 24)
+            send(.leftMouseDown, at: at, in: rig.window)
+            for _ in 0..<24 {
+                at.x += step.dx; at.y += step.dy
+                send(.leftMouseDragged, at: at, in: rig.window)
+                await settle(seconds: 0.012)
+            }
+            send(.leftMouseUp, at: at, in: rig.window)
+            await settle(seconds: 0.4)
+            #expect(rig.store.layout.shown.firstIndex(of: .cpu) == 3)
+
+            // The minus, then its options with it alone.
+            let gpu = try rig.frame(.gpu)
+            await click(rig, at: rig.point(x: gpu.minX + 1, y: look == .list ? gpu.midY : above + gpu.minY + 1))
+            #expect(rig.store.layout.hidden == [.gpu])
+            await settle(seconds: 0.4)
+            await click(rig, at: try center(.battery))
+            #expect(rig.state.tuned == .battery)
+        }
+    }
+
+    @Test
+    func theLookIsPickedFromTheNotchToo() async throws {
+        try await withHostedTab { rig in
+            rig.state.isArranging = true
+            await settle(seconds: 0.4)
+            let bottom = rig.state.frames.values.map(\.maxY).max() ?? 0
+            // The dial's next option, on its right.
+            let dial = CGPoint(x: Self.size.width - 2 * Self.inset.x - RollDial<Int>.size.width / 2, y: bottom + 32 + RollDial<Int>.size.height / 2)
+            await click(rig, at: rig.point(x: dial.x + 75, y: dial.y))
+            await settle(seconds: 0.8)
+            #expect(rig.store.layout.look == .overview)
+            // A little over a figure's 68, tilted as it wiggles.
+            let height = try rig.frame(.cpu).height
+            #expect(rig.state.isArranging && abs(height - 68) < 3)
         }
     }
 

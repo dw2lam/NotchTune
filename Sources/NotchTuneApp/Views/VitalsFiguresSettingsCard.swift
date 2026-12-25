@@ -31,7 +31,7 @@ struct VitalsFiguresSettingsCard: View {
             subtitle: lang.t("vitals.figures.subtitle"),
             footer: lang.t("vitals.figures.footer")
         ) {
-            if layout.withDefaultFigures != layout {
+            if !layout.figureStyles.isEmpty {
                 Button(lang.t("vitals.figures.reset")) {
                     withAnimation(.smooth(duration: 0.25)) { store.update { $0.resetFigureStyles() } }
                 }

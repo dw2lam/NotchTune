@@ -72,6 +72,9 @@ enum SettingsAnchor {
     static let fanControl = "fans"
     /// The Vitals page's Figures card (value or percentage per widget).
     static let vitalsFigures = "vitals-figures"
+    /// The Vitals page's layouts, and its widgets with their alerts.
+    static let vitalsLook = "vitals-look"
+    static let vitalsWidgets = "vitals-widgets"
     /// The Agents page's Meetings card.
     static let meetings = "meetings"
     /// Personalization's dial or plush card.
