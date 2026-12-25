@@ -88,6 +88,21 @@ struct NotchDropTests {
         #expect(place(Self.openPanel).join == .open && place(Self.openPanel).layout == .row && place(Self.openPanel).top == 180)
     }
 
+    /// One line is all beside the cutout, so that's where the pointer finds
+    /// it; what's under the notch leaves the notch itself alone.
+    @Test
+    func thePointerCanReachEveryPopup() {
+        let place = NotchDropSurface.Place(outline: nil, cutout: 200, bareHeight: 32)
+        for look in ChargingStyle.Look.allCases {
+            let size = SystemAlertRow.size(for: .sample(.charging), in: place.layout, charging: look), target = place.target(for: size)
+            #expect(target.size.height >= 20 && target.size.width == size.width, "\(look)")
+            #expect(target.top + target.size.height == place.top + size.height, "\(look)")
+            #expect((target.top == 0) == (look == .oneLine), "\(look)")
+        }
+        let row = NotchDropSurface.Place(outline: nil, cutout: 0, bareHeight: 0)
+        #expect(row.target(for: PopupSize(width: 200, height: 32)).size.height == 32)
+    }
+
     /// What it may take is its class's, wherever it is.
     @Test
     func nothingOutgrowsItsClass() {

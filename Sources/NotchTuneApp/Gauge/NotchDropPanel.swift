@@ -209,7 +209,8 @@ final class NotchDropPresenter {
             close(.peek)
         }
         if top == .alert, let alert = alerts.current {
-            self.place(.alert, top: place.top, size: SystemAlertRow.size(for: alert, in: place.layout, charging: model.chargingStyle.look)) {
+            let target = place.target(for: SystemAlertRow.size(for: alert, in: place.layout, charging: model.chargingStyle.look))
+            self.place(.alert, top: target.top, size: target.size) {
                 DropButton(
                     label: { [weak alerts] in alerts?.current?.spoken ?? "" }, hint: model.isTabVisible(.system) ? "Opens Vitals" : "Puts it away",
                     onHover: { [weak alerts] in alerts?.hold($0) },
@@ -373,6 +374,13 @@ struct NotchDropSurface: View {
             case .closed: (layout, top) = (.row, 0)
             case .open: (layout, top) = (.row, height)
             }
+        }
+
+        /// Where a pointer finds it: beside the cutout as well when there's
+        /// next to nothing of it below.
+        func target(for size: PopupSize) -> (top: CGFloat, size: PopupSize) {
+            guard case .wings = layout, size.height < 12 else { return (top, size) }
+            return (0, PopupSize(width: size.width, height: top + size.height))
         }
     }
 

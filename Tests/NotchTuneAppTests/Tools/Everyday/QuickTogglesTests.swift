@@ -224,4 +224,31 @@ struct QuickTogglesTests {
             try renderForReview(QuickTogglesSettings(store: rig.store), name: "toggles-settings", width: 560)
         }
     }
+
+    /// Run from the search, there may be no card to say it on.
+    @Test
+    func whatWentWrongIsSaidSomewhere() async throws {
+        try await withRig { rig, _ in
+            var told: [QuickToggle] = []
+            rig.store.onUnseenProblem = { told.append($0.toggle) }
+            rig.outcome = .needsPermission(app: "System Events")
+            await rig.press(.darkMode)
+            #expect(told == [.darkMode] && rig.store.problem == nil)
+            rig.store.appear()
+            await rig.press(.darkMode)
+            #expect(told.count == 1 && rig.store.problem?.toggle == .darkMode, "on the card, once it's there")
+        }
+    }
+
+    @Test
+    func ejectingLooksForTheDisksFirst() async throws {
+        try await withRig { rig, _ in
+            #expect(rig.store.volumes.isEmpty, "nobody has looked yet")
+            #expect(await rig.store.ejectWhatIsThere())
+            await settleTasks { rig.store.running.isEmpty }
+            #expect(rig.calls == ["eject Backup+Photos"])
+            #expect(await !rig.store.ejectWhatIsThere() && rig.calls.count == 1)
+        }
+    }
+
 }

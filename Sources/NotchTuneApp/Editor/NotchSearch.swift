@@ -93,6 +93,21 @@ final class NotchSearch {
     }
 
     private func search() {
+        results = found()
+        selectedID = results.first?.id
+    }
+
+    /// What's found after a feature went on or off: the rows stay where they
+    /// are, what it no longer does goes, and what it does now comes last.
+    private func refresh() {
+        let now = found()
+        let current = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let before = Set(results.map(\.id))
+        results = results.compactMap { current[$0.id] } + now.filter { !before.contains($0.id) }
+        if selected == nil { selectedID = results.first?.id }
+    }
+
+    private func found() -> [NotchSearchItem] {
         reload()
         let now = Date().timeIntervalSinceReferenceDate
         let typed = CommandBarQuery(query)
@@ -111,7 +126,7 @@ final class NotchSearch {
                 case .part, .setting: break
                 }
             }
-            results = Array((used + first + tabs + others).prefix(Self.limit))
+            return Array((used + first + tabs + others).prefix(Self.limit))
         } else {
             let found = entries.compactMap { entry -> (item: NotchSearchItem, match: CommandBarMatch)? in
                 guard var match = CommandBarSearch.match(entry.text, typed) else { return nil }
@@ -124,12 +139,11 @@ final class NotchSearch {
                 .sorted { $0.element.match == $1.element.match ? $0.offset < $1.offset : $0.element.match > $1.element.match }
                 .map(\.element.item)
             // Then what's only described so.
-            let described = entries.filter { entry in
+            let described = !SettingsSearch.isQuery(query) ? [] : entries.filter { entry in
                 SettingsSearch.matches(query, entry.summary) && !named.contains { $0.id == entry.item.id }
             }.map(\.item)
-            results = Array((named + described).prefix(Self.limit))
+            return Array((named + described).prefix(Self.limit))
         }
-        selectedID = results.first?.id
     }
 
     // MARK: Moving
@@ -198,6 +212,7 @@ final class NotchSearch {
     func toggle(_ item: NotchSearchItem) {
         guard case let .part(part) = item, canToggle(item) else { return }
         if library.isOn(part) { library.remove(part) } else { library.add(part) }
+        refresh()
     }
 
     // MARK: Doing it

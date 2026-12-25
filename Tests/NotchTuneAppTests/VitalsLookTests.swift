@@ -153,4 +153,52 @@ struct VitalsLookTests {
             #expect(alerts.limit(.memory) == nil && alerts.limit(.charging) == nil)
         }
     }
+
+    /// A Mac without fans has the heat on that widget, with or without a CPU
+    /// beside it.
+    @Test
+    func aHotMacWithoutFansSaysSo() {
+        var readings = Self.calm
+        readings.thermal = ThermalReading(cpuCelsius: nil, sensorNames: [], fans: [], thermalState: .serious)
+        #expect(VitalsSummary(readings, shown: [.fans]) == .init(title: "Your Mac is hot", line: "macOS is slowing it down.", concern: .watch))
+        #expect(VitalsSummary(readings, shown: [.fans, .cpu]).title == "Your Mac is hot", "once")
+        #expect(VitalsSummary(readings, shown: [.memory]).concern == .none)
+    }
+
+    /// The words and their colour are one judgement: nothing in a warning's
+    /// colour says all is well.
+    @Test
+    func onlyAWorryHasAWorrysColour() {
+        for state in [ThermalPressure.nominal, .serious, .critical] {
+            for (load, pressure) in [(0.1, MemoryPressure.normal), (1, .critical)] {
+                var readings = Self.calm
+                readings.cpuLoad = load
+                readings.thermal = ThermalReading(cpuCelsius: 60, sensorNames: [], fans: [], thermalState: state)
+                readings.memory = MemoryReading(totalBytes: 24 << 30, usedBytes: 12 << 30, pressure: pressure)
+                for widget in VitalsWidget.allCases {
+                    let summary = VitalsSummary(readings, shown: [widget])
+                    #expect((summary.concern == .none) == ["All good", "Having a look"].contains(summary.title), "\(widget): \(summary)")
+                }
+            }
+        }
+    }
+
+    /// The options have the widget's details over them, its processes too.
+    @Test @MainActor
+    func theOptionsReadTheProcessesTheyShow() {
+        @MainActor func listed(_ look: VitalsLook, tuned: VitalsWidget?, arranging: Bool = true, opened: VitalsWidget? = nil) -> TopProcessKind? {
+            var layout = VitalsLayout.default
+            layout.look = look
+            return SystemPanelView(
+                sampler: SystemMetricsSampler(), layoutStore: VitalsLayoutStore(layout: layout), isLive: false,
+                arrange: VitalsArrangeControl(isArranging: arranging, setArranging: { _ in }, tuned: tuned), opened: opened
+            ).listedProcesses
+        }
+        for look in [VitalsLook.overview, .list, .summary] {
+            #expect(listed(look, tuned: .memory) == .memory && listed(look, tuned: .cpu) == .cpu)
+            #expect(listed(look, tuned: .storage) == nil && listed(look, tuned: nil, opened: .cpu) == nil)
+            #expect(listed(look, tuned: nil, arranging: false, opened: .cpu) == .cpu)
+        }
+    }
+
 }

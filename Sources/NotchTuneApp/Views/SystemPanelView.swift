@@ -167,7 +167,7 @@ struct SystemPanelView: View {
 
     /// A click on a widget outside arrange mode: CPU, Memory and Battery
     /// flip to their detail face, Network to its back.
-    private func click(_ widget: VitalsWidget) {
+    func click(_ widget: VitalsWidget) {
         guard look == .detailed else {
             withAnimation(.easeInOut(duration: 0.18)) {
                 opened = opened == widget && look != .list ? nil : widget
@@ -229,11 +229,12 @@ struct SystemPanelView: View {
     }
 
     /// The process list on show, if any.
-    private var listedProcesses: TopProcessKind? {
+    var listedProcesses: TopProcessKind? {
         guard look != .detailed else { return sampler.vitalsDetail.focus?.processKind }
-        return switch shownDetail {
-        case .cpu where !isArranging: .cpu
-        case .memory where !isArranging: .memory
+        // Its options have its details over them.
+        return switch arrange?.tuned ?? (isArranging ? nil : shownDetail) {
+        case .cpu: .cpu
+        case .memory: .memory
         default: nil
         }
     }

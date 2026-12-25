@@ -5,7 +5,18 @@ final class QuickTogglesModule: ToolModule {
     let id = ToolFeatureID.quickToggles
     private let context: ToolContext
     private let makeSystem: @MainActor () -> QuickTogglesSystem
-    private(set) lazy var store = QuickTogglesStore(defaults: context.defaults, system: makeSystem())
+    private(set) lazy var store: QuickTogglesStore = {
+        let store = QuickTogglesStore(defaults: context.defaults, system: makeSystem())
+        store.onUnseenProblem = { [weak context] problem in
+            switch problem.outcome {
+            case .done: break
+            case let .needsPermission(app):
+                context?.notice("\(problem.toggle.title) needs to control \(app). Turn it on under \(PermissionKind.automation.title).")
+            case let .failed(message): context?.notice("\(problem.toggle.title) didn't work. \(message)")
+            }
+        }
+        return store
+    }()
 
     init(_ context: ToolContext, system: @escaping @MainActor () -> QuickTogglesSystem = { .live }) {
         self.context = context
@@ -32,12 +43,17 @@ final class QuickTogglesModule: ToolModule {
     /// there's no emptying it.
     var searchActions: [ToolTile] {
         QuickToggle.allCases.filter { toggle in
-            store.isAvailable(toggle) && (toggle != .emptyTrash || context.model?.isTabVisible(.tools) == true)
+            (toggle == .ejectDisks || store.isAvailable(toggle)) && (toggle != .emptyTrash || context.model?.isTabVisible(.tools) == true)
         }.map { toggle in
             ToolTile(
                 id: "quickToggles.\(toggle.rawValue)", feature: id, title: toggle.title, symbol: toggle.symbol,
                 closesNotch: toggle.takesScreen
-            ) { [weak self] in self?.store.press(toggle) }
+            ) { [weak self] in
+                guard toggle == .ejectDisks else { self?.store.press(toggle); return }
+                Task { [weak self] in
+                    if await self?.store.ejectWhatIsThere() == false { self?.context.notice("There are no disks to eject") }
+                }
+            }
         }
     }
 }

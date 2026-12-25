@@ -195,6 +195,8 @@ extension SystemPanelView {
             figure: figure(widget), look: look, isStrip: look == .overview && widget.isFullWidth,
             isOpen: !isArranging && shownDetail == widget, showsMeter: showsGraphs, isArranging: isArranging
         )
+        // The grid's gesture is out of VoiceOver's reach.
+        .accessibilityAction { click(widget) }
         .contextMenu { figureMenuButton(widget) }
     }
 
@@ -360,11 +362,12 @@ extension SystemPanelView {
     }
 
     private func detailHeader(_ widget: VitalsWidget) -> some View {
-        let concern = concern(widget), figure = figure(widget)
+        // One judge for the words and their colour.
+        let summary = summary(of: [widget]), figure = figure(widget)
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(concern == .none ? figure.name : summary(of: [widget]).title)
+            Text(summary.concern == .none ? figure.name : summary.title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(concern.ink)
+                .foregroundStyle(summary.concern.ink)
                 .accessibilityAddTraits(.isHeader)
             if widget != .network, widget != .storage {
                 Text(headline(widget, figure))

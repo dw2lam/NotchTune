@@ -170,4 +170,30 @@ struct NotchSearchTests {
         try #require(model.overlay.search).run(.tab(.shelf))
         #expect(model.isTabVisible(.shelf) && model.islandActiveTab == .shelf)
     }
+
+    @Test
+    func whatAFeatureDoesComesAndGoesWithIt() throws {
+        let (model, _) = opened()
+        let search = try #require(model.overlay.search)
+        #expect(titles(search, "eject").first == "Eject Disks", "whether or not anyone has looked for disks")
+        #expect(titles(search, "stopwatch").first == "Start Stopwatch")
+        let timers = try #require(search.results.first { $0.id == "feature.timers" })
+        search.toggle(timers)
+        #expect(!search.results.contains { $0.id.hasPrefix("action.timers") }, "no longer what it does")
+        #expect(search.selected != nil)
+        search.toggle(timers)
+        #expect(search.results.contains { $0.id == "action.timers.stopwatch" })
+        #expect(Set(search.results.map(\.id)).count == search.results.count)
+    }
+
+    @Test
+    func punctuationFindsNothing() throws {
+        let (model, _) = opened()
+        let search = try #require(model.overlay.search)
+        for typed in ["?", "…", "/"] { #expect(titles(search, typed).isEmpty && search.selected == nil, "\(typed): \(titles(search, typed))") }
+        // A hyphen is in a name or two, which is a match.
+        #expect(titles(search, "-").count < 10)
+        #expect(!titles(search, "  ").isEmpty, "a space is nothing typed")
+    }
+
 }

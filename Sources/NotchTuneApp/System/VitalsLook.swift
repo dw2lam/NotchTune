@@ -154,17 +154,19 @@ struct VitalsSummary: Equatable, Sendable {
         let recent = r.cpuHistory.suffix(8)
         let load = recent.isEmpty ? r.cpuLoad : recent.reduce(0, +) / Double(recent.count)
 
-        if shown.contains(.cpu) {
-            let heat = VitalsConcern.heat(r.thermal?.cpuCelsius, state: r.thermal?.thermalState)
+        // Without fans, that widget is how hot the Mac is.
+        if shown.contains(.cpu) || (shown.contains(.fans) && r.thermal?.fans.isEmpty == true) {
+            let celsius = shown.contains(.cpu) ? r.thermal?.cpuCelsius : nil
+            let heat = VitalsConcern.heat(celsius, state: r.thermal?.thermalState)
             if heat > .none {
                 worries.append(Worry(
-                    title: "Your Mac is hot", line: r.thermal?.cpuCelsius.map { "CPU at \(r.unit.format($0))" } ?? "macOS is slowing it down",
+                    title: "Your Mac is hot", line: celsius.map { "CPU at \(r.unit.format($0))" } ?? "macOS is slowing it down",
                     concern: heat, isWork: true
                 ))
             }
-            if let load, load >= 0.9 {
-                worries.append(Worry(title: "The CPU is busy", line: "CPU at \(SystemMetricsFormat.percent(load))", concern: .act, isWork: true))
-            }
+        }
+        if shown.contains(.cpu), let load, load >= 0.9 {
+            worries.append(Worry(title: "The CPU is busy", line: "CPU at \(SystemMetricsFormat.percent(load))", concern: .act, isWork: true))
         }
         if shown.contains(.memory), let memory = r.memory, VitalsConcern.memory(memory.pressure) > .none {
             worries.append(Worry(

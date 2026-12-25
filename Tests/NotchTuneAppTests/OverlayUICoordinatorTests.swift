@@ -135,6 +135,23 @@ struct OverlayUICoordinatorTests {
         model.notchClose()
     }
 
+    /// A search left open came back with the notch, and kept it open.
+    @Test
+    func aFullScreenAppTakesTheSearchWithTheNotch() {
+        let model = makeModel()
+        model.notchOpen(reason: .click, surface: .sessionList())
+        model.toggleNotchSearch()
+        #expect(model.overlay.search != nil)
+        model.overlay.fullscreenForTests = true
+        model.overlay.refreshFullscreenState()
+        #expect(model.notchStatus == .closed)
+        model.overlay.fullscreenForTests = false
+        model.overlay.refreshFullscreenState()
+        model.notchOpen(reason: .hover, surface: .sessionList())
+        #expect(model.overlay.search == nil && model.shouldAutoCollapseOnMouseLeave)
+        model.notchClose()
+    }
+
     /// Its time was up while the notch was open, or it was hidden for a
     /// full-screen app: the old track then stayed on the pill.
     @Test

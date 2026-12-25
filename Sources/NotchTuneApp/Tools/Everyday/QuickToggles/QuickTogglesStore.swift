@@ -25,6 +25,8 @@ final class QuickTogglesStore {
     @ObservationIgnored private let system: QuickTogglesSystem
     @ObservationIgnored private var cancelObserving: EverydayCancel?
     @ObservationIgnored private var viewers = 0
+    /// Told instead of the card when that isn't on screen.
+    @ObservationIgnored var onUnseenProblem: ((Problem) -> Void)?
 
     init(defaults: UserDefaults, system: QuickTogglesSystem) {
         let saved = EverydayDefaults(defaults, .quickToggles)
@@ -80,10 +82,21 @@ final class QuickTogglesStore {
         isDark = system.isDark()
         showsDesktopIcons = system.finderFlag(QuickTogglesMath.createDesktopKey, true)
         showsHiddenFiles = system.finderFlag(QuickTogglesMath.showAllFilesKey, false)
-        Task {
-            let found = await system.volumes()
-            if volumes != found { volumes = found }
-        }
+        Task { await readVolumes() }
+    }
+
+    private func readVolumes() async {
+        let found = await system.volumes()
+        if volumes != found { volumes = found }
+    }
+
+    /// From the search, with the card perhaps never on screen: the disks are
+    /// looked for first. False with none to eject.
+    func ejectWhatIsThere() async -> Bool {
+        await readVolumes()
+        guard !ejectable.isEmpty else { return false }
+        press(.ejectDisks)
+        return true
     }
 
     func stop() {
@@ -135,7 +148,11 @@ final class QuickTogglesStore {
         Task {
             let outcome = await action()
             running.remove(toggle)
-            if outcome != .done { problem = Problem(toggle: toggle, outcome: outcome) }
+            if outcome != .done {
+                let problem = Problem(toggle: toggle, outcome: outcome)
+                // On the card, if there's one to see.
+                if viewers == 0, let onUnseenProblem { onUnseenProblem(problem) } else { self.problem = problem }
+            }
             refresh()
         }
     }

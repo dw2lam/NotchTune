@@ -50,8 +50,8 @@ struct AppearanceSettingsPane: View {
             notchCard
             liquidGlassCard
             levelsCard
-            chargerCard
                 .id(SettingsAnchor.levels)
+            chargerCard
             hapticsCard
                 .id(SettingsAnchor.haptics)
         }

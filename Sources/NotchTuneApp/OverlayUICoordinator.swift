@@ -490,12 +490,15 @@ final class OverlayUICoordinator {
     /// under the morph. Reopening ends it early; a second close changes nothing.
     private func updateCloseMorph(wasOpened: Bool, status: NotchStatus) {
         if status == .opened {
+            // However it closed, it opens on its tabs.
+            if !wasOpened {
+                isShowingUsage = false
+                search = nil
+            }
             guard closingPresentation != nil else { return }
             closeMorphGeneration &+= 1
             closingPresentation = nil
             overlayPanelController.isHoldingFrameForClose = false
-            isShowingUsage = false
-            search = nil
             // A reopen must not land back on Mirror: only a click on the
             // tab turns the camera on.
             leaveMirrorOnClose()
