@@ -44,7 +44,7 @@ struct NotchLevelRow: View {
         let words: CGFloat = reading.name == nil ? 0 : 12
         return switch layout {
         case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33 + words)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.wing, height: 38 + words)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 34 + words)
         }
     }
 
@@ -54,7 +54,7 @@ struct NotchLevelRow: View {
         return start...(start + meterWidth(in: layout))
     }
 
-    private static let rowMeter: CGFloat = 220
+    private static let rowMeter: CGFloat = 160
 
     private static func meterWidth(in layout: PopupLayout) -> CGFloat {
         if case let .wings(cutout, _) = layout { PopupParts.meter(in: cutout + PopupParts.wing * 2) } else { rowMeter }
@@ -65,7 +65,8 @@ struct NotchLevelRow: View {
 
     var body: some View {
         PopupFrame(
-            layout: layout, size: Self.size(for: reading, in: layout), meterWidth: Self.meterWidth(in: layout), meterHeight: 24
+            layout: layout, size: Self.size(for: reading, in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
+            meterWidth: Self.meterWidth(in: layout), meterHeight: 24
         ) {
             symbol
         } figure: {

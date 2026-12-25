@@ -10,44 +10,58 @@ struct SystemAlertRow: View {
     /// Seconds since it came out, for a picture; nil plays it.
     var time: Double?
 
+    var charging = ChargingStyle.Look.meter
+
     @Environment(\.levelLook) private var look
 
     @MainActor
-    static func size(for alert: SystemAlert, in layout: PopupLayout) -> PopupSize {
+    static func size(for alert: SystemAlert, in layout: PopupLayout, charging: ChargingStyle.Look = .meter) -> PopupSize {
+        if alert.isAboutCharging, charging != .meter { return ChargeRow.size(for: alert, charging, in: layout) }
         let height: CGFloat = alert.level == nil ? 26 : 44
         return switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + wing(for: alert) * 2, height: height)
-        case .row: PopupSize(width: PopupParts.rowSign + rowWords(of: alert) + wing(for: alert), height: alert.level == nil ? 38 : 48)
+        case let .wings(cutout, _): PopupSize(width: cutout + wing(for: alert, in: layout) * 2, height: height)
+        case .row: PopupSize(width: PopupParts.rowSign + rowWords(of: alert) + wing(for: alert, in: layout), height: alert.level == nil ? 32 : 44)
         }
     }
 
     /// The figure's, and as much for the sign: the cutout is in the middle.
     @MainActor
-    private static func wing(for alert: SystemAlert) -> CGFloat {
-        guard let figure = alert.figure else { return PopupParts.wing }
+    private static func wing(for alert: SystemAlert, in layout: PopupLayout) -> CGFloat {
+        let least = layout == .row ? PopupParts.rowFigure : PopupParts.wing
+        guard let figure = alert.figure else { return least }
         let width = IslandLiveActivity.textWidth("\(figure.value)", font: .systemFont(ofSize: 14.5, weight: .semibold))
             + IslandLiveActivity.textWidth(figure.unit, font: .systemFont(ofSize: 10.5, weight: .semibold))
-        return max(PopupParts.wing, ceil(width) + 22)
+        return max(least, ceil(width) + 22)
     }
 
     /// As wide as its words, within reason.
     @MainActor
     private static func rowWords(of alert: SystemAlert) -> CGFloat {
         let words = alert.words
-        let width = IslandLiveActivity.textWidth(words.first, font: .systemFont(ofSize: 11, weight: .semibold))
-            + (words.second.map { IslandLiveActivity.textWidth("  \($0)", font: .systemFont(ofSize: 11)) } ?? 0)
-        return min(290, max(170, ceil(width) + 6))
+        let first = IslandLiveActivity.textWidth(words.first, font: .systemFont(ofSize: 11, weight: .semibold))
+        let both = first + (words.second.map { IslandLiveActivity.textWidth("  \($0)", font: .systemFont(ofSize: 11)) } ?? 0)
+        // The second part goes if it doesn't fit, and takes its room with it.
+        return min(260, max(150, ceil(both > 254 ? first : both) + 6))
     }
 
     private var meterWidth: CGFloat {
         guard alert.level != nil else { return 0 }
-        return if case let .wings(cutout, _) = layout { PopupParts.meter(in: cutout + Self.wing(for: alert) * 2) } else { Self.rowWords(of: alert) }
+        return if case let .wings(cutout, _) = layout { PopupParts.meter(in: cutout + Self.wing(for: alert, in: layout) * 2) } else { Self.rowWords(of: alert) }
     }
 
+    @ViewBuilder
     var body: some View {
+        if alert.isAboutCharging, charging != .meter {
+            ChargeRow(alert: alert, look: charging, layout: layout, time: time)
+        } else {
+            metered
+        }
+    }
+
+    private var metered: some View {
         let words = alert.words
-        PopupFrame(
-            layout: layout, size: Self.size(for: alert, in: layout), wing: Self.wing(for: alert), meterWidth: meterWidth, meterHeight: 17
+        return PopupFrame(
+            layout: layout, size: Self.size(for: alert, in: layout), wing: Self.wing(for: alert, in: layout), meterWidth: meterWidth, meterHeight: 17
         ) {
             Playing(until: 1.7, time: time) { AlertSign(kind: alert.kind, tint: AlertPalette(alert.kind).color, time: $0) }
         } figure: {
@@ -87,31 +101,21 @@ extension SystemAlert {
     }
 }
 
-/// Runs a view on the seconds since it appeared, and stops the clock when
-/// there's nothing left to move.
+/// `Moving`, or one moment of it for a picture.
 private struct Playing<Content: View>: View {
-    /// Nil for one that moves for as long as it's there.
     let until: Double?
     let time: Double?
     @ViewBuilder let content: (Double) -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date.now
-    @State private var isOver = false
 
     var body: some View {
         if let time {
             content(time)
-        } else if reduceMotion || isOver {
+        } else if reduceMotion {
             content(AlertMotion.still)
         } else {
-            TimelineView(.animation(minimumInterval: 1 / 60)) { content(max(0, $0.date.timeIntervalSince(start))) }
-                .onAppear { start = .now }
-                .task {
-                    guard let until else { return }
-                    try? await Task.sleep(for: .seconds(until))
-                    if !Task.isCancelled { isOver = true }
-                }
+            Moving(until: until, content: content)
         }
     }
 }
@@ -238,7 +242,7 @@ private struct AlertMeter: View {
 
     /// Room around it for its glow. No more than a row has above its meter:
     /// past the top of the screen, a canvas loses what's in it.
-    private static let bleed = CGSize(width: 14, height: 7)
+    private static let bleed = CGSize(width: 14, height: 5.5)
 
     var body: some View {
         let motion = AlertMotion(

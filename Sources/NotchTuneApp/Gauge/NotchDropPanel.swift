@@ -209,7 +209,7 @@ final class NotchDropPresenter {
             close(.peek)
         }
         if top == .alert, let alert = alerts.current {
-            self.place(.alert, top: place.top, size: SystemAlertRow.size(for: alert, in: place.layout)) {
+            self.place(.alert, top: place.top, size: SystemAlertRow.size(for: alert, in: place.layout, charging: model.chargingStyle.look)) {
                 DropButton(
                     label: { [weak alerts] in alerts?.current?.spoken ?? "" }, hint: model.isTabVisible(.system) ? "Opens Vitals" : "Puts it away",
                     onHover: { [weak alerts] in alerts?.hold($0) },
@@ -282,7 +282,7 @@ final class NotchDropPresenter {
             gauge: model.tools.context.gauge, alerts: model.tools.context.alerts, contents: contents,
             outline: { [weak self] in isNotch ? self?.outline(on: screen) : nil },
             isStillDone: { [weak model] in model?.finishedPeek != nil },
-            look: { [weak model] in model?.levelLook ?? .dial },
+            look: { [weak model] in model?.levelLook ?? .dial }, charging: { [weak model] in model?.chargingStyle ?? ChargingStyle() },
             cutout: screen.isNotchedScreen ? screen.notchSize.width : 0, bareHeight: bareHeight(of: screen),
             earRadius: model.islandNotchTopCurve ? IslandChromeMetrics.closedEarRadius : 0,
             onOutline: { [weak self] in
@@ -365,14 +365,13 @@ struct NotchDropSurface: View {
         let top: CGFloat
 
         init(outline: NotchOutline?, cutout: CGFloat, bareHeight: CGFloat) {
-            join = outline?.isGlass == true ? .floating : outline?.isOpen == true ? .open : .closed
+            join = outline?.isOpen == true ? .open : .closed
             let height = outline?.height ?? bareHeight
             switch join {
             case .closed where cutout > 0: (layout, top) = (.wings(cutout: cutout, top: height), height)
             // Without a cutout it takes the notch's place.
             case .closed: (layout, top) = (.row, 0)
             case .open: (layout, top) = (.row, height)
-            case .floating: (layout, top) = (.row, height + NotchDropShape.gap)
             }
         }
     }
@@ -386,6 +385,7 @@ struct NotchDropSurface: View {
     /// What finished may be at work again before the row has gone.
     var isStillDone: @MainActor () -> Bool = { true }
     var look: @MainActor () -> NotchLevelLook = { .dial }
+    var charging: @MainActor () -> ChargingStyle = { ChargingStyle() }
     var cutout: CGFloat = 0
     var bareHeight: CGFloat = 0
     var earRadius: CGFloat = 0
@@ -407,8 +407,8 @@ struct NotchDropSurface: View {
     /// The most it takes, coming out of `outline`.
     static func room(for outline: NotchOutline?, bareHeight: CGFloat) -> CGSize {
         CGSize(
-            width: (max(outline?.left ?? 0, outline?.right ?? 0, 210) + NotchDropPresenter.margin) * 2,
-            height: (outline?.height ?? bareHeight) + NotchClass.notice.reach + NotchDropShape.gap + NotchDropPresenter.margin
+            width: (max(outline?.left ?? 0, outline?.right ?? 0, 270) + NotchDropPresenter.margin) * 2,
+            height: (outline?.height ?? bareHeight) + NotchClass.notice.reach + NotchDropPresenter.margin
         )
     }
 
@@ -450,9 +450,9 @@ struct NotchDropSurface: View {
             .fill(V6Palette.ink)
             .overlay(alignment: .top) {
                 popup(in: place.layout)
-                    .padding(.top, place.join == .floating ? NotchDropShape.gap : 0)
             }
             .clipShape(shape)
+            .background { halo(shape, in: place) }
             // The open notch's popup is drawn from the edge it hangs from.
             .offset(y: place.join == .closed ? 0 : outline?.height ?? 0)
             .opacity(reduceMotion && out == nil ? 0 : 1)
@@ -464,6 +464,25 @@ struct NotchDropSurface: View {
             .transaction(value: size(of: out, in: place.layout)) { if $0.animation == nil { $0.animation = NotchMotion.steady } }
             .id(place.join)
             .transition(.opacity.animation(.easeOut(duration: 0.14)))
+    }
+
+    /// The charger's light. It comes on once the notch has grown, and goes
+    /// before it's small again.
+    @ViewBuilder
+    private func halo(_ shape: NotchDropShape, in place: Place) -> some View {
+        let style = charging()
+        if out == .alert, let alert = alerts.current, alert.isAboutCharging, style.look != .meter, style.glow != .none {
+            ChargeHalo(
+                shape: shape, size: CGSize(width: shape.left + shape.right, height: shape.height + shape.drop), strength: style.glow.strength, alert: alert
+            )
+            .id(alerts.count)
+            // None of it on the open notch itself.
+            .mask { Rectangle().padding(.horizontal, -60).padding(.bottom, -60).padding(.top, place.join == .open ? 0 : -60) }
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.easeOut(duration: 0.9).delay(reduceMotion ? 0 : 0.35)),
+                removal: .opacity.animation(.easeOut(duration: 0.2))
+            ))
+        }
     }
 
     /// One becomes the other in place, as the notch takes its size.
@@ -479,7 +498,7 @@ struct NotchDropSurface: View {
                 }
             case .alert:
                 if let alert = alerts.current {
-                    SystemAlertRow(alert: alert, layout: layout)
+                    SystemAlertRow(alert: alert, layout: layout, charging: charging().look)
                         // The next one plays from its start.
                         .id(alerts.count)
                         // It has a button over it.
@@ -506,7 +525,7 @@ struct NotchDropSurface: View {
     private func size(of kind: Kind?, in layout: PopupLayout) -> PopupSize? {
         switch kind {
         case .level: gauge.reading.map { NotchLevelRow.size(for: $0, in: layout) }
-        case .alert: alerts.current.map { SystemAlertRow.size(for: $0, in: layout) }
+        case .alert: alerts.current.map { SystemAlertRow.size(for: $0, in: layout, charging: charging().look) }
         case .peek: (contents.peek ?? lastPeek).map { FinishedPeekRow.size(for: $0, in: layout) }
         case nil: nil
         }
@@ -531,7 +550,7 @@ struct NotchDropSurface: View {
         let covered = isClosed && cutout == 0 ? min(rest.height, size.height - 1) : 0
         return NotchDropShape(
             join: place.join, left: half, right: half, height: isClosed ? rest.height : 0, radius: rest.radius,
-            drop: size.height - covered + (place.join == .floating ? NotchDropShape.gap : 0), ear: isClosed ? earRadius : 0
+            drop: size.height - covered, ear: isClosed ? earRadius : 0
         )
     }
 }

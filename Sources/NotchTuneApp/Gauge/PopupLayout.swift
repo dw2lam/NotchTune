@@ -6,7 +6,8 @@ enum PopupLayout: Hashable, Sendable {
     /// Grown out of the hardware cutout: the sign to its left and the figure
     /// to its right, in the `top` the notch takes, and the rest below.
     case wings(cutout: CGFloat, top: CGFloat)
-    /// Everything beside each other, where there's no cutout to go around.
+    /// Everything beside each other, in as little room as it takes, where
+    /// there's no cutout to go around.
     case row
 
     /// `cutout` is 0 without one.
@@ -69,7 +70,9 @@ struct PopupFrame<Sign: View, Figure: View, Meter: View, Words: View>: View {
 enum PopupParts {
     static let wing: CGFloat = 54
     /// The sign's place in a row, and its inset.
-    static let rowSign: CGFloat = 48
+    static let rowSign: CGFloat = 38
+    /// The figure's.
+    static let rowFigure: CGFloat = 46
     /// Lines of words, under a meter or alone.
     static let words: CGFloat = 15
 

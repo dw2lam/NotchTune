@@ -912,16 +912,12 @@ struct IslandPanelView: View {
         if usesOpenedVisualState {
             return NotchOutline(
                 left: openedWidth / 2, right: openedWidth / 2, height: openedHeight, radius: OpenedIslandSurfaceShape.openedBottomRadius,
-                isOpen: true, isGlass: LiquidGlass.isSupported && model.glassSettings.openGlass != nil
+                isOpen: true
             )
         }
         guard closedNotchState != .hidden, morphCompactTarget == .pill else { return nil }
         let left = compact.notchGap > 0 ? compact.leftWing + compact.notchGap / 2 : compact.width / 2
-        let layout: V6ClosedLayout = isExternalDisplayPlacement ? .external : .macbook
-        return NotchOutline(
-            left: left, right: compact.width - left, height: compact.height, radius: compact.radius,
-            isGlass: LiquidGlass.isSupported && model.glassSettings.closedGlass(layout: layout) != nil
-        )
+        return NotchOutline(left: left, right: compact.width - left, height: compact.height, radius: compact.radius)
     }
 
     /// Swap the compact target without animating the swap itself (the

@@ -274,7 +274,7 @@ private struct SystemAlertsSettings: View {
             SettingsRowDivider()
             row("Battery charged", "While plugged in, at", $module.settings.fullBattery, $module.settings.fullBatteryPercent, S.fullBatteryChoices) { "\($0)%" }
             SettingsRowDivider()
-            SettingsToggleRow("Charger connected", subtitle: "Its wattage, and the time to full.", isOn: $module.settings.charger)
+            SettingsToggleRow("Charger connected", subtitle: "Its wattage, and the time to full. Pick its look in Appearance.", isOn: $module.settings.charger)
             SettingsRowDivider()
             row("Disk nearly full", "When there's less free than", $module.settings.disk, $module.settings.diskFreePercent, S.diskChoices) { "\($0)%" }
             SettingsRowDivider()
