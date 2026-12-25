@@ -37,17 +37,12 @@ struct PanelFitTests {
 
     /// Opens it on `tab`, takes each of `steps`, and looks.
     func open(
-        _ model: AppModel, on tab: IslandTab, name: String, steps: [@MainActor () -> Void] = []
+        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = []
     ) async throws -> Panel {
-        let screen = try #require(NSScreen.screens.first)
+        let screen = try #require(screen ?? NSScreen.screens.first)
         let controller = OverlayPanelController()
         controller.model = model
-        // The view and the controller size for the same display, whichever
-        // one the user is working on.
-        model.overlay.appModel = nil
-        model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
-            preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
-        )
+        pin(model, to: screen)
         model.islandActiveTab = tab
         model.notchStatus = .opened
         model.notchOpenReason = .click
@@ -83,6 +78,16 @@ struct PanelFitTests {
         }
         let gaps = try gaps(in: hosting)
         return Panel(size: size, scroll: scrollView(in: hosting), below: gaps.below, beside: gaps.beside)
+    }
+
+    /// The view and the controller size for the same display, whichever one
+    /// the user is working on: it's placed again as what's in it is measured.
+    private func pin(_ model: AppModel, to screen: NSScreen) {
+        model.overlay.appModel = nil
+        model.overlay.overlayDisplaySelectionID = screen.placementID
+        model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
+            preferredScreenID: screen.placementID, panelSize: .zero
+        )
     }
 
     /// Everything on the notch is lighter than the notch, if only a little.
@@ -128,10 +133,7 @@ struct PanelFitTests {
             let screen = try #require(NSScreen.screens.first)
             let controller = OverlayPanelController()
             controller.model = model
-            model.overlay.appModel = nil
-            model.overlay.overlayPlacementDiagnostics = OverlayDisplayResolver.diagnostics(
-                preferredScreenID: OverlayDisplayResolver.availableDisplayOptions().first?.id, panelSize: .zero
-            )
+            pin(model, to: screen)
             model.islandActiveTab = .agents
             /// How many points of the three buttons are lit.
             @MainActor func lit(rests: Bool) async throws -> Int {
@@ -175,6 +177,8 @@ struct PanelFitTests {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let model = AppModel()
+        // The tests that run beside these keep their own display.
+        model.overlay.defaults = defaults
         model.tools = ToolHost(defaults: defaults, permissions: PermissionCenter(probe: PermissionProbe(
             status: { _ in .allowed }, notifications: { .allowed }
         ))) { _ in modules }
@@ -251,6 +255,20 @@ struct PanelFitTests {
                 { model.islandActiveTab = .agents },
             ])
             #expect(model.measuredAgentsSlotHeight == 0)
+        }
+    }
+
+    /// On the other displays too, with no notch and a lower bar. (Here, with
+    /// whichever are connected.)
+    @Test
+    func soDoTheyOnEveryDisplay() async throws {
+        for screen in NSScreen.screens.dropFirst() {
+            try await withModel([Card(.timers, height: 120), Card(.notes, height: 120), Card(.agentUsage, height: 90)]) { model in
+                for tab in [IslandTab.agents, .music, .system, .tools] {
+                    let panel = try await open(model, on: tab, name: "space-\(tab.rawValue)-\(screen.placementID)", screen: screen)
+                    #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5 && abs(panel.beside - NotchCardMetrics.edge) <= 1.5, "\(tab) on \(screen.localizedName): \(panel)")
+                }
+            }
         }
     }
 

@@ -87,6 +87,9 @@ final class OverlayUICoordinator {
     var overlayDisplayOptions: [OverlayDisplayOption] = []
     var overlayPlacementDiagnostics: OverlayPlacementDiagnostics?
 
+    /// Where the choice of display is kept.
+    @ObservationIgnored var defaults = UserDefaults.standard
+
     var overlayDisplaySelectionID = OverlayDisplayOption.automaticID {
         didSet {
             guard overlayDisplaySelectionID != oldValue else {
@@ -344,7 +347,7 @@ final class OverlayUICoordinator {
     }
 
     func restoreDisplayPreference() {
-        overlayDisplaySelectionID = UserDefaults.standard.string(
+        overlayDisplaySelectionID = defaults.string(
             forKey: "overlay.display.preference"
         ) ?? OverlayDisplayOption.automaticID
     }
@@ -1384,7 +1387,6 @@ final class OverlayUICoordinator {
     // MARK: - Persistence
 
     private func persistOverlayDisplayPreference() {
-        let defaults = UserDefaults.standard
         if overlayDisplaySelectionID == OverlayDisplayOption.automaticID {
             defaults.removeObject(forKey: "overlay.display.preference")
         } else {
