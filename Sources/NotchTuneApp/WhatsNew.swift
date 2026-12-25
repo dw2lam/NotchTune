@@ -77,6 +77,34 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.7", pages: [
+            WhatsNewPage(
+                id: "search",
+                visual: .symbol("magnifyingglass", .running),
+                title: "Find anything with ⌘K",
+                body: "In the open notch, press ⌘K and type. Start a timer, switch Dark Mode, or go to any feature, tab or setting."
+            ),
+            WhatsNewPage(
+                id: "vitals-layouts",
+                visual: .vitals,
+                title: "Four layouts for Vitals",
+                body: "Keep the detailed tiles, or pick Overview, List or Summary. Each widget now has its own alerts to turn on or off.",
+                button: .init(title: "Choose a Layout", action: .openSettings(.vitals, anchor: SettingsAnchor.vitalsLook))
+            ),
+            WhatsNewPage(
+                id: "charging-looks",
+                visual: .symbol("bolt.fill", .completed),
+                title: "Charging, with a glow",
+                body: "Show the charger on one line or two, with soft green light around the notch. The dial is still there too.",
+                button: .init(title: "Open Appearance", action: .openSettings(.appearance, anchor: SettingsAnchor.levels))
+            ),
+            WhatsNewPage(
+                id: "settings-rows",
+                visual: .symbol("list.bullet", .attention),
+                title: "Shorter Settings pages",
+                body: "Every feature is one row now. Click it for its options, and drag the notch's own cards into the order you like."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.6", pages: [
             WhatsNewPage(
                 id: "steady-dials",
