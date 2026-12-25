@@ -29,7 +29,7 @@ struct IslandPanelView: View {
     private static let headerControlCount = 2
     private static let headerHorizontalPadding: CGFloat = 18
     private static let headerTopPadding: CGFloat = 2
-    private static let notchHeaderHorizontalPadding: CGFloat = 16
+    private static let notchHeaderHorizontalPadding = NotchCardMetrics.edge
     private static let openedTabBarTopPadding = NotchCardMetrics.barTop
     private static let openedTabBarBottomPadding = NotchCardMetrics.barBottom
     private static let notchLaneSafetyInset: CGFloat = 12
@@ -1306,7 +1306,7 @@ struct IslandPanelView: View {
     }
 
     private var toolHorizontalPadding: CGFloat {
-        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : NotchCardMetrics.edge
     }
 
     /// Usage & Limits, over the tabs. Scrolls past the panel's height cap.
@@ -1314,7 +1314,8 @@ struct IslandPanelView: View {
         ScrollView(.vertical) {
             AgentUsagePage(usage: usage, isLive: model.notchStatus == .opened)
                 .padding(.horizontal, toolHorizontalPadding)
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, NotchCardMetrics.edge)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                     model.measuredUsagePageHeight = $0
                 }
@@ -1324,10 +1325,12 @@ struct IslandPanelView: View {
     }
 
     /// What features add under the sessions.
-    private var agentsToolSlot: some View {
+    private func agentsToolSlot(above: CGFloat = 0) -> some View {
         ToolSlot(host: model.tools, home: .agents, isLive: model.notchStatus == .opened)
             .padding(.horizontal, sessionListSideInset)
-            .padding(.vertical, 6)
+            .padding(.top, 6)
+            // `above`: what's under it already.
+            .padding(.bottom, NotchCardMetrics.edge - above)
     }
 
     /// The notice, while there is one (nothing, padding included, otherwise).
@@ -1428,7 +1431,7 @@ struct IslandPanelView: View {
                                 .padding(.top, 8)
                                 .stepsBackWhileEditing()
                             if !isNotificationMode {
-                                agentsToolSlot
+                                agentsToolSlot()
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                         model.measuredAgentsSlotHeight = $0
                                     }
@@ -1597,7 +1600,7 @@ struct IslandPanelView: View {
     }
 
     private var sessionListSideInset: CGFloat {
-        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : 16
+        usesNotchAwareOpenedHeader ? Self.notchHeaderHorizontalPadding : NotchCardMetrics.edge
     }
 
     private var sessionList: some View {
@@ -1682,7 +1685,7 @@ struct IslandPanelView: View {
                        .stepsBackWhileEditing()
 
                    if !isNotificationMode {
-                       agentsToolSlot
+                       agentsToolSlot(above: 2)
                    }
                }
                .padding(.vertical, 2)

@@ -24,7 +24,7 @@ struct MirrorPanelView: View {
     static let controlsHeight: CGFloat = 30
     static let spacing: CGFloat = 8
     static let topPadding: CGFloat = 4
-    static let bottomPadding: CGFloat = 10
+    static let bottomPadding = NotchCardMetrics.edge
     /// Height / width of the picture: a wide strip that a face fits in, or
     /// square when expanded.
     static let aspect: CGFloat = 0.44

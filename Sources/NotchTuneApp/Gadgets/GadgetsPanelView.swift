@@ -66,7 +66,7 @@ struct GadgetsPanelView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, NotchCardMetrics.edge)
         .fixedSize(horizontal: false, vertical: true)
         .clickEndsEditing()
         .background {

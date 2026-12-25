@@ -1502,7 +1502,9 @@ final class OverlayPanelController {
         // exception: a toast is exactly as tall as its content. So is the
         // file-drop box, which must match `fileDragRetentionRect` — the floor
         // stretched it to 200pt, past the area that keeps it open.
-        let minimumHeight = isNotification || model.notchOpenReason == .drag
+        // And so is a tab of cards, or there'd be more under few of them than
+        // under many.
+        let minimumHeight = isNotification || model.notchOpenReason == .drag || model.islandActiveTab != .agents
             ? 0
             : Self.openedEmptyStateHeight
         let height = closedHeight + max(contentHeight, minimumHeight) + Self.openedContentBottomPadding + insets.bottom
@@ -1513,10 +1515,10 @@ final class OverlayPanelController {
         )
     }
 
-    /// The tallest a tab of cards gets: 600, a little more while it's edited
+    /// The tallest a tab of cards gets: 608, a little more while it's edited
     /// (the way into the library is under the cards), if the screen has room.
     private func cardsHeightCap(on screen: NSScreen) -> CGFloat {
-        max(520, min(model?.isEditingNotch == true ? 670 : 600, screen.visibleFrame.height - 120))
+        max(528, min(model?.isEditingNotch == true ? 678 : 608, screen.visibleFrame.height - 120))
     }
 
     /// While a tab's cards are being edited the window only grows: taking a
@@ -1672,9 +1674,10 @@ final class OverlayPanelController {
 
         if model.islandActiveTab == .music {
             // Music content height:
-            // the cover + 8 (top pad) + 8 (bottom chin) + the bar's chrome +
-            // 8 (margin). Understating this clips the bottom chin off the panel.
-            return NotchCardMetrics.cover + 8 + 8 + Self.agentsTabChromeHeight + 8 + model.measuredMusicSlotHeight
+            // 8 over the cover, the cover, what's under it and the bar. The
+            // cards under it keep the 8 between them and the cover.
+            return NotchCardMetrics.cover + 8 + NotchCardMetrics.edge + Self.agentsTabChromeHeight
+                + (model.measuredMusicSlotHeight > 0 ? 8 + model.measuredMusicSlotHeight : 0)
         }
 
         if model.islandActiveTab == .system {
