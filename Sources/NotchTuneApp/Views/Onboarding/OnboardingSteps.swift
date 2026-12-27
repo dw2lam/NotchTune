@@ -75,11 +75,7 @@ struct OnboardingAgentsStep: View {
     @State private var showsMoreAgents = false
 
     /// "Install All" covers what's on this Mac, not every tool we know of.
-    private var allReady: Bool {
-        model.hooks.installAllAgents
-            .filter { $0 != .claudeUsageBridge }
-            .allSatisfy(model.hooks.isHookInstalled)
-    }
+    private var allReady: Bool { model.hooks.installAllAgents.allSatisfy(model.hooks.isHookInstalled) }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -93,7 +89,7 @@ struct OnboardingAgentsStep: View {
             VStack(alignment: .leading, spacing: 8) {
                 OnboardingSectionHeader(title: "Coding Agents") {
                     Button("Install All") {
-                        installAll()
+                        model.hooks.installAllDetectedHooks()
                     }
                     .disabled(model.hooksBinaryURL == nil || allReady)
                 }
@@ -101,6 +97,14 @@ struct OnboardingAgentsStep: View {
                 OnboardingGroup {
                     agentRow("Claude Code", installed: model.claudeHooksInstalled, busy: model.isClaudeHookSetupBusy, action: model.installClaudeHooks)
                     OnboardingRowDivider()
+                    // Apart from the hooks: the limits come from its status line.
+                    if model.claudeHooksInstalled || model.hooks.installAllAgents.contains(.claudeUsageBridge) {
+                        agentRow(
+                            "Claude Usage", detail: "Your 5-hour and 7-day limits in the notch.",
+                            installed: model.claudeUsageInstalled, busy: model.hooks.isClaudeUsageSetupBusy, action: model.installClaudeUsageBridge
+                        )
+                        OnboardingRowDivider()
+                    }
                     agentRow("Codex", installed: model.codexHooksInstalled, busy: model.isCodexSetupBusy, action: model.installCodexHooks)
                     OnboardingRowDivider()
                     agentRow("Cursor", installed: model.cursorHooksInstalled, busy: model.isCursorHookSetupBusy, action: model.installCursorHooks)
@@ -149,15 +153,9 @@ struct OnboardingAgentsStep: View {
         }
     }
 
-    private func installAll() {
-        for agent in model.hooks.installAllAgents
-        where agent != .claudeUsageBridge && !model.hooks.isHookInstalled(agent) {
-            model.hooks.installHooks(for: agent)
-        }
-    }
-
     private func agentRow(
         _ name: String,
+        detail: String? = nil,
         installed: Bool,
         busy: Bool,
         action: @escaping () -> Void
@@ -165,7 +163,8 @@ struct OnboardingAgentsStep: View {
         OnboardingRow(
             icon: "terminal.fill",
             tint: installed ? .grass : .graphite,
-            title: name
+            title: name,
+            detail: detail
         ) {
             if installed {
                 OnboardingStatusLabel(text: "Installed")
@@ -503,23 +502,21 @@ struct OnboardingPersonalizeStep: View {
                         style: .clear,
                         isSelected: model.glassSettings.isEnabled && model.glassSettings.style == .clear
                     ) {
-                        model.glassSettings.isEnabled = true
-                        model.glassSettings.style = .clear
+                        model.updateGlassOnEveryDisplay { ($0.isEnabled, $0.style) = (true, .clear) }
                     }
                     materialTile(
                         title: "Frosted Glass",
                         style: .frosted,
                         isSelected: model.glassSettings.isEnabled && model.glassSettings.style == .regular
                     ) {
-                        model.glassSettings.isEnabled = true
-                        model.glassSettings.style = .regular
+                        model.updateGlassOnEveryDisplay { ($0.isEnabled, $0.style) = (true, .regular) }
                     }
                     materialTile(
                         title: "Solid",
                         style: .solid,
                         isSelected: !model.glassSettings.isEnabled
                     ) {
-                        model.glassSettings.isEnabled = false
+                        model.updateGlassOnEveryDisplay { $0.isEnabled = false }
                     }
                 }
 
@@ -530,7 +527,7 @@ struct OnboardingPersonalizeStep: View {
                         Slider(
                             value: Binding(
                                 get: { model.glassSettings.tintStrength },
-                                set: { model.glassSettings.tintStrength = $0 }
+                                set: { strength in model.updateGlassOnEveryDisplay { $0.tintStrength = strength } }
                             ),
                             in: 0...0.65
                         )

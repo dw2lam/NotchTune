@@ -25,13 +25,14 @@ struct LiquidGlassSettingsTests {
     }
 
     @Test
-    func theBuiltInNotchPillAlwaysStaysSolid() {
-        // Not a setting any more: glass there broke the blend with the
-        // hardware notch and read as solid over the dark menu bar anyway.
+    func theBuiltInNotchIsGlassOnlyWhenAsked() {
         var settings = LiquidGlassSettings()
         settings.style = .regular
-        settings.tintStrength = 0
+        settings.openView = false
         #expect(settings.closedGlass(layout: .macbook) == nil)
-        #expect(settings.closedGlass(layout: .external)?.style == .regular)
+        settings.closedNotch = true
+        #expect(settings.closedGlass(layout: .macbook) == settings.closedGlass(layout: .external))
+        settings.isEnabled = false
+        #expect(settings.closedGlass(layout: .macbook) == nil)
     }
 }

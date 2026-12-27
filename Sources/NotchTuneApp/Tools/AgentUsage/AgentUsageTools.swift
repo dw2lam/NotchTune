@@ -30,6 +30,8 @@ final class AgentUsageModule: ToolModule {
             notify: { [weak context] in context?.notice($0) },
             openPermissions: { [weak context] in context?.openPermissions() }
         )
+        usage.claudeSetup = { [weak context] in context?.model?.hooks.claudeUsageSetup }
+        usage.setUpClaude = { [weak context] in context?.model?.installClaudeUsageBridge() }
     }
 
     /// Around one that has read its logs (previews, tests).

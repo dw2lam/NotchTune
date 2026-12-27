@@ -17,8 +17,8 @@ struct ResolvedGlass: Equatable {
     var tint: Color
 }
 
-/// User-configurable Liquid Glass appearance. Stored globally (not per display
-/// profile) since it is a cross-cutting material choice. Persisted by `AppModel`.
+/// User-configurable Liquid Glass appearance, one of each display's own
+/// choices (`IslandAppearancePreferences`), so Sync covers it too.
 ///
 /// Defaults to the curated look: clear, lightly dark-tinted glass on the open
 /// panel and on closed pills on external displays, leaving the notched-Mac
@@ -35,6 +35,8 @@ struct LiquidGlassSettings: Equatable, Sendable {
     var tintStrength: Double = 0.22
     /// Apply glass to the expanded / open panel.
     var openView: Bool = true
+    /// On the closed notch of a MacBook too, around the cutout.
+    var closedNotch: Bool = false
 
     var tintColor: Color {
         Color(.sRGB, red: tintRed, green: tintGreen, blue: tintBlue, opacity: 1)
@@ -52,11 +54,9 @@ struct LiquidGlassSettings: Equatable, Sendable {
     }
 
     /// Resolved glass for a closed pill on the given layout. `nil` = solid ink.
-    /// Fixed, not a setting: the built-in notch pill stays solid so it
-    /// merges with the hardware notch, and a choice there made no visible
-    /// difference over the dark menu bar.
+    /// The built-in notch stays solid unless asked, to merge with the cutout.
     func closedGlass(layout: V6ClosedLayout) -> ResolvedGlass? {
-        guard isEnabled, layout == .external else { return nil }
+        guard isEnabled, layout == .external || closedNotch else { return nil }
         return ResolvedGlass(style: style, tint: effectiveTint)
     }
 }

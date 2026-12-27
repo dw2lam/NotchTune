@@ -191,6 +191,44 @@ final class HookInstallationCoordinator {
         claudeStatusLineStatus?.managedStatusLineInstalled == true
     }
 
+    /// Why there are no plan limits of Claude's to show.
+    enum ClaudeUsageSetup: Equatable {
+        /// Nothing passes them on yet.
+        case missing
+        /// They come with Claude Code's next reply.
+        case waiting
+    }
+
+    /// Nil with limits to show, without Claude Code, and until its settings
+    /// have been read.
+    var claudeUsageSetup: ClaudeUsageSetup? {
+        guard claudeHooksInstalled, claudeStatusLineStatus != nil, claudeUsageSnapshot?.isEmpty != false else { return nil }
+        return claudeUsageInstalled ? .waiting : .missing
+    }
+
+    /// The offer in the Agents tab: `wasTaken` keeps it there to say what
+    /// comes next, `isClosed` for good.
+    private var claudeUsageOffer = (wasTaken: false, isClosed: false)
+
+    var offeredClaudeUsageSetup: ClaudeUsageSetup? {
+        guard !claudeUsageOffer.isClosed, let setup = claudeUsageSetup else { return nil }
+        return switch setup {
+        case .missing: intentStore.intent(for: .claudeUsageBridge) == .uninstalled ? nil : .missing
+        case .waiting: claudeUsageOffer.wasTaken ? .waiting : nil
+        }
+    }
+
+    func takeClaudeUsageOffer() {
+        claudeUsageOffer.wasTaken = true
+        installClaudeUsageBridge()
+    }
+
+    /// Turned down is as good as removed: only Settings brings it back.
+    func closeClaudeUsageOffer() {
+        if claudeUsageSetup == .missing { intentStore.setIntent(.uninstalled, for: .claudeUsageBridge) }
+        claudeUsageOffer.isClosed = true
+    }
+
     var claudeHookStatusTitle: String {
         if claudeHooksInstalled {
             return "Claude hooks installed"

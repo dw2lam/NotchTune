@@ -375,6 +375,8 @@
 "settings.appearance.glass.tintColor" = "Tint color";
 "settings.appearance.glass.tintStrength" = "Tint strength";
 "settings.appearance.glass.openView" = "Glass on the expanded panel";
+"settings.appearance.glass.closedNotch" = "Glass on the closed notch";
+"settings.appearance.glass.closedNotch.note" = "Off, it stays black on your MacBook, like the notch itself.";
 
 /* Settings — General welcome */
 "settings.welcome.greeting.morning" = "Good morning";

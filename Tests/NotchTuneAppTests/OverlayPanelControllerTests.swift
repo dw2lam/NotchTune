@@ -96,6 +96,14 @@ struct OverlayPanelControllerTests {
         #expect(!OverlayPanelController.swallowedClick(inOwnWindow: nil, panelNumber: nil))
     }
 
+    /// A release of its own ended a drag before it began, so a window beside
+    /// the open notch could be clicked but not moved (issue #39).
+    @Test
+    func aPressPassedOnCanStillBecomeADrag() {
+        #expect(OverlayPanelController.passedOn(isButtonDown: true) == [.leftMouseDown])
+        #expect(OverlayPanelController.passedOn(isButtonDown: false) == [.leftMouseDown, .leftMouseUp])
+    }
+
     @Test
     func theLastPointerMoveIsAlwaysPassedOn() {
         var now: TimeInterval = 100

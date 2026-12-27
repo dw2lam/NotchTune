@@ -565,6 +565,23 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// A window on its way to the display above isn't pushed back from it,
+    /// which held a slow drag on the main display (issue #39).
+    @Test
+    func aWindowCanCrossToTheDisplayAbove() {
+        func screen(_ id: CGDirectDisplayID, _ frame: CGRect) -> WindowScreen { WindowScreen(id: id, frame: frame, visibleFrame: frame) }
+        let main = screen(1, CGRect(x: 0, y: 0, width: 1800, height: 1169))
+        let above = screen(2, CGRect(x: 400, y: -1080, width: 1920, height: 1080))
+        let beside = screen(3, CGRect(x: 2320, y: 300, width: 1000, height: 800))
+        let all = [main, above, beside]
+        #expect(!SnapGeometry.pressesTop(CGPoint(x: 900, y: 0), screens: all))
+        #expect(SnapGeometry.pressesTop(CGPoint(x: 100, y: 0), screens: all), "nothing over that part")
+        #expect(SnapGeometry.pressesTop(CGPoint(x: 900, y: 0), screens: [main]))
+        #expect(SnapGeometry.pressesTop(CGPoint(x: 900, y: -1080), screens: all))
+        #expect(!SnapGeometry.pressesTop(CGPoint(x: 100, y: 300), screens: all), "another display's top, off to the side")
+        #expect(!SnapGeometry.pressesTop(CGPoint(x: 100, y: 5), screens: all))
+    }
+
     @Test
     func aDragThatIsLostPlacesNothing() async {
         await run { desktop, _, _, preview, _ in

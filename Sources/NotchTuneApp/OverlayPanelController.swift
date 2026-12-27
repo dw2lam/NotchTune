@@ -1846,26 +1846,24 @@ final class OverlayPanelController {
         windowNumber != nil && windowNumber == panelNumber
     }
 
+    /// What the app behind still has to get. With the button held only the
+    /// press: the user's own drag and release follow it. A release from here
+    /// ended every drag before it began, and a window's title bar beside the
+    /// open notch could be clicked but never moved.
+    nonisolated static func passedOn(isButtonDown: Bool) -> [CGEventType] {
+        isButtonDown ? [.leftMouseDown] : [.leftMouseDown, .leftMouseUp]
+    }
+
     private func repostMouseDown(at screenPoint: NSPoint) {
         let flippedY = NSScreen.screens.first.map { $0.frame.height - screenPoint.y } ?? screenPoint.y
-
-        guard let event = CGEvent(
-            mouseEventSource: nil,
-            mouseType: .leftMouseDown,
-            mouseCursorPosition: CGPoint(x: screenPoint.x, y: flippedY),
-            mouseButton: .left
-        ) else { return }
-
-        event.post(tap: .cghidEventTap)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-            guard let upEvent = CGEvent(
-                mouseEventSource: nil,
-                mouseType: .leftMouseUp,
-                mouseCursorPosition: CGPoint(x: screenPoint.x, y: flippedY),
-                mouseButton: .left
-            ) else { return }
-            upEvent.post(tap: .cghidEventTap)
+        let events = Self.passedOn(isButtonDown: CGEventSource.buttonState(.combinedSessionState, button: .left))
+        for (index, type) in events.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02 * Double(index)) {
+                CGEvent(
+                    mouseEventSource: nil, mouseType: type,
+                    mouseCursorPosition: CGPoint(x: screenPoint.x, y: flippedY), mouseButton: .left
+                )?.post(tap: .cghidEventTap)
+            }
         }
     }
 }

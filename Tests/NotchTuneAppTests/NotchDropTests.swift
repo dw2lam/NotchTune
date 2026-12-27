@@ -439,11 +439,10 @@ struct NotchDropTests {
 
     @Test
     func theSettingsPreviewShowsAFinish() throws {
-        let glass = AppModel().glassSettings
         try renderToolView(VStack(spacing: 12) {
             ForEach([IslandAppearanceDisplayProfile.notch, .topBar], id: \.self) { profile in
                 PersonalizationPreviewStage(
-                    preferences: IslandAppearancePreferences(), profile: profile, glassSettings: glass,
+                    preferences: IslandAppearancePreferences(), profile: profile,
                     phase: .finished, phaseStartedAt: .now, isAutoCycling: true, lang: .shared
                 )
                 .frame(height: PersonalizationPreviewStage.height)

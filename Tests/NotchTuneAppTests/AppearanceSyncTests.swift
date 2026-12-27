@@ -156,11 +156,45 @@ struct AppearanceSyncTests {
         }
     }
 
+    /// Glass on the MacBook alone, or on both at once (issue #37).
+    @Test
+    func glassBelongsToADisplay() {
+        withIsolatedAppearanceDefaults {
+            let model = AppModel()
+            model.updateAppearancePreferences(for: .topBar) { $0.glass.isEnabled = false }
+            model.updateAppearancePreferences(for: .notch) { ($0.glass.closedNotch, $0.glass.tintRed, $0.glass.style) = (true, 0.5, .regular) }
+            #expect(!model.appearancePreferences(for: .topBar).glass.isEnabled)
+            #expect(model.appearancePreferences(for: .notch).glass.isEnabled)
+            for profile in IslandAppearanceDisplayProfile.allCases {
+                #expect(AppModel().appearancePreferences(for: profile).glass == model.appearancePreferences(for: profile).glass, "after a restart")
+            }
+            model.editAppearanceProfile(.notch)
+            model.setAppearanceSync(true)
+            #expect(model.appearancePreferences(for: .topBar).glass == model.appearancePreferences(for: .notch).glass)
+        }
+    }
+
+    /// Before each display had its own, there was one for both.
+    @Test
+    func bothDisplaysStartFromTheGlassTheyShared() {
+        withIsolatedAppearanceDefaults {
+            let defaults = UserDefaults.standard
+            defaults.set("regular", forKey: "appearance.glass.style")
+            defaults.set(0.6, forKey: "appearance.glass.tint.strength")
+            defaults.set(false, forKey: "appearance.glass.openView")
+            let model = AppModel()
+            for profile in IslandAppearanceDisplayProfile.allCases {
+                let glass = model.appearancePreferences(for: profile).glass
+                #expect(glass.style == .regular && glass.tintStrength == 0.6 && !glass.openView && !glass.closedNotch)
+            }
+        }
+    }
+
     /// Runs `body` with every appearance preference cleared, then puts the
     /// suite's defaults back exactly as they were.
     private func withIsolatedAppearanceDefaults(_ body: () -> Void) {
         let defaults = UserDefaults.standard
-        let prefix = "appearance.island."
+        let prefix = "appearance."
         let saved = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix(prefix) }
         let clear = {
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
