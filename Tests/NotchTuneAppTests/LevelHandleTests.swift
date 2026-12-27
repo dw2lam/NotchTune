@@ -95,7 +95,7 @@ struct LevelHandleTests {
         // A hand shakes a little.
         stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, 171))
         stage.handle.mouseUp(with: stage.event(.leftMouseUp, 171))
-        #expect(stage.moved.count == 1 && stage.gauge.reading!.level > 0.6)
+        #expect(stage.moved == [28.0 / 48], "the fourth tick from the needle")
         let before = stage.gauge.reading!.level
         stage.handle.mouseDown(with: stage.event(.leftMouseDown, 120))
         for x in stride(from: CGFloat(124), through: 180, by: 4) { stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, x)) }
@@ -110,7 +110,7 @@ struct LevelHandleTests {
         let stage = Stage(.dial)
         stage.handle.mouseDown(with: stage.event(.leftMouseDown, 160))
         var turned: [Double] = []
-        for x in stride(from: CGFloat(157), through: 100, by: -1) {
+        for x in stride(from: CGFloat(157), through: 80, by: -1) {
             stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, x))
             let level = stage.gauge.reading!.level
             #expect(abs(level * 48 - (level * 48).rounded()) < 1e-9 && abs(stage.gauge.slack) <= 0.5 / 48 + 1e-9)
@@ -170,15 +170,6 @@ struct LevelHandleTests {
         #expect(stage.gauge.reading!.level == 1 && stage.gauge.hand == .away && stage.gauge.slack == 0)
         stage.handle.scrollWheel(with: try swipe(0, 0, 3))
         #expect(stage.gauge.hand == .away)
-    }
-
-    @Test
-    func aTickHoldsAndTheNextSnapsOver() {
-        let places = stride(from: 3.0, through: 5, by: 0.05).map(DialFeel.clicking)
-        #expect(zip(places, places.dropFirst()).allSatisfy { $0 < $1 }, "never backwards")
-        #expect(abs(DialFeel.clicking(4) - 4) < 1e-9 && abs(DialFeel.clicking(4.5) - 4.5) < 1e-9)
-        let near = DialFeel.clicking(4.1) - DialFeel.clicking(4), between = DialFeel.clicking(4.55) - DialFeel.clicking(4.45)
-        #expect(between > near * 4)
     }
 
     @Test

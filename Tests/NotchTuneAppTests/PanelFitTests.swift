@@ -43,6 +43,9 @@ struct PanelFitTests {
         let controller = OverlayPanelController()
         controller.model = model
         pin(model, to: screen)
+        // Glass has a bright rim, which isn't what's in the panel. Other tests
+        // may have left it on.
+        if model.glassSettings.isEnabled { model.glassSettings.isEnabled = false }
         model.islandActiveTab = tab
         model.notchStatus = .opened
         model.notchOpenReason = .click

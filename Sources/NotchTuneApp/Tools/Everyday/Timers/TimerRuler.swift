@@ -18,7 +18,7 @@ struct TimerRuler: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld, clicks: true)
+        TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld)
             // In the hand it's where the hand is; let go, it settles.
             .animation(reduceMotion || turning != nil ? nil : NotchMotion.wheel, value: turning)
             .animation(reduceMotion || turning != nil ? nil : NotchMotion.wheel, value: minutes)

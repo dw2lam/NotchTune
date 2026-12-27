@@ -167,13 +167,13 @@ struct NotchDropTests {
         #expect(ticks(0, .past).allSatisfy { $0.x < 0 } && ticks(1, .past).allSatisfy { $0.x > 0 })
         for level in [0, 0.1, 0.5, 0.93, 1] {
             let all = DialTicks.Side.allCases.flatMap { ticks(level, $0).map(\.x) }
-            #expect(all.min()! < -140 && all.max()! > 140 && abs(all.count - 57) <= 1, "\(level): \(all.count)")
+            #expect(all.min()! < -140 && all.max()! > 140 && abs(all.count - 44) <= 1, "\(level): \(all.count)")
         }
         #expect(ticks(0.5, .below).count == ticks(0.5, .above).count && ticks(0.5, .below).count > 12)
         #expect(ticks(0.5, .below).allSatisfy { $0.x < 0 && $0.x >= -154 } && ticks(0.5, .above).allSatisfy { $0.x > 0 })
-        // Tallest at the needle, close together at the sides.
+        // Round: smaller and smaller, and close together at the sides.
         let above = ticks(0.5, .above)
-        #expect(above[0].halfHeight > above[3].halfHeight)
+        #expect(zip(above, above.dropFirst()).allSatisfy { $0.halfHeight > $1.halfHeight && $0.x < $1.x })
         #expect(above[1].x - above[0].x > above[above.count - 1].x - above[above.count - 2].x)
     }
 
@@ -449,50 +449,6 @@ struct NotchDropTests {
                 .frame(height: PersonalizationPreviewStage.height)
             }
         }, name: "preview-finished", width: 640, settles: 0.9)
-    }
-
-    /// A key press on the dial, as it's drawn from one moment to the next.
-    @Test
-    func theNeedleIsPushedByEveryTick() async throws {
-        final class Stage: ObservableObject { @Published var level = 0.5 }
-        struct Dial: View {
-            @ObservedObject var stage: Stage
-            var body: some View {
-                LevelDial(level: stage.level, tint: V6Palette.paper).frame(width: 250, height: 24).padding(6).background(.black)
-                    .animation(NotchMotion.wheel, value: stage.level)
-            }
-        }
-        let stage = Stage(), host = NSHostingView(rootView: Dial(stage: stage))
-        let window = NSWindow(contentRect: CGRect(x: -9000, y: -9000, width: 262, height: 36), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderBack(nil)
-        defer { window.close() }
-        var frames: [NSImage] = []
-        /// The lowest part of the needle, from the middle: ticks don't reach there.
-        func lean() throws -> CGFloat {
-            RunLoop.main.run(until: .now.addingTimeInterval(0.012))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let image = NSImage(size: host.bounds.size)
-            image.addRepresentation(bitmap)
-            frames.append(image)
-            let scale = CGFloat(bitmap.pixelsWide) / 262, y = Int(25.2 * scale)
-            let lit = (0..<bitmap.pixelsWide).filter { (bitmap.colorAt(x: $0, y: y)?.brightnessComponent ?? 0) > 0.6 }
-            return lit.isEmpty ? 0 : CGFloat(lit.reduce(0, +)) / CGFloat(lit.count) / scale - 131
-        }
-        for _ in 0..<6 { _ = try lean() }
-        #expect(abs(try lean()) < 0.6, "straight down")
-        frames = []
-        stage.level = 0.5 + 3.0 / 48
-        let leans = try (0..<30).map { _ in try lean() }
-        #expect(leans.contains { $0 < -0.8 }, "\(leans)")
-        for _ in 0..<30 { _ = try lean() }
-        #expect(abs(try lean()) < 0.6, "and back")
-        try renderToolView(LazyVGrid(columns: Array(repeating: GridItem(.fixed(262)), count: 4), spacing: 6) {
-            ForEach(Array(frames.prefix(32).enumerated()), id: \.offset) { Image(nsImage: $0.element) }
-        }, name: "dial-frames", width: 1080)
     }
 
     @Test

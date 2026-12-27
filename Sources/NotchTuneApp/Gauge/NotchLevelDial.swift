@@ -123,8 +123,7 @@ struct NotchLevelRow: View {
     }
 }
 
-/// A wheel seen from the front: its ticks turn past the needle, close up
-/// towards the sides, and stand taller the nearer they are to it. What's
+/// A wheel (`DialWheel`) that turns under a needle. What's
 /// behind the needle is lit, and glows: each tick by itself, more the nearer
 /// it is to the needle, on plain black. The rim goes on past both ends of the
 /// level, bare, so the wheel is as wide at 0 and at 100 as it is between.
@@ -153,11 +152,11 @@ struct LevelDial: View {
             }
             ZStack {
                 DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
-                above.fill(DialFeel.ridge(dim))
-                below.fill(DialFeel.ridge(isOff ? dim : tint))
+                above.fill(DialWheel.ridge(dim))
+                below.fill(DialWheel.ridge(isOff ? dim : tint))
             }
-            .mask { fade(solid: 0.36, clear: 0.505) }
-            DialNeedle(position: level * Double(DialTicks.count), size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
+            .mask { DialWheel.light(edge: DialTicks.edge) }
+            DialNeedle(size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
         }
     }
 
@@ -191,22 +190,36 @@ struct DialTicks: Shape {
     static let count = 48
     /// The level at the tick nearest to one.
     static func nearest(_ level: Double) -> Double { (level * Double(count)).rounded() / Double(count) }
-    private static let spacing: CGFloat = 7.4
+
+    private static let spacing: CGFloat = 10
     /// How far round the sides are.
-    private static let edge: CGFloat = 1.4
+    static let edge: CGFloat = 1.45
+
+    private static func radius(_ halfWidth: CGFloat) -> CGFloat { halfWidth / sin(edge) }
+
+    /// Where on the front of the wheel something is that's `along` its rim
+    /// from the needle. They part a little around that.
+    private static func place(_ along: CGFloat, radius: CGFloat) -> CGFloat {
+        radius * sin(along / radius) + 4 * tanh(along / 3) * cos(along / radius)
+    }
 
     /// How much of the whole range is between the needle and `x` beside it.
     /// Past the sides it goes on as it does there.
     static func away(_ x: CGFloat, halfWidth: CGFloat) -> Double {
-        // Around the needle they part a little.
-        let x = x - 4 * tanh(x / 7), side = halfWidth * 0.97, inside = max(-side, min(side, x))
-        let along = halfWidth * asin(inside / halfWidth) + (x - inside) * 2
-        return Double(along / (CGFloat(count) * spacing))
+        let radius = radius(halfWidth), side = halfWidth * 0.97, inside = min(side, abs(x))
+        var near: CGFloat = 0, far = radius * edge
+        for _ in 0..<24 {
+            let middle = (near + far) / 2
+            if place(middle, radius: radius) < inside { near = middle } else { far = middle }
+        }
+        let along = near + (abs(x) - inside) * 2
+        return Double((x < 0 ? -along : along) / (CGFloat(count) * spacing))
     }
 
     /// The ones in sight, from the needle in the middle.
     func ticks(halfWidth: CGFloat) -> [(x: CGFloat, halfHeight: CGFloat)] {
-        let reach = halfWidth * Self.edge / Self.spacing, needle = CGFloat(DialFeel.clicking(level * Double(Self.count))), ends = 0...Self.count
+        let radius = Self.radius(halfWidth), reach = radius * Self.edge / Self.spacing, needle = CGFloat(level) * CGFloat(Self.count)
+        let ends = 0...Self.count
         guard halfWidth > 1, needle.isFinite else { return [] }
         return (Int((needle - reach).rounded(.up))...Int((needle + reach).rounded(.down))).compactMap { index in
             let along = (CGFloat(index) - needle) * Self.spacing
@@ -217,18 +230,17 @@ struct DialTicks: Shape {
             case .past: abs(along) >= 2.2 && !ends.contains(index)
             }
             guard isHere else { return nil }
-            // They part a little around the needle.
-            return (halfWidth * sin(along / halfWidth) + 4 * tanh(along / 3), side == .past ? 1.8 : 3.4 + 3.4 * exp(-along * along / 420))
+            let facing = cos(along / radius)
+            return (Self.place(along, radius: radius), side == .past ? 1.6 * max(0.5, facing) : 1.6 + 5.4 * pow(facing, 1.1))
         }
     }
 
     func path(in rect: CGRect) -> Path {
         Path { path in
             for tick in ticks(halfWidth: rect.width / 2) {
-                let width = DialFeel.width(at: tick.x, halfWidth: rect.width / 2)
-                path.addRoundedRect(
-                    in: CGRect(x: rect.midX + tick.x - width / 2, y: rect.midY - tick.halfHeight, width: width, height: tick.halfHeight * 2),
-                    cornerSize: CGSize(width: width / 2, height: width / 2)
+                DialWheel.tick(
+                    at: tick.x, middle: CGPoint(x: rect.midX, y: rect.midY), radius: Self.radius(rect.width / 2),
+                    halfHeight: tick.halfHeight, rise: 4.5, in: &path
                 )
             }
         }
