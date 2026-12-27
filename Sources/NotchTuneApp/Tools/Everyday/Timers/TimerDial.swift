@@ -81,20 +81,24 @@ struct TimerDial: View {
         let above = TimerTicks(position: position, scale: scale, wheel: wheel, side: .above)
         let size: CGFloat = isCompact ? 17 : 21
         return ZStack {
+            DialSurface(
+                radius: wheel.radius, rise: TimerWheel.rise, halfHeight: size / 2, tint: isOff ? V6Palette.paper : tint, isOff: isOff, isHeld: isHeld
+            )
+            ZStack {
+                below.offset(x: -0.9, y: 0.5)
+                above.offset(x: 0.9, y: 0.5)
+            }
+            .foregroundStyle(.black.opacity(isOff ? 0.3 : 0.5))
             if !isOff {
                 ZStack {
-                    below.fill(tint).blur(radius: 4).opacity(0.5 + held * 0.3)
-                    below.fill(tint).blur(radius: 1.3).opacity(0.7)
+                    below.fill(tint).blur(radius: 4).opacity(0.3 + held * 0.15)
+                    below.fill(tint).blur(radius: 1.5).opacity(0.32)
                 }
-                .mask { fade(solid: 0.02, clear: 0.36) }
+                .mask { fade(solid: 0.05, clear: 0.44) }
             }
-            above.fill(dim)
-            below.fill(isOff ? dim : tint)
-            if !isOff {
-                Capsule().fill(tint).frame(width: 4, height: size).blur(radius: 5).opacity(0.75 + held * 0.25)
-                Capsule().fill(.white).frame(width: 3, height: size).blur(radius: 2).opacity(0.5)
-            }
-            Capsule().fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: isCompact ? 2.5 : 3, height: size)
+            above.fill(DialWheel.ridge(dim))
+            below.fill(DialWheel.ridge(isOff ? dim : tint))
+            DialNeedle(size: CGSize(width: isCompact ? 3 : 4, height: size + (isCompact ? 1 : 2)), tint: tint, isOff: isOff, isHeld: isHeld)
         }
         .frame(maxHeight: .infinity)
     }
@@ -124,7 +128,9 @@ struct TimerWheel: Equatable {
     let spacing: CGFloat
 
     private static let edge: CGFloat = 1.25
-    private var radius: CGFloat { max(1, width / 2 / sin(Self.edge)) }
+    /// How much higher than the front the sides are.
+    static let rise: CGFloat = 3
+    var radius: CGFloat { max(1, width / 2 / sin(Self.edge)) }
     /// How much of the rim is in sight on each side.
     var reach: CGFloat { radius * Self.edge }
 
@@ -159,11 +165,11 @@ private struct TimerTicks: Shape {
                 // One under the needle is the needle.
                 guard side == .below ? along <= -2.2 : along >= 2.2 else { continue }
                 let isMajor = index.isMultiple(of: scale.major)
-                let half = rect.height * (isMajor ? 0.31 : 0.19) + 2.6 * exp(-along * along / 420)
+                let facing = wheel.narrowing(along)
                 // They part a little around the needle.
-                let x = rect.midX + wheel.x(along) + 3 * tanh(along / 3)
-                path.addRoundedRect(
-                    in: CGRect(x: x - 1, y: rect.midY - half, width: 2, height: half * 2), cornerSize: CGSize(width: 1, height: 1)
+                DialWheel.tick(
+                    at: wheel.x(along) + 3 * tanh(along / 3) * facing, middle: CGPoint(x: rect.midX, y: rect.midY), radius: wheel.radius,
+                    halfHeight: rect.height * (isMajor ? 0.34 : 0.22) * (0.35 + 0.65 * facing), width: 2.5, rise: TimerWheel.rise, in: &path
                 )
             }
         }
@@ -184,7 +190,7 @@ private struct OnWheel: GeometryEffect {
     func effectValue(size: CGSize) -> ProjectionTransform {
         let along = CGFloat(tick - position) * wheel.spacing, narrow = max(0.2, wheel.narrowing(along))
         return ProjectionTransform(
-            CGAffineTransform(translationX: size.width / 2 + wheel.x(along), y: 0).scaledBy(x: narrow, y: 1)
+            CGAffineTransform(translationX: size.width / 2 + wheel.x(along), y: -TimerWheel.rise * (1 - narrow)).scaledBy(x: narrow, y: 1)
                 .translatedBy(x: -size.width / 2, y: 0)
         )
     }

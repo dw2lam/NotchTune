@@ -20,11 +20,11 @@ struct LevelPopupTests {
         let image = try #require(renderer.cgImage), bitmap = NSBitmapImageRep(cgImage: image)
         func light(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)?.brightnessComponent ?? 0 }
         let meter = NotchLevelRow.meter(in: layout), columns = Int(meter.lowerBound * 2)..<Int(meter.upperBound * 2)
-        // In points: the meter's middle, which is 24 tall.
-        let middle: CGFloat = if case let .wings(_, top) = layout { top + 14 } else { NotchLevelRow.size(in: layout).height / 2 }
+        // In points: the meter's middle.
+        let middle: CGFloat = if case let .wings(_, top) = layout { top + 2 + NotchLevelRow.meterHeight / 2 } else { NotchLevelRow.size(in: layout).height / 2 }
         if look == .dial {
             // Only the needle reaches this far from the middle.
-            let lit = columns.filter { light($0, Int((middle - 10.5) * 2)) > 0.8 }
+            let lit = columns.filter { light($0, Int((middle - 9.6) * 2)) > 0.8 }
             return CGFloat(try #require(lit.first) + lit[lit.count - 1] + 1) / 4
         }
         return CGFloat(try #require(columns.last { light($0, Int(middle * 2)) > 0.6 }) + 1) / 2
@@ -37,7 +37,7 @@ struct LevelPopupTests {
             #expect(abs(try needle(.dial, 0.4, layout) - (meter.lowerBound + meter.upperBound) / 2) < 1, "the needle is in the middle of the meter")
             for level in [0.25, 0.6, 1] {
                 // The bead's middle, half a bead in from its end.
-                let bead = try needle(.bar, level, layout) - 9.6
+                let bead = try needle(.bar, level, layout) - 9.6 * PlushBar.thickness / 14
                 #expect(abs(try #require(LevelTrack(look: .bar, meter: meter).clicking(0, at: bead)) - level) < 0.02, "\(level)")
             }
         }

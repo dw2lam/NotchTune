@@ -36,16 +36,19 @@ struct NotchLevelRow: View {
     let reading: NotchGauge.Reading
     var layout = PopupLayout.row
     var hand = NotchGauge.Hand.away
+    /// How far the wheel or bar is from its level (`NotchGauge.slack`).
+    var slack = 0.0
 
     @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The same whichever display it's for: it comes out on that one, so
-    /// only VoiceOver says its name.
+    /// only VoiceOver says its name. Under a cutout there's room below for
+    /// the dial's needle, which is taller than the bar.
     static func size(in layout: PopupLayout) -> PopupSize {
         switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 34)
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 32)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 33)
         }
     }
 
@@ -55,6 +58,7 @@ struct NotchLevelRow: View {
         return start...(start + meterWidth(in: layout))
     }
 
+    static let meterHeight: CGFloat = 18
     private static let rowMeter: CGFloat = 160
 
     private static func meterWidth(in layout: PopupLayout) -> CGFloat {
@@ -64,23 +68,30 @@ struct NotchLevelRow: View {
     private var tint: Color { reading.kind == .brightness ? Self.sunlight : V6Palette.paper }
     private static let sunlight = Color(red: 1, green: 213 / 255, blue: 138 / 255)
 
+    /// Where it's drawn. A hand's own movement isn't an effect to leave out.
+    private var shown: Double { reading.level + (reduceMotion && hand != .turning ? 0 : slack) }
+
+    private var motion: Animation? {
+        reduceMotion || hand == .turning ? nil : look == .dial ? NotchMotion.wheel : NotchMotion.turns
+    }
+
     var body: some View {
         PopupFrame(
             layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
-            meterWidth: Self.meterWidth(in: layout), meterHeight: 24
+            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight
         ) {
             symbol
         } figure: {
             PopupFigure(value: reading.isOff ? "Off" : "\(Int((reading.level * 100).rounded()))", widest: "100", isDim: reading.isOff)
         } meter: {
             switch look {
-            case .dial: LevelDial(level: reading.level, tint: tint, isOff: reading.isOff, isHeld: hand != .away)
-            case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff)
+            case .dial: LevelDial(level: shown, tint: tint, isOff: reading.isOff, isHeld: hand != .away)
+            case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff, slack: shown - reading.level)
             }
         } words: {
             EmptyView()
         }
-        .animation(reduceMotion || hand == .turning ? nil : NotchMotion.turns, value: reading.level)
+        .animation(motion, value: shown)
         .animation(.smooth(duration: 0.2), value: reading.isOff)
         .animation(.smooth(duration: 0.2), value: reading.kind)
         .animation(.smooth(duration: 0.2), value: hand)
@@ -95,7 +106,9 @@ struct NotchLevelRow: View {
         case .brightness:
             SunGlyph(level: reading.level)
                 .fill(tint)
-                .frame(width: 26, height: 26)
+                .frame(width: 24, height: 24)
+                // Beside the dial it has the popup's edges close by.
+                .scaleEffect(layout == .row ? 0.88 : 1)
                 .transition(.opacity)
         case .volume:
             // One over the other, so the speaker stays put as it's muted.
@@ -110,10 +123,9 @@ struct NotchLevelRow: View {
     }
 }
 
-/// A wheel seen from the front: its ticks turn past the needle, close up
-/// towards the sides, and stand taller the nearer they are to it. What's
-/// behind the needle is lit, and glows: each tick by itself, more the nearer
-/// it is to the needle, on plain black. The rim goes on past both ends of the
+/// A wheel (`DialWheel`) that turns under a needle. What's behind the needle
+/// is lit, and glows: each tick by itself, more the nearer it is to the
+/// needle, whose own light falls on the wheel. The rim goes on past both ends of the
 /// level, bare, so the wheel is as wide at 0 and at 100 as it is between.
 struct LevelDial: View {
     let level: Double
@@ -122,37 +134,44 @@ struct LevelDial: View {
     /// It lights up a little more under a hand.
     var isHeld = false
 
-    private static let needle = CGSize(width: 3, height: 23)
+    private static let needle = CGSize(width: 4, height: 21.5)
 
     var body: some View {
         let below = DialTicks(level: level, side: .below), above = DialTicks(level: level, side: .above)
-        let dim = V6Palette.paper.opacity(0.24), held = isHeld ? 1.0 : 0
-        ZStack {
-            if !isOff {
-                // Close around each tick; any wider and they'd run together
-                // into a lit patch.
-                ZStack {
-                    below.fill(tint).blur(radius: 4).opacity(0.55 + held * 0.25)
-                    below.fill(tint).blur(radius: 1.3).opacity(0.75)
-                    above.fill(V6Palette.paper).blur(radius: 2).opacity(0.2 + held * 0.1)
-                }
-                .mask { fade(solid: 0.02, clear: 0.34) }
-            }
+        let dim = V6Palette.paper.opacity(0.3), held = isHeld ? 1.0 : 0
+        GeometryReader { geometry in
             ZStack {
-                DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
-                above.fill(dim)
-                below.fill(isOff ? dim : tint)
+                DialSurface(
+                    radius: DialTicks.radius(geometry.size.width / 2), rise: DialTicks.rise, halfHeight: 10, tint: isOff ? V6Palette.paper : tint,
+                    isOff: isOff, isHeld: isHeld
+                )
+                // Each tick stands out of it, with its shadow away from the
+                // light.
+                ZStack {
+                    below.offset(x: -0.9, y: 0.5)
+                    above.offset(x: 0.9, y: 0.5)
+                }
+                .foregroundStyle(.black.opacity(isOff ? 0.3 : 0.6))
+                if !isOff {
+                    // Close around each tick; any wider and they'd run together
+                    // into a lit patch.
+                    ZStack {
+                        below.fill(tint).blur(radius: 4).opacity(0.3 + held * 0.15)
+                        below.fill(tint).blur(radius: 1.5).opacity(0.32)
+                    }
+                    .mask { fade(solid: 0.05, clear: 0.46) }
+                }
+                ZStack {
+                    DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
+                    above.fill(DialWheel.ridge(dim))
+                    below.fill(DialWheel.ridge(isOff ? dim : tint))
+                }
+                .mask { DialWheel.light(edge: DialTicks.edge) }
+                DialNeedle(size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
             }
-            .mask { fade(solid: 0.36, clear: 0.505) }
-            if !isOff {
-                needle.fill(tint).frame(width: 4, height: Self.needle.height).blur(radius: 5.5).opacity(0.75 + held * 0.25)
-                needle.fill(.white).frame(width: Self.needle.width, height: Self.needle.height).blur(radius: 2).opacity(0.5)
-            }
-            needle.fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: Self.needle.width, height: Self.needle.height)
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
     }
-
-    private var needle: Capsule { Capsule() }
 
     /// Whole up to `solid` of the width from the middle, gone at `clear`.
     private func fade(solid: CGFloat, clear: CGFloat) -> some View {
@@ -182,43 +201,61 @@ struct DialTicks: Shape {
 
     /// From dark to bright: three to each of macOS's steps.
     static let count = 48
-    private static let spacing: CGFloat = 7.4
+    /// The level at the tick nearest to one.
+    static func nearest(_ level: Double) -> Double { (level * Double(count)).rounded() / Double(count) }
+
+    private static let spacing: CGFloat = 10.5
     /// How far round the sides are.
-    private static let edge: CGFloat = 1.4
+    static let edge: CGFloat = 1.5
+    /// How much higher than the front they are.
+    static let rise: CGFloat = 5.5
+
+    static func radius(_ halfWidth: CGFloat) -> CGFloat { halfWidth / sin(edge) }
+
+    /// Where on the front of the wheel something is that's `along` its rim
+    /// from the needle. They part a little around that.
+    private static func place(_ along: CGFloat, radius: CGFloat) -> CGFloat {
+        radius * sin(along / radius) + 5 * tanh(along / 3) * cos(along / radius)
+    }
 
     /// How much of the whole range is between the needle and `x` beside it.
     /// Past the sides it goes on as it does there.
     static func away(_ x: CGFloat, halfWidth: CGFloat) -> Double {
-        // Around the needle they part a little.
-        let x = x - 4 * tanh(x / 7), side = halfWidth * 0.97, inside = max(-side, min(side, x))
-        let along = halfWidth * asin(inside / halfWidth) + (x - inside) * 2
-        return Double(along / (CGFloat(count) * spacing))
+        let radius = radius(halfWidth), side = halfWidth * 0.97, inside = min(side, abs(x))
+        var near: CGFloat = 0, far = radius * edge
+        for _ in 0..<24 {
+            let middle = (near + far) / 2
+            if place(middle, radius: radius) < inside { near = middle } else { far = middle }
+        }
+        let along = near + (abs(x) - inside) * 2
+        return Double((x < 0 ? -along : along) / (CGFloat(count) * spacing))
     }
 
     /// The ones in sight, from the needle in the middle.
     func ticks(halfWidth: CGFloat) -> [(x: CGFloat, halfHeight: CGFloat)] {
-        let reach = halfWidth * Self.edge / Self.spacing, needle = CGFloat(level) * CGFloat(Self.count), ends = 0...Self.count
+        let radius = Self.radius(halfWidth), reach = radius * Self.edge / Self.spacing, needle = CGFloat(level) * CGFloat(Self.count)
+        let ends = 0...Self.count
         guard halfWidth > 1, needle.isFinite else { return [] }
         return (Int((needle - reach).rounded(.up))...Int((needle + reach).rounded(.down))).compactMap { index in
             let along = (CGFloat(index) - needle) * Self.spacing
             // One under the needle is the needle.
             let isHere = switch side {
-            case .below: along <= -2.2 && ends.contains(index)
-            case .above: along >= 2.2 && ends.contains(index)
-            case .past: abs(along) >= 2.2 && !ends.contains(index)
+            case .below: along <= -2.6 && ends.contains(index)
+            case .above: along >= 2.6 && ends.contains(index)
+            case .past: abs(along) >= 2.6 && !ends.contains(index)
             }
             guard isHere else { return nil }
-            // They part a little around the needle.
-            return (halfWidth * sin(along / halfWidth) + 4 * tanh(along / 3), side == .past ? 2.2 : 4.4 + 4.6 * exp(-along * along / 420))
+            let facing = cos(along / radius)
+            return (Self.place(along, radius: radius), side == .past ? 1.6 * max(0.5, facing) : 1.4 + 6.2 * facing)
         }
     }
 
     func path(in rect: CGRect) -> Path {
         Path { path in
             for tick in ticks(halfWidth: rect.width / 2) {
-                path.addRoundedRect(
-                    in: CGRect(x: rect.midX + tick.x - 1, y: rect.midY - tick.halfHeight, width: 2, height: tick.halfHeight * 2),
-                    cornerSize: CGSize(width: 1, height: 1)
+                DialWheel.tick(
+                    at: tick.x, middle: CGPoint(x: rect.midX, y: rect.midY), radius: Self.radius(rect.width / 2),
+                    halfHeight: tick.halfHeight, width: 3.3, rise: Self.rise, in: &path
                 )
             }
         }
@@ -231,17 +268,23 @@ struct PlushBar: View {
     let tint: Color
     var isOff = false
 
+    /// Pushed past an end, it gives.
+    var slack = 0.0
+
+    nonisolated static let thickness: CGFloat = 10
+
     /// Solid: see-through, the track would show as a seam in the bead.
     private static let offTint = Color(red: 107 / 255, green: 103 / 255, blue: 95 / 255)
 
     var body: some View {
         ZStack {
             Capsule()
-                .fill(V6Palette.paper.opacity(0.17))
-                .frame(height: 14)
-            PlushFill(level: level)
-                .fill((isOff ? Self.offTint : tint).gradient)
+                .fill(V6Palette.paper.opacity(0.17).shadow(.inner(color: .black.opacity(0.55), radius: 2, y: 1)))
+                .frame(height: Self.thickness)
+            PlushFill(level: level, thickness: Self.thickness)
+                .fill((isOff ? Self.offTint : tint).gradient.shadow(.inner(color: .black.opacity(0.22), radius: 1.5, y: -1.5)))
         }
+        .offset(x: slack * 160)
     }
 }
 
@@ -256,8 +299,11 @@ struct PlushFill: Shape {
         set { level = newValue }
     }
 
-    /// The level whose bead is at `x`, in a bar 14 tall.
-    static func level(at x: CGFloat, width: CGFloat) -> CGFloat { (x - 7) / (width - 16.6) }
+    /// The level whose bead is at `x`.
+    static func level(at x: CGFloat, width: CGFloat, thickness: CGFloat = PlushBar.thickness) -> CGFloat {
+        let scale = thickness / 14
+        return (x - 7 * scale) / (width - 16.6 * scale)
+    }
 
     func path(in rect: CGRect) -> Path {
         let level = CGFloat(min(max(level, 0), 1)), y = rect.midY, scale = thickness / 14

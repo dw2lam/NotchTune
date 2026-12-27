@@ -167,13 +167,13 @@ struct NotchDropTests {
         #expect(ticks(0, .past).allSatisfy { $0.x < 0 } && ticks(1, .past).allSatisfy { $0.x > 0 })
         for level in [0, 0.1, 0.5, 0.93, 1] {
             let all = DialTicks.Side.allCases.flatMap { ticks(level, $0).map(\.x) }
-            #expect(all.min()! < -140 && all.max()! > 140 && abs(all.count - 57) <= 1, "\(level): \(all.count)")
+            #expect(all.min()! < -140 && all.max()! > 140 && (41...43).contains(all.count), "\(level): \(all.count)")
         }
         #expect(ticks(0.5, .below).count == ticks(0.5, .above).count && ticks(0.5, .below).count > 12)
         #expect(ticks(0.5, .below).allSatisfy { $0.x < 0 && $0.x >= -154 } && ticks(0.5, .above).allSatisfy { $0.x > 0 })
-        // Tallest at the needle, close together at the sides.
+        // Round: smaller and smaller, and close together at the sides.
         let above = ticks(0.5, .above)
-        #expect(above[0].halfHeight > above[3].halfHeight)
+        #expect(zip(above, above.dropFirst()).allSatisfy { $0.halfHeight > $1.halfHeight && $0.x < $1.x })
         #expect(above[1].x - above[0].x > above[above.count - 1].x - above[above.count - 2].x)
     }
 
@@ -371,16 +371,17 @@ struct NotchDropTests {
             return false
         }
 
+        let level = 32 + Int(NotchLevelRow.size(in: .wings(cutout: 200, top: 32)).height), out = (level - 2)...level
         #expect(try reach() <= 32)
         gauge.show(.init(kind: .volume, level: 0.4))
         contents.preview(level: true, peek: nil)
-        try moves(through: 36...60, "it grows, and isn't just there")
-        #expect(try await settles(at: 63...65))
+        try moves(through: 36...51, "it grows, and isn't just there")
+        #expect(try await settles(at: out))
         #expect(grown == [true], "what the notch showed makes way")
         // It stays as it is through a press.
         for level in [0.65, 1, 1] {
             gauge.show(.init(kind: .volume, level: level))
-            #expect(try reaches().allSatisfy { (63...65).contains($0) }, "\(level)")
+            #expect(try reaches().allSatisfy { out.contains($0) }, "\(level)")
         }
         // What finished meanwhile comes after it, in its place.
         contents.preview(level: false, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files"))

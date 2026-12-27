@@ -137,6 +137,11 @@ enum HapticFeel: String, CaseIterable, Identifiable, Sendable {
         self == .grow ? [(0, HapticStrength(level: level))] : pulses
     }
 
+    /// At a tick between two steps: the same, two shades lighter.
+    func lightPulses(at level: Double) -> [(offset: TimeInterval, strength: HapticStrength)] {
+        pulses(at: level).prefix(1).map { ($0.offset, HapticStrength(rawValue: $0.strength.rawValue - 2) ?? .whisper) }
+    }
+
     /// "doo dooo dooooo doo do": five pulses that swell to a peak and settle,
     /// after the pulse iOS plays when wired earbuds pause. The longest note
     /// is the firmest (played twice) and holds a beat before the tail.
@@ -216,12 +221,47 @@ enum NotchHaptics {
 
     /// One step of it. A quick turn passes several at once, which would only
     /// buzz; the ends are always felt.
-    static func tick(at level: Double) {
+    static func tick(at level: Double, isLight: Bool = false) {
         guard isEnabled else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastTick > 0.02 || level <= 0 || level >= 1 else { return }
+        // A step comes through where a tick between two would be too much.
+        guard now - lastTick > (isLight ? 0.02 : 0.012) || level <= 0 || level >= 1 else { return }
         lastTick = now
-        perform(settings.feel(for: .levels).pulses(at: level))
+        let feel = settings.feel(for: .levels)
+        perform(isLight ? feel.lightPulses(at: level) : feel.pulses(at: level))
+    }
+
+    /// A wheel's tick coming to the needle: every one is felt, and macOS's
+    /// own steps a little more.
+    static func click(from old: Double, to new: Double) {
+        guard old != new, new.isFinite else { return }
+        tick(at: new, isLight: isBetweenSteps(new))
+    }
+
+    nonisolated static func isBetweenSteps(_ level: Double) -> Bool {
+        let step = level * steps
+        return abs(step - step.rounded()) > 0.01
+    }
+
+    /// The wheel can't go further.
+    static func stop() {
+        guard isEnabled, settings.feel(for: .levels) != .off else { return }
+        lastTick = ProcessInfo.processInfo.systemUptime
+        perform(.bump)
+    }
+
+    /// The wheel rolling to a tick that was clicked: a few light ones, slower
+    /// and slower, and the one it stops at.
+    static func roll(from old: Double, to new: Double) {
+        guard isEnabled, old != new, old.isFinite, new.isFinite else { return }
+        let feel = settings.feel(for: .levels), ticks = Int((abs(new - old) * Double(DialTicks.count)).rounded())
+        let passed = min(4, max(0, ticks - 1))
+        let light = (0..<passed).flatMap { index in feel.lightPulses(at: new).map { (rollOffset(index, of: passed), $0.strength) } }
+        perform(light + feel.pulses(at: new).map { ($0.offset + rollOffset(passed, of: passed), $0.strength) })
+    }
+
+    nonisolated private static func rollOffset(_ index: Int, of count: Int) -> TimeInterval {
+        count == 0 ? 0 : 0.19 * pow(Double(index) / Double(count), 1.5)
     }
 
     /// Plays `feel` regardless of the settings: the preview when picking one.

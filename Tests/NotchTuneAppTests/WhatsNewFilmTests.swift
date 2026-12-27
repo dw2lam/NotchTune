@@ -334,7 +334,7 @@ private struct HandFilm: View {
 
     private static let takes = [
         Take(kind: .brightness, look: .dial, starts: 0.4, level: 0.35, from: 180, to: 110),
-        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 20 + 245.4 * 0.325, to: 20 + 245.4 * 0.92),
+        Take(kind: .volume, look: .bar, starts: 5.0, level: 0.2, from: 18 + 250.1 * 0.325, to: 18 + 250.1 * 0.92),
     ]
 
     let time: Double
@@ -371,7 +371,7 @@ private struct HandFilm: View {
         .clipped()
     }
 
-    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 47) }
+    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 44) }
 
     private func hand(_ take: Take) -> some View {
         let away = CGPoint(x: Take.left + 250, y: 190), on = place(take, at: time)

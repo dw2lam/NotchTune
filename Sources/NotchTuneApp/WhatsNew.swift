@@ -77,6 +77,22 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.9", pages: [
+            WhatsNewPage(
+                id: "round-dial",
+                visual: .dials,
+                title: "A rounder dial",
+                body: "Brightness, volume and timers turn on a curved wheel with real depth, a bigger needle and a soft glow.",
+                button: .init(title: "Open Appearance", action: .openSettings(.appearance))
+            ),
+            WhatsNewPage(
+                id: "dial-clicks",
+                visual: .symbol("hand.draw", .running),
+                title: "Feel every tick",
+                body: "With haptics on, each tick clicks as you drag. Swipe with two fingers and the dial rolls on, with a firm stop at each end.",
+                button: .init(title: "Open Haptics", action: .openSettings(.appearance, anchor: SettingsAnchor.haptics))
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.8", pages: [
             WhatsNewPage(
                 id: "claude-limits",

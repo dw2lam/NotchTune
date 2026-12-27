@@ -32,6 +32,9 @@ final class NotchGauge {
     private(set) var reading: Reading?
     private(set) var isShown = false
     private(set) var hand = Hand.away
+    /// How far the wheel is turned from where it'll rest at this level:
+    /// between two ticks, or against an end. Part of the whole range.
+    private(set) var slack = 0.0
 
     /// Puts it on screen, before the first frame of it growing, and again
     /// when it moves to another display.
@@ -42,6 +45,7 @@ final class NotchGauge {
     @ObservationIgnored var linger: Duration = .seconds(NotchClass.glance.stays ?? 1.4)
     @ObservationIgnored private var hiding: Task<Void, Never>?
     @ObservationIgnored private var isPointedAt = false
+    @ObservationIgnored private var knocking: Task<Void, Never>?
     /// Moves the thing itself.
     @ObservationIgnored private var move: (@MainActor (Double) -> Void)?
 
@@ -52,7 +56,11 @@ final class NotchGauge {
     func show(_ reading: Reading, move: (@MainActor (Double) -> Void)? = nil) {
         let isNew = self.reading == nil || self.reading?.display != reading.display, wasShown = isShown
         self.move = move
-        if self.reading != reading { self.reading = reading }
+        if self.reading != reading {
+            self.reading = reading
+        } else if wasShown, reading.level <= 0 || reading.level >= 1 {
+            knock(reading.level >= 1 ? 1 : -1)
+        }
         if isNew { onPresent?(reading) }
         if !isShown { isShown = true }
         if isNew || !wasShown { onTurnout?() }
@@ -75,6 +83,18 @@ final class NotchGauge {
         }
     }
 
+    /// A key for more when there's no more: it goes against the end, and back.
+    private func knock(_ way: Double) {
+        guard hand == .away else { return }
+        slack = way * 0.9 / Double(DialTicks.count)
+        knocking?.cancel()
+        knocking = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(70))
+            guard !Task.isCancelled, let self, hand == .away else { return }
+            slack = 0
+        }
+    }
+
     // MARK: By hand
 
     var isAdjustable: Bool { move != nil }
@@ -89,9 +109,17 @@ final class NotchGauge {
         move(reading.level)
     }
 
+    /// Where the hand has the wheel, beside its level.
+    func hold(_ slack: Double) {
+        guard hand == .turning, slack.isFinite, self.slack != slack else { return }
+        self.slack = slack
+    }
+
+    /// Let go, the wheel settles on its level.
     func take(_ hand: Hand) {
         guard self.hand != hand else { return }
         self.hand = hand
+        if hand != .turning { slack = 0 }
         stay()
     }
 
@@ -106,6 +134,7 @@ final class NotchGauge {
     func letGo() {
         guard hand != .away || isPointedAt else { return }
         hand = .away
+        slack = 0
         isPointedAt = false
         stay()
     }
@@ -121,6 +150,7 @@ final class NotchGauge {
         hiding = nil
         isShown = false
         reading = nil
+        slack = 0
         move = nil
         onDismiss?()
     }
