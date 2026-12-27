@@ -44,8 +44,8 @@ struct NotchLevelRow: View {
     /// only VoiceOver says its name.
     static func size(in layout: PopupLayout) -> PopupSize {
         switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 33)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 34)
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 24)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 28)
         }
     }
 
@@ -55,6 +55,7 @@ struct NotchLevelRow: View {
         return start...(start + meterWidth(in: layout))
     }
 
+    static let meterHeight: CGFloat = 18
     private static let rowMeter: CGFloat = 160
 
     private static func meterWidth(in layout: PopupLayout) -> CGFloat {
@@ -67,7 +68,7 @@ struct NotchLevelRow: View {
     var body: some View {
         PopupFrame(
             layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
-            meterWidth: Self.meterWidth(in: layout), meterHeight: 24
+            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight
         ) {
             symbol
         } figure: {
@@ -95,7 +96,7 @@ struct NotchLevelRow: View {
         case .brightness:
             SunGlyph(level: reading.level)
                 .fill(tint)
-                .frame(width: 26, height: 26)
+                .frame(width: 24, height: 24)
                 .transition(.opacity)
         case .volume:
             // One over the other, so the speaker stays put as it's muted.
@@ -122,7 +123,7 @@ struct LevelDial: View {
     /// It lights up a little more under a hand.
     var isHeld = false
 
-    private static let needle = CGSize(width: 3, height: 23)
+    private static let needle = CGSize(width: 3, height: 17)
 
     var body: some View {
         let below = DialTicks(level: level, side: .below), above = DialTicks(level: level, side: .above)
@@ -209,7 +210,7 @@ struct DialTicks: Shape {
             }
             guard isHere else { return nil }
             // They part a little around the needle.
-            return (halfWidth * sin(along / halfWidth) + 4 * tanh(along / 3), side == .past ? 2.2 : 4.4 + 4.6 * exp(-along * along / 420))
+            return (halfWidth * sin(along / halfWidth) + 4 * tanh(along / 3), side == .past ? 1.8 : 3.4 + 3.4 * exp(-along * along / 420))
         }
     }
 
@@ -231,6 +232,8 @@ struct PlushBar: View {
     let tint: Color
     var isOff = false
 
+    nonisolated static let thickness: CGFloat = 10
+
     /// Solid: see-through, the track would show as a seam in the bead.
     private static let offTint = Color(red: 107 / 255, green: 103 / 255, blue: 95 / 255)
 
@@ -238,8 +241,8 @@ struct PlushBar: View {
         ZStack {
             Capsule()
                 .fill(V6Palette.paper.opacity(0.17))
-                .frame(height: 14)
-            PlushFill(level: level)
+                .frame(height: Self.thickness)
+            PlushFill(level: level, thickness: Self.thickness)
                 .fill((isOff ? Self.offTint : tint).gradient)
         }
     }
@@ -256,8 +259,11 @@ struct PlushFill: Shape {
         set { level = newValue }
     }
 
-    /// The level whose bead is at `x`, in a bar 14 tall.
-    static func level(at x: CGFloat, width: CGFloat) -> CGFloat { (x - 7) / (width - 16.6) }
+    /// The level whose bead is at `x`.
+    static func level(at x: CGFloat, width: CGFloat, thickness: CGFloat = PlushBar.thickness) -> CGFloat {
+        let scale = thickness / 14
+        return (x - 7 * scale) / (width - 16.6 * scale)
+    }
 
     func path(in rect: CGRect) -> Path {
         let level = CGFloat(min(max(level, 0), 1)), y = rect.midY, scale = thickness / 14

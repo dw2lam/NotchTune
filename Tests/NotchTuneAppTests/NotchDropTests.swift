@@ -371,16 +371,17 @@ struct NotchDropTests {
             return false
         }
 
+        let level = 32 + Int(NotchLevelRow.size(in: .wings(cutout: 200, top: 32)).height), out = (level - 2)...level
         #expect(try reach() <= 32)
         gauge.show(.init(kind: .volume, level: 0.4))
         contents.preview(level: true, peek: nil)
-        try moves(through: 36...60, "it grows, and isn't just there")
-        #expect(try await settles(at: 63...65))
+        try moves(through: 36...51, "it grows, and isn't just there")
+        #expect(try await settles(at: out))
         #expect(grown == [true], "what the notch showed makes way")
         // It stays as it is through a press.
         for level in [0.65, 1, 1] {
             gauge.show(.init(kind: .volume, level: level))
-            #expect(try reaches().allSatisfy { (63...65).contains($0) }, "\(level)")
+            #expect(try reaches().allSatisfy { out.contains($0) }, "\(level)")
         }
         // What finished meanwhile comes after it, in its place.
         contents.preview(level: false, peek: FinishedPeek(sessionID: "a", title: "Codex finished", detail: "Edited 4 files"))

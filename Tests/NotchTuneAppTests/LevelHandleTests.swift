@@ -15,8 +15,8 @@ struct LevelHandleTests {
         #expect(track.clicking(0.5, at: 20) == nil && track.clicking(0.5, at: 240) == nil, "the sign and the figure")
         for level in [0.1, 0.35, 0.8] {
             // Where the bead is drawn for a level is where a click asks for it.
-            let bar = PlushFill(level: level).path(in: CGRect(x: 0, y: 0, width: 160, height: 34)).boundingRect
-            let bead = bar.maxX - (7 + 2.6 * min(1, level * 8))
+            let bar = PlushFill(level: level, thickness: PlushBar.thickness).path(in: CGRect(x: 0, y: 0, width: 160, height: 34)).boundingRect
+            let bead = bar.maxX - (7 + 2.6 * min(1, level * 8)) * PlushBar.thickness / 14
             #expect(abs(try #require(track.clicking(0, at: meter.lowerBound + bead)) - level) < 0.001)
         }
         // Dragged out past the end and back, it's still under it.
@@ -72,12 +72,14 @@ struct LevelHandleTests {
 
     @Test
     func aClickOnTheBarSetsItAtOnce() {
-        let stage = Stage(.bar)
-        stage.handle.mouseDown(with: stage.event(.leftMouseDown, 57 + 143.4 * 0.75))
+        let stage = Stage(.bar), scale = PlushBar.thickness / 14
+        /// Where the bead is for a level.
+        func bead(_ level: CGFloat) -> CGFloat { 50 + 7 * scale + (160 - 16.6 * scale) * level }
+        stage.handle.mouseDown(with: stage.event(.leftMouseDown, bead(0.75)))
         #expect(stage.gauge.hand == .pressed && abs(stage.gauge.reading!.level - 0.75) < 0.001)
-        stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, 57 + 143.4 * 0.25))
+        stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, bead(0.25)))
         #expect(stage.gauge.hand == .turning && abs(stage.gauge.reading!.level - 0.25) < 0.001)
-        stage.handle.mouseUp(with: stage.event(.leftMouseUp, 57 + 143.4 * 0.25))
+        stage.handle.mouseUp(with: stage.event(.leftMouseUp, bead(0.25)))
         #expect(stage.gauge.hand == .away && stage.moved.count == 2)
         // Beside the bar it moves nothing until it's dragged.
         stage.handle.mouseDown(with: stage.event(.leftMouseDown, 20))
