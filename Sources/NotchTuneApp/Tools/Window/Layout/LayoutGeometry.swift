@@ -472,10 +472,9 @@ enum SnapGeometry {
 
     /// Whether the press that started at `start` is moving the window, or is
     /// a resize, a text selection or anything else inside it.
-    static func drag(from start: CGRect, now: CGRect, samples: Int) -> Drag {
+    static func drag(from start: CGRect, now: CGRect) -> Drag {
         if abs(now.width - start.width) > 1 || abs(now.height - start.height) > 1 { return .unrelated }
-        if hypot(now.minX - start.minX, now.minY - start.minY) > 3 { return .moving }
-        return samples > 20 ? .unrelated : .waiting
+        return hypot(now.minX - start.minX, now.minY - start.minY) > 1 ? .moving : .waiting
     }
 
     /// The old size again, for a window pulled out of its place, keeping the

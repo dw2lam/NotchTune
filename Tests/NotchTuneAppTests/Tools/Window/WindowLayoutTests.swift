@@ -258,10 +258,9 @@ struct LayoutGeometryTests {
 
     @Test
     func tellsAMovedWindowFromAResizeOrASelection() {
-        #expect(SnapGeometry.drag(from: window, now: window, samples: 3) == .waiting)
-        #expect(SnapGeometry.drag(from: window, now: window, samples: 40) == .unrelated)
-        #expect(SnapGeometry.drag(from: window, now: window.offsetBy(dx: 5, dy: 0), samples: 3) == .moving)
-        #expect(SnapGeometry.drag(from: window, now: CGRect(x: 210, y: 200, width: 690, height: 500), samples: 3) == .unrelated)
+        #expect(SnapGeometry.drag(from: window, now: window) == .waiting)
+        #expect(SnapGeometry.drag(from: window, now: window.offsetBy(dx: 5, dy: 0)) == .moving)
+        #expect(SnapGeometry.drag(from: window, now: CGRect(x: 210, y: 200, width: 690, height: 500)) == .unrelated)
         let pulled = SnapGeometry.pulledOut(CGRect(x: 0, y: 30, width: 1600, height: 900), size: CGSize(width: 800, height: 600), pointer: CGPoint(x: 1200, y: 40))
         #expect(pulled == CGRect(x: 600, y: 30, width: 800, height: 600))
     }
@@ -515,6 +514,73 @@ struct WindowLayoutModuleTests {
             desktop.send(.leftMouseUp, at: CGPoint(x: 700, y: 300))
             await eventually { desktop.frame(1)?.size == original.size }
             #expect(module.engine.record(for: desktop.windows[0].info.handle) == nil)
+        }
+    }
+
+    /// Thrown at the edge and let go at once, before anyone had a look.
+    @Test
+    func aQuickDragSnapsWhereItIsLetGo() async {
+        await run { desktop, _, _, preview, _ in
+            for _ in 0..<3 {
+                desktop.windows[0].info.frame = original
+                desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 110))
+                desktop.send(.leftMouseDragged, at: CGPoint(x: 410, y: 105))
+                let reads = desktop.frameReads
+                await eventually { desktop.frameReads > reads }
+                desktop.windows[0].info.frame = original.offsetBy(dx: 390, dy: -80)
+                desktop.send(.leftMouseDragged, at: CGPoint(x: 790, y: 30))
+                desktop.send(.leftMouseUp, at: CGPoint(x: 800, y: 0))
+                await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1600, height: 890) }
+                #expect(preview.frame == nil)
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    /// Held a while before it goes anywhere, it's still a window's drag.
+    @Test
+    func aWindowThatTakesItsTimeSnapsToo() async {
+        await run { desktop, _, _, preview, _ in
+            desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 110))
+            desktop.send(.leftMouseDragged, at: CGPoint(x: 400, y: 100))
+            try? await Task.sleep(for: .milliseconds(900))
+            desktop.windows[0].info.frame = original.offsetBy(dx: 2, dy: 0)
+            desktop.send(.leftMouseDragged, at: CGPoint(x: 800, y: 1))
+            await eventually { preview.frame == CGRect(x: 0, y: 30, width: 1600, height: 890) }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 800, y: 1))
+            await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1600, height: 890) }
+        }
+    }
+
+    /// The app ends its own drag after the window was placed.
+    @Test
+    func aWindowItsAppMovesBackOutIsPutBack() async {
+        await run { desktop, _, _, preview, _ in
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500))
+            await eventually { preview.frame == leftHalf }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 0, y: 500))
+            await eventually { desktop.frame(1) == leftHalf }
+            desktop.windows[0].info.frame = leftHalf.offsetBy(dx: 13, dy: 9)
+            await eventually { desktop.frame(1) == leftHalf }
+            // Moved later, it's the user's doing.
+            try? await Task.sleep(for: .milliseconds(300))
+            desktop.windows[0].info.frame = leftHalf.offsetBy(dx: 40, dy: 0)
+            try? await Task.sleep(for: .milliseconds(250))
+            #expect(desktop.frame(1) == leftHalf.offsetBy(dx: 40, dy: 0))
+        }
+    }
+
+    @Test
+    func theSettingsWindowSnapsAsWell() async {
+        await run { desktop, _, _, preview, _ in
+            desktop.addApp(FakeDesktop.ownPID, "NotchTune")
+            desktop.addWindow(900, of: FakeDesktop.ownPID, "Settings", original)
+            desktop.windows.swapAt(0, desktop.windows.count - 1)
+            desktop.ownWindow = original
+            await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 800, y: 0))
+            await eventually { preview.frame == CGRect(x: 0, y: 30, width: 1600, height: 890) }
+            desktop.send(.leftMouseUp, at: CGPoint(x: 800, y: 0))
+            await eventually { desktop.ownWindow == CGRect(x: 0, y: 30, width: 1600, height: 890) }
         }
     }
 
