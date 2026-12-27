@@ -371,7 +371,7 @@ private struct HandFilm: View {
         .clipped()
     }
 
-    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 44) }
+    private func place(_ take: Take, at time: Double) -> CGPoint { CGPoint(x: Take.left + take.x(at: time), y: 42) }
 
     private func hand(_ take: Take) -> some View {
         let away = CGPoint(x: Take.left + 250, y: 190), on = place(take, at: time)

@@ -28,6 +28,8 @@ struct PopupFrame<Sign: View, Figure: View, Meter: View, Words: View>: View {
     var wing: CGFloat = PopupParts.wing
     var meterWidth: CGFloat
     var meterHeight: CGFloat = 20
+    /// From the cutout to the meter.
+    var meterTop: CGFloat = 2
     @ViewBuilder let sign: Sign
     @ViewBuilder let figure: Figure
     @ViewBuilder let meter: Meter
@@ -42,7 +44,7 @@ struct PopupFrame<Sign: View, Figure: View, Meter: View, Words: View>: View {
                     side { figure }.frame(width: wing, height: top)
                 }
                 middle
-                    .padding(.top, 2)
+                    .padding(.top, meterTop)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
             .frame(width: size.width, height: size.height + top)

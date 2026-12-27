@@ -41,11 +41,12 @@ struct NotchLevelRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The same whichever display it's for: it comes out on that one, so
-    /// only VoiceOver says its name.
+    /// only VoiceOver says its name. Under a cutout the bar is as far from
+    /// the lower edge as from the sides (`PopupParts.inset`).
     static func size(in layout: PopupLayout) -> PopupSize {
         switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 24)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 28)
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 27)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 31)
         }
     }
 
@@ -68,7 +69,7 @@ struct NotchLevelRow: View {
     var body: some View {
         PopupFrame(
             layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
-            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight
+            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight, meterTop: 0
         ) {
             symbol
         } figure: {
@@ -97,6 +98,8 @@ struct NotchLevelRow: View {
             SunGlyph(level: reading.level)
                 .fill(tint)
                 .frame(width: 24, height: 24)
+                // Beside the dial it has the popup's edges close by.
+                .scaleEffect(layout == .row ? 0.88 : 1)
                 .transition(.opacity)
         case .volume:
             // One over the other, so the speaker stays put as it's muted.
