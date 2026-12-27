@@ -39,7 +39,7 @@ struct LevelHandleTests {
             }
         }
         #expect(track.dragging(0.5, from: 130, to: 160) < 0.5 && track.dragging(0.5, from: 130, to: 100) > 0.5)
-        #expect(track.dragging(0.05, from: 100, to: 250) == 0)
+        #expect(track.dragging(0.05, from: 100, to: 250) == -LevelTrack.give)
         // Every place on the row has one, and further is more.
         let levels = stride(from: CGFloat(-60), through: 320, by: 4).map { track.dragging(0.5, from: 130, to: 260 - $0) }
         #expect(levels.allSatisfy(\.isFinite) && zip(levels, levels.dropFirst()).allSatisfy { $0 <= $1 })
@@ -103,6 +103,82 @@ struct LevelHandleTests {
         #expect(turned < before - 0.1)
         stage.handle.mouseUp(with: stage.event(.leftMouseUp, 400))
         #expect(stage.gauge.reading!.level == turned && stage.gauge.hand == .away)
+    }
+
+    @Test
+    func theWheelClicksFromTickToTick() {
+        let stage = Stage(.dial)
+        stage.handle.mouseDown(with: stage.event(.leftMouseDown, 160))
+        var turned: [Double] = []
+        for x in stride(from: CGFloat(157), through: 100, by: -1) {
+            stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, x))
+            let level = stage.gauge.reading!.level
+            #expect(abs(level * 48 - (level * 48).rounded()) < 1e-9 && abs(stage.gauge.slack) <= 0.5 / 48 + 1e-9)
+            turned.append(level + stage.gauge.slack)
+        }
+        // The wheel itself goes with the hand all the way.
+        #expect(zip(turned, turned.dropFirst()).allSatisfy { $1 > $0 && $1 - $0 < 1.0 / 48 })
+        #expect(stage.moved.count == Set(stage.moved).count && stage.moved.count >= 6, "it only sets a level it isn't at")
+        stage.handle.mouseUp(with: stage.event(.leftMouseUp, 100))
+        #expect(stage.gauge.slack == 0, "let go, it settles")
+    }
+
+    @Test
+    func anEndGivesALittleAndComesBack() async {
+        for look in NotchLevelLook.allCases {
+            let stage = Stage(look, level: 0.97), way: CGFloat = look == .dial ? -1 : 1, from: CGFloat = look == .dial ? 200 : 205
+            stage.handle.mouseDown(with: stage.event(.leftMouseDown, from))
+            for step in 1...30 { stage.handle.mouseDragged(with: stage.event(.leftMouseDragged, from + way * CGFloat(step) * 4)) }
+            #expect(stage.gauge.reading!.level == 1 && stage.gauge.slack > 0 && stage.gauge.slack < 2.0 / 48, "\(look)")
+            stage.handle.mouseUp(with: stage.event(.leftMouseUp, 100))
+            #expect(stage.gauge.slack == 0)
+        }
+        // A key that has nothing more to give goes against it as well.
+        let gauge = NotchGauge()
+        for level in [0.5, 0.5, 1] {
+            gauge.show(.init(kind: .volume, level: level))
+            #expect(gauge.slack == 0)
+        }
+        gauge.show(.init(kind: .volume, level: 1))
+        #expect(gauge.slack > 0)
+        await waitUntilTrue { gauge.slack == 0 }
+        gauge.hide()
+    }
+
+    @Test
+    func aSwipeTurnsItAndRollsOn() throws {
+        /// `x`: the way the content goes.
+        func swipe(_ x: Int32, _ phase: Int64, _ momentum: Int64 = 0) throws -> NSEvent {
+            let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: x, wheel3: 0))
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            return try #require(NSEvent(cgEvent: event))
+        }
+        let stage = Stage(.dial), one = try swipe(10, 1)
+        let way: Int32 = one.isDirectionInvertedFromDevice ? -1 : 1
+        stage.handle.scrollWheel(with: try swipe(way * 10, 1))
+        for _ in 0..<4 { stage.handle.scrollWheel(with: try swipe(way * 10, 2)) }
+        let level = stage.gauge.reading!.level
+        #expect(level > 0.55 && stage.gauge.hand == .turning)
+        stage.handle.scrollWheel(with: try swipe(0, 4))
+        #expect(stage.gauge.hand == .away && stage.gauge.slack == 0)
+        // Fast enough, it rolls to the end, and stays there.
+        stage.handle.scrollWheel(with: try swipe(way * 40, 0, 1))
+        #expect(stage.gauge.reading!.level > level && stage.gauge.hand == .turning)
+        for _ in 0..<12 { stage.handle.scrollWheel(with: try swipe(way * 40, 0, 2)) }
+        #expect(stage.gauge.reading!.level == 1 && stage.gauge.hand == .away && stage.gauge.slack == 0)
+        stage.handle.scrollWheel(with: try swipe(0, 0, 3))
+        #expect(stage.gauge.hand == .away)
+    }
+
+    @Test
+    func aTickHoldsAndTheNextSnapsOver() {
+        let places = stride(from: 3.0, through: 5, by: 0.05).map(DialFeel.clicking)
+        #expect(zip(places, places.dropFirst()).allSatisfy { $0 < $1 }, "never backwards")
+        #expect(abs(DialFeel.clicking(4) - 4) < 1e-9 && abs(DialFeel.clicking(4.5) - 4.5) < 1e-9)
+        let near = DialFeel.clicking(4.1) - DialFeel.clicking(4), between = DialFeel.clicking(4.55) - DialFeel.clicking(4.45)
+        #expect(between > near * 4)
     }
 
     @Test

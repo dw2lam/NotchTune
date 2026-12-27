@@ -44,6 +44,8 @@ struct TimerDial: View {
     var isCompact = false
     /// In the hand: it lights up a little more.
     var isHeld = false
+    /// Turned by hand it holds at every tick; one that runs goes round evenly.
+    var clicks = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -63,7 +65,7 @@ struct TimerDial: View {
                             .monospacedDigit()
                             .foregroundStyle(Double(tick) <= position + 0.01 && !isOff ? tint : V6Palette.paper.opacity(contrast == .increased ? 0.8 : 0.5))
                             .fixedSize()
-                            .modifier(OnWheel(position: position, tick: Double(tick), wheel: wheel))
+                            .modifier(OnWheel(position: position, tick: Double(tick), wheel: wheel, clicks: clicks))
                     }
                 }
                 .frame(width: geometry.size.width, height: numbers)
@@ -77,8 +79,8 @@ struct TimerDial: View {
 
     private func ticks(_ position: Double, _ wheel: TimerWheel) -> some View {
         let held = isHeld ? 1.0 : 0
-        let below = TimerTicks(position: position, scale: scale, wheel: wheel, side: .below)
-        let above = TimerTicks(position: position, scale: scale, wheel: wheel, side: .above)
+        let below = TimerTicks(position: position, scale: scale, wheel: wheel, side: .below, clicks: clicks)
+        let above = TimerTicks(position: position, scale: scale, wheel: wheel, side: .above, clicks: clicks)
         let size: CGFloat = isCompact ? 17 : 21
         return ZStack {
             if !isOff {
@@ -88,13 +90,11 @@ struct TimerDial: View {
                 }
                 .mask { fade(solid: 0.02, clear: 0.36) }
             }
-            above.fill(dim)
-            below.fill(isOff ? dim : tint)
-            if !isOff {
-                Capsule().fill(tint).frame(width: 4, height: size).blur(radius: 5).opacity(0.75 + held * 0.25)
-                Capsule().fill(.white).frame(width: 3, height: size).blur(radius: 2).opacity(0.5)
-            }
-            Capsule().fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: isCompact ? 2.5 : 3, height: size)
+            above.fill(DialFeel.ridge(dim))
+            below.fill(DialFeel.ridge(isOff ? dim : tint))
+            DialNeedle(
+                position: clicks ? position : nil, size: CGSize(width: isCompact ? 2.5 : 3, height: size), tint: tint, isOff: isOff, isHeld: isHeld
+            )
         }
         .frame(maxHeight: .infinity)
     }
@@ -143,6 +143,7 @@ private struct TimerTicks: Shape {
     let scale: TimerDialScale
     let wheel: TimerWheel
     let side: DialTicks.Side
+    let clicks: Bool
 
     var animatableData: Double {
         get { position }
@@ -151,7 +152,7 @@ private struct TimerTicks: Shape {
 
     func path(in rect: CGRect) -> Path {
         Path { path in
-            let reach = Double(wheel.reach / wheel.spacing)
+            let reach = Double(wheel.reach / wheel.spacing), position = clicks ? DialFeel.clicking(position) : position
             let first = max(0, Int((position - reach).rounded(.up))), last = min(scale.last ?? .max, Int(position + reach))
             guard first <= last else { return }
             for index in first...last {
@@ -162,8 +163,10 @@ private struct TimerTicks: Shape {
                 let half = rect.height * (isMajor ? 0.31 : 0.19) + 2.6 * exp(-along * along / 420)
                 // They part a little around the needle.
                 let x = rect.midX + wheel.x(along) + 3 * tanh(along / 3)
+                let width = DialFeel.width(at: x - rect.midX, halfWidth: rect.width / 2)
                 path.addRoundedRect(
-                    in: CGRect(x: x - 1, y: rect.midY - half, width: 2, height: half * 2), cornerSize: CGSize(width: 1, height: 1)
+                    in: CGRect(x: x - width / 2, y: rect.midY - half, width: width, height: half * 2),
+                    cornerSize: CGSize(width: width / 2, height: width / 2)
                 )
             }
         }
@@ -175,6 +178,7 @@ private struct OnWheel: GeometryEffect {
     var position: Double
     let tick: Double
     let wheel: TimerWheel
+    let clicks: Bool
 
     var animatableData: Double {
         get { position }
@@ -182,6 +186,7 @@ private struct OnWheel: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
+        let position = clicks ? DialFeel.clicking(position) : position
         let along = CGFloat(tick - position) * wheel.spacing, narrow = max(0.2, wheel.narrowing(along))
         return ProjectionTransform(
             CGAffineTransform(translationX: size.width / 2 + wheel.x(along), y: 0).scaledBy(x: narrow, y: 1)

@@ -9,6 +9,8 @@ enum NotchMotion {
     static let steady = Animation.smooth(duration: 0.35)
     /// A level going to its new place: quick enough for a key that repeats.
     static let turns = Animation.smooth(duration: 0.22)
+    /// A wheel has weight: it rolls a little too far, and back.
+    static let wheel = Animation.spring(duration: 0.36, bounce: 0.38)
 }
 
 extension View {

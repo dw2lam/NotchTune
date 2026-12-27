@@ -1016,6 +1016,8 @@ final class OverlayPanelController {
               let model,
               model.notchStatus == .closed,
               !model.isOverlayDisplayFullscreen,
+              // The level's own: a swipe there turns it, and skips no song.
+              levelArea?.contains(location) != true,
               isPointInClosedSurfaceArea(location) else {
             return
         }

@@ -36,6 +36,8 @@ struct NotchLevelRow: View {
     let reading: NotchGauge.Reading
     var layout = PopupLayout.row
     var hand = NotchGauge.Hand.away
+    /// How far the wheel or bar is from its level (`NotchGauge.slack`).
+    var slack = 0.0
 
     @Environment(\.levelLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -66,6 +68,13 @@ struct NotchLevelRow: View {
     private var tint: Color { reading.kind == .brightness ? Self.sunlight : V6Palette.paper }
     private static let sunlight = Color(red: 1, green: 213 / 255, blue: 138 / 255)
 
+    /// Where it's drawn. A hand's own movement isn't an effect to leave out.
+    private var shown: Double { reading.level + (reduceMotion && hand != .turning ? 0 : slack) }
+
+    private var motion: Animation? {
+        reduceMotion || hand == .turning ? nil : look == .dial ? NotchMotion.wheel : NotchMotion.turns
+    }
+
     var body: some View {
         PopupFrame(
             layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
@@ -76,13 +85,13 @@ struct NotchLevelRow: View {
             PopupFigure(value: reading.isOff ? "Off" : "\(Int((reading.level * 100).rounded()))", widest: "100", isDim: reading.isOff)
         } meter: {
             switch look {
-            case .dial: LevelDial(level: reading.level, tint: tint, isOff: reading.isOff, isHeld: hand != .away)
-            case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff)
+            case .dial: LevelDial(level: shown, tint: tint, isOff: reading.isOff, isHeld: hand != .away)
+            case .bar: PlushBar(level: reading.level, tint: tint, isOff: reading.isOff, slack: shown - reading.level)
             }
         } words: {
             EmptyView()
         }
-        .animation(reduceMotion || hand == .turning ? nil : NotchMotion.turns, value: reading.level)
+        .animation(motion, value: shown)
         .animation(.smooth(duration: 0.2), value: reading.isOff)
         .animation(.smooth(duration: 0.2), value: reading.kind)
         .animation(.smooth(duration: 0.2), value: hand)
@@ -144,19 +153,13 @@ struct LevelDial: View {
             }
             ZStack {
                 DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
-                above.fill(dim)
-                below.fill(isOff ? dim : tint)
+                above.fill(DialFeel.ridge(dim))
+                below.fill(DialFeel.ridge(isOff ? dim : tint))
             }
             .mask { fade(solid: 0.36, clear: 0.505) }
-            if !isOff {
-                needle.fill(tint).frame(width: 4, height: Self.needle.height).blur(radius: 5.5).opacity(0.75 + held * 0.25)
-                needle.fill(.white).frame(width: Self.needle.width, height: Self.needle.height).blur(radius: 2).opacity(0.5)
-            }
-            needle.fill(.white.opacity(isOff ? 0.7 : 1)).frame(width: Self.needle.width, height: Self.needle.height)
+            DialNeedle(position: level * Double(DialTicks.count), size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
         }
     }
-
-    private var needle: Capsule { Capsule() }
 
     /// Whole up to `solid` of the width from the middle, gone at `clear`.
     private func fade(solid: CGFloat, clear: CGFloat) -> some View {
@@ -186,6 +189,8 @@ struct DialTicks: Shape {
 
     /// From dark to bright: three to each of macOS's steps.
     static let count = 48
+    /// The level at the tick nearest to one.
+    static func nearest(_ level: Double) -> Double { (level * Double(count)).rounded() / Double(count) }
     private static let spacing: CGFloat = 7.4
     /// How far round the sides are.
     private static let edge: CGFloat = 1.4
@@ -201,7 +206,7 @@ struct DialTicks: Shape {
 
     /// The ones in sight, from the needle in the middle.
     func ticks(halfWidth: CGFloat) -> [(x: CGFloat, halfHeight: CGFloat)] {
-        let reach = halfWidth * Self.edge / Self.spacing, needle = CGFloat(level) * CGFloat(Self.count), ends = 0...Self.count
+        let reach = halfWidth * Self.edge / Self.spacing, needle = CGFloat(DialFeel.clicking(level * Double(Self.count))), ends = 0...Self.count
         guard halfWidth > 1, needle.isFinite else { return [] }
         return (Int((needle - reach).rounded(.up))...Int((needle + reach).rounded(.down))).compactMap { index in
             let along = (CGFloat(index) - needle) * Self.spacing
@@ -220,9 +225,10 @@ struct DialTicks: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             for tick in ticks(halfWidth: rect.width / 2) {
+                let width = DialFeel.width(at: tick.x, halfWidth: rect.width / 2)
                 path.addRoundedRect(
-                    in: CGRect(x: rect.midX + tick.x - 1, y: rect.midY - tick.halfHeight, width: 2, height: tick.halfHeight * 2),
-                    cornerSize: CGSize(width: 1, height: 1)
+                    in: CGRect(x: rect.midX + tick.x - width / 2, y: rect.midY - tick.halfHeight, width: width, height: tick.halfHeight * 2),
+                    cornerSize: CGSize(width: width / 2, height: width / 2)
                 )
             }
         }
@@ -235,6 +241,9 @@ struct PlushBar: View {
     let tint: Color
     var isOff = false
 
+    /// Pushed past an end, it gives.
+    var slack = 0.0
+
     nonisolated static let thickness: CGFloat = 10
 
     /// Solid: see-through, the track would show as a seam in the bead.
@@ -243,11 +252,12 @@ struct PlushBar: View {
     var body: some View {
         ZStack {
             Capsule()
-                .fill(V6Palette.paper.opacity(0.17))
+                .fill(V6Palette.paper.opacity(0.17).shadow(.inner(color: .black.opacity(0.55), radius: 2, y: 1)))
                 .frame(height: Self.thickness)
             PlushFill(level: level, thickness: Self.thickness)
-                .fill((isOff ? Self.offTint : tint).gradient)
+                .fill((isOff ? Self.offTint : tint).gradient.shadow(.inner(color: .black.opacity(0.22), radius: 1.5, y: -1.5)))
         }
+        .offset(x: slack * 160)
     }
 }
 

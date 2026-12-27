@@ -500,7 +500,7 @@ struct NotchDropSurface: View {
             switch out {
             case .level:
                 if let reading = gauge.reading {
-                    NotchLevelRow(reading: reading, layout: layout, hand: gauge.hand)
+                    NotchLevelRow(reading: reading, layout: layout, hand: gauge.hand, slack: gauge.slack)
                         .accessibilityHidden(gauge.isAdjustable)
                         .transition(comesAndGoes)
                 }

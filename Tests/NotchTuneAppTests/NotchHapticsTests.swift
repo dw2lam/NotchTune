@@ -56,6 +56,9 @@ struct NotchHapticsTests {
         #expect(!NotchHaptics.passesStep(from: 0.51, to: 0.55) && NotchHaptics.passesStep(from: 0.51, to: 0.57))
         #expect(NotchHaptics.passesStep(from: 0.57, to: 0.51) && !NotchHaptics.passesStep(from: 0.5, to: 0.5))
         #expect(NotchHaptics.passesStep(from: 0.99, to: 1) && NotchHaptics.passesStep(from: 0.01, to: 0))
+        #expect(!NotchHaptics.isBetweenSteps(0.5) && !NotchHaptics.isBetweenSteps(27.0 / 48) && NotchHaptics.isBetweenSteps(25.0 / 48))
+        #expect(HapticFeel.grow.lightPulses(at: 1).map(\.strength) == [.soft] && HapticFeel.grow.lightPulses(at: 0).map(\.strength) == [.whisper])
+        #expect(HapticFeel.off.lightPulses(at: 1).isEmpty)
         #expect(!NotchHaptics.passesStep(from: 1, to: 1) && !NotchHaptics.passesStep(from: .nan, to: 0.5))
         var pulses = 0, level = 0.0
         while level < 1 {

@@ -18,10 +18,10 @@ struct TimerRuler: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld)
+        TimerDial(value: (turning ?? Double(minutes)) * 60, scale: .minutes, isHeld: isHeld, clicks: true)
             // In the hand it's where the hand is; let go, it settles.
-            .animation(reduceMotion || turning != nil ? nil : NotchMotion.steady, value: turning)
-            .animation(reduceMotion || turning != nil ? nil : NotchMotion.steady, value: minutes)
+            .animation(reduceMotion || turning != nil ? nil : NotchMotion.wheel, value: turning)
+            .animation(reduceMotion || turning != nil ? nil : NotchMotion.wheel, value: minutes)
             .opacity(isEnabled ? 1 : 0.4)
             .overlay {
                 TimerRulerInput(minutes: $minutes, label: label) { position, isHeld in
@@ -75,7 +75,7 @@ private struct TimerRulerInput: NSViewRepresentable {
             guard parent.minutes != sender.integerValue else { return }
             parent.minutes = sender.integerValue
             // As firm as it gets from an hour up.
-            NotchHaptics.tick(at: Double(parent.minutes) / 60)
+            NotchHaptics.tick(at: Double(parent.minutes) / 60, isLight: !parent.minutes.isMultiple(of: TimerDialScale.minutes.major))
         }
     }
 }

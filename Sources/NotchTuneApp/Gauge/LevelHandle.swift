@@ -24,7 +24,29 @@ struct LevelTrack: Equatable {
     /// bead stays under it, and the wheel turns with it.
     func dragging(_ level: Double, from start: CGFloat, to end: CGFloat) -> Double {
         let moved = along(end) - along(start)
-        return look == .bar ? level + moved : min(1, max(0, level - moved))
+        // Against an end the wheel gives so much, and no more to turn back.
+        return look == .bar ? level + moved : min(1 + Self.give, max(-Self.give, level - moved))
+    }
+
+    static let give = 3 / Double(DialTicks.count)
+
+    /// The level the hand gets at `turned`: the wheel's goes from tick to
+    /// tick, the bar's is wherever it is.
+    func level(at turned: Double) -> Double {
+        let level = min(1, max(0, turned))
+        return look == .dial ? DialTicks.nearest(level) : level
+    }
+
+    /// And how far from it the wheel is drawn. Past an end it's stiff.
+    func slack(at turned: Double) -> Double {
+        let within = min(1, max(0, turned)), past = turned - within
+        return within - level(at: turned) + (past < 0 ? -1 : 1) * 0.45 * Self.give * (1 - exp(-abs(past) / Self.give))
+    }
+
+    /// The same for a swipe, as if the middle was dragged. The bar has no give
+    /// to turn back from.
+    func swiping(_ level: Double, by points: CGFloat) -> Double {
+        min(1 + Self.give, max(-Self.give, dragging(level, from: middle, to: middle + points)))
     }
 
     /// The level a click at `x` asks for; nil beside the meter.
@@ -44,6 +66,9 @@ final class LevelHandle: NSView {
     private let restingAt: CGPoint
     private var drag: (x: CGFloat, level: Double)?
     private var hasMoved = false
+    /// A swipe over it, and whether it already ran into an end by itself.
+    private var swipe: Double?
+    private var isSpent = false
 
     init(gauge: NotchGauge, track: @escaping () -> LevelTrack, restingAt: CGPoint = NSEvent.mouseLocation) {
         self.gauge = gauge
@@ -89,16 +114,16 @@ final class LevelHandle: NSView {
             hasMoved = true
             gauge.take(.turning)
         }
-        let level = track().dragging(last.level, from: last.x, to: x)
-        drag = (x, level)
-        set(level)
+        let track = track(), turned = track.dragging(last.level, from: last.x, to: x)
+        drag = (x, turned)
+        turn(track, from: last.level, to: turned)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard drag != nil else { return }
         drag = nil
         let track = track()
-        if !hasMoved, track.look == .dial, let level = gauge.reading?.level, let new = track.clicking(level, at: x(event)) { set(new) }
+        if !hasMoved, track.look == .dial, let level = gauge.reading?.level, let new = track.clicking(level, at: x(event)) { roll(to: DialTicks.nearest(new)) }
         gauge.point(bounds.contains(convert(event.locationInWindow, from: nil)))
         gauge.take(.away)
     }
@@ -107,6 +132,59 @@ final class LevelHandle: NSView {
         guard let old = gauge.reading?.level else { return }
         gauge.adjust(to: level)
         if let new = gauge.reading?.level { NotchHaptics.turn(from: old, to: new) }
+    }
+
+    /// The wheel or bar goes with the hand, and clicks at every tick; at an
+    /// end it stops.
+    private func turn(_ track: LevelTrack, from start: Double, to turned: Double) {
+        guard let old = gauge.reading?.level else { return }
+        gauge.adjust(to: track.level(at: turned))
+        gauge.hold(track.slack(at: turned))
+        guard let new = gauge.reading?.level else { return }
+        if !(0...1).contains(turned), (0...1).contains(start) {
+            NotchHaptics.stop()
+        } else if track.look == .dial {
+            NotchHaptics.click(from: old, to: new)
+        } else {
+            NotchHaptics.turn(from: old, to: new)
+        }
+    }
+
+    /// A tick that was clicked comes to the needle, and is felt coming.
+    private func roll(to level: Double) {
+        guard let old = gauge.reading?.level else { return }
+        gauge.adjust(to: level)
+        if let new = gauge.reading?.level { NotchHaptics.roll(from: old, to: new) }
+    }
+
+    // MARK: Swipe
+
+    /// Two fingers turn it too, and it rolls on when they let go. Up is more.
+    override func scrollWheel(with event: NSEvent) {
+        guard drag == nil, let level = gauge.reading?.level, gauge.isAdjustable else { return }
+        if event.phase.contains(.began) { isSpent = false }
+        let hasPhase = !event.phase.isEmpty || !event.momentumPhase.isEmpty
+        let isOver = !event.phase.isDisjoint(with: [.ended, .cancelled]) || !event.momentumPhase.isDisjoint(with: [.ended, .cancelled])
+        guard !isOver, !isSpent || !hasPhase else { return endSwipe() }
+        let track = track(), isSideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+        // The way the fingers go, whichever way the pages do.
+        let fingers: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        let way = isSideways ? event.scrollingDeltaX * fingers : event.scrollingDeltaY * fingers * (track.look == .bar ? -1 : 1)
+        let points = way * (event.hasPreciseScrollingDeltas ? 1 : 8)
+        guard points != 0 else { return }
+        let start = swipe ?? level, turned = track.swiping(start, by: points)
+        gauge.take(.turning)
+        swipe = turned
+        turn(track, from: start, to: turned)
+        // Rolling by itself, it bounces off the end and that's it.
+        if !event.momentumPhase.isEmpty, !(0...1).contains(turned) { isSpent = true }
+        if isSpent || !hasPhase { endSwipe() }
+    }
+
+    private func endSwipe() {
+        guard swipe != nil else { return }
+        swipe = nil
+        gauge.take(.away)
     }
 
     // MARK: Pointer
