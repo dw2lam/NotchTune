@@ -46,6 +46,57 @@ enum DialWheel {
     }
 }
 
+/// The wheel's own surface, black but for the needle's light on it: brightest
+/// under the needle, gone well before the sides, and rounding off above and
+/// below. It has no edge of its own to see.
+struct DialSurface: View {
+    let radius: CGFloat
+    let rise: CGFloat
+    /// Half as tall as it is in front.
+    let halfHeight: CGFloat
+    let tint: Color
+    var isOff = false
+    var isHeld = false
+
+    var body: some View {
+        Drum(radius: radius, rise: rise, halfHeight: halfHeight)
+            .fill(LinearGradient(
+                stops: [.init(color: tint.opacity(0.35), location: 0), .init(color: tint, location: 0.32),
+                        .init(color: tint.opacity(0.62), location: 0.62), .init(color: tint.opacity(0.08), location: 1)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(height: halfHeight * 2)
+            .blur(radius: 1.2)
+            .mask { reach.padding(.vertical, -4) }
+            .opacity(isOff ? 0.09 : isHeld ? 0.4 : 0.31)
+    }
+
+    /// How far the light goes: strongest in the middle, with no end to see.
+    private var reach: some View {
+        LinearGradient(
+            stops: stride(from: -1.0, through: 1, by: 0.1).map { place in
+                .init(color: .black.opacity(exp(-pow(abs(place) / 0.42, 1.3)) * (1 - pow(abs(place), 6))), location: (place + 1) / 2)
+            },
+            startPoint: .leading, endPoint: .trailing
+        )
+    }
+
+    private struct Drum: Shape {
+        let radius: CGFloat, rise: CGFloat, halfHeight: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            let across = stride(from: -1.0, through: 1, by: 0.05).map { place -> (x: CGFloat, y: CGFloat, half: CGFloat) in
+                let x = place * rect.width / 2, facing = DialWheel.facing(x, radius: radius)
+                return (rect.midX + x, rect.midY - rise * (1 - facing), halfHeight * (0.36 + 0.64 * facing))
+            }
+            return Path { path in
+                path.addLines(across.map { CGPoint(x: $0.x, y: $0.y - $0.half) } + across.reversed().map { CGPoint(x: $0.x, y: $0.y + $0.half) })
+                path.closeSubpath()
+            }
+        }
+    }
+}
+
 /// The needle in front of a wheel. It stays where it is: the wheel moves.
 struct DialNeedle: View {
     let size: CGSize
@@ -58,8 +109,10 @@ struct DialNeedle: View {
             // In front of the wheel, it keeps a little light from it.
             Capsule().fill(.black).frame(width: size.width + 5, height: size.height).blur(radius: 2.5).opacity(0.7)
             if !isOff {
-                Capsule().fill(tint).frame(width: size.width + 1, height: size.height).blur(radius: 5.5).opacity(isHeld ? 1 : 0.75)
-                Capsule().fill(.white).frame(width: size.width, height: size.height).blur(radius: 2).opacity(0.5)
+                // Wide and soft, then close and stronger.
+                Capsule().fill(tint).frame(width: size.width + 9, height: size.height).blur(radius: 9).opacity(isHeld ? 0.75 : 0.55)
+                Capsule().fill(tint).frame(width: size.width + 2, height: size.height).blur(radius: 4.5).opacity(isHeld ? 1 : 0.85)
+                Capsule().fill(.white).frame(width: size.width, height: size.height).blur(radius: 1.8).opacity(0.6)
             }
             Capsule()
                 .fill(LinearGradient(colors: [.white, .white.opacity(0.84)], startPoint: .top, endPoint: .bottom))

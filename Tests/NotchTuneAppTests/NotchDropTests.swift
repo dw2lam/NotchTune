@@ -167,7 +167,7 @@ struct NotchDropTests {
         #expect(ticks(0, .past).allSatisfy { $0.x < 0 } && ticks(1, .past).allSatisfy { $0.x > 0 })
         for level in [0, 0.1, 0.5, 0.93, 1] {
             let all = DialTicks.Side.allCases.flatMap { ticks(level, $0).map(\.x) }
-            #expect(all.min()! < -140 && all.max()! > 140 && abs(all.count - 44) <= 1, "\(level): \(all.count)")
+            #expect(all.min()! < -140 && all.max()! > 140 && (41...43).contains(all.count), "\(level): \(all.count)")
         }
         #expect(ticks(0.5, .below).count == ticks(0.5, .above).count && ticks(0.5, .below).count > 12)
         #expect(ticks(0.5, .below).allSatisfy { $0.x < 0 && $0.x >= -154 } && ticks(0.5, .above).allSatisfy { $0.x > 0 })

@@ -81,16 +81,24 @@ struct TimerDial: View {
         let above = TimerTicks(position: position, scale: scale, wheel: wheel, side: .above)
         let size: CGFloat = isCompact ? 17 : 21
         return ZStack {
+            DialSurface(
+                radius: wheel.radius, rise: TimerWheel.rise, halfHeight: size / 2, tint: isOff ? V6Palette.paper : tint, isOff: isOff, isHeld: isHeld
+            )
+            ZStack {
+                below.offset(x: -0.9, y: 0.5)
+                above.offset(x: 0.9, y: 0.5)
+            }
+            .foregroundStyle(.black.opacity(isOff ? 0.3 : 0.5))
             if !isOff {
                 ZStack {
-                    below.fill(tint).blur(radius: 4).opacity(0.5 + held * 0.3)
-                    below.fill(tint).blur(radius: 1.3).opacity(0.7)
+                    below.fill(tint).blur(radius: 4.5).opacity(0.75 + held * 0.25)
+                    below.fill(tint).blur(radius: 1.6).opacity(0.75)
                 }
-                .mask { fade(solid: 0.02, clear: 0.36) }
+                .mask { fade(solid: 0.05, clear: 0.44) }
             }
             above.fill(DialWheel.ridge(dim))
             below.fill(DialWheel.ridge(isOff ? dim : tint))
-            DialNeedle(size: CGSize(width: isCompact ? 2.5 : 3, height: size), tint: tint, isOff: isOff, isHeld: isHeld)
+            DialNeedle(size: CGSize(width: isCompact ? 3 : 4, height: size + (isCompact ? 1 : 2)), tint: tint, isOff: isOff, isHeld: isHeld)
         }
         .frame(maxHeight: .infinity)
     }

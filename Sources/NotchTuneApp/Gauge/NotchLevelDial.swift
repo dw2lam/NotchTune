@@ -47,7 +47,7 @@ struct NotchLevelRow: View {
     /// the lower edge as from the sides (`PopupParts.inset`).
     static func size(in layout: PopupLayout) -> PopupSize {
         switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 27)
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 29)
         case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 31)
         }
     }
@@ -78,7 +78,7 @@ struct NotchLevelRow: View {
     var body: some View {
         PopupFrame(
             layout: layout, size: Self.size(in: layout), wing: layout == .row ? PopupParts.rowFigure : PopupParts.wing,
-            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight, meterTop: 0
+            meterWidth: Self.meterWidth(in: layout), meterHeight: Self.meterHeight
         ) {
             symbol
         } figure: {
@@ -123,9 +123,9 @@ struct NotchLevelRow: View {
     }
 }
 
-/// A wheel (`DialWheel`) that turns under a needle. What's
-/// behind the needle is lit, and glows: each tick by itself, more the nearer
-/// it is to the needle, on plain black. The rim goes on past both ends of the
+/// A wheel (`DialWheel`) that turns under a needle. What's behind the needle
+/// is lit, and glows: each tick by itself, more the nearer it is to the
+/// needle, whose own light falls on the wheel. The rim goes on past both ends of the
 /// level, bare, so the wheel is as wide at 0 and at 100 as it is between.
 struct LevelDial: View {
     let level: Double
@@ -134,29 +134,42 @@ struct LevelDial: View {
     /// It lights up a little more under a hand.
     var isHeld = false
 
-    private static let needle = CGSize(width: 3, height: 17)
+    private static let needle = CGSize(width: 4, height: 21.5)
 
     var body: some View {
         let below = DialTicks(level: level, side: .below), above = DialTicks(level: level, side: .above)
-        let dim = V6Palette.paper.opacity(0.24), held = isHeld ? 1.0 : 0
-        ZStack {
-            if !isOff {
-                // Close around each tick; any wider and they'd run together
-                // into a lit patch.
-                ZStack {
-                    below.fill(tint).blur(radius: 4).opacity(0.55 + held * 0.25)
-                    below.fill(tint).blur(radius: 1.3).opacity(0.75)
-                    above.fill(V6Palette.paper).blur(radius: 2).opacity(0.2 + held * 0.1)
-                }
-                .mask { fade(solid: 0.02, clear: 0.34) }
-            }
+        let dim = V6Palette.paper.opacity(0.3), held = isHeld ? 1.0 : 0
+        GeometryReader { geometry in
             ZStack {
-                DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
-                above.fill(DialWheel.ridge(dim))
-                below.fill(DialWheel.ridge(isOff ? dim : tint))
+                DialSurface(
+                    radius: DialTicks.radius(geometry.size.width / 2), rise: DialTicks.rise, halfHeight: 10, tint: isOff ? V6Palette.paper : tint,
+                    isOff: isOff, isHeld: isHeld
+                )
+                // Each tick stands out of it, with its shadow away from the
+                // light.
+                ZStack {
+                    below.offset(x: -0.9, y: 0.5)
+                    above.offset(x: 0.9, y: 0.5)
+                }
+                .foregroundStyle(.black.opacity(isOff ? 0.3 : 0.6))
+                if !isOff {
+                    // Close around each tick; any wider and they'd run together
+                    // into a lit patch.
+                    ZStack {
+                        below.fill(tint).blur(radius: 4.5).opacity(0.85 + held * 0.15)
+                        below.fill(tint).blur(radius: 1.6).opacity(0.8)
+                    }
+                    .mask { fade(solid: 0.05, clear: 0.46) }
+                }
+                ZStack {
+                    DialTicks(level: level, side: .past).fill(V6Palette.paper.opacity(0.14))
+                    above.fill(DialWheel.ridge(dim))
+                    below.fill(DialWheel.ridge(isOff ? dim : tint))
+                }
+                .mask { DialWheel.light(edge: DialTicks.edge) }
+                DialNeedle(size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
             }
-            .mask { DialWheel.light(edge: DialTicks.edge) }
-            DialNeedle(size: Self.needle, tint: tint, isOff: isOff, isHeld: isHeld)
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
     }
 
@@ -191,16 +204,18 @@ struct DialTicks: Shape {
     /// The level at the tick nearest to one.
     static func nearest(_ level: Double) -> Double { (level * Double(count)).rounded() / Double(count) }
 
-    private static let spacing: CGFloat = 10
+    private static let spacing: CGFloat = 10.5
     /// How far round the sides are.
-    static let edge: CGFloat = 1.45
+    static let edge: CGFloat = 1.5
+    /// How much higher than the front they are.
+    static let rise: CGFloat = 5.5
 
-    private static func radius(_ halfWidth: CGFloat) -> CGFloat { halfWidth / sin(edge) }
+    static func radius(_ halfWidth: CGFloat) -> CGFloat { halfWidth / sin(edge) }
 
     /// Where on the front of the wheel something is that's `along` its rim
     /// from the needle. They part a little around that.
     private static func place(_ along: CGFloat, radius: CGFloat) -> CGFloat {
-        radius * sin(along / radius) + 4 * tanh(along / 3) * cos(along / radius)
+        radius * sin(along / radius) + 5 * tanh(along / 3) * cos(along / radius)
     }
 
     /// How much of the whole range is between the needle and `x` beside it.
@@ -225,13 +240,13 @@ struct DialTicks: Shape {
             let along = (CGFloat(index) - needle) * Self.spacing
             // One under the needle is the needle.
             let isHere = switch side {
-            case .below: along <= -2.2 && ends.contains(index)
-            case .above: along >= 2.2 && ends.contains(index)
-            case .past: abs(along) >= 2.2 && !ends.contains(index)
+            case .below: along <= -2.6 && ends.contains(index)
+            case .above: along >= 2.6 && ends.contains(index)
+            case .past: abs(along) >= 2.6 && !ends.contains(index)
             }
             guard isHere else { return nil }
             let facing = cos(along / radius)
-            return (Self.place(along, radius: radius), side == .past ? 1.6 * max(0.5, facing) : 1.6 + 5.4 * pow(facing, 1.1))
+            return (Self.place(along, radius: radius), side == .past ? 1.6 * max(0.5, facing) : 1.4 + 6.2 * facing)
         }
     }
 
@@ -240,7 +255,7 @@ struct DialTicks: Shape {
             for tick in ticks(halfWidth: rect.width / 2) {
                 DialWheel.tick(
                     at: tick.x, middle: CGPoint(x: rect.midX, y: rect.midY), radius: Self.radius(rect.width / 2),
-                    halfHeight: tick.halfHeight, rise: 4.5, in: &path
+                    halfHeight: tick.halfHeight, width: 3.3, rise: Self.rise, in: &path
                 )
             }
         }
