@@ -362,17 +362,25 @@ enum SnapGeometry {
     static let tightCorner: CGFloat = 20
     static let shortSide: CGFloat = 145
 
+    /// The display under the pointer, which stops exactly on the far edges:
+    /// `contains` leaves those out.
+    static func screen(at point: CGPoint, screens: [WindowScreen]) -> WindowScreen? {
+        screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(point) && $0.frame.contains(CGPoint(
+            x: min(point.x, $0.frame.maxX - 0.5), y: min(point.y, $0.frame.maxY - 0.5)
+        )) }
+    }
+
+    /// `climbs`: the drag comes from below, on this very display. A display
+    /// above doesn't stop the pointer at the top, so there the whole menu bar
+    /// is the edge, at any speed.
     /// `previous` is the zone the same drag was just in. `swapsColumns` makes
     /// thirds of fourths and the other way around; asked only where that
     /// matters.
     static func zone(
-        at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges, after previous: LayoutAction? = nil,
-        swapsColumns: @autoclosure () -> Bool = false
+        at point: CGPoint, screens: [WindowScreen], speed: CGFloat, edges: SnapEdges, climbs: Bool = false,
+        after previous: LayoutAction? = nil, swapsColumns: @autoclosure () -> Bool = false
     ) -> LayoutAction? {
-        // The pointer stops exactly on the far edges, which `contains` leaves out.
-        guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) && $0.frame.contains(CGPoint(
-            x: min(point.x, $0.frame.maxX - 0.5), y: min(point.y, $0.frame.maxY - 0.5)
-        )) }) else { return nil }
+        guard let screen = screen(at: point, screens: screens) else { return nil }
         let frame = screen.frame
         let others = screens.filter { $0 != screen }.map(\.frame)
         func isOpen(_ probe: CGPoint) -> Bool { !others.contains { $0.contains(probe) } }
@@ -380,7 +388,8 @@ enum SnapGeometry {
         let isSlow = speed < crossingSpeed
         let left = point.x - frame.minX <= reach && (isSlow || isOpen(CGPoint(x: frame.minX - 2, y: point.y)))
         let right = frame.maxX - point.x <= reach && (isSlow || isOpen(CGPoint(x: frame.maxX + 2, y: point.y)))
-        let top = point.y - frame.minY <= reach && (isSlow || isOpen(CGPoint(x: point.x, y: frame.minY - 2)))
+        let opensUp = isOpen(CGPoint(x: point.x, y: frame.minY - 2))
+        let top = climbs && !opensUp ? point.y - frame.minY <= screen.topStrip : point.y - frame.minY <= reach && (isSlow || opensUp)
         let bottom = frame.maxY - point.y <= reach && (isSlow || isOpen(CGPoint(x: point.x, y: frame.maxY + 2)))
         guard left || right || top || bottom else { return nil }
 
@@ -482,6 +491,35 @@ enum SnapGeometry {
     static func pulledOut(_ frame: CGRect, size: CGSize, pointer: CGPoint) -> CGRect {
         let across = frame.width > 1 ? min(max((pointer.x - frame.minX) / frame.width, 0.05), 0.95) : 0.5
         return CGRect(x: (pointer.x - size.width * across).rounded(), y: frame.minY, width: size.width, height: size.height)
+    }
+}
+
+extension WindowScreen {
+    /// The menu bar, or as much as any edge has without one.
+    var topStrip: CGFloat { max(SnapGeometry.reach, visibleFrame.minY - frame.minY) }
+}
+
+/// A drag up to the top of a display that has another one above it. The
+/// pointer goes a little too far there, and still means that top.
+struct SnapClimb: Sendable {
+    static let overshoot: CGFloat = 40
+    /// The display the drag is at home on: below its menu bar at some time.
+    private var home: WindowScreen?
+
+    init(from point: CGPoint? = nil, screens: [WindowScreen] = []) {
+        home = point.flatMap { SnapGeometry.screen(at: $0, screens: screens) }
+    }
+
+    /// Where the pointer counts as being, and whether it came from below.
+    mutating func follow(_ point: CGPoint, screens: [WindowScreen]) -> (point: CGPoint, climbs: Bool) {
+        guard let screen = SnapGeometry.screen(at: point, screens: screens) else { return (point, false) }
+        if screen == home { return (point, true) }
+        if let home, home.frame.minX..<home.frame.maxX ~= point.x, 0...Self.overshoot ~= home.frame.minY - point.y {
+            return (CGPoint(x: point.x, y: home.frame.minY), true)
+        }
+        // Down from the display above, the menu bar is only on the way.
+        if home == nil || point.y - screen.frame.minY > screen.topStrip { home = screen }
+        return (point, false)
     }
 }
 

@@ -165,10 +165,8 @@ final class LayoutEngine {
     }
 
     /// Where a snap would land, for its preview.
-    func preview(_ action: LayoutAction, at point: CGPoint) -> CGRect? {
-        guard let part = action.part, let screen = system.screens().first(where: {
-            $0.frame.insetBy(dx: -1, dy: -1).contains(point)
-        }) else { return nil }
+    func preview(_ action: LayoutAction, on screen: WindowScreen) -> CGRect? {
+        guard let part = action.part else { return nil }
         return LayoutGeometry.frame(of: part, in: screen.visibleFrame, gaps: gaps)
     }
 
@@ -205,7 +203,10 @@ final class EdgeSnapper {
     var onPlace: (() -> Void)?
 
     private var speed = PointerSpeed()
+    private var climb = SnapClimb()
     private var action: LayoutAction?
+    /// The display `action` is for, whichever one the window is on.
+    private var screen: WindowScreen?
     private var isActive = false
     /// Counts the drags, so an app's late answer isn't taken for the next.
     private var drag = 0
@@ -220,17 +221,26 @@ final class EdgeSnapper {
 
     func record(for window: WindowHandle) -> LayoutRecord? { engine.record(for: window) }
 
+    /// A new drag, from where the button went down.
+    func start(at point: CGPoint) {
+        cancel()
+        climb = SnapClimb(from: point, screens: system.screens())
+    }
+
     func move(to point: CGPoint, allowed: Bool) {
         isActive = true
+        let screens = system.screens()
         let speed = speed.add(point, at: ProcessInfo.processInfo.systemUptime)
+        let (point, climbs) = edges.top == .off ? (point, false) : climb.follow(point, screens: screens)
         let next = allowed ? SnapGeometry.zone(
-            at: point, screens: system.screens(), speed: speed, edges: edges, after: action,
+            at: point, screens: screens, speed: speed, edges: edges, climbs: climbs, after: action,
             swapsColumns: system.flags().contains(.maskShift)
         ) : nil
-        guard next != action else { return }
-        action = next
+        let on = next == nil ? nil : SnapGeometry.screen(at: point, screens: screens)
+        guard next != action || on != screen else { return }
+        (action, screen) = (next, on)
         if next != nil { onPlace?() }
-        if let next, let frame = engine.preview(next, at: point) { preview.show(frame) } else { preview.hide() }
+        if let next, let on, let frame = engine.preview(next, on: on) { preview.show(frame) } else { preview.hide() }
     }
 
     /// The window has begun to move: out of a place it was put in, it takes
@@ -244,18 +254,17 @@ final class EdgeSnapper {
 
     /// The window was let go. `start` is where the drag found it.
     func finish(_ window: WindowHandle, start: CGRect, at point: CGPoint) async {
-        let action = action
+        let action = action, screen = screen
         let pulled = pulled?.window == window ? pulled?.size : nil
         cancel()
         // Where it would go back to: with the size it was given on the way.
         let start = pulled.map { CGRect(origin: start.origin, size: $0) } ?? start
         if let action {
-            let screens = system.screens()
-            guard let screen = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }) else { return }
+            guard let screen else { return }
             let info = window.pid == system.ownPID ? system.ownWindow.info() : await WindowWork.run { [system] in system.access.info(window) }
             guard let info else { return }
-            // The display under the pointer, whichever one the window is on.
-            await engine.perform(action, on: info, screens: [screen], from: start)
+            // Only a window that was given a place is held to it.
+            if await engine.perform(action, on: info, screens: [screen], from: start) { await engine.hold(window) }
         } else if let pulled {
             // The app may have held on to the size while it was dragged.
             await engine.resize(window, to: pulled, pointer: point)
@@ -264,13 +273,12 @@ final class EdgeSnapper {
         }
     }
 
-    func hold(_ window: WindowHandle) async { await engine.hold(window) }
-
     func cancel() {
         guard isActive else { return }
         drag += 1
         isActive = false
         action = nil
+        screen = nil
         pulled = nil
         speed = PointerSpeed()
         preview.hide()

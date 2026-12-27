@@ -641,8 +641,9 @@ struct WindowLayoutModuleTests {
             await module.engine.perform(.leftHalf)
             await drag(desktop, from: CGPoint(x: 400, y: 40), to: CGPoint(x: 700, y: 300))
             desktop.send(.leftMouseUp, at: CGPoint(x: 700, y: 300))
-            try? await Task.sleep(for: .milliseconds(100))
-            #expect(desktop.frame(1)?.size == leftHalf.size)
+            let dropped = desktop.windows[0].info.frame
+            try? await Task.sleep(for: .milliseconds(350))
+            #expect(desktop.frame(1) == dropped && dropped.size == leftHalf.size, "and it isn't put back")
         }
     }
 
@@ -664,6 +665,57 @@ struct WindowLayoutModuleTests {
             await eventually { top(1700) == -199 }
             desktop.send(.leftMouseUp, at: CGPoint(x: 1700, y: -100))
         }
+    }
+
+    /// A display above doesn't stop the pointer at the top of the one below.
+    @Test
+    func theTopSnapsUnderAnotherDisplayToo() async {
+        await run { desktop, _, _, preview, _ in
+            desktop.screens.append(WindowScreen(
+                id: 2, frame: CGRect(x: 0, y: -1000, width: 1600, height: 1000), visibleFrame: CGRect(x: 0, y: -970, width: 1600, height: 970)
+            ))
+            let filled = CGRect(x: 0, y: 30, width: 1600, height: 890)
+            // Thrown into the menu bar, right to the edge, and a bit too far;
+            // much further it's on its way to the display above.
+            for (y, ends) in [(25.0, filled), (0, filled), (-0.5, filled), (-30, filled), (-300, nil)] as [(CGFloat, CGRect?)] {
+                desktop.windows[0].info.frame = original
+                await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 700, y: y))
+                if ends != nil { await eventually { preview.frame == ends } }
+                let dropped = desktop.windows[0].info.frame
+                desktop.send(.leftMouseUp, at: CGPoint(x: 700, y: y))
+                if let ends {
+                    await eventually { desktop.frame(1) == ends }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    #expect(desktop.frame(1) == dropped && preview.frame == nil)
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+            }
+        }
+    }
+
+    /// Down from the display above, the menu bar is only crossed.
+    @Test
+    func comingDownFromTheDisplayAboveIsNoClimb() {
+        func screen(_ id: CGDirectDisplayID, _ y: CGFloat) -> WindowScreen {
+            WindowScreen(
+                id: id, frame: CGRect(x: 0, y: y, width: 1600, height: 1000), visibleFrame: CGRect(x: 0, y: y + 30, width: 1600, height: 970)
+            )
+        }
+        let screens = [screen(2, -1000), screen(1, 0)]
+        func at(_ y: CGFloat) -> CGPoint { CGPoint(x: 700, y: y) }
+        var climb = SnapClimb(from: at(-500), screens: screens)
+        #expect(!climb.follow(at(20), screens: screens).climbs)
+        #expect(climb.follow(at(-10), screens: screens).point == at(-10), "and back up")
+        _ = climb.follow(at(300), screens: screens)
+        #expect(climb.follow(at(20), screens: screens).climbs, "once below it, up again is one")
+        #expect(climb.follow(at(-10), screens: screens).point == at(0))
+        #expect(climb.follow(at(-300), screens: screens).point == at(-300))
+        #expect(climb.follow(at(-10), screens: screens).point == at(-10), "home is up there now")
+        let fast: CGFloat = 5000
+        #expect(SnapGeometry.zone(at: at(20), screens: screens, speed: fast, edges: SnapEdges(), climbs: true) == .maximize)
+        #expect(SnapGeometry.zone(at: at(20), screens: screens, speed: fast, edges: SnapEdges()) == nil)
+        #expect(SnapGeometry.zone(at: at(40), screens: screens, speed: fast, edges: SnapEdges(), climbs: true) == nil)
     }
 
     /// A window on its way to the display above isn't pushed back from it,

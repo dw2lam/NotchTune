@@ -122,7 +122,7 @@ final class WindowDragWatcher {
     private func follow(_ begun: Begun) {
         let drag = begun.drag
         task?.cancel()
-        snapper.cancel()
+        snapper.start(at: begun.pressed)
         // Displays come and go between drags.
         let screens = system.screens()
         shared.withLock { $0.screens = screens }
@@ -167,7 +167,6 @@ final class WindowDragWatcher {
             guard !Task.isCancelled, let self, isMoving else { return }
             guard let handle = await handle(window) else { return snapper.cancel() }
             await snapper.finish(handle, start: start, at: shared.value.point)
-            await snapper.hold(handle)
         }
     }
 
