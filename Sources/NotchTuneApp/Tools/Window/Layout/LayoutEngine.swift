@@ -145,13 +145,22 @@ final class LayoutEngine {
     /// placed, and move it back out as that ends. Soon after, it's put back.
     func hold(_ window: WindowHandle) async {
         guard window.pid != system.ownPID else { return }
+        let start = ContinuousClock.now
         for wait in [70, 160] {
             try? await Task.sleep(for: .milliseconds(wait))
-            guard !Task.isCancelled, let placed = records[window]?.placed else { return }
-            await WindowWork.inOrder { [system] in
-                guard let now = system.frame(window.id), !now.isClose(to: placed, tolerance: 6) else { return }
-                _ = system.access.setFrame(placed, anchor: .topLeft, of: window)
+            // Much later, on a busy Mac, it may be the user who moved it.
+            guard !Task.isCancelled, start.duration(to: .now) < .milliseconds(500) else { return }
+            // In turn with the layouts: one asked for meanwhile stays.
+            let task = Task { [last] in
+                _ = await last?.value
+                guard let placed = records[window]?.placed else { return false }
+                return await WindowWork.inOrder { [system] in
+                    guard let now = system.frame(window.id), !now.isClose(to: placed, tolerance: 6) else { return true }
+                    return system.access.setFrame(placed, anchor: .topLeft, of: window) != nil
+                }
             }
+            last = task
+            guard await task.value else { return }
         }
     }
 

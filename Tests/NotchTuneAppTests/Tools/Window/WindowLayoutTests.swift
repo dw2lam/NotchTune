@@ -477,21 +477,28 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// Until the windows have been noted: nothing here is as slow as a hand.
+    private func press(_ desktop: FakeDesktop, at point: CGPoint) async {
+        let reads = desktop.listReads
+        desktop.send(.leftMouseDown, at: point)
+        if !desktop.runningTaps.isEmpty { await eventually("notes the windows") { desktop.listReads > reads } }
+    }
+
     /// Drags as a user would: the window follows because its app moves it.
-    /// Each step waits until the window has been looked at, however long a
-    /// busy machine takes.
+    /// It goes on once the window was seen to move, however long a busy
+    /// machine takes, and keeps whatever size it was given on the way.
     private func drag(_ desktop: FakeDesktop, from start: CGPoint, to end: CGPoint, moving: Bool = true, flags: CGEventFlags = []) async {
-        let origin = desktop.windows[0].info.frame
-        desktop.send(.leftMouseDown, at: start)
+        let origin = desktop.windows[0].info.frame.origin
+        await press(desktop, at: start)
         // As close behind the pointer as a real drag is first looked at.
         for part in [min(1.0 / 6, 50 / start.distance(to: end)), 1] {
             let by = CGPoint(x: (end.x - start.x) * part, y: (end.y - start.y) * part)
-            if moving { desktop.windows[0].info.frame = origin.offsetBy(dx: by.x, dy: by.y) }
+            if moving { desktop.windows[0].info.frame.origin = CGPoint(x: origin.x + by.x, y: origin.y + by.y) }
             let reads = desktop.frameReads
             #expect(!desktop.send(.leftMouseDragged, at: CGPoint(x: start.x + by.x, y: start.y + by.y), flags: flags))
-            if moving {
+            if moving, part < 1, !desktop.runningTaps.isEmpty {
                 await eventually("looks at the window") { desktop.frameReads > reads }
-            } else {
+            } else if !moving {
                 try? await Task.sleep(for: .milliseconds(80))
             }
         }
@@ -517,22 +524,50 @@ struct WindowLayoutModuleTests {
         }
     }
 
+    /// The Dock keeps a window over the whole display, above every app. Clicks
+    /// go through it, and so does looking for the window they're on.
+    @Test
+    func theDocksWindowOverEverythingIsLookedThrough() {
+        let display = CGRect(x: 0, y: 0, width: 1800, height: 1169)
+        let app = ServerWindow(id: 1, pid: 20, frame: CGRect(x: 0, y: 39, width: 1800, height: 1067))
+        let dock = ServerWindow(id: 2, pid: 2, layer: 20, frame: display), menu = ServerWindow(id: 3, pid: 2, layer: 101, frame: CGRect(x: 0, y: 30, width: 200, height: 300))
+        #expect([dock, app].appWindow(at: CGPoint(x: 900, y: 60)) == app)
+        #expect([menu, dock, app].appWindow(at: CGPoint(x: 100, y: 60)) == nil, "but not a menu")
+        #expect([dock].appWindow(at: CGPoint(x: 900, y: 60)) == nil)
+    }
+
+    /// Right after a drop, its place is still looked after.
+    @Test
+    func aShortcutRightAfterADropHasTheLastWord() async {
+        await run { desktop, module, _, preview, _ in
+            for wait in [0, 60, 66, 72, 80, 150] {
+                desktop.windows[0].info.frame = original
+                await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500))
+                await eventually { preview.frame == leftHalf }
+                desktop.send(.leftMouseUp, at: CGPoint(x: 0, y: 500))
+                await eventually { desktop.frame(1) == leftHalf }
+                try? await Task.sleep(for: .milliseconds(wait))
+                await module.engine.perform(.maximize)
+                try? await Task.sleep(for: .milliseconds(260))
+                #expect(desktop.frame(1) == CGRect(x: 0, y: 30, width: 1600, height: 890), "\(wait)")
+                await module.engine.perform(.restore)
+            }
+        }
+    }
+
     /// Thrown at the edge and let go at once, before anyone had a look.
     @Test
     func aQuickDragSnapsWhereItIsLetGo() async {
         await run { desktop, _, _, preview, _ in
             for _ in 0..<3 {
                 desktop.windows[0].info.frame = original
-                desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 110))
-                desktop.send(.leftMouseDragged, at: CGPoint(x: 410, y: 105))
-                let reads = desktop.frameReads
-                await eventually { desktop.frameReads > reads }
+                await press(desktop, at: CGPoint(x: 400, y: 110))
                 desktop.windows[0].info.frame = original.offsetBy(dx: 390, dy: -80)
                 desktop.send(.leftMouseDragged, at: CGPoint(x: 790, y: 30))
                 desktop.send(.leftMouseUp, at: CGPoint(x: 800, y: 0))
                 await eventually { desktop.frame(1) == CGRect(x: 0, y: 30, width: 1600, height: 890) }
-                #expect(preview.frame == nil)
-                try? await Task.sleep(for: .milliseconds(250))
+                await eventually { preview.frame == nil }
+                try? await Task.sleep(for: .milliseconds(600))
             }
         }
     }
@@ -541,9 +576,9 @@ struct WindowLayoutModuleTests {
     @Test
     func aWindowThatTakesItsTimeSnapsToo() async {
         await run { desktop, _, _, preview, _ in
-            desktop.send(.leftMouseDown, at: CGPoint(x: 400, y: 110))
+            await press(desktop, at: CGPoint(x: 400, y: 110))
             desktop.send(.leftMouseDragged, at: CGPoint(x: 400, y: 100))
-            try? await Task.sleep(for: .milliseconds(900))
+            await eventually { desktop.frameReads > 24 }
             desktop.windows[0].info.frame = original.offsetBy(dx: 2, dy: 0)
             desktop.send(.leftMouseDragged, at: CGPoint(x: 800, y: 1))
             await eventually { preview.frame == CGRect(x: 0, y: 30, width: 1600, height: 890) }
@@ -563,7 +598,7 @@ struct WindowLayoutModuleTests {
             desktop.windows[0].info.frame = leftHalf.offsetBy(dx: 13, dy: 9)
             await eventually { desktop.frame(1) == leftHalf }
             // Moved later, it's the user's doing.
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(700))
             desktop.windows[0].info.frame = leftHalf.offsetBy(dx: 40, dy: 0)
             try? await Task.sleep(for: .milliseconds(250))
             #expect(desktop.frame(1) == leftHalf.offsetBy(dx: 40, dy: 0))
@@ -671,7 +706,7 @@ struct WindowLayoutModuleTests {
             await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500))
             #expect(preview.shown.isEmpty)
             desktop.send(.leftMouseUp, at: CGPoint(x: 0, y: 500))
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(600))
             desktop.windows[0].info.frame = original
             await drag(desktop, from: CGPoint(x: 400, y: 110), to: CGPoint(x: 0, y: 500), flags: .maskAlternate)
             await eventually { preview.frame == leftHalf }
