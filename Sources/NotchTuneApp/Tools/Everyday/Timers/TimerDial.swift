@@ -91,8 +91,8 @@ struct TimerDial: View {
             .foregroundStyle(.black.opacity(isOff ? 0.3 : 0.5))
             if !isOff {
                 ZStack {
-                    below.fill(tint).blur(radius: 4.5).opacity(0.75 + held * 0.25)
-                    below.fill(tint).blur(radius: 1.6).opacity(0.75)
+                    below.fill(tint).blur(radius: 4).opacity(0.3 + held * 0.15)
+                    below.fill(tint).blur(radius: 1.5).opacity(0.32)
                 }
                 .mask { fade(solid: 0.05, clear: 0.44) }
             }

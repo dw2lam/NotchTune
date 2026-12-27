@@ -68,7 +68,7 @@ struct DialSurface: View {
             .frame(height: halfHeight * 2)
             .blur(radius: 1.2)
             .mask { reach.padding(.vertical, -4) }
-            .opacity(isOff ? 0.09 : isHeld ? 0.4 : 0.31)
+            .opacity(isOff ? 0.08 : isHeld ? 0.24 : 0.18)
     }
 
     /// How far the light goes: strongest in the middle, with no end to see.
@@ -109,10 +109,9 @@ struct DialNeedle: View {
             // In front of the wheel, it keeps a little light from it.
             Capsule().fill(.black).frame(width: size.width + 5, height: size.height).blur(radius: 2.5).opacity(0.7)
             if !isOff {
-                // Wide and soft, then close and stronger.
-                Capsule().fill(tint).frame(width: size.width + 9, height: size.height).blur(radius: 9).opacity(isHeld ? 0.75 : 0.55)
-                Capsule().fill(tint).frame(width: size.width + 2, height: size.height).blur(radius: 4.5).opacity(isHeld ? 1 : 0.85)
-                Capsule().fill(.white).frame(width: size.width, height: size.height).blur(radius: 1.8).opacity(0.6)
+                // Soft, and only a little stronger close to it.
+                Capsule().fill(tint).frame(width: size.width + 2, height: size.height - 3).blur(radius: 6).opacity(isHeld ? 0.48 : 0.34)
+                Capsule().fill(tint).frame(width: size.width, height: size.height - 1).blur(radius: 2).opacity(0.28)
             }
             Capsule()
                 .fill(LinearGradient(colors: [.white, .white.opacity(0.84)], startPoint: .top, endPoint: .bottom))

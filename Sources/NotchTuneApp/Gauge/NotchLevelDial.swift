@@ -43,12 +43,12 @@ struct NotchLevelRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The same whichever display it's for: it comes out on that one, so
-    /// only VoiceOver says its name. Under a cutout the bar is as far from
-    /// the lower edge as from the sides (`PopupParts.inset`).
+    /// only VoiceOver says its name. Under a cutout there's room below for
+    /// the dial's needle, which is taller than the bar.
     static func size(in layout: PopupLayout) -> PopupSize {
         switch layout {
-        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 29)
-        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 31)
+        case let .wings(cutout, _): PopupSize(width: cutout + PopupParts.wing * 2, height: 32)
+        case .row: PopupSize(width: PopupParts.rowSign + rowMeter + PopupParts.rowFigure, height: 33)
         }
     }
 
@@ -156,8 +156,8 @@ struct LevelDial: View {
                     // Close around each tick; any wider and they'd run together
                     // into a lit patch.
                     ZStack {
-                        below.fill(tint).blur(radius: 4.5).opacity(0.85 + held * 0.15)
-                        below.fill(tint).blur(radius: 1.6).opacity(0.8)
+                        below.fill(tint).blur(radius: 4).opacity(0.3 + held * 0.15)
+                        below.fill(tint).blur(radius: 1.5).opacity(0.32)
                     }
                     .mask { fade(solid: 0.05, clear: 0.46) }
                 }
