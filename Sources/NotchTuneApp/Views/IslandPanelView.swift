@@ -1410,13 +1410,8 @@ struct IslandPanelView: View {
                 meetingBanner(top: 8, bottom: 0)
             }
 
-            if showsBridgeDownHint, !showsSessionRows {
-                bridgeDownHint
-                    .padding(.horizontal, sessionListSideInset)
-                    .padding(.top, 8)
-                    .stepsBackWhileEditing()
-            } else if showsInstallHooksHint, !showsSessionRows {
-                installHooksHint
+            if !showsSessionRows {
+                agentsHint
                     .padding(.horizontal, sessionListSideInset)
                     .padding(.top, 8)
                     .stepsBackWhileEditing()
@@ -1511,6 +1506,21 @@ struct IslandPanelView: View {
             )
         }
         .buttonStyle(NotchPlainButtonStyle())
+    }
+
+    /// One at a time, what matters most first.
+    @ViewBuilder
+    private var agentsHint: some View {
+        if showsBridgeDownHint {
+            bridgeDownHint
+        } else if showsInstallHooksHint {
+            installHooksHint
+        } else if model.islandUsageDisplay == .compact, !isNotificationMode, let setup = model.hooks.offeredClaudeUsageSetup {
+            ClaudeUsageOffer(
+                setup: setup, problem: model.hooks.setupFailures[.claudeUsageBridge], isBusy: model.hooks.isClaudeUsageSetupBusy,
+                onSetUp: model.hooks.takeClaudeUsageOffer, onClose: model.hooks.closeClaudeUsageOffer
+            )
+        }
     }
 
     private var installHooksHint: some View {
@@ -1665,19 +1675,10 @@ struct IslandPanelView: View {
                    // sized without the hint and the last rows were clipped.
                    meetingBanner(top: 8, bottom: 4)
 
-                   if showsBridgeDownHint {
-                       bridgeDownHint
-                           .padding(.horizontal, sessionListSideInset)
-                           .padding(.top, 8)
-                           .padding(.bottom, 8)
-                           .stepsBackWhileEditing()
-                   } else if showsInstallHooksHint {
-                       installHooksHint
-                           .padding(.horizontal, sessionListSideInset)
-                           .padding(.top, 8)
-                           .padding(.bottom, 8)
-                           .stepsBackWhileEditing()
-                   }
+                   agentsHint
+                       .padding(.horizontal, sessionListSideInset)
+                       .padding(.vertical, 8)
+                       .stepsBackWhileEditing()
 
                    sessionPanelHeader(referenceDate: referenceDate)
                        .stepsBackWhileEditing()

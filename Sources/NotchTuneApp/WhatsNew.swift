@@ -77,6 +77,28 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.8", pages: [
+            WhatsNewPage(
+                id: "claude-limits",
+                visual: .symbol("gauge.with.dots.needle.50percent", .running),
+                title: "Claude's limits, set up",
+                body: "If your 5-hour and 7-day limits never showed up, the Agents tab now says why and sets them up for you.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "glass-per-display",
+                visual: .symbol("display.2", .answer),
+                title: "Glass for each display",
+                body: "Pick Liquid Glass for your MacBook and your monitor on their own, or keep them in sync. The closed notch can be glass too.",
+                button: .init(title: "Open Appearance", action: .openSettings(.appearance))
+            ),
+            WhatsNewPage(
+                id: "windows-move",
+                visual: .symbol("macwindow", .completed),
+                title: "Windows move freely",
+                body: "Drag a window from right beside the open notch, or slowly up to the display above, without it getting stuck."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.7", pages: [
             WhatsNewPage(
                 id: "search",

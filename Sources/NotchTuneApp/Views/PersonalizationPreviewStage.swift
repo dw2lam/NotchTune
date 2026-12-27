@@ -139,7 +139,6 @@ struct PersonalizationPreviewZoneLabel: Equatable {
 struct PersonalizationPreviewStage: View {
     let preferences: IslandAppearancePreferences
     let profile: IslandAppearanceDisplayProfile
-    let glassSettings: LiquidGlassSettings
     let phase: PersonalizationPreviewPhase
     /// When the current phase began (drives the live timers).
     let phaseStartedAt: Date
@@ -157,7 +156,6 @@ struct PersonalizationPreviewStage: View {
     init(
         preferences: IslandAppearancePreferences,
         profile: IslandAppearanceDisplayProfile,
-        glassSettings: LiquidGlassSettings,
         phase: PersonalizationPreviewPhase,
         phaseStartedAt: Date,
         isAutoCycling: Bool,
@@ -166,7 +164,6 @@ struct PersonalizationPreviewStage: View {
     ) {
         self.preferences = preferences
         self.profile = profile
-        self.glassSettings = glassSettings
         self.phase = phase
         self.phaseStartedAt = phaseStartedAt
         self.isAutoCycling = isAutoCycling
@@ -295,7 +292,7 @@ struct PersonalizationPreviewStage: View {
     }
 
     private var resolvedGlass: ResolvedGlass? {
-        glassSettings.closedGlass(layout: layout)
+        preferences.glass.closedGlass(layout: layout)
     }
 
     /// One surface whose width springs between states, with the pill's

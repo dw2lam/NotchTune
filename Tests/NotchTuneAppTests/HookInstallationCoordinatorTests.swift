@@ -108,4 +108,56 @@ struct HookInstallationCoordinatorTests {
         let agents = coordinator.installAllAgents
         #expect(!agents.contains(.claudeUsageBridge) || agents.contains(.claudeCode))
     }
+
+    private func status(installed: Bool) -> ClaudeStatusLineInstallationStatus {
+        let url = URL(fileURLWithPath: "/nonexistent")
+        return ClaudeStatusLineInstallationStatus(
+            claudeDirectory: url, settingsURL: url, scriptDirectoryURL: url, scriptURL: url, cacheURL: url, statusLineCommand: nil,
+            hasStatusLine: installed, managedStatusLineConfigured: installed, managedStatusLineInstalled: installed,
+            managedStatusLineNeedsRepair: false, hasConflictingStatusLine: false
+        )
+    }
+
+    private static let claudeHooks = ClaudeHookInstallationStatus(
+        claudeDirectory: URL(fileURLWithPath: "/nonexistent"), settingsURL: URL(fileURLWithPath: "/nonexistent"),
+        manifestURL: URL(fileURLWithPath: "/nonexistent"), hooksBinaryURL: nil, managedHooksPresent: true, hasClaudeIslandHooks: false, manifest: nil
+    )
+
+    /// Claude Code set up without its limits said nothing about them (issue #35).
+    @Test
+    func missingClaudeLimitsAreOfferedUntilTurnedDown() {
+        let coordinator = makeCoordinator()
+        coordinator.claudeStatusLineStatus = status(installed: false)
+        #expect(coordinator.claudeUsageSetup == nil, "no Claude Code to have limits")
+        coordinator.claudeHookStatus = Self.claudeHooks
+        coordinator.claudeStatusLineStatus = nil
+        #expect(coordinator.claudeUsageSetup == nil, "not read yet")
+
+        coordinator.claudeStatusLineStatus = status(installed: false)
+        #expect(coordinator.claudeUsageSetup == .missing && coordinator.offeredClaudeUsageSetup == .missing)
+        #expect(!coordinator.shouldAutoInstall(.claudeUsageBridge), "only the user puts it in")
+
+        coordinator.claudeStatusLineStatus = status(installed: true)
+        #expect(coordinator.claudeUsageSetup == .waiting)
+        #expect(coordinator.offeredClaudeUsageSetup == nil, "no news to someone who's had it all along")
+        coordinator.claudeUsageSnapshot = ClaudeUsageSnapshot(fiveHour: ClaudeUsageWindow(usedPercentage: 20, resetsAt: nil), sevenDay: nil)
+        #expect(coordinator.claudeUsageSetup == nil)
+
+        coordinator.claudeUsageSnapshot = nil
+        coordinator.claudeStatusLineStatus = status(installed: false)
+        coordinator.closeClaudeUsageOffer()
+        #expect(coordinator.offeredClaudeUsageSetup == nil && coordinator.intentStore.intent(for: .claudeUsageBridge) == .uninstalled)
+        #expect(coordinator.claudeUsageSetup == .missing, "Usage & Limits still says why")
+    }
+
+    /// Taken out in Settings, it isn't pushed again.
+    @Test
+    func removedClaudeLimitsAreNotOffered() {
+        let coordinator = makeCoordinator()
+        coordinator.claudeHookStatus = Self.claudeHooks
+        coordinator.claudeStatusLineStatus = status(installed: false)
+        coordinator.intentStore.setIntent(.uninstalled, for: .claudeUsageBridge)
+        #expect(coordinator.offeredClaudeUsageSetup == nil)
+    }
+
 }

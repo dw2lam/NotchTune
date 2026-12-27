@@ -41,15 +41,6 @@ final class AppModel {
     private static let legacyCompletedStaleThresholdDefaultsKey = "appearance.island.v8.completedStaleThreshold"
     private static let appearanceProfileSettingsDefaultsKey = "appearance.island.v8.settingsProfile"
     private static let appearanceSyncDefaultsKey = "appearance.island.v8.sync"
-    private static let glassEnabledKey = "appearance.glass.enabled"
-    private static let glassStyleKey = "appearance.glass.style"
-    private static let glassTintRedKey = "appearance.glass.tint.r"
-    private static let glassTintGreenKey = "appearance.glass.tint.g"
-    private static let glassTintBlueKey = "appearance.glass.tint.b"
-    private static let glassTintStrengthKey = "appearance.glass.tint.strength"
-    private static let glassOpenViewKey = "appearance.glass.openView"
-    /// Retired setting ("Glass on the closed pill"); cleared on load.
-    private static let retiredGlassClosedScopeKey = "appearance.glass.closedScope"
     private static let nudgeEnabledKey = "feature.nudge.enabled"
     private static let nudgeThresholdKey = "feature.nudge.threshold"
 
@@ -564,12 +555,16 @@ final class AppModel {
     @ObservationIgnored
     private var isApplyingLaunchAtLogin = false
 
-    /// Configurable Liquid Glass appearance for the island surfaces. Persisted
-    /// globally; see `LiquidGlassSettings`.
-    var glassSettings = LiquidGlassSettings() {
-        didSet {
-            guard glassSettings != oldValue else { return }
-            persistGlassSettings(glassSettings)
+    /// The Liquid Glass of the display the notch is on.
+    var glassSettings: LiquidGlassSettings {
+        get { appearancePreferences(for: activeAppearanceProfile).glass }
+        set { updateAppearancePreferences(for: activeAppearanceProfile) { $0.glass = newValue } }
+    }
+
+    /// Onboarding asks once, for both.
+    func updateGlassOnEveryDisplay(_ update: (inout LiquidGlassSettings) -> Void) {
+        for profile in IslandAppearanceDisplayProfile.allCases {
+            updateAppearancePreferences(for: profile) { update(&$0.glass) }
         }
     }
 
@@ -983,7 +978,10 @@ final class AppModel {
             oldValue.completedStaleThreshold != newValue.completedStaleThreshold {
             _cachedSessionBuckets = nil
         }
-        refreshOverlayPlacementIfVisible()
+        // Glass changes no size, and its sliders come by many times a second.
+        var old = oldValue
+        old.glass = newValue.glass
+        if old != newValue { refreshOverlayPlacementIfVisible() }
     }
 
     private func persistAppearancePreferences(
@@ -1006,6 +1004,7 @@ final class AppModel {
         defaults.set(preferences.sessionGroup.rawValue, forKey: Self.appearanceDefaultsKey(profile, "sessionGroup"))
         defaults.set(preferences.sessionSort.rawValue, forKey: Self.appearanceDefaultsKey(profile, "sessionSort"))
         defaults.set(preferences.completedStaleThreshold.rawValue, forKey: Self.appearanceDefaultsKey(profile, "completedStaleThreshold"))
+        Self.persistGlass(preferences.glass, for: profile)
     }
 
     var ignoresPointerExitDuringHarness = false
@@ -1126,33 +1125,42 @@ final class AppModel {
                 rawValue: defaults.string(forKey: appearanceDefaultsKey(profile, "completedStaleThreshold"))
                     ?? defaults.string(forKey: legacyCompletedStaleThresholdDefaultsKey)
                     ?? ""
-            ) ?? .fiveMinutes
+            ) ?? .fiveMinutes,
+            glass: loadGlass(for: profile)
         )
     }
 
-    private func persistGlassSettings(_ s: LiquidGlassSettings) {
+    /// Until 2.6.7 both displays shared one set, which each starts from.
+    private static func persistGlass(_ glass: LiquidGlassSettings, for profile: IslandAppearanceDisplayProfile) {
         let d = UserDefaults.standard
-        d.set(s.isEnabled, forKey: Self.glassEnabledKey)
-        d.set(s.style.rawValue, forKey: Self.glassStyleKey)
-        d.set(s.tintRed, forKey: Self.glassTintRedKey)
-        d.set(s.tintGreen, forKey: Self.glassTintGreenKey)
-        d.set(s.tintBlue, forKey: Self.glassTintBlueKey)
-        d.set(s.tintStrength, forKey: Self.glassTintStrengthKey)
-        d.set(s.openView, forKey: Self.glassOpenViewKey)
+        func key(_ name: String) -> String { appearanceDefaultsKey(profile, "glass.\(name)") }
+        d.set(glass.isEnabled, forKey: key("enabled"))
+        d.set(glass.style.rawValue, forKey: key("style"))
+        d.set(glass.tintRed, forKey: key("tint.r"))
+        d.set(glass.tintGreen, forKey: key("tint.g"))
+        d.set(glass.tintBlue, forKey: key("tint.b"))
+        d.set(glass.tintStrength, forKey: key("tint.strength"))
+        d.set(glass.openView, forKey: key("openView"))
+        d.set(glass.closedNotch, forKey: key("closedNotch"))
     }
 
-    private static func loadGlassSettings() -> LiquidGlassSettings {
+    private static func loadGlass(for profile: IslandAppearanceDisplayProfile) -> LiquidGlassSettings {
         let d = UserDefaults.standard
-        var s = LiquidGlassSettings()
-        if d.object(forKey: glassEnabledKey) != nil { s.isEnabled = d.bool(forKey: glassEnabledKey) }
-        if let raw = d.string(forKey: glassStyleKey), let style = GlassStyle(rawValue: raw) { s.style = style }
-        if d.object(forKey: glassTintRedKey) != nil { s.tintRed = d.double(forKey: glassTintRedKey) }
-        if d.object(forKey: glassTintGreenKey) != nil { s.tintGreen = d.double(forKey: glassTintGreenKey) }
-        if d.object(forKey: glassTintBlueKey) != nil { s.tintBlue = d.double(forKey: glassTintBlueKey) }
-        if d.object(forKey: glassTintStrengthKey) != nil { s.tintStrength = d.double(forKey: glassTintStrengthKey) }
-        if d.object(forKey: glassOpenViewKey) != nil { s.openView = d.bool(forKey: glassOpenViewKey) }
-        d.removeObject(forKey: retiredGlassClosedScopeKey)
-        return s
+        func value(_ name: String) -> Any? {
+            d.object(forKey: appearanceDefaultsKey(profile, "glass.\(name)")) ?? d.object(forKey: "appearance.glass.\(name)")
+        }
+        func number(_ name: String) -> Double? { (value(name) as? NSNumber)?.doubleValue }
+        func flag(_ name: String) -> Bool? { (value(name) as? NSNumber)?.boolValue }
+        var glass = LiquidGlassSettings()
+        glass.isEnabled = flag("enabled") ?? glass.isEnabled
+        glass.style = (value("style") as? String).flatMap(GlassStyle.init) ?? glass.style
+        glass.tintRed = number("tint.r") ?? glass.tintRed
+        glass.tintGreen = number("tint.g") ?? glass.tintGreen
+        glass.tintBlue = number("tint.b") ?? glass.tintBlue
+        glass.tintStrength = number("tint.strength") ?? glass.tintStrength
+        glass.openView = flag("openView") ?? glass.openView
+        glass.closedNotch = flag("closedNotch") ?? glass.closedNotch
+        return glass
     }
 
     private func persistNudgeSettings(_ s: NudgeSettings) {
@@ -1400,7 +1408,6 @@ final class AppModel {
         appearanceSyncEnabled = UserDefaults.standard.bool(forKey: Self.appearanceSyncDefaultsKey)
         // A build without Sync may have edited one display meanwhile.
         if appearanceSyncEnabled { syncAppearancePreferences(from: appearanceSettingsProfile) }
-        glassSettings = Self.loadGlassSettings()
         nudgeSettings = Self.loadNudgeSettings()
         selectedNudgeSoundName = NotificationSoundService.selectedSoundName(for: .nudge)
 

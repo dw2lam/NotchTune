@@ -125,7 +125,6 @@ struct AppearanceSettingsPane: View {
             clock: clock,
             preferences: model.appearancePreferences(for: profile),
             profile: profile,
-            glassSettings: model.glassSettings,
             isAutoCycling: previewPin == .auto,
             lang: lang,
             zoneLabel: labelled ? zoneLabel(for: profile) : nil
@@ -380,7 +379,7 @@ struct AppearanceSettingsPane: View {
     // MARK: - Liquid Glass
 
     private var glassControlsDisabled: Bool {
-        !model.glassSettings.isEnabled || !LiquidGlass.isSupported
+        !editingPreferences.glass.isEnabled || !LiquidGlass.isSupported
     }
 
     private var liquidGlassCard: some View {
@@ -391,10 +390,7 @@ struct AppearanceSettingsPane: View {
             SettingsToggleRow(
                 lang.t("settings.appearance.glass.enabled"),
                 subtitle: lang.t("settings.appearance.glass.enabled.note"),
-                isOn: Binding(
-                    get: { model.glassSettings.isEnabled },
-                    set: { model.glassSettings.isEnabled = $0 }
-                )
+                isOn: binding(\.glass.isEnabled)
             )
             .disabled(!LiquidGlass.isSupported)
 
@@ -403,13 +399,10 @@ struct AppearanceSettingsPane: View {
 
                 SettingsPickerRow(
                     lang.t("settings.appearance.glass.material"),
-                    subtitle: model.glassSettings.style == .clear
+                    subtitle: editingPreferences.glass.style == .clear
                         ? lang.t("settings.appearance.glass.material.clear.note")
                         : lang.t("settings.appearance.glass.material.regular.note"),
-                    selection: Binding(
-                        get: { model.glassSettings.style },
-                        set: { model.glassSettings.style = $0 }
-                    ),
+                    selection: binding(\.glass.style),
                     style: .segmented,
                     segments: GlassStyle.allCases.map { SettingsSegment($0, title(for: $0)) }
                 )
@@ -420,14 +413,12 @@ struct AppearanceSettingsPane: View {
                     ColorPicker(
                         lang.t("settings.appearance.glass.tintColor"),
                         selection: Binding(
-                            get: { model.glassSettings.tintColor },
+                            get: { editingPreferences.glass.tintColor },
                             set: { newColor in
                                 let rgb = newColor.islandResolvedRGB()
-                                var s = model.glassSettings
-                                s.tintRed = rgb.r
-                                s.tintGreen = rgb.g
-                                s.tintBlue = rgb.b
-                                model.glassSettings = s
+                                model.updateAppearancePreferences(for: editingProfile) {
+                                    ($0.glass.tintRed, $0.glass.tintGreen, $0.glass.tintBlue) = (rgb.r, rgb.g, rgb.b)
+                                }
                             }
                         ),
                         supportsOpacity: false
@@ -439,15 +430,12 @@ struct AppearanceSettingsPane: View {
 
                 SettingsRow(lang.t("settings.appearance.glass.tintStrength")) {
                     HStack(spacing: 12) {
-                        Slider(value: Binding(
-                            get: { model.glassSettings.tintStrength },
-                            set: { model.glassSettings.tintStrength = $0 }
-                        ), in: 0...1) {
+                        Slider(value: binding(\.glass.tintStrength), in: 0...1) {
                             Text(lang.t("settings.appearance.glass.tintStrength"))
                         }
                         .labelsHidden()
                         .frame(width: 200)
-                        Text("\(Int((model.glassSettings.tintStrength * 100).rounded()))%")
+                        Text("\(Int((editingPreferences.glass.tintStrength * 100).rounded()))%")
                             .font(.system(size: 13))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -459,12 +447,19 @@ struct AppearanceSettingsPane: View {
 
                 SettingsToggleRow(
                     lang.t("settings.appearance.glass.openView"),
-                    isOn: Binding(
-                        get: { model.glassSettings.openView },
-                        set: { model.glassSettings.openView = $0 }
-                    )
+                    isOn: binding(\.glass.openView)
                 )
 
+                // The external display's closed notch has no cutout to match.
+                if editingProfile == .notch || model.appearanceSyncEnabled {
+                    SettingsRowDivider()
+
+                    SettingsToggleRow(
+                        lang.t("settings.appearance.glass.closedNotch"),
+                        subtitle: lang.t("settings.appearance.glass.closedNotch.note"),
+                        isOn: binding(\.glass.closedNotch)
+                    )
+                }
             }
             .disabled(glassControlsDisabled)
         }
@@ -1632,7 +1627,6 @@ private struct PersonalizationPreviewStageHost: View {
     let clock: PersonalizationPreviewClock
     let preferences: IslandAppearancePreferences
     let profile: IslandAppearanceDisplayProfile
-    let glassSettings: LiquidGlassSettings
     let isAutoCycling: Bool
     let lang: LanguageManager
     let zoneLabel: PersonalizationPreviewZoneLabel?
@@ -1641,7 +1635,6 @@ private struct PersonalizationPreviewStageHost: View {
         PersonalizationPreviewStage(
             preferences: preferences,
             profile: profile,
-            glassSettings: glassSettings,
             phase: clock.phase,
             phaseStartedAt: clock.startedAt,
             isAutoCycling: isAutoCycling,

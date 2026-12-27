@@ -424,6 +424,13 @@ enum SnapGeometry {
         }
     }
 
+    /// Against the top of a display with nothing above it there.
+    static func pressesTop(_ point: CGPoint, screens: [WindowScreen]) -> Bool {
+        screens.contains { screen in
+            abs(point.y - screen.frame.minY) < 0.5 && screen.frame.minX...screen.frame.maxX ~= point.x
+        } && !screens.contains { $0.frame.contains(CGPoint(x: point.x, y: point.y - 2)) }
+    }
+
     private static func column(at across: CGFloat, of count: Int, after previous: LayoutAction?, swaps: Bool) -> LayoutAction {
         let count = swaps ? 7 - count : count
         switch min(max(Int(across * CGFloat(count)), 0), count - 1) {

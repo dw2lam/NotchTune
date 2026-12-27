@@ -152,6 +152,7 @@ struct IslandAppearancePreferences: Equatable, Sendable {
     var sessionGroup: IslandSessionGroup = .none
     var sessionSort: IslandSessionSort = .attention
     var completedStaleThreshold: IslandCompletedStaleThreshold = .fiveMinutes
+    var glass = LiquidGlassSettings()
 
     /// These preferences with every shared choice taken from `source`, as
     /// Sync writes them. Only the external display's auto-hide stays put:

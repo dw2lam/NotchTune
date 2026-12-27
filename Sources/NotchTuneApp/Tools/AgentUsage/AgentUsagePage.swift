@@ -78,20 +78,25 @@ private struct UsagePageBody: View {
                 ForEach(groups) { UsageLimitGroupView(group: $0, options: options, now: now) }
             }
         }
+        let claude = options.showsLimits && options.agents.contains(.claude) ? usage.claudeSetup() : nil
+        if let claude {
+            HStack(spacing: 8) {
+                note(ClaudeUsageOffer.text(claude))
+                Spacer(minLength: 0)
+                if claude == .missing { action("Set Up", usage.setUpClaude) }
+            }
+        }
         if options.showsTotals {
-            if !groups.isEmpty { hairline }
+            if !groups.isEmpty || claude != nil { hairline }
             UsageDetails(usage: usage)
-        } else if groups.isEmpty {
+        } else if groups.isEmpty, claude == nil {
             note("No plan limits read yet. They appear once an agent has run.")
         }
         if let unreadable = usage.snapshot?.unreadable, !unreadable.isEmpty {
             HStack(spacing: 8) {
                 note(Self.unreadableNote(unreadable))
                 Spacer(minLength: 0)
-                Button("Permissions…", action: usage.openPermissions)
-                    .buttonStyle(NotchPlainButtonStyle())
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(V6Palette.paper.opacity(0.75))
+                action("Permissions…", usage.openPermissions)
             }
         }
         if let linked = usage.snapshot?.linked, !linked.isEmpty { note(Self.linkedNote(linked)) }
@@ -109,6 +114,13 @@ private struct UsagePageBody: View {
 
     private var hairline: some View {
         Rectangle().fill(V6Palette.paper.opacity(0.07)).frame(height: 0.5).accessibilityHidden(true)
+    }
+
+    private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
+        Button(title, action: run)
+            .buttonStyle(NotchPlainButtonStyle())
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(V6Palette.paper.opacity(0.75))
     }
 
     private func note(_ text: String) -> some View {

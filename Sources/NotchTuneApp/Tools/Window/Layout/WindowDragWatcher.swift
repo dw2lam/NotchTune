@@ -24,7 +24,7 @@ final class WindowDragWatcher {
         var flags: CGEventFlags = []
         /// A window is known to be moving, so the top edge can be guarded.
         var isMoving = false
-        var topEdges: [CGFloat] = []
+        var screens: [WindowScreen] = []
     }
 
     init(system: WindowSystem, taps: WindowTapHub, snapper: EdgeSnapper) {
@@ -62,9 +62,11 @@ final class WindowDragWatcher {
                 }
                 if let begun { Task { @MainActor in self?.follow(begun.0, from: begun.1) } }
                 // Pressing a window against the very top opens Mission
-                // Control. One point lower still snaps, and doesn't.
+                // Control. One point lower still snaps, and doesn't. Not
+                // with a display above: that's the way over to it, and a
+                // slow drag never got past.
                 let state = shared.value
-                if state.isMoving, state.snapsAtTop, state.topEdges.contains(where: { abs(point.y - $0) < 0.5 }) {
+                if state.isMoving, state.snapsAtTop, SnapGeometry.pressesTop(point, screens: state.screens) {
                     event.location = CGPoint(x: point.x, y: point.y + 1)
                 }
             default:
@@ -102,8 +104,8 @@ final class WindowDragWatcher {
         task?.cancel()
         snapper.cancel()
         // Displays come and go between drags.
-        let tops = system.screens().map(\.frame.minY)
-        shared.withLock { $0.topEdges = tops }
+        let screens = system.screens()
+        shared.withLock { $0.screens = screens }
         task = Task { [weak self, system, shared] in
             // By now the window may have slid out from under the point that
             // was pressed, or lag behind the pointer. Whichever of the two

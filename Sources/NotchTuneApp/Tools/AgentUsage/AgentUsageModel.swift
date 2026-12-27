@@ -82,6 +82,10 @@ final class AgentUsageModel {
 
     /// Starts no timer and reads nothing: the first look at the logs waits
     /// until the card is on screen.
+    /// Why Claude has no limits here, and what sets them up.
+    @ObservationIgnored var claudeSetup: () -> HookInstallationCoordinator.ClaudeUsageSetup? = { nil }
+    @ObservationIgnored var setUpClaude: () -> Void = {}
+
     func start() {
         guard !isRunning else { return }
         isRunning = true

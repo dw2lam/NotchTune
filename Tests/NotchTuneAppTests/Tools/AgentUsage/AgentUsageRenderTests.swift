@@ -96,6 +96,12 @@ struct AgentUsageRenderTests {
             #expect(try renderToolView(page(usage), name: "agent-usage-empty").height > 60)
             usage.options.content = .limits
             try renderToolView(page(usage), name: "agent-usage-empty-limits")
+            for setup in [HookInstallationCoordinator.ClaudeUsageSetup.missing, .waiting] {
+                usage.claudeSetup = { setup }
+                try renderToolView(page(usage), name: "agent-usage-claude-\(setup)")
+                let offer = try renderToolView(ClaudeUsageOffer(setup: setup, onSetUp: {}, onClose: {}), name: "claude-usage-offer-\(setup)")
+                #expect(offer.height <= 32 + 32, "one line, in the padding around it")
+            }
         }
     }
 
