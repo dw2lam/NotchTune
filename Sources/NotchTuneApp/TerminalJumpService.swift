@@ -426,7 +426,7 @@ struct TerminalJumpService {
             case RexPaneJump.bundleIdentifier:
                 return try jumpToRexPane(target)
             case "fun.tw93.kaku", "com.github.wez.wezterm":
-                if let cliPath = weztermFamilyCLIPath(for: descriptor.bundleIdentifier),
+                if let cliPath = Self.weztermFamilyCLIPath(for: descriptor.bundleIdentifier),
                    jumpToWeztermFamilyTerminal(target, cliPath: cliPath, bundleIdentifier: descriptor.bundleIdentifier) {
                     return "Focused the matching \(descriptor.displayName) pane."
                 }
@@ -974,7 +974,7 @@ struct TerminalJumpService {
 
     // MARK: - WezTerm-family (Kaku / WezTerm) CLI-based jump
 
-    private func weztermFamilyCLIPath(for bundleIdentifier: String) -> String? {
+    static func weztermFamilyCLIPath(for bundleIdentifier: String) -> String? {
         let cliName: String
         let appName: String
         switch bundleIdentifier {

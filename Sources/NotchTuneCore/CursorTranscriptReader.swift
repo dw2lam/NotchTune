@@ -36,7 +36,7 @@ public enum CursorTranscriptReader {
 
     /// Extracts the user's actual query from system-injected content.
     /// Cursor wraps user queries in `<user_query>` tags when system context is present.
-    private static func extractUserQuery(from text: String) -> String? {
+    static func extractUserQuery(from text: String) -> String? {
         guard let startRange = text.range(of: "<user_query>"),
               let endRange = text.range(of: "</user_query>", range: startRange.upperBound..<text.endIndex) else {
             return nil

@@ -174,6 +174,68 @@ struct TerminalReplySafetyTests {
         #expect(model.notice == nil)
     }
 
+    @Test
+    func onlyVerifiedCmuxCanChatWhileWorking() {
+        let id = UUID()
+        var row = session(terminalApp: "cmux", terminalID: id.uuidString)
+        #expect(!TerminalTextSender.canChat(to: row, enabled: true))
+        row.jumpTarget?.terminalTTY = "ttys003"
+        #expect(TerminalTextSender.canReply(to: row, enabled: true))
+        row.phase = .running
+        #expect(TerminalTextSender.canChat(to: row, enabled: true))
+        #expect(!TerminalTextSender.canReply(to: row, enabled: true))
+        for phase in [SessionPhase.waitingForApproval, .waitingForAnswer] {
+            row.phase = phase
+            #expect(!TerminalTextSender.canChat(to: row, enabled: true))
+        }
+        row.phase = .completed
+        row.isRemote = true
+        #expect(!TerminalTextSender.canChat(to: row, enabled: true))
+        #expect(TerminalTextSender.cmuxArguments("hello", surface: id) == ["send", "--surface", id.uuidString, "hello"])
+        for unsafe in ["--force", "first\nsecond", "send\\n", "\u{1b}"] {
+            #expect(TerminalTextSender.cmuxArguments(unsafe, surface: id) == nil)
+        }
+    }
+
+    @Test
+    func directSendNeedsAnExactPane() {
+        let pane = #"{"window_id":0,"tab_id":0,"pane_id":7,"title":"repo","cwd":"repo","tty_name":"/dev/ttys004","is_active":true}"#
+        let one = Data("[\(pane)]".utf8)
+        #expect(TerminalTextSender.matchingPane(in: one, tty: "/dev/ttys004", id: "7") == 7)
+        #expect(TerminalTextSender.matchingPane(in: one, tty: "/dev/ttys005", id: "7") == nil)
+        #expect(TerminalTextSender.matchingPane(in: one, tty: "/dev/ttys004", id: "8") == nil)
+        #expect(TerminalTextSender.matchingPane(in: Data("[\(pane),\(pane)]".utf8), tty: "/dev/ttys004", id: nil) == nil)
+        #expect(!TerminalTextSender.canChat(to: session(terminalApp: "VS Code"), enabled: true))
+        #expect(TerminalTextSender.canChat(to: session(terminalApp: "VS Code", tmux: "%5"), enabled: true))
+    }
+
+    @Test
+    func chatKeepsDraftsOnFailureAndBlocksDuplicateSubmission() async throws {
+        let state = SessionChatState()
+        state.drafts["s1"] = "hello"
+        state.send(to: session()) { _, _ in false }
+        state.send(to: session()) { _, _ in true }
+        try await waitUntil { state.sending.isEmpty }
+        #expect(state.drafts["s1"] == "hello" && state.failed.contains("s1"))
+        state.send(to: session()) { _, _ in true }
+        state.drafts["s1"] = "next draft"
+        try await waitUntil { state.sending.isEmpty }
+        #expect(state.drafts["s1"] == "next draft" && state.failed.isEmpty)
+        let model = makeModel()
+        model.overlay.notchStatus = .opened
+        model.overlay.hasChatDraft = true
+        #expect(!model.shouldAutoCollapseOnMouseLeave)
+    }
+
+    @Test
+    func chatFitsTheNarrowPanel() throws {
+        let model = makeModel()
+        let row = session(terminalApp: "VS Code")
+        model.chat.drafts[row.id] = "Continue with the next task"
+        let size = try renderToolView(SessionChatView(model: model, session: row), name: "agent-chat", width: 340)
+        #expect(size.height > 200 && size.height < 380)
+    }
+
     private func makeModel() -> AppModel {
         let model = AppModel(
             isNotificationSessionAlreadyFrontmost: { _ in false },

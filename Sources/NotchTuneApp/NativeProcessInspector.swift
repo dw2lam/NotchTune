@@ -176,7 +176,29 @@ enum NativeProcessInspector {
             return "(\(shortName))"
         }
 
+        /// Check the foreground agent's exact surface without copying or
+        /// exposing the rest of its environment to callers.
+        func belongsToCmuxSurface(pid: pid_t, id: UUID) -> Bool {
+            guard let end = readArguments(pid: pid) else { return false }
+            let key = "CMUX_SURFACE_ID=".utf8
+            var start = end.next
+            while start < end.size, buffer[start] != 0 {
+                var stop = start
+                while stop < end.size, buffer[stop] != 0 { stop += 1 }
+                let entry = buffer[start..<stop]
+                if entry.starts(with: key) {
+                    return UUID(uuidString: String(decoding: entry.dropFirst(key.count), as: UTF8.self)) == id
+                }
+                start = stop + 1
+            }
+            return false
+        }
+
         func arguments(pid: pid_t) -> [String]? {
+            readArguments(pid: pid)?.arguments
+        }
+
+        private func readArguments(pid: pid_t) -> (arguments: [String], next: Int, size: Int)? {
             var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
             var size = buffer.count
             guard sysctl(&mib, u_int(mib.count), buffer.baseAddress, &size, nil, 0) == 0,
@@ -203,7 +225,7 @@ enum NativeProcessInspector {
                 index += 1
             }
 
-            return arguments
+            return (arguments, index, size)
         }
     }
 

@@ -1684,7 +1684,13 @@ struct IslandPanelView: View {
                        .stepsBackWhileEditing()
 
                    VStack(spacing: 0) {
-                       sessionRowsContent(referenceDate: referenceDate)
+                       if let id = model.chat.selectedID, let session = model.surfacedSessions.first(where: { $0.id == id }) {
+                           SessionChatView(model: model, session: session)
+                               .id(id)
+                               .padding(.horizontal, sessionListSideInset)
+                       } else {
+                           sessionRowsContent(referenceDate: referenceDate)
+                       }
                    }
                    .stepsBackWhileEditing()
 
@@ -1849,6 +1855,7 @@ struct IslandPanelView: View {
                 onReply: TerminalTextSender.canReply(to: session, enabled: model.completionReplyEnabled)
                     ? { model.replyToSession(session, text: $0) } : nil,
                 unsentReply: model.unsentReplies[session.id],
+                onChat: { model.chat.selectedID = session.id },
                 onJump: { model.jumpToSession(session) },
                 onDismiss: session.isRemote ? { model.dismissSession(session.id) } : nil,
                 onDismissStuck: { model.dismissSession(session.id) }
