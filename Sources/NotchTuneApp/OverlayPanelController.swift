@@ -48,6 +48,7 @@ final class OverlayPanelController {
     private var acceptedCurrentFileDrop = false
     private var fileDragEndGeneration: UInt64 = 0
     private var fileDragPresentationSnapshot: FileDragPresentationSnapshot?
+    private var dragBaseline: Int?
     private var fileDragWatchTask: Task<Void, Never>?
     private var keyDownMonitor: Any?
     /// The pointer, not a click, made the panel key: hand the keyboard back
@@ -137,9 +138,9 @@ final class OverlayPanelController {
     nonisolated static func shouldWakePanelForFileDrag(
         pasteboardChangeCountAtMouseDown: Int,
         currentPasteboardChangeCount: Int,
-        hasFileURLs: Bool
+        hasFileURLs: @autoclosure () -> Bool
     ) -> Bool {
-        hasFileURLs && currentPasteboardChangeCount != pasteboardChangeCountAtMouseDown
+        currentPasteboardChangeCount != pasteboardChangeCountAtMouseDown && hasFileURLs()
     }
 
     func availableDisplayOptions() -> [OverlayDisplayOption] {
@@ -802,13 +803,10 @@ final class OverlayPanelController {
             self?.handleMouseMoved(location)
         } mouseDownHandler: { [weak self] location, windowNumber in
             self?.handleMouseDown(location, inOwnWindow: windowNumber)
-        } fileDragHandler: { [weak self] location, mouseDownChangeCount, currentChangeCount, hasFileURLs in
-            self?.handleFileDragMoved(
-                location,
-                pasteboardChangeCountAtMouseDown: mouseDownChangeCount,
-                currentPasteboardChangeCount: currentChangeCount,
-                hasFileURLs: hasFileURLs
-            )
+        } fileDragBeganHandler: { [weak self] in
+            self?.beginFileDragWatch()
+        } fileDragHandler: { [weak self] in
+            self?.checkFileDrag()
         } fileDragEndedHandler: { [weak self] in
             self?.fileDragEnded()
         }
@@ -844,8 +842,7 @@ final class OverlayPanelController {
         if let m = localScrollMonitor { NSEvent.removeMonitor(m) }
         globalScrollMonitor = nil
         localScrollMonitor = nil
-        fileDragWatchTask?.cancel()
-        fileDragWatchTask = nil
+        stopFileDragWatch()
         stopPreparing()
         model?.notePointerExitedClosedArea()
         cancelHoverOpenImmediately()
@@ -907,37 +904,58 @@ final class OverlayPanelController {
     /// monitors receive NO mouseDragged events once a drag-and-drop session is
     /// active (the WindowServer drag loop swallows them), so this poll is the
     /// only reliable way to notice a file drag approaching the closed notch.
-    /// Runs solely while the button is down; each tick is a changeCount read
-    /// until the drag pasteboard actually changes.
+    /// Capture the baseline in the mouse-down monitor itself. By the time a
+    /// queued click handler runs, Finder may already have populated the board.
     private func beginFileDragWatch() {
-        fileDragWatchTask?.cancel()
-        let baseline = NSPasteboard(name: .drag).changeCount
+        stopFileDragWatch()
+        guard fileShelf != nil, model?.isOverlayDisplayFullscreen == false else { return }
+        dragBaseline = NSPasteboard(name: .drag).changeCount
         fileDragWatchTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(80))
                 guard let self, !Task.isCancelled else { return }
                 guard NSEvent.pressedMouseButtons & 1 == 1 else {
                     self.fileDragEnded()
-                    self.fileDragWatchTask = nil
                     return
                 }
-                let pasteboard = NSPasteboard(name: .drag)
-                // Stale drag data stays readable BETWEEN drags, so a live drag
-                // is "content readable AND changeCount moved past the
-                // mouseDown baseline". Finder writes concrete file URLs; Dock
-                // stacks / browsers write file promises.
-                guard pasteboard.changeCount != baseline else { continue }
-                let canReadURLs = pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-                let canReadPromises = pasteboard.canReadObject(
-                    forClasses: [NSFilePromiseReceiver.self]
-                )
-                guard canReadURLs || canReadPromises else { continue }
-                _ = self.updateFileDrag(screenLocation: NSEvent.mouseLocation, hasFileURLs: true)
+                self.checkFileDrag()
             }
         }
+    }
+
+    private func stopFileDragWatch() {
+        fileDragWatchTask?.cancel()
+        fileDragWatchTask = nil
+        dragBaseline = nil
+    }
+
+    // Most drags are text selections or windows moving elsewhere. Only
+    // inspect the board on approach, or to clear a previous hint/target.
+    nonisolated static func needsDragCheck(at point: NSPoint, closedRect: NSRect, tracking: Bool) -> Bool {
+        tracking || rectContainsIncludingEdges(fileDragHintRect(closedSurfaceRect: closedRect), point: point)
+    }
+
+    private func checkFileDrag() {
+        guard let dragBaseline, let model, let rect = closedSurfaceRect(for: model) else { return }
+        let point = NSEvent.mouseLocation
+        guard Self.needsDragCheck(at: point, closedRect: rect, tracking: isFileDragNearNotch || model.isFileDragHintReady)
+        else { return }
+        let board = NSPasteboard(name: .drag)
+        guard Self.shouldWakePanelForFileDrag(
+            pasteboardChangeCountAtMouseDown: dragBaseline,
+            currentPasteboardChangeCount: board.changeCount,
+            hasFileURLs: Self.hasFiles(board)
+        ) else { return }
+        // Defer window changes until AppKit has delivered the drag event.
+        Task { @MainActor [weak self] in
+            guard let self, self.dragBaseline == dragBaseline else { return }
+            _ = self.updateFileDrag(screenLocation: point, hasFileURLs: true)
+        }
+    }
+
+    fileprivate static func hasFiles(_ board: NSPasteboard) -> Bool {
+        board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            || board.canReadObject(forClasses: [NSFilePromiseReceiver.self])
     }
 
     /// `windowNumber` is the window of ours that got the click; nil when
@@ -947,8 +965,6 @@ final class OverlayPanelController {
         guard !model.isOverlayDisplayFullscreen else { return }
         // The level's own: no click beside the notch.
         if levelArea?.contains(screenLocation) == true { return }
-
-        beginFileDragWatch()
 
         let inClosedSurfaceArea = isPointInClosedSurfaceArea(screenLocation)
 
@@ -1054,25 +1070,6 @@ final class OverlayPanelController {
 
     // MARK: - File drag shelf
 
-    private func handleFileDragMoved(
-        _ screenLocation: NSPoint,
-        pasteboardChangeCountAtMouseDown: Int,
-        currentPasteboardChangeCount: Int,
-        hasFileURLs: Bool
-    ) {
-        guard Self.shouldWakePanelForFileDrag(
-            pasteboardChangeCountAtMouseDown: pasteboardChangeCountAtMouseDown,
-            currentPasteboardChangeCount: currentPasteboardChangeCount,
-            hasFileURLs: hasFileURLs
-        ) else { return }
-
-        // Closed panels are click-through, so AppKit cannot route the first
-        // native draggingEntered callback to the hosting view. Wake the panel
-        // from global drag motion; subsequent updates and the drop itself are
-        // still validated by NotchHostingView's NSDraggingDestination methods.
-        _ = updateFileDrag(screenLocation: screenLocation, hasFileURLs: true)
-    }
-
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
         // The open Shelf takes the drop itself (see `openFileShelf`).
         if openFileShelf != nil { return true }
@@ -1152,6 +1149,7 @@ final class OverlayPanelController {
     }
 
     fileprivate func fileDragEnded() {
+        stopFileDragWatch()
         setFileDragHint(false)
         guard isFileDragNearNotch else { return }
         fileDragEndGeneration &+= 1
@@ -1964,25 +1962,14 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
 
     private func fileDragOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
         if let shelf = notchController?.openFileShelf { return shelf.dragUpdated(sender) }
-        let urls = fileURLs(from: sender)
-        let hasPromises = sender.draggingPasteboard.canReadObject(
-            forClasses: [NSFilePromiseReceiver.self]
-        )
         guard let notchController,
               notchController.updateFileDrag(
                 screenLocation: screenLocation(for: sender),
-                hasFileURLs: !urls.isEmpty || hasPromises
+                hasFileURLs: OverlayPanelController.hasFiles(sender.draggingPasteboard)
               ) else {
             return []
         }
         return .copy
-    }
-
-    private func fileURLs(from sender: any NSDraggingInfo) -> [URL] {
-        sender.draggingPasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL] ?? []
     }
 
     private func screenLocation(for sender: any NSDraggingInfo) -> NSPoint {
@@ -2042,7 +2029,8 @@ final class NotchEventMonitors {
     func start(
         mouseMoveHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
         mouseDownHandler: @MainActor @escaping @Sendable (NSPoint, Int?) -> Void,
-        fileDragHandler: @MainActor @escaping @Sendable (NSPoint, Int, Int, Bool) -> Void,
+        fileDragBeganHandler: @MainActor @escaping @Sendable () -> Void,
+        fileDragHandler: @MainActor @escaping @Sendable () -> Void,
         fileDragEndedHandler: @MainActor @escaping @Sendable () -> Void
     ) {
         let throttle = PointerMoveThrottle {
@@ -2050,7 +2038,6 @@ final class NotchEventMonitors {
             Task { @MainActor in mouseMoveHandler(location) }
         }
         moveThrottle = throttle
-        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
 
         // Monitors run on the main thread.
         globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak throttle] _ in
@@ -2063,13 +2050,13 @@ final class NotchEventMonitors {
         }
 
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
+            MainActor.assumeIsolated { fileDragBeganHandler() }
             let location = NSEvent.mouseLocation
             Task { @MainActor in mouseDownHandler(location, nil) }
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
+            MainActor.assumeIsolated { fileDragBeganHandler() }
             let location = NSEvent.mouseLocation
             let windowNumber = event.windowNumber
             Task { @MainActor in mouseDownHandler(location, windowNumber) }
@@ -2077,44 +2064,20 @@ final class NotchEventMonitors {
         }
 
         globalDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { _ in
-            let pasteboard = NSPasteboard(name: .drag)
-            let currentChangeCount = pasteboard.changeCount
-            let mouseDownChangeCount = dragPasteboardChangeCountAtMouseDown
-            let hasFileURLs = currentChangeCount != mouseDownChangeCount
-                && pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                fileDragHandler(location, mouseDownChangeCount, currentChangeCount, hasFileURLs)
-            }
+            MainActor.assumeIsolated { fileDragHandler() }
         }
 
         localDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { event in
-            let pasteboard = NSPasteboard(name: .drag)
-            let currentChangeCount = pasteboard.changeCount
-            let mouseDownChangeCount = dragPasteboardChangeCountAtMouseDown
-            let hasFileURLs = currentChangeCount != mouseDownChangeCount
-                && pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                fileDragHandler(location, mouseDownChangeCount, currentChangeCount, hasFileURLs)
-            }
+            MainActor.assumeIsolated { fileDragHandler() }
             return event
         }
 
         globalDragEndMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-            Task { @MainActor in fileDragEndedHandler() }
+            MainActor.assumeIsolated { fileDragEndedHandler() }
         }
 
         localDragEndMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-            Task { @MainActor in fileDragEndedHandler() }
+            MainActor.assumeIsolated { fileDragEndedHandler() }
             return event
         }
     }

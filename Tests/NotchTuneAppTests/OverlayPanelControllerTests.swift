@@ -352,6 +352,27 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func aDragFarAwayOnlyNeedsCheckingToClearAnExistingTarget() {
+        let rect = NSRect(x: 400, y: 900, width: 320, height: 38)
+        let far = NSPoint(x: 500, y: 100)
+        #expect(!OverlayPanelController.needsDragCheck(at: far, closedRect: rect, tracking: false))
+        #expect(OverlayPanelController.needsDragCheck(at: far, closedRect: rect, tracking: true))
+        #expect(OverlayPanelController.needsDragCheck(at: NSPoint(x: 405, y: 860), closedRect: rect, tracking: false))
+    }
+
+    @Test
+    func anUnchangedDragBoardNeverProbesItsContents() {
+        var probes = 0
+        func probe() -> Bool { probes += 1; return true }
+        for _ in 0..<1000 {
+            _ = OverlayPanelController.shouldWakePanelForFileDrag(
+                pasteboardChangeCountAtMouseDown: 41, currentPasteboardChangeCount: 41, hasFileURLs: probe()
+            )
+        }
+        #expect(probes == 0)
+    }
+
+    @Test
     func closedNotchOnlyWakesForAFreshFileDragPasteboard() {
         #expect(!OverlayPanelController.shouldWakePanelForFileDrag(
             pasteboardChangeCountAtMouseDown: 41,
