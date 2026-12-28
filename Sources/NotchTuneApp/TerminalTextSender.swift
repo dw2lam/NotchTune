@@ -5,6 +5,8 @@ import NotchTuneCore
 ///
 /// Currently supported:
 /// - **tmux**: `tmux send-keys -l "text" Enter`
+/// - **cmux**: an exact surface verified against the foreground agent
+/// - **iTerm, WezTerm and Kaku**: exact terminal and TTY
 /// - **Ghostty**: AppleScript `input text` (requires Automation permission)
 ///
 /// A shell runs what is typed into it, so nothing is sent unless the agent is
@@ -17,9 +19,32 @@ struct TerminalTextSender {
     // MARK: - Capability check
 
     static func canReply(to session: AgentSession, enabled: Bool) -> Bool {
-        guard enabled else { return false }
+        guard enabled, !session.isRemote else { return false }
         guard session.phase == .completed else { return false }
         return session.jumpTarget.map(isReachable) ?? false
+    }
+
+    static func canChat(to session: AgentSession, enabled: Bool) -> Bool {
+        if canReply(to: session, enabled: enabled) { return true }
+        // Only cmux has a guarded send while working. Never type into an
+        // approval, question, or an arbitrary focused terminal.
+        guard enabled, !session.isRemote, session.phase == .running, let target = session.jumpTarget,
+              target.tmuxTarget == nil else { return false }
+        return cmuxSurface(target) != nil
+    }
+
+    static func cmuxSurface(_ target: JumpTarget) -> UUID? {
+        guard target.terminalApp.lowercased() == "cmux", normalizedTTY(target.terminalTTY) != nil,
+              let id = target.terminalSessionID else { return nil }
+        return UUID(uuidString: id)
+    }
+
+    static func cmuxArguments(_ text: String, surface: UUID) -> [String]? {
+        // cmux interprets options and backslash escapes. Hand off ambiguous
+        // content instead of risking a second command or overriding a draft.
+        guard !text.isEmpty, !text.hasPrefix("-"), !text.contains("\\"),
+              text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return ["send", "--surface", surface.uuidString, text]
     }
 
     private static func isReachable(_ target: JumpTarget) -> Bool {
@@ -29,7 +54,12 @@ struct TerminalTextSender {
         // Ghostty: native AppleScript input text (1.3.0+). Only with an exact
         // terminal id: nothing else tells two tabs in one folder apart.
         let app = target.terminalApp.lowercased()
+        if app == "cmux" { return cmuxSurface(target) != nil }
         if app == "ghostty" { return target.hasTerminalSessionID }
+        if normalizedTTY(target.terminalTTY) != nil {
+            if ["iterm", "iterm2"].contains(app) { return target.hasTerminalSessionID }
+            if ["wezterm", "kaku"].contains(app) { return true }
+        }
 
         return false
     }
@@ -41,7 +71,9 @@ struct TerminalTextSender {
     /// the terminal: not for the main thread.
     @discardableResult
     static func send(_ text: String, to session: AgentSession) -> Bool {
-        guard let target = session.jumpTarget, isReachable(target),
+        guard canChat(to: session, enabled: true), !text.isEmpty,
+              text.rangeOfCharacter(from: .controlCharacters) == nil,
+              let target = session.jumpTarget, isReachable(target),
               let processes = NativeProcessInspector.processTable() else { return false }
 
         let reader = NativeProcessInspector.CommandLineReader()
@@ -61,12 +93,74 @@ struct TerminalTextSender {
         }
 
         guard let agent = findAgent(on: tty) else { return false }
+        if target.tmuxTarget == nil, let id = cmuxSurface(target) {
+            guard !agent.isInTmux, let arguments = cmuxArguments(text, surface: id),
+                  let cli = ["/Applications/cmux.app/Contents/Resources/bin/cmux",
+                             "/opt/homebrew/bin/cmux", "/usr/local/bin/cmux"]
+                    .first(where: FileManager.default.isExecutableFile(atPath:)) else { return false }
+            let discovery = ActiveAgentProcessDiscovery()
+            func verified(_ table: [NativeProcessInspector.ProcessEntry]) -> Bool {
+                table.contains { process in
+                    guard process.isForeground, process.terminalTTY == tty,
+                          discovery.runs(session.tool, command: reader.commandLine(pid: process.pid, shortName: process.shortName)) == true
+                    else { return false }
+                    return reader.belongsToCmuxSurface(pid: process.pid, id: id)
+                }
+            }
+            guard verified(processes), runProcess(cli, arguments: arguments),
+                  let current = NativeProcessInspector.processTable(), verified(current) else { return false }
+            return runProcess(cli, arguments: ["send-key", "--surface", id.uuidString, "enter"])
+        }
         if agent.isInTmux || target.tmuxTarget != nil {
             return sendViaTmux(text, socketPath: agent.tmuxSocketPath ?? target.tmuxSocketPath) { pane in
                 agent.ttys.contains(pane.tty)
             }
         }
-        return sendViaGhostty(text, target: target, ttys: agent.ttys)
+        let app = target.terminalApp.lowercased()
+        if app == "ghostty" { return sendViaGhostty(text, target: target, ttys: agent.ttys) }
+        let discovery = ActiveAgentProcessDiscovery()
+        guard processes.contains(where: {
+            $0.isForeground && $0.terminalTTY == tty
+                && discovery.runs(session.tool, command: reader.commandLine(pid: $0.pid, shortName: $0.shortName)) == true
+        }) else { return false }
+        if ["iterm", "iterm2"].contains(app), let id = target.terminalSessionID {
+            return runAppleScript(iTermScript(text: text, id: id, tty: tty))
+        }
+        guard ["wezterm", "kaku"].contains(app),
+              let cli = TerminalJumpService.weztermFamilyCLIPath(
+                for: app == "kaku" ? "fun.tw93.kaku" : "com.github.wez.wezterm"),
+              let listing = try? TimedProcess.run(cli, arguments: ["cli", "list", "--format", "json"], timeout: 3),
+              listing.status == 0,
+              let pane = matchingPane(in: listing.standardOutput, tty: tty, id: target.terminalSessionID)
+        else { return false }
+        return runProcess(cli, arguments: ["cli", "send-text", "--pane-id", String(pane), "--no-paste", "--", text + "\r"])
+    }
+
+    static func matchingPane(in data: Data, tty: String, id: String?) -> Int? {
+        guard let panes = try? JSONDecoder().decode([TerminalJumpService.WeztermFamilyPane].self, from: data) else { return nil }
+        let matches = panes.filter { normalizedTTY($0.ttyName) == tty }
+        guard matches.count == 1, let pane = matches.first, pane.paneID >= 0,
+              id == nil || id == "" || id == String(pane.paneID) else { return nil }
+        return pane.paneID
+    }
+
+    static func iTermScript(text: String, id: String, tty: String) -> String {
+        """
+        tell application "iTerm"
+            if not (it is running) then return "error"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    repeat with s in sessions of t
+                        if (id of s as text) is "\(escapeAppleScript(id))" and (tty of s as text) is "\(escapeAppleScript(tty))" then
+                            tell s to write text "\(escapeAppleScript(text))"
+                            return "ok"
+                        end if
+                    end repeat
+                end repeat
+            end repeat
+            return "error"
+        end tell
+        """
     }
 
     // MARK: - The agent's terminal

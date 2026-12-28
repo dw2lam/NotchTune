@@ -326,6 +326,7 @@ final class AppModel {
     /// Replies that couldn't be delivered, by session, for the reply field
     /// to take back.
     var unsentReplies: [String: String] = [:]
+    let chat = SessionChatState()
 
     @ObservationIgnored
     var replySender: @Sendable (String, AgentSession) -> Bool = { text, session in

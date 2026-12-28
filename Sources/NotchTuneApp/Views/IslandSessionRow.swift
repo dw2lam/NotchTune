@@ -29,6 +29,7 @@ struct IslandSessionRow: View {
     var onReply: ((String) -> Void)?
     /// A reply that failed to send, back for the field.
     var unsentReply: String?
+    var onChat: (() -> Void)?
     let onJump: () -> Void
     var onDismiss: (() -> Void)?
     /// The row's context menu, offered when the session looks stuck.
@@ -160,6 +161,17 @@ struct IslandSessionRow: View {
                             listPill(terminal)
                         }
                         listPill(session.spotlightAgeBadge, minWidth: 38)
+                        if let onChat {
+                            Button(action: onChat) {
+                                Image(systemName: "bubble.left")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .frame(width: 22, height: 22)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(NotchPlainButtonStyle())
+                            .accessibilityLabel("Chat with \(session.title)")
+                            .help("Open conversation")
+                        }
                         if let onDismiss {
                             DismissButton(action: onDismiss)
                         }

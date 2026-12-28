@@ -3,11 +3,12 @@ import Foundation
 
 /// Hook and persisted metadata are hints, never permission to open an arbitrary file.
 public enum AgentTranscriptAccess {
-    case codex, cursor, gemini
+    case codex, cursor, gemini, claude
 
     public func permits(_ path: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         let directory: String
         switch self {
+        case .claude: directory = ".claude/projects"
         case .codex: directory = ".codex/sessions"
         case .cursor: directory = ".cursor/projects"
         case .gemini: directory = ".gemini/tmp"

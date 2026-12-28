@@ -906,7 +906,12 @@ final class OverlayUICoordinator {
     /// changes can be previewed live on the real notch.
     var keepsIslandOpenForPreview = false
 
+    var hasChatDraft = false {
+        didSet { if hasChatDraft { cancelPendingPointerExitCollapse() } }
+    }
+
     var shouldAutoCollapseOnMouseLeave: Bool {
+        if hasChatDraft { return false }
         if keepsIslandOpenForPreview {
             return false
         }
