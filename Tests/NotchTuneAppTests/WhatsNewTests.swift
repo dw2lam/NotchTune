@@ -342,6 +342,24 @@ struct WhatsNewTests {
 /// write the PNGs for a look.
 @MainActor
 struct WhatsNewRenderTests {
+    @Test
+    func theNewYearCountsDownToZero() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Toronto"))
+        let start = NewYear.start(in: calendar)
+        #expect(start.ISO8601Format() == "2027-01-01T05:00:00Z", "midnight where the user is")
+        func left(_ seconds: Double) -> NewYear.Left? { NewYear.left(at: start.addingTimeInterval(-seconds), until: start) }
+        #expect(left(3 * 86_400 + 4 * 3_600 + 5 * 60 + 6) == .init(days: 3, hours: 4, minutes: 5, seconds: 6))
+        #expect(left(0.4) == .init(days: 0, hours: 0, minutes: 0, seconds: 1))
+        #expect(left(0) == nil && left(-86_400) == nil)
+        let entry = try #require(WhatsNew.entry(for: "2.6.10"))
+        #expect(entry.pages.first?.visual == .newYear)
+        for (name, time) in [("burst", 0.45), ("fall", 1.6)] {
+            _ = try render(card(entry, 0, holdsHeight: true).overlay { NewYearConfetti.pieces(at: time).padding(16) }, name: "new-year-\(name)")
+        }
+        _ = try render(NewYearCountdown.face(nil).frame(width: 172, height: 112).padding(16).background(.black), name: "new-year-here")
+    }
+
     /// The toast-width panel, less the side insets the notch puts around it.
     private static let cardWidth = NotificationSurfaceMetrics.panelWidth - 2 * 16
 

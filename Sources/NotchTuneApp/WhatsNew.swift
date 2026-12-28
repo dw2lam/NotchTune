@@ -15,6 +15,8 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case dotStudio
         /// The dials, turning as the card comes up.
         case dials
+        /// The countdown to the new year, with confetti over the card.
+        case newYear
         case symbol(String, Tint)
     }
 
@@ -53,6 +55,7 @@ struct WhatsNewPage: Identifiable, Equatable, Sendable {
         case .fans: "fan"
         case .dotStudio: IslandTab.dotStudio.systemImage
         case .dials: "dial.medium.fill"
+        case .newYear: "party.popper.fill"
         case let .symbol(name, _): name
         }
     }
@@ -77,6 +80,39 @@ enum WhatsNew {
     /// Every release with a walkthrough, newest first. Add the next release
     /// at the top; keep copy short, plain and friendly.
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(version: "2.6.10", pages: [
+            WhatsNewPage(
+                id: "new-year",
+                visual: .newYear,
+                title: "Happy New Year!",
+                body: "Thanks for using NotchTune. We hope you have a very happy New Year, and may the best come with you."
+            ),
+            WhatsNewPage(
+                id: "agent-chat",
+                visual: .symbol("bubble.left.and.bubble.right.fill", .running),
+                title: "Chat with your agents",
+                body: "Click the speech bubble beside an agent to read what it said and write back, right from the notch.",
+                button: .init(title: "Open Agents", action: .openIslandTab(.agents))
+            ),
+            WhatsNewPage(
+                id: "idle-stack",
+                visual: .symbol("square.stack.3d.up.fill", .answer),
+                title: "Idle agents, stacked",
+                body: "Agents that are done fold into one line, so the ones at work stand out. Open the stack, or clear it."
+            ),
+            WhatsNewPage(
+                id: "tab-lens",
+                visual: .symbol("magnifyingglass", .completed),
+                title: "Tabs under glass",
+                body: "The highlight lifts like a magnifying glass, slides over the tabs and settles on the one you pick."
+            ),
+            WhatsNewPage(
+                id: "call-volume",
+                visual: .symbol("phone.fill", .completed),
+                title: "A volume for calls",
+                body: "FaceTime and iPhone calls have their own slider in the volume mixer. Turn it on in the mixer's settings."
+            ),
+        ]),
         WhatsNewEntry(version: "2.6.9", pages: [
             WhatsNewPage(
                 id: "round-dial",
