@@ -54,6 +54,9 @@ final class AppModel {
     var state = SessionState() {
         didSet {
             _cachedSessionBuckets = nil
+            if !hiddenIdleIDs.isEmpty {
+                hiddenIdleIDs.formIntersection(state.sessions.lazy.filter { $0.phase == .completed }.map(\.id))
+            }
             pruneAgentsGridObservationTicketsIfNeeded()
             bridgeServer.updateStateSnapshot(state)
         }
@@ -1818,8 +1821,48 @@ final class AppModel {
         islandSessionSections.flatMap(\.sessions)
     }
 
+    // List-only dismissal. Never remove an agent from monitoring or from the bridge.
+    private var hiddenIdleIDs: Set<String> = []
+
+    func clearIdleSessions(_ displayed: [AgentSession]) {
+        let dates = Dictionary(uniqueKeysWithValues: displayed.map { ($0.id, $0.islandActivityDate) })
+        let now = Date.now
+        for session in surfacedSessions where dates[session.id] == session.islandActivityDate
+            && session.isStaleCompletedForIsland(at: now, threshold: completedStaleThreshold.seconds) {
+            hiddenIdleIDs.insert(session.id)
+        }
+    }
+
     var islandSessionSections: [IslandSessionSection] {
-        let sessions = sortIslandSessions(surfacedSessions)
+        sessionSections(at: .now)
+    }
+
+    func sessionSections(at date: Date) -> [IslandSessionSection] {
+        let threshold = completedStaleThreshold.seconds
+        var active: [AgentSession] = []
+        var idle: [AgentSession] = []
+        for session in sortIslandSessions(surfacedSessions) {
+            if session.isStaleCompletedForIsland(at: date, threshold: threshold) {
+                if !hiddenIdleIDs.contains(session.id) { idle.append(session) }
+            } else {
+                active.append(session)
+            }
+        }
+        // Keep a single idle row directly actionable. Multiple idle sessions
+        // share one stack even when the other rows are grouped by project.
+        if idle.count == 1 && islandSessionGroup != .state {
+            active.append(contentsOf: idle)
+            idle.removeAll()
+        }
+        var sections = groupedActiveSections(active)
+        if !idle.isEmpty {
+            sections.append(IslandSessionSection(id: "state-idle", title: "island.section.idle", sessions: idle))
+        }
+        return sections
+    }
+
+    private func groupedActiveSections(_ sessions: [AgentSession]) -> [IslandSessionSection] {
+        guard !sessions.isEmpty else { return [] }
         switch islandSessionGroup {
         case .none:
             return [
@@ -1880,14 +1923,7 @@ final class AppModel {
             ("approval", "island.section.needsApproval", { $0.phase == .waitingForApproval }),
             ("answer", "island.section.needsAnswer", { $0.phase == .waitingForAnswer }),
             ("running", "island.section.inProgress", { $0.phase == .running }),
-            ("done", "island.section.justDone", { [completedStaleThreshold] session in
-                session.phase == .completed
-                    && !session.isStaleCompletedForIsland(at: .now, threshold: completedStaleThreshold.seconds)
-            }),
-            ("idle", "island.section.idle", { [completedStaleThreshold] session in
-                session.phase == .completed
-                    && session.isStaleCompletedForIsland(at: .now, threshold: completedStaleThreshold.seconds)
-            }),
+            ("done", "island.section.justDone", { $0.phase == .completed }),
         ]
 
         return definitions.compactMap { definition in
@@ -1897,7 +1933,7 @@ final class AppModel {
         }
     }
 
-    private func projectGroupName(for session: AgentSession) -> String {
+    func projectGroupName(for session: AgentSession) -> String {
         if let workspace = session.jumpTarget?.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines),
            !workspace.isEmpty {
             return workspace
