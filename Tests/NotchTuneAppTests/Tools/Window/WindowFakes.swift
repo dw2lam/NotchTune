@@ -39,6 +39,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
     private var _hasMenu = false
     private var _flagReads = 0
     private var _frameReads = 0
+    private var _listReads = 0
     private var _pointer = CGPoint.zero
     private var _rows = [DesktopRow(desktops: [1], current: 1)]
     private var _following = Following.never
@@ -66,6 +67,8 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
 
     var flagReads: Int { lock.withLock { _flagReads } }
     var frameReads: Int { lock.withLock { _frameReads } }
+    /// Times all the windows were asked for.
+    var listReads: Int { lock.withLock { _listReads } }
     var pointer: CGPoint { get { lock.withLock { _pointer } } set { lock.withLock { _pointer = newValue } } }
 
     /// The displays' desktops.
@@ -243,6 +246,14 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
                 isOnScreen: $0.isOnScreen
             )
         }
+        // As macOS has them: the menu bar, and the Dock over everything.
+        for screen in screens {
+            list.insert(ServerWindow(id: 800 + screen.id, pid: 2, layer: 20, frame: screen.frame), at: 0)
+            list.insert(ServerWindow(
+                id: 700 + screen.id, pid: 3, layer: 24,
+                frame: CGRect(x: screen.frame.minX, y: screen.frame.minY, width: screen.frame.width, height: screen.visibleFrame.minY - screen.frame.minY)
+            ), at: 0)
+        }
         if hasMenu { list.insert(ServerWindow(id: 900, pid: 1, layer: 101, frame: CGRect(x: 0, y: 0, width: 200, height: 300)), at: 0) }
         return list
     }
@@ -272,7 +283,10 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
                 self.taps.append(tap)
                 return tap
             },
-            windows: { self.serverWindows($0) },
+            windows: { onScreenOnly in
+                defer { self.lock.withLock { self._listReads += 1 } }
+                return self.serverWindows(onScreenOnly)
+            },
             frame: { id in
                 self.lock.withLock { self._frameReads += 1 }
                 return self.windows.first { $0.info.handle.id == id }?.info.frame
@@ -289,7 +303,7 @@ final class FakeDesktop: WindowAccess, DockAccess, @unchecked Sendable {
             hide: { self.log.append("hide \($0)") },
             unhide: { self.log.append("unhide \($0)") },
             quit: { self.log.append("quit \($0)"); return true },
-            windowUnder: { point in self.serverWindows(true).first { $0.frame.contains(point) }?.id },
+            windowUnder: { point in self.serverWindows(true).first { !$0.isBackdrop && $0.frame.contains(point) }?.id },
             bringForward: { self.log.append("forward \($0)"); self.front = $1; return true },
             focusOnly: { window, _, previous in
                 self.log.append("focus \(window) from \(previous ?? 0)")

@@ -14,16 +14,26 @@ final class WindowDragWatcher {
     private var task: Task<Void, Never>?
     var allows: (RunningApp) -> Bool = { _ in true }
 
+    private struct Begun: Sendable {
+        let drag: Int
+        let pressed: CGPoint
+        let windows: Task<[ServerWindow], Never>
+    }
+
     private struct Shared: Sendable {
         var needsOption = false
         var snapsAtTop = true
         var pressed: CGPoint?
+        /// The windows as they were when the button went down.
+        var windows: Task<[ServerWindow], Never>?
         var drag: Int?
         var drags = 0
         var point = CGPoint.zero
         var flags: CGEventFlags = []
         /// A window is known to be moving, so the top edge can be guarded.
         var isMoving = false
+        /// And until it's known whether one is: a quick drag is there first.
+        var isNewUntil: TimeInterval = 0
         var screens: [WindowScreen] = []
     }
 
@@ -34,43 +44,52 @@ final class WindowDragWatcher {
     }
 
     func start(needsOption: Bool) {
-        let snapsAtTop = snapper.edges.top != .off
+        let snapsAtTop = snapper.edges.top != .off, screens = system.screens()
         shared.withLock {
+            $0.screens = screens
             $0.needsOption = needsOption
             $0.snapsAtTop = snapsAtTop
         }
-        let shared = shared
+        let shared = shared, system = system
         taps.add(.edgeSnap, to: .clicks, events: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], onLost: { [weak self] in
             self?.abandon()
         }) { [weak self] type, event in
             let point = event.location
             switch type {
             case .leftMouseDown:
+                // Looked at now: a quick drag is over before there's time.
+                let windows = Task { await WindowWork.run { system.windows(true) } }
                 shared.withLock {
+                    $0.windows = windows
                     $0.pressed = point
                     $0.drag = nil
                     $0.isMoving = false
                 }
             case .leftMouseDragged:
-                let begun: (Int, CGPoint)? = shared.withLock { state in
+                let begun: Begun? = shared.withLock { state in
                     state.point = point
                     state.flags = event.flags
-                    guard state.drag == nil, let pressed = state.pressed, pressed.distance(to: point) > 4 else { return nil }
+                    guard state.drag == nil, let pressed = state.pressed, let windows = state.windows, pressed.distance(to: point) > 4 else { return nil }
                     state.drags += 1
                     state.drag = state.drags
-                    return (state.drags, pressed)
+                    state.isNewUntil = ProcessInfo.processInfo.systemUptime + 0.4
+                    return Begun(drag: state.drags, pressed: pressed, windows: windows)
                 }
-                if let begun { Task { @MainActor in self?.follow(begun.0, from: begun.1) } }
+                if let begun { Task { @MainActor in self?.follow(begun) } }
                 // Pressing a window against the very top opens Mission
                 // Control. One point lower still snaps, and doesn't. Not
                 // with a display above: that's the way over to it, and a
                 // slow drag never got past.
                 let state = shared.value
-                if state.isMoving, state.snapsAtTop, SnapGeometry.pressesTop(point, screens: state.screens) {
+                if state.isMoving || (state.drag != nil && ProcessInfo.processInfo.systemUptime < state.isNewUntil), state.snapsAtTop,
+                   SnapGeometry.pressesTop(point, screens: state.screens) {
                     event.location = CGPoint(x: point.x, y: point.y + 1)
                 }
             default:
                 shared.withLock {
+                    // Where it's let go is what counts.
+                    if $0.drag != nil { ($0.point, $0.flags) = (point, event.flags) }
+                    $0.windows = nil
                     $0.pressed = nil
                     $0.drag = nil
                     $0.isMoving = false
@@ -100,59 +119,65 @@ final class WindowDragWatcher {
 
     /// Samples the window and pointer while the button is down, instead of
     /// answering every event.
-    private func follow(_ drag: Int, from pressed: CGPoint) {
+    private func follow(_ begun: Begun) {
+        let drag = begun.drag
         task?.cancel()
-        snapper.cancel()
+        snapper.start(at: begun.pressed)
         // Displays come and go between drags.
         let screens = system.screens()
         shared.withLock { $0.screens = screens }
         task = Task { [weak self, system, shared] in
-            // By now the window may have slid out from under the point that
-            // was pressed, or lag behind the pointer. Whichever of the two
-            // windows moves is the one being dragged.
-            let now = shared.value.point
-            let candidates: [ServerWindow] = await WindowWork.run {
-                let windows = system.windows(true)
-                let hits = [pressed, now].compactMap { windows.appWindow(at: $0, ignoring: system.ownPID) }
-                return hits.count == 2 && hits[0].id == hits[1].id ? [hits[0]] : hits
-            }
-            var moving: ServerWindow?
-            var handle: WindowHandle?
+            guard let window = await begun.windows.value.appWindow(at: begun.pressed, ignoring: system.ownPID) else { return }
+            var isMoving = false
+            var pulling: Task<Void, Never>?
             var start = CGRect.zero
-            var samples = 0
-            while !Task.isCancelled, !candidates.isEmpty {
+            var looks = 0
+            while !Task.isCancelled {
                 let state = shared.value
-                guard state.drag == drag else { break }
-                if moving == nil {
-                    samples += 1
-                    let frames = await WindowWork.run { candidates.map { system.frame($0.id) } }
-                    let drags = zip(candidates, frames).map { window, frame in
-                        frame.map { SnapGeometry.drag(from: window.frame, now: $0, samples: samples) } ?? .unrelated
-                    }
-                    guard drags.contains(where: { $0 != .unrelated }) else { return }
-                    if let index = drags.firstIndex(of: .moving) {
-                        let window = candidates[index]
-                        guard let self, window.pid != system.ownPID, let app = system.app(window.pid), self.allows(app) else { return }
-                        moving = window
-                        start = self.startFrame(window) ?? window.frame
+                if !isMoving {
+                    looks += 1
+                    let frame = await WindowWork.run { system.frame(window.id) }
+                    guard let self, !Task.isCancelled else { return }
+                    switch frame.map({ SnapGeometry.drag(from: window.frame, now: $0) }) ?? .unrelated {
+                    case .waiting: break
+                    case .unrelated: return shared.withLock { if $0.drag == drag { $0.isNewUntil = 0 } }
+                    case .moving:
+                        guard canSnap(window) else { return }
+                        isMoving = true
+                        start = startFrame(window) ?? window.frame
                         shared.withLock { if $0.drag == drag { $0.isMoving = true } }
-                        // Only a window with a place to leave is asked for now.
-                        if self.snapper.record(for: WindowHandle(pid: window.pid, id: window.id)) != nil {
-                            handle = await WindowWork.run { system.access.window(window.id, of: window.pid)?.handle }
-                            if let handle { await self.snapper.begin(handle, start: start, at: state.point) }
+                        // Only a window with a place to leave is asked for now,
+                        // and the edges don't wait for its app.
+                        if snapper.record(for: WindowHandle(pid: window.pid, id: window.id)) != nil {
+                            pulling = Task { [snapper, start] in
+                                if let handle = await self.handle(window) { await snapper.begin(handle, start: start, at: state.point) }
+                            }
                         }
                     }
                 }
-                if moving != nil {
+                if isMoving {
                     self?.snapper.move(to: state.point, allowed: !state.needsOption || state.flags.contains(.maskAlternate))
                 }
-                try? await Task.sleep(for: .milliseconds(16))
+                // Let go, it was looked at once more, right where that was.
+                guard state.drag == drag else { break }
+                // A window can take its time, and text is dragged over too.
+                try? await Task.sleep(for: .milliseconds(isMoving || looks <= 20 ? 16 : 60))
             }
-            guard !Task.isCancelled, let self, let moving else { return }
-            if handle == nil { handle = await WindowWork.run { system.access.window(moving.id, of: moving.pid)?.handle } }
-            guard let handle else { return self.snapper.cancel() }
-            await self.snapper.finish(handle, start: start, at: shared.value.point)
+            await pulling?.value
+            guard !Task.isCancelled, let self, isMoving else { return }
+            guard let handle = await handle(window) else { return snapper.cancel() }
+            await snapper.finish(handle, start: start, at: shared.value.point)
         }
+    }
+
+    private func canSnap(_ window: ServerWindow) -> Bool {
+        guard window.pid != system.ownPID else { return system.ownWindow.info()?.handle.id == window.id }
+        return system.app(window.pid).map(allows) ?? false
+    }
+
+    private func handle(_ window: ServerWindow) async -> WindowHandle? {
+        guard window.pid != system.ownPID else { return WindowHandle(pid: window.pid, id: window.id) }
+        return await WindowWork.run { [system] in system.access.find(window.id, of: window.pid) }
     }
 
     /// The window was already on its way when it was first measured: if it

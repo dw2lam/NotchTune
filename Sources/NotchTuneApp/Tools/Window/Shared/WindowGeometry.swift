@@ -102,6 +102,10 @@ struct ServerWindow: Equatable, Sendable {
     var looksLikeWindow: Bool {
         layer == 0 && alpha > 0.01 && frame.width >= 80 && frame.height >= 60
     }
+
+    /// Above every app and over all of a display, like the window the Dock
+    /// keeps there: there's nothing of it to see, and clicks go through.
+    var isBackdrop: Bool { layer > 0 && frame.width >= 1000 && frame.height >= 600 }
 }
 
 extension [ServerWindow] {
@@ -110,7 +114,7 @@ extension [ServerWindow] {
     /// NotchTune's own click-through surfaces.
     func appWindow(at point: CGPoint, ignoring own: pid_t? = nil) -> ServerWindow? {
         for window in self where window.isOnScreen && window.alpha > 0.01 && window.frame.contains(point) {
-            if window.pid == own, window.layer != 0 { continue }
+            if window.isBackdrop || (window.pid == own && window.layer != 0) { continue }
             if window.layer < 0 { return nil }
             return window.looksLikeWindow ? window : nil
         }

@@ -108,7 +108,7 @@ struct LiveDockAccess: DockAccess {
             if window.pid == dock { return window.layer == level }
             // Click-through overlays (screen dimmers, NotchTune's own) cover
             // whole displays; anything smaller above the Dock is in the way.
-            if window.layer > level, window.frame.width >= 1000, window.frame.height >= 600 { continue }
+            if window.layer > level, window.isBackdrop { continue }
             return false
         }
         return false
