@@ -1576,14 +1576,22 @@ struct IslandPanelView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Spacer()
-            Text(model.lang.t("island.noTerminals"))
+            let isCleared = model.hasOnlyClearedSessions
+            Text(isCleared ? "Idle sessions cleared" : model.lang.t("island.noTerminals"))
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white.opacity(0.4))
-            Text(model.recentSessions.isEmpty
-                ? model.lang.t("island.startAgent")
-                : model.lang.t("island.recentSessions"))
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.25))
+            if isCleared {
+                Button("Show them") { model.showClearedSessions() }
+                    .buttonStyle(NotchPlainButtonStyle())
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(V6Palette.paper.opacity(0.8))
+            } else {
+                Text(model.recentSessions.isEmpty
+                    ? model.lang.t("island.startAgent")
+                    : model.lang.t("island.recentSessions"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.25))
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity)

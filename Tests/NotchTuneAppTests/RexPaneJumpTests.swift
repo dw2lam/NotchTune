@@ -42,6 +42,29 @@ struct RexPaneJumpTests {
     }
 
     @Test
+    func aMessageGoesOnlyToThePaneItsAgentRunsIn() {
+        for (child, sends) in [(501, true), (900, false)] {
+            let log = Log()
+            let rex = RexPaneJump(
+                run: { arguments in
+                    log.add(arguments.joined(separator: " "))
+                    return switch arguments.prefix(2).joined(separator: " ") {
+                    case "block ls": Data("\(Self.first)\n\(Self.second)\n".utf8)
+                    case "block call": Data(#"{"child":{"pid":\#(child)}}"#.utf8)
+                    default: Data()
+                    }
+                },
+                processes: { $0 == "/dev/ttys004" ? [501, 502] : [] }, appProcess: { 7 }
+            )
+            #expect(rex.send("-go \"on\"", to: target(pane: Self.second, tty: "/dev/ttys004"), tty: "/dev/ttys004") == sends)
+            #expect(log.lines.withLock { Array($0.dropFirst(2)) } == (sends ? [
+                "send --block \(Self.second) -- -go \"on\"", "send-key --block \(Self.second) enter",
+            ] : []))
+            #expect(!rex.send("go", to: target(), tty: "/dev/ttys009"))
+        }
+    }
+
+    @Test
     func aJumpFocusesThePaneThenShowsItsSessionInThisMacsApp() throws {
         let log = Log()
         let message = try service(log) { line in

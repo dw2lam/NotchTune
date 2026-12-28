@@ -6,7 +6,7 @@ import NotchTuneCore
 /// Currently supported:
 /// - **tmux**: `tmux send-keys -l "text" Enter`
 /// - **cmux**: an exact surface verified against the foreground agent
-/// - **iTerm, WezTerm and Kaku**: exact terminal and TTY
+/// - **iTerm, WezTerm, Kaku and Rex**: exact terminal and TTY
 /// - **Ghostty**: AppleScript `input text` (requires Automation permission)
 ///
 /// A shell runs what is typed into it, so nothing is sent unless the agent is
@@ -58,7 +58,7 @@ struct TerminalTextSender {
         if app == "ghostty" { return target.hasTerminalSessionID }
         if normalizedTTY(target.terminalTTY) != nil {
             if ["iterm", "iterm2"].contains(app) { return target.hasTerminalSessionID }
-            if ["wezterm", "kaku"].contains(app) { return true }
+            if ["wezterm", "kaku", "rex"].contains(app) { return true }
         }
 
         return false
@@ -123,6 +123,7 @@ struct TerminalTextSender {
             $0.isForeground && $0.terminalTTY == tty
                 && discovery.runs(session.tool, command: reader.commandLine(pid: $0.pid, shortName: $0.shortName)) == true
         }) else { return false }
+        if app == "rex" { return RexPaneJump.live.send(text, to: target, tty: tty) }
         if ["iterm", "iterm2"].contains(app), let id = target.terminalSessionID {
             return runAppleScript(iTermScript(text: text, id: id, tty: tty))
         }

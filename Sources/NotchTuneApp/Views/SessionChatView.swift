@@ -28,6 +28,32 @@ final class SessionChatState {
     }
 }
 
+struct ConversationTurnView: View {
+    let turn: ConversationTurn
+    let agent: String
+
+    /// Agents write Markdown: bold, code and links are drawn, and the lines
+    /// stay as they are. The user's own words are shown as typed.
+    private var text: AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard !turn.fromUser, let drawn = try? AttributedString(markdown: turn.text, options: options) else {
+            return AttributedString(turn.text)
+        }
+        return drawn
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(turn.fromUser ? "You" : agent)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(turn.fromUser ? Color.accentColor : V6Palette.paper.opacity(0.65))
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+    }
+}
+
 struct SessionChatView: View {
     let model: AppModel
     let session: AgentSession
@@ -88,15 +114,7 @@ struct SessionChatView: View {
                         Text("No recent messages available").foregroundStyle(.secondary)
                     }
                     ForEach(turns.indices, id: \.self) { index in
-                        let turn = turns[index]
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(turn.fromUser ? "You" : session.tool.displayName)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(turn.fromUser ? Color.accentColor : V6Palette.paper.opacity(0.65))
-                            Text(verbatim: turn.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
+                        ConversationTurnView(turn: turns[index], agent: session.tool.displayName)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }

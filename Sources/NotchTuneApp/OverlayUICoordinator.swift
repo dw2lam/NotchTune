@@ -1185,6 +1185,12 @@ final class OverlayUICoordinator {
     }
 
     func shouldPreserveCurrentNotificationSurface(against candidate: IslandSurface) -> Bool {
+        // Mid-message, an agent that's done waits in the list. One that needs
+        // the user comes up, and the draft is kept.
+        if hasChatDraft, notchStatus == .opened, let id = candidate.sessionID,
+           appModel?.state.session(id: id)?.phase == .completed {
+            return true
+        }
         // A notice never holds an agent's card back, even under the pointer.
         guard candidate.isNotificationCard,
               notchStatus == .opened,

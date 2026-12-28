@@ -12,7 +12,8 @@ struct ClipboardSection: View {
         let query: String
         let kind: ClipboardEntry.Kind?
     }
-    @State private var matches: (request: Request, ids: Set<UUID>)?
+    /// What the last search found; nil without one.
+    @State private var matches: Set<UUID>?
     @State private var isExpanded = false
     @State private var previewed: UUID?
     @State private var isClearing = false
@@ -29,10 +30,11 @@ struct ClipboardSection: View {
     var body: some View {
         let index = module.searchIndex
         let request = Request(history: index.id, query: query, kind: kind)
-        let pending = !query.isEmpty && matches?.request != request
+        // Until the next answer is in, the last one stays: a list that empties
+        // at every letter makes the notch jump.
         let found = module.list.ordered.filter { entry in
-            if query.isEmpty { return kind == nil || entry.kind == kind }
-            return !pending && matches?.ids.contains(entry.id) == true
+            guard kind == nil || entry.kind == kind else { return false }
+            return query.isEmpty || matches?.contains(entry.id) ?? true
         }
         let isSearching = !query.isEmpty || kind != nil
         let limit = isExpanded || isSearching ? Self.longCount : ShelfMoreButton.rows(Self.shortCount, of: found.count)
@@ -68,9 +70,7 @@ struct ClipboardSection: View {
                 }
             } else {
                 ShelfSearchField(prompt: "Search what you’ve copied", text: $query)
-                if pending {
-                    ShelfNote(text: "Searching…")
-                } else if found.isEmpty {
+                if found.isEmpty {
                     ShelfNote(text: "Nothing matches.")
                 } else {
                     VStack(spacing: 2) {
@@ -92,7 +92,7 @@ struct ClipboardSection: View {
             guard !request.query.isEmpty else { matches = nil; return }
             let rows = await index.search(request.query, kind: request.kind, limit: Self.longCount)
             guard !Task.isCancelled else { return }
-            matches = (request, Set(rows.map(\.id)))
+            matches = Set(rows.map(\.id))
         }
         .onAppear { if isLive { module.lookNow() } }
         .onChange(of: isLive) { _, isLive in

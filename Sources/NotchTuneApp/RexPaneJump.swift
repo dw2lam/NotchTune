@@ -33,6 +33,16 @@ struct RexPaneJump: Sendable {
         return run(select) != nil ? .shown : .focused
     }
 
+    /// Types `text` and Enter into the session's pane, if that pane runs on
+    /// the terminal its agent was just seen on.
+    func send(_ text: String, to target: JumpTarget, tty: String) -> Bool {
+        guard let block = block(for: target), let data = run(["block", "call", "process", "--block", block]),
+              let running = try? JSONDecoder().decode(Running.self, from: data),
+              !processes(tty).isDisjoint(with: running.pids),
+              run(["send", "--block", block, "--", text]) != nil else { return false }
+        return run(["send-key", "--block", block, "enter"]) != nil
+    }
+
     // MARK: Finding the pane
 
     /// The pane the hook named, or the one whose programs run on the

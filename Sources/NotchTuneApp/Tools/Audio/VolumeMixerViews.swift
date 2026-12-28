@@ -235,7 +235,7 @@ private struct MixerAppIcon: View {
     private static func icon(_ app: MixerApp) -> NSImage {
         if let cached = cache.object(forKey: app.id as NSString) { return cached }
         let icon = NSRunningApplication(processIdentifier: app.pid)?.icon
-            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id)
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id == MixerLogic.appleCallsID ? "com.apple.FaceTime" : app.id)
             .map { NSWorkspace.shared.icon(forFile: $0.path) }
             ?? NSWorkspace.shared.icon(for: .applicationBundle)
         cache.setObject(icon, forKey: app.id as NSString)

@@ -1834,6 +1834,11 @@ final class AppModel {
         }
     }
 
+    /// Nothing is left in the list because the idle ones were cleared.
+    var hasOnlyClearedSessions: Bool { !hiddenIdleIDs.isEmpty && islandListSessions.isEmpty }
+
+    func showClearedSessions() { hiddenIdleIDs = [] }
+
     var islandSessionSections: [IslandSessionSection] {
         sessionSections(at: .now)
     }

@@ -333,6 +333,19 @@ struct AppModelSessionListTests {
         #expect(model.islandListSessions.count == 2)
         model.state = SessionState(sessions: [a, b])
         #expect(model.islandListSessions.count == 2)
+        // Cleared to the last one, the list says so and can bring them back.
+        model.clearIdleSessions([a, b])
+        #expect(model.islandListSessions.isEmpty && model.hasOnlyClearedSessions)
+        model.showClearedSessions()
+        #expect(model.islandListSessions.count == 2 && !model.hasOnlyClearedSessions)
+        // While a message is typed, a finished agent waits; one that asks doesn't.
+        model.state = SessionState(sessions: [a, waiting])
+        model.overlay.notchStatus = .opened
+        model.overlay.hasChatDraft = true
+        #expect(model.overlay.shouldPreserveCurrentNotificationSurface(against: .sessionList(actionableSessionID: "a")))
+        #expect(!model.overlay.shouldPreserveCurrentNotificationSurface(against: .sessionList(actionableSessionID: "waiting")))
+        model.overlay.hasChatDraft = false
+        model.state = SessionState(sessions: [a, b])
         model.completedStaleThreshold = .never
         #expect(!model.islandSessionSections.contains { $0.id == "state-idle" })
     }

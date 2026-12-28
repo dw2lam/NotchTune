@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -234,6 +235,10 @@ struct TerminalReplySafetyTests {
         model.chat.drafts[row.id] = "Continue with the next task"
         let size = try renderToolView(SessionChatView(model: model, session: row), name: "agent-chat", width: 340)
         #expect(size.height > 200 && size.height < 380)
+        _ = try renderToolView(VStack(alignment: .leading, spacing: 10) {
+            ConversationTurnView(turn: .init(fromUser: true, text: "Make the home screen simpler"), agent: "Claude Code")
+            ConversationTurnView(turn: .init(fromUser: false, text: "I cut it to **three sections** in `HomeView.swift`.\n\n- Shorter header\n- All 42 tests pass"), agent: "Claude Code")
+        }.font(.system(size: 12)).foregroundStyle(V6Palette.paper), name: "agent-chat-turns", width: 340)
     }
 
     private func makeModel() -> AppModel {

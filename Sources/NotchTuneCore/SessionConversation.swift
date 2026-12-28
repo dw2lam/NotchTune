@@ -24,7 +24,11 @@ public struct ConversationTurn: Equatable, Sendable {
                let file = AgentTranscriptAccess.openRegularFile(path) {
                 defer { try? file.close() }
                 let turns = recent(in: file)
-                if !turns.isEmpty { return turns }
+                if !turns.isEmpty {
+                    // What was asked is further back than was read.
+                    guard !turns.contains(where: \.fromUser), let prompt = session.latestUserPromptText, !prompt.isEmpty else { return turns }
+                    return [Self(fromUser: true, text: prompt)] + turns
+                }
             }
         }
         var turns: [ConversationTurn] = []
@@ -39,38 +43,69 @@ public struct ConversationTurn: Equatable, Sendable {
 
     static func recent(in file: FileHandle) -> [ConversationTurn] {
         var turns: [ConversationTurn] = []
-        TranscriptLineReader.forEachLine(inLast: 256 * 1024, of: file) { line in
-            if let turn = parse(line) { turns.append(turn) }
+        // Between two messages there can be megabytes of what tools printed:
+        // further back only while there's too little to show.
+        for size in [256, 1024, 4096] as [UInt64] {
+            turns = []
+            let isWhole = TranscriptLineReader.forEachLine(inLast: size * 1024, of: file) { line in
+                // Some Codex versions log a message as an event and as an item.
+                if let turn = parse(line), turn != turns.last { turns.append(turn) }
+            }
+            if isWhole || turns.count >= 24 { break }
         }
         return Array(turns.suffix(24))
     }
 
     static func parse(_ line: String) -> ConversationTurn? {
         guard let record = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-              record["isMeta"] as? Bool != true, record["isSidechain"] as? Bool != true else { return nil }
+              record["isMeta"] as? Bool != true, record["isSidechain"] as? Bool != true,
+              record["isCompactSummary"] as? Bool != true else { return nil }
         let user: Bool
         let text: String
         if record["type"] as? String == "event_msg", let payload = record["payload"] as? [String: Any] {
-            guard let type = payload["type"] as? String, ["user_message", "agent_message"].contains(type),
-                  let message = payload["message"] as? String else { return nil }
-            user = type == "user_message"
-            text = message
+            switch payload["type"] as? String {
+            case "user_message", "agent_message":
+                guard let message = payload["message"] as? String else { return nil }
+                user = payload["type"] as? String == "user_message"
+                text = message
+            case "item_completed":
+                // Codex since 0.179.
+                guard let item = payload["item"] as? [String: Any], let type = item["type"] as? String,
+                      ["UserMessage", "AgentMessage"].contains(type), let parts = item["content"] as? [[String: Any]] else { return nil }
+                user = type == "UserMessage"
+                text = visibleText(parts)
+            default: return nil
+            }
         } else {
             guard let message = record["message"] as? [String: Any],
                   let role = (message["role"] ?? record["role"]) as? String,
                   role == "user" || role == "assistant" else { return nil }
             user = role == "user"
             if let value = message["content"] as? String {
-                text = value
+                text = isInjected(value) ? "" : value
             } else if let parts = message["content"] as? [[String: Any]] {
-                text = parts.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
-                    .joined(separator: "\n")
+                text = visibleText(parts)
             } else { return nil }
         }
         let raw = user ? CursorTranscriptReader.extractUserQuery(from: text) ?? text : text
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, !value.hasPrefix("<task-notification>"), !value.hasPrefix("<system-reminder>"),
-              !value.hasPrefix("<local-command-") else { return nil }
+        // What was pasted is the user's message; the marks around it aren't.
+        let value = raw.replacingOccurrences(of: #"</?pasted_content\b[^>]*>"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !isInjected(value) else { return nil }
         return Self(fromUser: user, text: value)
+    }
+
+    private static func visibleText(_ parts: [[String: Any]]) -> String {
+        parts.compactMap { part in
+            guard (part["type"] as? String)?.lowercased() == "text", let text = part["text"] as? String, !isInjected(text) else { return nil }
+            return text
+        }.joined(separator: "\n")
+    }
+
+    /// Written by the agent's app in the user's name.
+    private static func isInjected(_ text: String) -> Bool {
+        let text = text.drop(while: \.isWhitespace)
+        return ["<task-notification>", "<system-reminder", "<artifact-content-", "<local-command-", "<command-name>", "<command-message>", "<bash-",
+                "[SYSTEM NOTIFICATION", "[Request interrupted by user"].contains { text.hasPrefix($0) }
     }
 }
