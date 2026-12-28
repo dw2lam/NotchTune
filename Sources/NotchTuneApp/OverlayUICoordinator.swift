@@ -1096,14 +1096,23 @@ final class OverlayUICoordinator {
     /// close settling, leaving full screen. Opens passively, like an agent
     /// notification: the user's app keeps the keyboard until the pointer
     /// is on the notch.
+    func deliverWhatsNew() {
+        guard let appModel, appModel.whatsNew.isPending else { return }
+        let fromLaunch = appModel.whatsNew.isFromLaunch
+        guard isNotchFree(appModel, isReplay: !fromLaunch) else { return }
+        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
+            appModel.whatsNewStore.markSeen(version)
+        }
+        appModel.whatsNew.didPresent()
+        notchOpen(reason: .notification, surface: .whatsNew)
+    }
+
     // Swift 6.4.2's optimizer crashes on this function (SimplifyCFG:
     // "cannot get borrow introducers for unknown guaranteed value") in
     // release builds; it runs rarely, so it skips optimization.
     @_optimize(none)
-    func deliverWhatsNew() {
-        guard let appModel, appModel.whatsNew.isPending else { return }
-        let fromLaunch = appModel.whatsNew.isFromLaunch
-        guard WhatsNewDelivery.canPresent(
+    private func isNotchFree(_ appModel: AppModel, isReplay: Bool) -> Bool {
+        WhatsNewDelivery.canPresent(
             status: notchStatus,
             surface: islandSurface,
             isClosing: closingPresentation != nil,
@@ -1111,13 +1120,8 @@ final class OverlayUICoordinator {
             hasNotice: appModel.notice != nil,
             attentionCount: appModel.liveAttentionCount,
             isTourActive: appModel.tour.isActive,
-            isReplay: !fromLaunch
-        ) else { return }
-        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
-            appModel.whatsNewStore.markSeen(version)
-        }
-        appModel.whatsNew.didPresent()
-        notchOpen(reason: .notification, surface: .whatsNew)
+            isReplay: isReplay
+        )
     }
 
     var isShowingNewYear: Bool {
@@ -1130,11 +1134,7 @@ final class OverlayUICoordinator {
     func presentNewYear(_ year: Int) -> Bool {
         guard let appModel, !isScreenLocked, !areScreensAsleep, !hasChatDraft, !overlayPanelController.isEditingText,
               notchOpenReason != .drag, !appModel.isEditingNotch,
-              WhatsNewDelivery.canPresent(
-                  status: notchStatus, surface: islandSurface, isClosing: closingPresentation != nil,
-                  isFullscreen: appModel.isOverlayDisplayFullscreen, hasNotice: appModel.notice != nil,
-                  attentionCount: appModel.liveAttentionCount, isTourActive: appModel.tour.isActive, isReplay: true
-              ) else { return false }
+              isNotchFree(appModel, isReplay: true) else { return false }
         notchOpen(reason: .notification, surface: .newYear(year))
         newYearTask?.cancel()
         newYearTask = Task { [weak self] in
