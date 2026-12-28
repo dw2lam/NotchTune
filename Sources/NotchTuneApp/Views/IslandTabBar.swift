@@ -44,12 +44,7 @@ struct IslandTabBar: View {
     @State private var drag: Drag?
     /// Set while a press is down; resets on its own if SwiftUI cancels the
     /// gesture without an end.
-    @GestureState private var touch: Touch?
-
-    private struct Touch: Equatable {
-        let origin: IslandTab
-        let preview: IslandTab?
-    }
+    @GestureState private var heldTab: IslandTab?
 
     private struct Drag {
         let tab: IslandTab
@@ -68,8 +63,7 @@ struct IslandTabBar: View {
         let tabs = editing ? arrangement.bar : arrangement.shown
         let crowded = arrangement.bar.count >= Self.crowdedCount
         let layout = model.islandTabBarLayout
-        let target = touch?.preview ?? model.islandActiveTab
-        let lifted = touch.map { $0.preview != nil || $0.origin != model.islandActiveTab } ?? false
+        let target = heldTab ?? model.islandActiveTab
 
         let container = layout == .centered
             ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: editing))
@@ -99,13 +93,13 @@ struct IslandTabBar: View {
         // Use this layout pass's frames so the pill is in place on the
         // very first frame, including when the notch opens on another tab.
         .backgroundPreferenceValue(FramesKey<IslandTab>.self) { slots in
-            if !editing, let slot = slots[target] {
+            if !editing, let slot = slots[target] ?? tabs.first.flatMap({ slots[$0] }) {
                 IslandTabSelection(
-                    slot: slot, selected: target, held: lifted,
+                    slot: slot, selected: target, held: heldTab != nil,
                     usesGlass: usesGlass, reduceMotion: reduceMotion,
                     tabs: tabs, slots: slots, crowded: crowded
                 )
-                .animation(reduceMotion ? nil : (touch?.preview == nil ? NotchMotion.steady : NotchMotion.turns), value: target)
+                .animation(reduceMotion ? nil : (heldTab == nil ? NotchMotion.steady : NotchMotion.turns), value: target)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -115,7 +109,7 @@ struct IslandTabBar: View {
         .onChange(of: arranging) { _, isArranging in
             if !isArranging { drag = nil }
         }
-        .dropsCancelled(press, isDown: touch != nil, drop: putDown)
+        .dropsCancelled(press, isDown: heldTab != nil, drop: putDown)
     }
 
     // MARK: - Tab
@@ -337,8 +331,10 @@ struct IslandTabBar: View {
 
     private func pressGesture(_ tab: IslandTab) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-            .updating($touch) { value, state, _ in
-                state = Touch(origin: tab, preview: preview(value))
+            .updating($heldTab) { value, state, _ in
+                // Even a press on the current tab picks up the lens before
+                // the pointer starts travelling.
+                state = preview(value) ?? model.islandActiveTab
             }
             .onChanged { value in pressChanged(tab, value) }
             .onEnded { value in pressEnded(tab, value) }
