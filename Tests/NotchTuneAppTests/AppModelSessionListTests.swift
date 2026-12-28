@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -287,6 +288,53 @@ struct AppModelSessionListTests {
 
         #expect(model.islandSessionSections.map(\.id) == ["state-approval", "state-done", "state-idle"])
         #expect(model.islandSessionSections.map(\.sessions.first?.id) == ["approval", "done", "stale"])
+    }
+
+    @Test
+    func foldedIdleStackFitsOneCardWithoutRenderingRows() throws {
+        let sessions = ["website", "api", "notes", "docs"].map {
+            listSession(id: $0, phase: .completed, updatedAt: .now.addingTimeInterval(-600))
+        }
+        let stack = IdleSessionStack(model: AppModel(), sessions: sessions, inset: 8) {
+            Color.red.frame(height: 400)
+        }
+        let size = try renderToolView(stack, name: "idle-stack", width: 340)
+        #expect(size.height > 50 && size.height < 120)
+    }
+
+    @Test
+    func idleStackRespectsTimeoutAndClearsOnlyDisplayedCompletions() {
+        let model = AppModel()
+        model.completedStaleThreshold = .fiveMinutes
+        let now = Date.now
+        func session(_ id: String, _ phase: SessionPhase, age: Double = 600) -> AgentSession {
+            var row = listSession(id: id, phase: phase, updatedAt: now.addingTimeInterval(-age))
+            row.isProcessAlive = true
+            return row
+        }
+        let a = session("a", .completed)
+        let b = session("b", .completed, age: 300)
+        let fresh = session("fresh", .completed, age: 60)
+        let running = session("busy", .running)
+        let waiting = session("waiting", .waitingForAnswer)
+        model.state = SessionState(sessions: [a, b, running, waiting, fresh])
+        for grouping in IslandSessionGroup.allCases {
+            model.islandSessionGroup = grouping
+            let sections = model.sessionSections(at: now)
+            #expect(sections.last?.id == "state-idle")
+            #expect(sections.last?.sessions.map(\.id) == ["b", "a"])
+            #expect(Set(sections.dropLast().flatMap(\.sessions).map(\.id)) == ["busy", "waiting", "fresh"])
+        }
+        model.state = SessionState(sessions: [a, session("b", .running), fresh])
+        model.clearIdleSessions([a, b])
+        #expect(Set(model.islandListSessions.map(\.id)) == ["b", "fresh"])
+        #expect(model.state.sessions.count == 3)
+        model.state = SessionState(sessions: [session("a", .running), b])
+        #expect(model.islandListSessions.count == 2)
+        model.state = SessionState(sessions: [a, b])
+        #expect(model.islandListSessions.count == 2)
+        model.completedStaleThreshold = .never
+        #expect(!model.islandSessionSections.contains { $0.id == "state-idle" })
     }
 
     @Test
