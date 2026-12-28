@@ -628,6 +628,34 @@ struct AppModelSessionListTests {
     }
 
     @Test
+    func continuousMotionOutsideDoesNotPostponeClosing() async throws {
+        let model = AppModel()
+        model.notchStatus = .opened
+        model.notchOpenReason = .hover
+        model.notePointerInsideIslandSurface()
+        for _ in 0..<20 {
+            model.handlePointerExitedIslandSurface()
+            try await Task.sleep(for: .milliseconds(40))
+            if model.notchStatus == .closed { break }
+        }
+        #expect(model.notchStatus == .closed)
+    }
+
+    @Test
+    func previewStartingDuringExitGraceKeepsTheNotchOpen() async throws {
+        let model = AppModel()
+        model.notchStatus = .opened
+        model.notchOpenReason = .hover
+        model.handlePointerExitedIslandSurface()
+        model.overlay.keepsIslandOpenForPreview = true
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(model.notchStatus == .opened)
+        model.overlay.keepsIslandOpenForPreview = false
+        model.handlePointerExitedIslandSurface()
+        #expect(await becomesTrue { model.notchStatus == .closed })
+    }
+
+    @Test
     func pointerReentryDuringExitGraceKeepsHoverOpenedPanelOpen() async throws {
         let model = AppModel()
         model.notchStatus = .opened

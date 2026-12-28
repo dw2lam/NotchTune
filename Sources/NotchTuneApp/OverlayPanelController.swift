@@ -87,6 +87,9 @@ final class OverlayPanelController {
     private var suppressHoverOpenAfterCollapse = false
     weak var model: AppModel?
     private(set) var notchRect: NSRect = .zero
+    // Updated together with notchRect on every placement. Mouse and scroll
+    // events shouldn't enumerate displays to recover this geometry.
+    private var placedOnNotchedScreen: Bool?
     /// The display the panel was last placed on, which needn't be the one
     /// with the keyboard (`NSScreen.main`).
     private var placedScreenID: String?
@@ -753,6 +756,7 @@ final class OverlayPanelController {
     }
 
     private func computeNotchRect(screen: NSScreen?) {
+        placedOnNotchedScreen = screen?.isNotchedScreen
         guard let screen else {
             notchRect = .zero
             return
@@ -842,6 +846,8 @@ final class OverlayPanelController {
         localScrollMonitor = nil
         fileDragWatchTask?.cancel()
         fileDragWatchTask = nil
+        stopPreparing()
+        model?.notePointerExitedClosedArea()
         cancelHoverOpenImmediately()
     }
 
@@ -851,10 +857,9 @@ final class OverlayPanelController {
 
         let inClosedSurfaceArea = isPointInClosedSurfaceArea(screenLocation)
 
-        if inClosedSurfaceArea {
-            model.notePointerInsideClosedArea()
-        } else {
-            model.notePointerExitedClosedArea()
+        if inClosedSurfaceArea != model.isMouseInsideClosedArea {
+            if inClosedSurfaceArea { model.notePointerInsideClosedArea() }
+            else { model.notePointerExitedClosedArea() }
         }
 
         if model.notchStatus == .closed, inClosedSurfaceArea, NSEvent.pressedMouseButtons == 0 {
@@ -1214,7 +1219,7 @@ final class OverlayPanelController {
     /// from where the dwell started restarts the timer, so a cursor sweeping
     /// across the (sometimes wide) pill on its way to the menu bar or a tab
     /// strip never opens it.
-    private static let hoverStillnessRadius: CGFloat = 24
+    nonisolated private static let hoverStillnessRadius: CGFloat = 24
 
     /// A pointer that stays on the pill is about to open it, by resting or
     /// with a click: what it opens on is laid out in the meantime, so the
@@ -1225,7 +1230,9 @@ final class OverlayPanelController {
         guard preparing == nil, let model, !model.isNotchAboutToOpen else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.preparing = nil
-            guard let model = self?.model, model.notchStatus == .closed else { return }
+            guard let self, let model = self.model, model.notchStatus == .closed,
+                  !model.isOverlayDisplayFullscreen, NSEvent.pressedMouseButtons == 0,
+                  self.isPointInClosedSurfaceArea(NSEvent.mouseLocation) else { return }
             model.isNotchAboutToOpen = true
         }
         preparing = work
@@ -1274,16 +1281,28 @@ final class OverlayPanelController {
 
         let item = DispatchWorkItem { [weak self] in
             guard let self, let model = self.model else { return }
-            self.performHoverOpen(model)
             self.hoverTimer = nil
+            self.performHoverOpen(model, anchor: point)
         }
 
         hoverTimer = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
-    private func performHoverOpen(_ model: AppModel) {
-        guard model.notchStatus == .closed else { return }
+    // The last move may still be throttled, or the exit grace may still
+    // be running. Check the real pointer before taking keyboard focus.
+    nonisolated static func hoverStillValid(
+        anchor: NSPoint, pointer: NSPoint, inside: Bool, buttons: Int
+    ) -> Bool {
+        inside && buttons == 0 && hypot(pointer.x - anchor.x, pointer.y - anchor.y) <= hoverStillnessRadius
+    }
+
+    private func performHoverOpen(_ model: AppModel, anchor: NSPoint) {
+        let pointer = NSEvent.mouseLocation
+        guard model.notchStatus == .closed, model.hoverOpenMode.delay != nil,
+              Self.hoverStillValid(anchor: anchor, pointer: pointer, inside: isPointInClosedSurfaceArea(pointer),
+                                   buttons: NSEvent.pressedMouseButtons),
+              !model.shouldCollapseClosedNotch else { return }
 
         NotchHaptics.play(.hoverOpen)
 
@@ -1456,13 +1475,15 @@ final class OverlayPanelController {
     }
 
     private func closedSurfaceRect(for model: AppModel) -> NSRect? {
-        guard let screen = placedScreen else {
-            return nil
-        }
+        guard let placedOnNotchedScreen else { return nil }
+        let baseWidth = Self.closedPanelWidth(
+            notchWidth: notchRect.width, isNotchedDisplay: placedOnNotchedScreen,
+            metrics: .metrics(for: model.islandDensity)
+        )
 
         // The drawn pill can be wider than the estimate (live activity, music
         // notification); follow it so the widened wings stay hoverable.
-        let closedWidth = max(closedPanelWidth(for: model, on: screen), model.measuredClosedSurfaceWidth)
+        let closedWidth = max(baseWidth, model.measuredClosedSurfaceWidth)
         return Self.closedSurfaceRect(
             notchRect: notchRect,
             closedWidth: closedWidth
@@ -1591,16 +1612,6 @@ final class OverlayPanelController {
         (
             horizontal: IslandChromeMetrics.openedShadowHorizontalInset,
             bottom: IslandChromeMetrics.openedShadowBottomInset
-        )
-    }
-
-    private func closedPanelWidth(for model: AppModel, on screen: NSScreen) -> CGFloat {
-        let notchWidth = screen.notchSize.width
-        let isNotched = screen.isNotchedScreen
-        return Self.closedPanelWidth(
-            notchWidth: notchWidth,
-            isNotchedDisplay: isNotched,
-            metrics: .metrics(for: model.islandDensity)
         )
     }
 

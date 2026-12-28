@@ -105,6 +105,20 @@ struct OverlayPanelControllerTests {
     }
 
     @Test
+    func hoverDeadlineChecksThePointerAgainBeforeTakingFocus() {
+        let anchor = NSPoint(x: 100, y: 10)
+        func valid(_ x: CGFloat, inside: Bool = true, buttons: Int = 0) -> Bool {
+            OverlayPanelController.hoverStillValid(
+                anchor: anchor, pointer: NSPoint(x: x, y: 10), inside: inside, buttons: buttons
+            )
+        }
+        #expect(valid(103))
+        #expect(!valid(103, inside: false))
+        #expect(!valid(100, buttons: 1))
+        #expect(!valid(140))
+    }
+
+    @Test
     func theLastPointerMoveIsAlwaysPassedOn() {
         var now: TimeInterval = 100
         var waiting: [(delay: TimeInterval, action: @MainActor () -> Void)] = []

@@ -1011,7 +1011,9 @@ final class OverlayUICoordinator {
     }
 
     private func schedulePointerExitCollapse() {
-        cancelPendingPointerExitCollapse()
+        // Outside moves arrive every 50 ms. The grace period starts on exit,
+        // not when the pointer eventually stops moving.
+        guard pointerExitCollapseTask == nil else { return }
         let expectedOpenReason = notchOpenReason
         let expectedSurface = islandSurface
         pointerExitCollapseTask = Task { @MainActor [weak self] in
@@ -1021,16 +1023,12 @@ final class OverlayUICoordinator {
                 return
             }
 
-            guard let self,
-                  !Task.isCancelled,
-                  self.notchStatus == .opened,
-                  self.notchOpenReason == expectedOpenReason,
-                  self.islandSurface == expectedSurface,
-                  !self.isPointerInsideIslandSurface else {
-                return
-            }
-
+            guard let self, !Task.isCancelled else { return }
             self.pointerExitCollapseTask = nil
+            guard self.notchOpenReason == expectedOpenReason,
+                  self.islandSurface == expectedSurface,
+                  !self.isPointerInsideIslandSurface,
+                  self.shouldAutoCollapseOnMouseLeave else { return }
             self.notchClose()
         }
     }
