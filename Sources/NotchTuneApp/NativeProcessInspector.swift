@@ -179,19 +179,25 @@ enum NativeProcessInspector {
         /// Check the foreground agent's exact surface without copying or
         /// exposing the rest of its environment to callers.
         func belongsToCmuxSurface(pid: pid_t, id: UUID) -> Bool {
-            guard let end = readArguments(pid: pid) else { return false }
-            let key = "CMUX_SURFACE_ID=".utf8
+            environment(pid: pid, only: ["CMUX_SURFACE_ID"])["CMUX_SURFACE_ID"].flatMap(UUID.init(uuidString:)) == id
+        }
+
+        /// Only the asked for variables leave the buffer.
+        func environment(pid: pid_t, only names: Set<String>) -> [String: String] {
+            guard let end = readArguments(pid: pid) else { return [:] }
+            var found: [String: String] = [:]
             var start = end.next
             while start < end.size, buffer[start] != 0 {
                 var stop = start
                 while stop < end.size, buffer[stop] != 0 { stop += 1 }
                 let entry = buffer[start..<stop]
-                if entry.starts(with: key) {
-                    return UUID(uuidString: String(decoding: entry.dropFirst(key.count), as: UTF8.self)) == id
+                if let equals = entry.firstIndex(of: UInt8(ascii: "=")), equals - start <= 40 {
+                    let name = String(decoding: entry[..<equals], as: UTF8.self)
+                    if names.contains(name) { found[name] = String(decoding: entry[(equals + 1)...], as: UTF8.self) }
                 }
                 start = stop + 1
             }
-            return false
+            return found
         }
 
         func arguments(pid: pid_t) -> [String]? {

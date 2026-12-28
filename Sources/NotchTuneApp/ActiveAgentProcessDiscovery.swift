@@ -14,6 +14,11 @@ struct ActiveAgentProcessDiscovery {
         var transcriptPath: String?
         var tmuxTarget: String?
         var tmuxSocketPath: String?
+        /// The pane, for the terminals that name it to what runs in them.
+        var terminalSessionID: String?
+        /// The agent itself says it has `sessionID` open: no other session is
+        /// this window's, however alike their folders are.
+        var namesItsSession = false
 
         init(
             tool: AgentTool,
@@ -89,6 +94,11 @@ struct ActiveAgentProcessDiscovery {
             loadedCommand = value
             return value
         }
+
+        /// Empty on the `ps` path.
+        var terminalEnvironment: [String: String] {
+            commandLineReader?.environment(pid: nativePID, only: AgentTerminal.variables) ?? [:]
+        }
     }
 
     /// Per-`discover()` memo: the process table plus tmux answers that are the
@@ -127,14 +137,18 @@ struct ActiveAgentProcessDiscovery {
     /// `ps`/`lsof` through `commandRunner` when the kernel refuses a query.
     /// Injected runners (tests) keep the text-parsing path.
     private let usesNativeProcessAPIs: Bool
+    /// `~/.claude`, where Claude Code keeps what each of its windows has open.
+    private let claudeDirectory: URL?
 
     init() {
         self.commandRunner = Self.commandOutput
         self.usesNativeProcessAPIs = true
+        self.claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
     }
 
-    init(commandRunner: @escaping CommandRunner) {
+    init(claudeDirectory: URL? = nil, commandRunner: @escaping CommandRunner) {
         self.commandRunner = commandRunner
+        self.claudeDirectory = claudeDirectory
         self.usesNativeProcessAPIs = false
     }
 
@@ -148,8 +162,6 @@ struct ActiveAgentProcessDiscovery {
         guard !processes.isEmpty else {
             return DiscoveryResult(snapshots: [], agentProcessIDs: [], isTmuxRunning: pass.isTmuxRunning)
         }
-
-        let processesByPID = pass.processesByPID
 
         var snapshots: [ProcessSnapshot] = []
         var agentProcessIDs: [Int32] = []
@@ -222,21 +234,10 @@ struct ActiveAgentProcessDiscovery {
                     tool: .openCode,
                     sessionID: nil,
                     workingDirectory: cwd,
-                    terminalTTY: process.terminalTTY,
-                    terminalApp: terminalApp(for: process, processesByPID: processesByPID)
+                    terminalTTY: process.terminalTTY
                 )
 
-                if snapshot.terminalApp == nil, let agentTTY = process.terminalTTY {
-                    if let (tmuxTarget, hostTerminalApp, socketPath) = resolveTmuxInfo(
-                        agentTTY: agentTTY,
-                        pass: pass
-                    ) {
-                        snapshot.terminalApp = hostTerminalApp
-                        snapshot.tmuxTarget = tmuxTarget
-                        snapshot.tmuxSocketPath = socketPath
-                    }
-                }
-
+                place(&snapshot, of: process, pass: pass)
                 snapshots.append(snapshot)
                 agentProcessIDs.append(Int32(process.pid) ?? 0)
                 continue
@@ -248,13 +249,14 @@ struct ActiveAgentProcessDiscovery {
                     continue
                 }
 
-                snapshots.append(ProcessSnapshot(
+                var snapshot = ProcessSnapshot(
                     tool: .geminiCLI,
                     sessionID: nil,
                     workingDirectory: openFiles(pid: process.pid, includeDescriptors: false)?.workingDirectory,
-                    terminalTTY: process.terminalTTY,
-                    terminalApp: terminalApp(for: process, processesByPID: processesByPID)
-                ))
+                    terminalTTY: process.terminalTTY
+                )
+                place(&snapshot, of: process, pass: pass)
+                snapshots.append(snapshot)
                 agentProcessIDs.append(Int32(process.pid) ?? 0)
                 continue
             }
@@ -265,13 +267,14 @@ struct ActiveAgentProcessDiscovery {
                     continue
                 }
 
-                snapshots.append(ProcessSnapshot(
+                var snapshot = ProcessSnapshot(
                     tool: .antigravity,
                     sessionID: nil,
                     workingDirectory: openFiles(pid: process.pid, includeDescriptors: false)?.workingDirectory,
-                    terminalTTY: process.terminalTTY,
-                    terminalApp: terminalApp(for: process, processesByPID: processesByPID)
-                ))
+                    terminalTTY: process.terminalTTY
+                )
+                place(&snapshot, of: process, pass: pass)
+                snapshots.append(snapshot)
                 agentProcessIDs.append(Int32(process.pid) ?? 0)
                 continue
             }
@@ -282,13 +285,14 @@ struct ActiveAgentProcessDiscovery {
                     continue
                 }
 
-                snapshots.append(ProcessSnapshot(
+                var snapshot = ProcessSnapshot(
                     tool: .kimiCLI,
                     sessionID: nil,
                     workingDirectory: openFiles(pid: process.pid, includeDescriptors: false)?.workingDirectory,
-                    terminalTTY: process.terminalTTY,
-                    terminalApp: terminalApp(for: process, processesByPID: processesByPID)
-                ))
+                    terminalTTY: process.terminalTTY
+                )
+                place(&snapshot, of: process, pass: pass)
+                snapshots.append(snapshot)
                 agentProcessIDs.append(Int32(process.pid) ?? 0)
                 continue
             }
@@ -352,33 +356,68 @@ struct ActiveAgentProcessDiscovery {
         for process: RunningProcess,
         pass: DiscoveryPass
     ) -> ProcessSnapshot? {
-        guard let openFiles = openFiles(pid: process.pid, includeDescriptors: true),
-              let transcriptPath = bestCodexTranscriptPath(in: openFiles) ?? codexServedPath(for: process, pass: pass),
-              let sessionID = firstUUID(in: transcriptPath) else {
-            return nil
-        }
+        guard let openFiles = openFiles(pid: process.pid, includeDescriptors: true) else { return nil }
+        let ownPath = bestCodexTranscriptPath(in: openFiles)
+        let transcriptPath = ownPath ?? codexServedPath(for: process, pass: pass)
+        let sessionID = transcriptPath.flatMap(firstUUID(in:))
+        // Without one it's a window nothing was asked in yet, or a command
+        // that only takes a moment.
+        guard sessionID != nil || isCodexWindow(command: process.command) else { return nil }
 
         var snapshot = ProcessSnapshot(
             tool: .codex,
             sessionID: sessionID,
             workingDirectory: openFiles.workingDirectory,
             terminalTTY: process.terminalTTY,
-            terminalApp: terminalApp(for: process, processesByPID: pass.processesByPID)
+            transcriptPath: transcriptPath
         )
-
-        // If terminalApp is nil and we have a TTY, try to resolve tmux info
-        if snapshot.terminalApp == nil, let agentTTY = process.terminalTTY {
-            if let (tmuxTarget, hostTerminalApp, socketPath) = resolveTmuxInfo(
-                agentTTY: agentTTY,
-                pass: pass
-            ) {
-                snapshot.terminalApp = hostTerminalApp
-                snapshot.tmuxTarget = tmuxTarget
-                snapshot.tmuxSocketPath = socketPath
-            }
-        }
+        snapshot.namesItsSession = ownPath != nil && sessionID != nil
+        place(&snapshot, of: process, pass: pass)
 
         return snapshot
+    }
+
+    private func isCodexWindow(command: String) -> Bool {
+        let others: Set<Substring> = [
+            "exec", "e", "login", "logout", "mcp", "mcp-server", "app-server", "app", "completion", "sandbox", "debug", "apply",
+            "cloud", "features", "review", "doctor", "update", "help", "--help", "--version", "-V", "-h",
+        ]
+        return others.isDisjoint(with: command.split(separator: " ").dropFirst())
+    }
+
+    /// Where a window is, for every agent and terminal alike: the app that
+    /// started it, tmux around it, and the pane its environment names.
+    private func place(_ snapshot: inout ProcessSnapshot, of process: RunningProcess, pass: DiscoveryPass) {
+        snapshot.terminalApp = terminalApp(for: process, processesByPID: pass.processesByPID)
+        if snapshot.terminalApp == nil, let tty = process.terminalTTY,
+           let (target, host, socketPath) = resolveTmuxInfo(agentTTY: tty, pass: pass) {
+            snapshot.terminalApp = host
+            snapshot.tmuxTarget = target
+            snapshot.tmuxSocketPath = socketPath
+            // The environment is the one tmux was started with.
+            return
+        }
+        let environment = process.terminalEnvironment
+        let named = AgentTerminal.app(from: environment)
+        snapshot.terminalApp = snapshot.terminalApp ?? named
+        if snapshot.terminalApp == named {
+            snapshot.terminalSessionID = AgentTerminal.pane(in: named, from: environment)
+        }
+    }
+
+    /// What Claude Code wrote down about its window. It keeps up with
+    /// `/resume` and `/clear`, which the command line doesn't.
+    private func claudeWindow(pid: String) -> (sessionID: String, transcriptPath: String?)? {
+        guard let claudeDirectory, Int(pid) != nil,
+              let data = try? Data(contentsOf: claudeDirectory.appendingPathComponent("sessions/\(pid).json")),
+              let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (record["pid"] as? Int).map(String.init) == pid,
+              let id = record["sessionId"] as? String, UUID(uuidString: id) != nil else { return nil }
+        let folder = (record["cwd"] as? String ?? "").unicodeScalars.map {
+            $0.isASCII && CharacterSet.alphanumerics.contains($0) ? String($0) : "-"
+        }.joined()
+        let path = claudeDirectory.appendingPathComponent("projects/\(folder)/\(id).jsonl").path
+        return (id, !folder.isEmpty && FileManager.default.fileExists(atPath: path) ? path : nil)
     }
 
     private func bestCodexTranscriptPath(in openFiles: OpenFiles) -> String? {
@@ -410,8 +449,11 @@ struct ActiveAgentProcessDiscovery {
             .filter { !$0.header.isSubagent }
             .sorted { codexRolloutSortKey(for: $0.path) > codexRolloutSortKey(for: $1.path) }
         guard !logs.isEmpty else { return nil }
+        // Started through Node, a window is two processes.
+        var done: Set<String> = []
         for window in codex.filter({ $0.terminalTTY != nil }).sorted(by: { (Int($0.pid) ?? 0) > (Int($1.pid) ?? 0) }) {
-            guard let files = openFiles(pid: window.pid, includeDescriptors: true), bestCodexTranscriptPath(in: files) == nil,
+            guard done.insert(window.terminalTTY ?? "").inserted,
+                  let files = openFiles(pid: window.pid, includeDescriptors: true), bestCodexTranscriptPath(in: files) == nil,
                   let index = logs.firstIndex(where: { $0.header.cwd == files.workingDirectory }) else { continue }
             served[window.pid] = logs.remove(at: index).path
         }
@@ -439,10 +481,11 @@ struct ActiveAgentProcessDiscovery {
             return nil
         }
 
-        let transcriptPath = openFiles.flatMap {
+        let window = claudeWindow(pid: process.pid)
+        let transcriptPath = window.map(\.transcriptPath) ?? openFiles.flatMap {
             bestClaudeTranscriptPath(in: $0, workingDirectory: workingDirectory)
         }
-        let sessionID = transcriptPath.flatMap(firstUUID(in:))
+        let sessionID = window?.sessionID ?? transcriptPath.flatMap(firstUUID(in:))
             ?? claudeSessionID(from: process.command)
 
         guard workingDirectory != nil || sessionID != nil else {
@@ -454,21 +497,10 @@ struct ActiveAgentProcessDiscovery {
             sessionID: sessionID,
             workingDirectory: workingDirectory,
             terminalTTY: process.terminalTTY,
-            terminalApp: terminalApp(for: process, processesByPID: pass.processesByPID),
             transcriptPath: transcriptPath
         )
-
-        // If terminalApp is nil and we have a TTY, try to resolve tmux info
-        if snapshot.terminalApp == nil, let agentTTY = process.terminalTTY {
-            if let (tmuxTarget, hostTerminalApp, socketPath) = resolveTmuxInfo(
-                agentTTY: agentTTY,
-                pass: pass
-            ) {
-                snapshot.terminalApp = hostTerminalApp
-                snapshot.tmuxTarget = tmuxTarget
-                snapshot.tmuxSocketPath = socketPath
-            }
-        }
+        snapshot.namesItsSession = window != nil
+        place(&snapshot, of: process, pass: pass)
 
         return snapshot
     }
@@ -503,6 +535,7 @@ struct ActiveAgentProcessDiscovery {
     ) -> String? {
         var currentParentPID = process.parentPID
         var visited: Set<String> = []
+        var unlisted: String?
 
         while !currentParentPID.isEmpty,
               currentParentPID != "0",
@@ -513,17 +546,29 @@ struct ActiveAgentProcessDiscovery {
             // `ps` rows with an empty command were dropped from the table, which
             // ended the walk; keep that behaviour for lazily loaded commands.
             guard !parentCommand.isEmpty else {
-                return nil
+                return unlisted
             }
 
             if let terminalApp = Self.recognizedTerminalApp(for: parentCommand) {
                 return terminalApp
             }
 
+            unlisted = unlisted ?? Self.appName(in: parentCommand)
             currentParentPID = parent.parentPID
         }
 
-        return nil
+        return unlisted
+    }
+
+    /// Any other app with a terminal in it, by its own name: that's enough
+    /// to bring it to the front.
+    static func appName(in command: String) -> String? {
+        guard command.hasPrefix("/"), let end = command.range(of: ".app/Contents/") else { return nil }
+        let path = command[..<end.lowerBound]
+        // Not Python's own app, a folder's in an argument, or an agent's.
+        guard !path.contains(".framework/"), !path.contains(" /"), !path.contains(" -"), !path.contains("/claude-code/"),
+              let name = path.split(separator: "/").last, !name.hasPrefix(".") else { return nil }
+        return String(name)
     }
 
     static func recognizedTerminalApp(for command: String) -> String? {

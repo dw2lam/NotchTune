@@ -393,6 +393,16 @@ struct TerminalJumpService {
             throw TerminalJumpError.unsupportedTerminal("Zellij (no parent terminal found)")
         }
 
+        // An app without a way of its own to a pane still comes forward, not
+        // the first terminal that happens to be installed.
+        let isListed = Self.knownApps.contains {
+            $0.displayName.lowercased() == normalizedPreferredName || $0.aliases.contains(normalizedPreferredName)
+        }
+        if !isListed, !["", "unknown", "tmux"].contains(normalizedPreferredName),
+           (try? openAction(["-a", target.terminalApp])) != nil {
+            return "Activated \(target.terminalApp)."
+        }
+
         if let descriptor {
             switch resolvedBundleIdentifier ?? descriptor.bundleIdentifier {
             case "com.openai.codex":

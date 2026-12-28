@@ -63,6 +63,7 @@ struct SessionChatView: View {
     private var draft: String { chat.drafts[session.id] ?? "" }
     private var sending: Bool { chat.sending.contains(session.id) }
     private var canSend: Bool { TerminalTextSender.canChat(to: session, enabled: true) }
+    private var isEmptyDraft: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canOpen: Bool {
         guard let name = session.jumpTarget?.terminalApp else { return false }
         return !name.isEmpty && name.lowercased() != "unknown"
@@ -92,7 +93,7 @@ struct SessionChatView: View {
         .buttonStyle(NotchPlainButtonStyle())
         .font(.system(size: 12))
         .foregroundStyle(V6Palette.paper)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
         .onChange(of: draft, initial: true) { _, value in
             copied = false
             model.overlay.hasChatDraft = !value.isEmpty
@@ -137,10 +138,6 @@ struct SessionChatView: View {
                 .textFieldStyle(.plain)
                 .disabled(sending)
                 .onSubmit { if canSend { send() } }
-                if canSend {
-                    Button(sending ? "Sending…" : "Send") { send() }
-                        .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
                 if !canSend || chat.failed.contains(session.id) {
                     Button(canOpen ? "Copy & Open" : "Copy") {
                         let board = NSPasteboard.general
@@ -150,9 +147,24 @@ struct SessionChatView: View {
                     }
                     .disabled(sending || draft.isEmpty)
                 }
+                if canSend {
+                    // As in Messages.
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 22, weight: .medium))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, isEmptyDraft ? Color.white.opacity(0.18) : Color(red: 0.04, green: 0.52, blue: 1))
+                            .opacity(sending ? 0.5 : 1)
+                    }
+                    .disabled(sending || isEmptyDraft)
+                    .help("Send")
+                    .accessibilityLabel(sending ? "Sending" : "Send")
+                }
             }
-            .padding(10)
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.leading, 13)
+            .padding(.trailing, canSend ? 5 : 13)
+            .frame(minHeight: 32)
+            .background(.white.opacity(0.09), in: Capsule())
             if copied {
                 Text("Copied. Paste into the agent prompt.")
             } else if chat.failed.contains(session.id) {

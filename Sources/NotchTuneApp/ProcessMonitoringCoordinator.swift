@@ -467,6 +467,7 @@ final class ProcessMonitoringCoordinator {
 
         // Adopt process TTYs inline on local copy.
         adoptProcessTTYsForClaudeSessions(activeProcesses: activeProcesses, sessions: &local)
+        adoptTerminals(activeProcesses: activeProcesses, sessions: &local)
 
         // Detect Codex.app running state BEFORE the empty-sessions early
         // return — we need to fire the callback on a brand-new Codex.app
@@ -519,7 +520,7 @@ final class ProcessMonitoringCoordinator {
         let aliveIDs = sessionIDsWithAliveProcesses(
             activeProcesses: activeProcesses,
             isCodexAppRunning: isCodexAppRunning
-        )
+        ).union(local.sessions.filter(Self.isWindowPlaceholder).map(\.id))
         _ = local.markProcessLiveness(
             aliveSessionIDs: aliveIDs,
             isCodexAppRunning: isCodexAppRunning
@@ -911,7 +912,7 @@ final class ProcessMonitoringCoordinator {
         activeProcesses: [ActiveProcessSnapshot],
         now: Date = .now
     ) -> [AgentSession] {
-        let baseSessions = existingSessions.filter { !isSyntheticClaudeSession($0) && !Self.isOpenCodePlaceholder($0) }
+        let baseSessions = existingSessions.filter { !isSyntheticClaudeSession($0) && !Self.isWindowPlaceholder($0) }
         let syntheticSessions = syntheticClaudeSessions(
             existingSessions: baseSessions,
             listed: existingSessions.filter(isSyntheticClaudeSession),
@@ -920,51 +921,107 @@ final class ProcessMonitoringCoordinator {
         )
 
         return baseSessions + syntheticSessions
-            + openCodePlaceholders(existingSessions: existingSessions, activeProcesses: activeProcesses, now: now)
+            + windowPlaceholders(existingSessions: existingSessions, activeProcesses: activeProcesses, now: now)
     }
 
-    nonisolated static let openCodePlaceholderPrefix = "opencode-process:"
+    nonisolated private static let windowPlaceholderPrefix = "window-process:"
 
-    nonisolated static func isOpenCodePlaceholder(_ session: AgentSession) -> Bool {
-        session.tool == .openCode && session.id.hasPrefix(openCodePlaceholderPrefix)
+    nonisolated static func isWindowPlaceholder(_ session: AgentSession) -> Bool {
+        session.id.hasPrefix(windowPlaceholderPrefix)
     }
 
-    /// OpenCode windows its plugin hasn't said anything about yet, or not for
-    /// so long that they were forgotten. The first event takes their place.
-    private func openCodePlaceholders(
+    /// Every other agent's open windows that no session is known for: just
+    /// started, quiet for so long that they were forgotten, or without hooks.
+    /// The first event takes their place. A window is a terminal device; what
+    /// an agent runs inside its own is not another one.
+    private func windowPlaceholders(
         existingSessions: [AgentSession], activeProcesses: [ActiveProcessSnapshot], now: Date
     ) -> [AgentSession] {
         let known = existingSessions.filter {
-            $0.tool == .openCode && !$0.isDemoSession && !$0.isSessionEnded && !Self.isOpenCodePlaceholder($0)
+            !$0.isDemoSession && !$0.isSessionEnded && !$0.isCodexAppSession && !$0.isRemote && !Self.isWindowPlaceholder($0)
         }
-        var claimed: Set<String> = []
-        return activeProcesses.filter { $0.tool == .openCode && $0.terminalTTY != nil }.compactMap { process in
-            if case let .matched(session) = uniqueTrackedOpenCodeSession(for: process, sessions: known, claimedSessionIDs: claimed) {
+        let knownIDs = Set(known.map(\.id))
+        var claimed: Set<String> = [], windows: Set<String> = [], added: [AgentSession] = []
+        func isFirst(in process: ActiveProcessSnapshot) -> Bool {
+            normalizedTTYForMatching(process.terminalTTY).map { windows.insert($0).inserted } ?? false
+        }
+        for process in activeProcesses where process.tool == .claudeCode || process.sessionID != nil {
+            let isWindow = isFirst(in: process)
+            guard let id = process.sessionID else { continue }
+            claimed.insert(id)
+            // With its log known it's the session itself, and followed there.
+            if process.tool == .codex, isWindow, !knownIDs.contains(id), !existingSessions.contains(where: { $0.id == id }) {
+                var session = windowSession(for: process, id: id, now: now)
+                session.codexMetadata = process.transcriptPath.map { CodexSessionMetadata(transcriptPath: $0) }
+                added.append(session)
+            }
+        }
+        for process in activeProcesses where process.tool != .claudeCode && process.sessionID == nil && isFirst(in: process) {
+            let own = known.filter { $0.tool == process.tool }
+            if case let .matched(session) = uniqueTrackedOpenCodeSession(for: process, sessions: own, claimedSessionIDs: claimed) {
                 claimed.insert(session.id)
-                return nil
+                continue
             }
             // It may be this window's: without a terminal, nobody can say.
-            guard !known.contains(where: { !claimed.contains($0.id) && $0.jumpTarget?.terminalTTY == nil }) else { return nil }
-            let id = Self.openCodePlaceholderPrefix + processIdentityKey(process)
-            if var session = existingSessions.first(where: { $0.id == id }) {
-                session.isProcessAlive = true
-                session.processNotSeenCount = 0
-                return session
-            }
-            let workspace = process.workingDirectory.map { WorkspaceNameResolver.workspaceName(for: $0) } ?? "Workspace"
-            let terminal = supportedTerminalApp(for: process.terminalApp) ?? "Unknown"
-            var session = AgentSession(
-                id: id, title: "OpenCode · \(workspace)", tool: .openCode, origin: .live, attachmentState: .attached,
-                phase: .completed, summary: "OpenCode session detected from \(terminal).", updatedAt: now,
-                jumpTarget: JumpTarget(
-                    terminalApp: terminal, workspaceName: workspace, paneTitle: "OpenCode \(workspace)",
-                    workingDirectory: process.workingDirectory, terminalTTY: process.terminalTTY,
-                    tmuxTarget: process.tmuxTarget, tmuxSocketPath: process.tmuxSocketPath
-                )
-            )
+            guard !own.contains(where: { !claimed.contains($0.id) && $0.jumpTarget?.terminalTTY == nil }) else { continue }
+            let id = "\(Self.windowPlaceholderPrefix)\(process.tool.rawValue)|\(processIdentityKey(process))"
+            var session = existingSessions.first { $0.id == id } ?? windowSession(for: process, id: id, now: now)
             session.isProcessAlive = true
-            return session
+            session.processNotSeenCount = 0
+            added.append(session)
         }
+        return added
+    }
+
+    private func windowSession(for process: ActiveProcessSnapshot, id: String, now: Date) -> AgentSession {
+        let target = jumpTarget(for: process)
+        var session = AgentSession(
+            id: id, title: "\(process.tool.displayName) · \(target.workspaceName)", tool: process.tool, origin: .live,
+            attachmentState: .attached, phase: .completed,
+            summary: "\(process.tool.displayName) session detected from \(target.terminalApp).", updatedAt: now, jumpTarget: target
+        )
+        session.isProcessAlive = true
+        return session
+    }
+
+    private func jumpTarget(for process: ActiveProcessSnapshot) -> JumpTarget {
+        let workspace = process.workingDirectory.map { WorkspaceNameResolver.workspaceName(for: $0) } ?? "Workspace"
+        return JumpTarget(
+            terminalApp: supportedTerminalApp(for: process.terminalApp) ?? process.terminalApp ?? "Unknown",
+            workspaceName: workspace, paneTitle: "\(process.tool.displayName) \(workspace)",
+            workingDirectory: process.workingDirectory, terminalSessionID: process.terminalSessionID,
+            terminalTTY: process.terminalTTY, tmuxTarget: process.tmuxTarget, tmuxSocketPath: process.tmuxSocketPath
+        )
+    }
+
+    /// A session known by its log has no terminal, and one resumed elsewhere
+    /// has the old one. The process that has it open knows better, in every
+    /// terminal.
+    func adoptTerminals(activeProcesses: [ActiveProcessSnapshot], sessions local: inout SessionState) {
+        var updates: [String: JumpTarget] = [:]
+        for process in activeProcesses {
+            guard let tty = normalizedTTYForMatching(process.terminalTTY), let id = process.sessionID,
+                  let session = local.session(id: id), session.tool == process.tool,
+                  !session.isRemote, !session.isCodexAppSession else { continue }
+            let here = jumpTarget(for: process)
+            guard var target = session.jumpTarget else {
+                updates[id] = here
+                continue
+            }
+            let isUnplaced = ["", "unknown"].contains(target.terminalApp.lowercased())
+            let known = normalizedTTYForMatching(target.terminalTTY)
+            if process.namesItsSession, let known, known != tty, target.tmuxTarget == nil, here.tmuxTarget == nil {
+                target = here
+            } else {
+                if isUnplaced { target.terminalApp = here.terminalApp }
+                if known == nil { target.terminalTTY = process.terminalTTY }
+                if target.terminalApp == here.terminalApp, known == nil || known == tty {
+                    target.terminalSessionID = target.terminalSessionID ?? here.terminalSessionID
+                }
+            }
+            if target != session.jumpTarget { updates[id] = target }
+        }
+        _ = local.reconcileJumpTargets(updates)
     }
 
     private func syntheticClaudeSessions(
@@ -1009,29 +1066,19 @@ final class ProcessMonitoringCoordinator {
         for process: ActiveProcessSnapshot,
         now: Date
     ) -> AgentSession {
-        let workingDirectory = process.workingDirectory
-        let workspaceName = workingDirectory.map { WorkspaceNameResolver.workspaceName(for: $0) } ?? "Workspace"
-        let terminalApp = supportedTerminalApp(for: process.terminalApp) ?? "Unknown"
-
+        let target = jumpTarget(for: process)
         var session = AgentSession(
             id: syntheticClaudeSessionID(for: process),
-            title: "Claude · \(workspaceName)",
+            title: "Claude · \(target.workspaceName)",
             tool: .claudeCode,
             origin: .live,
             attachmentState: .attached,
             phase: .completed,
-            summary: "Claude session detected from \(terminalApp).",
+            summary: "Claude session detected from \(target.terminalApp).",
             updatedAt: now,
-            jumpTarget: JumpTarget(
-                terminalApp: terminalApp,
-                workspaceName: workspaceName,
-                paneTitle: "Claude \(workspaceName)",
-                workingDirectory: workingDirectory,
-                terminalTTY: process.terminalTTY,
-                tmuxTarget: process.tmuxTarget,
-                tmuxSocketPath: process.tmuxSocketPath
-            )
+            jumpTarget: target
         )
+        session.claudeMetadata = process.transcriptPath.map { ClaudeSessionMetadata(transcriptPath: $0) }
         session.isProcessAlive = true
         return session
     }
@@ -1103,6 +1150,7 @@ final class ProcessMonitoringCoordinator {
         sessions: [AgentSession],
         claimedSessionIDs: Set<String>
     ) -> AgentSession? {
+        guard !process.namesItsSession else { return nil }
         if let terminalTTY = normalizedTTYForMatching(process.terminalTTY),
            let workingDirectory = normalizedPathForMatching(process.workingDirectory) {
             let candidates = claudeTrackedSessions(
@@ -1197,7 +1245,8 @@ final class ProcessMonitoringCoordinator {
         var changed = false
 
         for process in claudeProcesses {
-            guard let processTTY = process.terminalTTY, !processTTY.isEmpty else { continue }
+            // By folder alone, so only for a window that doesn't say.
+            guard !process.namesItsSession, let processTTY = process.terminalTTY, !processTTY.isEmpty else { continue }
             let processCWD = normalizedPathForMatching(process.workingDirectory)
 
             for index in sessions.indices {

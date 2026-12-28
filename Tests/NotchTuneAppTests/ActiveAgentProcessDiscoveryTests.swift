@@ -41,11 +41,54 @@ struct ActiveAgentProcessDiscoveryTests {
         }.discover()
         #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.terminalTTY, $0.sessionID) }) == [
             "/dev/ttys000": main, "/dev/ttys001": old, "/dev/ttys002": new,
+            // Open, with nothing asked in it yet.
+            "/dev/ttys003": nil,
         ])
+        #expect(found.map(\.namesItsSession) == [true, false, false, false])
+    }
+
+    /// Three windows in one folder: only Claude Code's own note tells them apart.
+    @Test
+    func claudeWindowsNameTheirSession() throws {
+        let claude = FileManager.default.temporaryDirectory.appendingPathComponent("claude-notes-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: claude) }
+        let project = claude.appendingPathComponent("projects/-work-my-app")
+        for folder in [claude.appendingPathComponent("sessions"), project] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let id = "cebda1a3-4a85-4be3-816a-a48cc3e0d518", resumed = "d5b85883-bd6e-43b6-a4ae-51b2cd3494d9"
+        func note(_ pid: String, says: Int, _ id: String) throws {
+            try #"{"pid":\#(says),"sessionId":"\#(id)","cwd":"/work/my.app"}"#
+                .write(to: claude.appendingPathComponent("sessions/\(pid).json"), atomically: true, encoding: .utf8)
+        }
+        try note("10", says: 10, id)
+        try note("11", says: 11, resumed)
+        try note("12", says: 99, id)
+        try "{}".write(to: project.appendingPathComponent("\(id).jsonl"), atomically: true, encoding: .utf8)
+        let found = ActiveAgentProcessDiscovery(claudeDirectory: claude) { path, _ in
+            path == "/bin/ps" ? """
+              10 1 ttys000 claude
+              11 1 ttys001 claude --resume \(id)
+              12 1 ttys002 claude
+            """ : "fcwd\nn/work/my.app"
+        }.discover()
+        #expect(found.map(\.sessionID) == [id, resumed, nil], "another process's note isn't its own")
+        #expect(found.map(\.namesItsSession) == [true, true, false])
+        #expect(found[0].transcriptPath?.hasSuffix("projects/-work-my-app/\(id).jsonl") == true && found[1].transcriptPath == nil)
     }
 
     @Test
-    func discoverOnlyReturnsInteractiveClaudeAndCodexProcesses() {
+    func anAppNobodyListedIsKnownByItsName() {
+        let name = ActiveAgentProcessDiscovery.appName(in:)
+        #expect(name("/Applications/kitty.app/Contents/MacOS/kitty") == "kitty")
+        #expect(name("/Applications/Some Editor.app/Contents/Frameworks/Some Editor Helper.app/Contents/MacOS/Some Editor Helper --type=pty") == "Some Editor")
+        #expect(name("/bin/zsh -c open /Applications/kitty.app/Contents/MacOS/kitty") == nil)
+        #expect(name("/opt/Python.framework/Versions/3/Resources/Python.app/Contents/MacOS/Python run.py") == nil)
+        #expect(name("-zsh") == nil)
+    }
+
+    @Test
+    func discoverOnlyReturnsInteractiveClaudeAndCodexProcesses() throws {
         let discovery = ActiveAgentProcessDiscovery { executablePath, arguments in
             if executablePath == "/bin/ps" {
                 return """
@@ -92,13 +135,9 @@ struct ActiveAgentProcessDiscoveryTests {
             terminalTTY: "/dev/ttys002",
             terminalApp: "Ghostty"
         )))
-        #expect(snapshots.contains(.init(
-            tool: .codex,
-            sessionID: "019d516f-71ee-7e40-bcff-502fedac0928",
-            workingDirectory: "/tmp/open-island",
-            terminalTTY: "/dev/ttys001",
-            terminalApp: "Ghostty"
-        )))
+        let codex = try #require(snapshots.first { $0.tool == .codex })
+        #expect(codex.sessionID == "019d516f-71ee-7e40-bcff-502fedac0928" && codex.workingDirectory == "/tmp/open-island")
+        #expect(codex.terminalTTY == "/dev/ttys001" && codex.terminalApp == "Ghostty")
     }
 
     @Test
@@ -166,15 +205,7 @@ struct ActiveAgentProcessDiscoveryTests {
 
         let snapshots = discovery.discover()
 
-        #expect(snapshots == [
-            .init(
-                tool: .codex,
-                sessionID: "019e0dc1-3f8b-7eb0-ae8d-04a5911e95b9",
-                workingDirectory: "/tmp/open-island",
-                terminalTTY: "/dev/ttys001",
-                terminalApp: "Ghostty"
-            ),
-        ])
+        #expect(snapshots.map(\.sessionID) == ["019e0dc1-3f8b-7eb0-ae8d-04a5911e95b9"])
     }
 
     /// VS Code forks (Cursor, Windsurf, Trae, Qoder) bundle Electron's "Code

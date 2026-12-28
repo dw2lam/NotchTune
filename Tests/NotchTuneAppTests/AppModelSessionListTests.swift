@@ -1042,6 +1042,77 @@ struct AppModelSessionListTests {
         #expect(merge([real], [window("/dev/ttys001")]).map(\.id) == ["real"], "it may be that one")
     }
 
+    /// The same in every terminal: a session found by its log is where the
+    /// process that has it open is.
+    @Test
+    func sessionsGetTheirTerminalFromTheirProcess() throws {
+        let monitoring = AppModel().monitoring
+        func process(_ app: String, tty: String = "/dev/ttys004", names: Bool = true) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            var process = ActiveAgentProcessDiscovery.ProcessSnapshot(
+                tool: .codex, sessionID: "log", workingDirectory: "/tmp/app", terminalTTY: tty, terminalApp: app
+            )
+            process.terminalSessionID = "pane"
+            process.namesItsSession = names
+            return process
+        }
+        func adopt(_ target: JumpTarget?, _ process: ActiveAgentProcessDiscovery.ProcessSnapshot) -> JumpTarget? {
+            var state = SessionState(sessions: [AgentSession(
+                id: "log", title: "Codex", tool: .codex, origin: .live, attachmentState: .attached, phase: .completed,
+                summary: "", updatedAt: .now, jumpTarget: target
+            )])
+            monitoring.adoptTerminals(activeProcesses: [process], sessions: &state)
+            return state.session(id: "log")?.jumpTarget
+        }
+        for app in ["Rex", "Ghostty", "cmux", "iTerm", "Terminal", "Warp", "WezTerm", "Kaku", "Zellij", "VS Code", "Cursor", "WebStorm", "kitty"] {
+            let target = try #require(adopt(nil, process(app)))
+            #expect(target.terminalApp == app && target.terminalTTY == "/dev/ttys004" && target.terminalSessionID == "pane")
+            #expect(adopt(target, process(app)) == target, "nothing changed")
+        }
+        let unknown = JumpTarget(terminalApp: "Unknown", workspaceName: "app", paneTitle: "mine", workingDirectory: "/tmp/app")
+        let placed = try #require(adopt(unknown, process("cmux")))
+        #expect(placed.terminalApp == "cmux" && placed.terminalTTY == "/dev/ttys004" && placed.paneTitle == "mine")
+        // Resumed in another window; a guess doesn't move it.
+        #expect(adopt(placed, process("Ghostty", tty: "/dev/ttys009"))?.terminalApp == "Ghostty")
+        #expect(adopt(placed, process("Ghostty", tty: "/dev/ttys009", names: false)) == placed)
+    }
+
+    @Test
+    func everyAgentsWindowIsListedOnce() {
+        let monitoring = AppModel().monitoring
+        func process(_ tool: AgentTool, _ tty: String, id: String? = nil) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            .init(tool: tool, sessionID: id, workingDirectory: "/tmp/app", terminalTTY: tty, terminalApp: "Ghostty", transcriptPath: id.map { "/logs/\($0).jsonl" })
+        }
+        let processes = [
+            process(.codex, "/dev/ttys001"), process(.codex, "/dev/ttys001", id: "started-later"), process(.codex, "/dev/ttys002"),
+            process(.geminiCLI, "/dev/ttys003"), process(.geminiCLI, "/dev/ttys003"), process(.kimiCLI, "/dev/ttys004"),
+            process(.claudeCode, "/dev/ttys005"), process(.codex, "/dev/ttys005"),
+        ]
+        let listed = monitoring.mergedWithSyntheticClaudeSessions(existingSessions: [], activeProcesses: processes)
+        #expect(listed.map(\.tool.rawValue).sorted() == [AgentTool.claudeCode, .codex, .codex, .geminiCLI, .kimiCLI].map(\.rawValue).sorted())
+        #expect(Set(listed.map(\.id)).count == 5)
+        #expect(listed.first { $0.id == "started-later" }?.codexMetadata?.transcriptPath == "/logs/started-later.jsonl")
+        let again = monitoring.mergedWithSyntheticClaudeSessions(existingSessions: listed, activeProcesses: processes)
+        #expect(Set(again.map(\.id)) == Set(listed.map(\.id)) && again.count == 5)
+    }
+
+    /// With the window's session known, another one from the same folder and
+    /// terminal isn't taken for it.
+    @Test
+    func aWindowThatNamesItsSessionIsNoOther() {
+        let model = AppModel()
+        var old = listSession(id: "old", phase: .completed, updatedAt: .now)
+        old.tool = .claudeCode
+        old.jumpTarget = JumpTarget(terminalApp: "Rex", workspaceName: "app", paneTitle: "", workingDirectory: "/tmp/app", terminalTTY: "/dev/ttys001")
+        model.state = SessionState(sessions: [old])
+        var process = ActiveAgentProcessDiscovery.ProcessSnapshot(
+            tool: old.tool, sessionID: "resumed", workingDirectory: "/tmp/app", terminalTTY: "/dev/ttys001", terminalApp: "Rex"
+        )
+        #expect(model.monitoring.sessionIDsWithAliveProcesses(activeProcesses: [process]) == ["old"])
+        process.namesItsSession = true
+        #expect(model.monitoring.sessionIDsWithAliveProcesses(activeProcesses: [process]).isEmpty)
+        #expect(model.monitoring.mergedWithSyntheticClaudeSessions(existingSessions: [old], activeProcesses: [process]).count == 2)
+    }
+
     @Test
     func mergedWithSyntheticClaudeSessionsAddsGhosttyClaudeProcessWhenNoTrackedSessionExists() {
         let now = Date(timeIntervalSince1970: 2_000)

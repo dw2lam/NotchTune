@@ -58,6 +58,8 @@ Open the speech bubble beside an agent in the Agents tab. Clicking the rest of t
 - **Copy & Open** puts the draft on the system clipboard and jumps to the session. Paste it into the agent prompt yourself. This works with the other supported terminals and IDEs and is also available if a direct send fails. Check the terminal first, since a failed Enter can leave text in its prompt.
 - **Review request** returns to the session list for approval and question actions. Chat never submits an answer to a waiting request.
 
+Which session a window has open comes from the agent itself (Claude Code's note per process, the log a Codex window has open), and where the window is from its process: the app that started it, tmux around it, and the pane its environment names. That is the same in every terminal and IDE, with or without hooks. A window with no session known yet is listed too.
+
 ## Features
 
 - **Notch overlay** — sits in the notch area on notch Macs, falls back to a compact top-center bar on external displays or non-notch Macs

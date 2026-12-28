@@ -337,6 +337,24 @@ struct PanelFitTests {
             model.state = SessionState(sessions: [session] + idle)
             let folded = try await open(model, on: .agents, name: "space-idle")
             #expect(abs(folded.below - NotchCardMetrics.edge) <= 1.5, "\(folded)")
+            model.chat.drafts["s"] = "Continue with the next task"
+            model.chat.selectedID = "s"
+            let chat = try await open(model, on: .agents, name: "space-chat")
+            #expect(abs(chat.below - NotchCardMetrics.edge) <= 1.5, "\(chat)")
+        }
+        try await withModel([]) { model in
+            var session = AgentSession(
+                id: "s", title: "Fix the build", tool: .claudeCode, origin: .live, attachmentState: .attached, phase: .running,
+                summary: "Working", updatedAt: .now,
+                jumpTarget: JumpTarget(terminalApp: "Rex", workspaceName: "build", paneTitle: "", terminalTTY: "/dev/ttys004")
+            )
+            session.isProcessAlive = true
+            model.state = SessionState(sessions: [session])
+            model.chat.drafts["s"] = "Continue with the next task"
+            model.chat.selectedID = "s"
+            let chat = try await open(model, on: .agents, name: "space-chat-alone")
+            // Snug under the message, never more than at its sides.
+            #expect(chat.below >= 8 && chat.below <= NotchCardMetrics.edge, "\(chat)")
         }
     }
 }

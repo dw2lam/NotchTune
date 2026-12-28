@@ -57,6 +57,25 @@ extension HookTerminalContext {
     }
 }
 
+/// Which terminal a process says it runs in, and which pane, read as the
+/// hooks read their own.
+public enum AgentTerminal {
+    /// All that's ever looked at of a process's environment.
+    public static let variables: Set<String> = [
+        "CMUX_WORKSPACE_ID", "CMUX_SOCKET_PATH", "CMUX_SURFACE_ID", "ZELLIJ", "ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME",
+        "REX_BLOCK", "TERM_PROGRAM", "CURSOR_TRACE_ID", "ITERM_SESSION_ID", "LC_TERMINAL", "WARP_IS_LOCAL_SHELL_SESSION",
+        "GHOSTTY_RESOURCES_DIR", "TERMINAL_EMULATOR", "__CFBundleIdentifier",
+    ]
+
+    public static func app(from environment: [String: String]) -> String? {
+        TerminalInference.app(from: environment, desktopApp: { _ in nil })
+    }
+
+    public static func pane(in app: String?, from environment: [String: String]) -> String? {
+        TerminalInference.sessionID(in: app, from: environment)
+    }
+}
+
 enum TerminalInference {
     /// Multiplexers run inside a host terminal but have their own panes, so
     /// they go first: the jump has to lead to the pane.
