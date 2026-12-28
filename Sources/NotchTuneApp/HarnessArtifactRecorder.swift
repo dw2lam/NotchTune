@@ -456,6 +456,8 @@ enum HarnessArtifactRecorder {
             "notice"
         case .whatsNew:
             "whatsNew"
+        case .newYear:
+            "newYear"
         }
     }
 

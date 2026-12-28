@@ -48,8 +48,7 @@ final class NotchSearch {
 
     private struct Entry {
         let item: NotchSearchItem
-        let text: CommandBarText
-        let summary: String
+        let key: TextKey
         /// Between two that match as well.
         let rank: Int
     }
@@ -57,11 +56,30 @@ final class NotchSearch {
     static let usageKey = "notch.search.usage"
     private static let limit = 40
 
+    // Cache only the text. A tile's action, title and rank can change even
+    // while its ID stays the same. Keep at most one catalog per open search.
+    private struct TextKey: Hashable {
+        let title: String
+        let keywords: String
+        let summary: String
+    }
+
+    private struct IndexedText {
+        let text: CommandBarText
+        let words: [String]
+
+        init(_ key: TextKey) {
+            text = CommandBarText(title: key.title, keywords: key.keywords)
+            words = SettingsSearch.words("\(key.title) \(key.keywords) \(key.summary)")
+        }
+    }
+
+    @ObservationIgnored private var index: [TextKey: IndexedText] = [:]
+
     init(model: AppModel) {
         self.model = model
         library = NotchLibrary(model: model)
         usage = CommandBarUsage.decode(model.tools.context.defaults.data(forKey: Self.usageKey))
-        reload()
         search()
     }
 
@@ -72,7 +90,7 @@ final class NotchSearch {
         guard let model else { return }
         let lang = model.lang
         func entry(_ item: NotchSearchItem, _ title: String, _ words: String, summary: String = "", rank: Int) -> Entry {
-            Entry(item: item, text: CommandBarText(title: title, keywords: words), summary: "\(title) \(words) \(summary)", rank: rank)
+            Entry(item: item, key: TextKey(title: title, keywords: words, summary: summary), rank: rank)
         }
         // One named as its feature is the feature's own row.
         let actions = model.tools.searchActions.filter { $0.title != $0.feature.title }.map {
@@ -128,21 +146,32 @@ final class NotchSearch {
             }
             return Array((used + first + tabs + others).prefix(Self.limit))
         } else {
+            var current = [TextKey: IndexedText](minimumCapacity: entries.count)
             let found = entries.compactMap { entry -> (item: NotchSearchItem, match: CommandBarMatch)? in
-                guard var match = CommandBarSearch.match(entry.text, typed) else { return nil }
+                let indexed = index[entry.key] ?? IndexedText(entry.key)
+                current[entry.key] = indexed
+                guard var match = CommandBarSearch.match(indexed.text, typed) else { return nil }
                 match.score += entry.rank + CommandBarUsage.boost(for: usage[entry.item.id], now: now)
                 return (entry.item, match)
             }
+            index = current
             // Typos only help when nothing really matched.
             let best = found.contains { $0.match.tier >= 2 } ? found.filter { $0.match.tier >= 2 || $0.match.score >= 100 } : found
             let named = best.enumerated()
                 .sorted { $0.element.match == $1.element.match ? $0.offset < $1.offset : $0.element.match > $1.element.match }
                 .map(\.element.item)
             // Then what's only described so.
-            let described = !SettingsSearch.isQuery(query) ? [] : entries.filter { entry in
-                SettingsSearch.matches(query, entry.summary) && !named.contains { $0.id == entry.item.id }
-            }.map(\.item)
-            return Array((named + described).prefix(Self.limit))
+            var results = Array(named.prefix(Self.limit))
+            guard results.count < Self.limit else { return results }
+            let words = SettingsSearch.words(query)
+            guard !words.isEmpty else { return results }
+            let ids = Set(named.map(\.id))
+            for entry in entries {
+                guard let indexed = index[entry.key], SettingsSearch.matches(words, indexed.words), !ids.contains(entry.item.id) else { continue }
+                results.append(entry.item)
+                if results.count == Self.limit { break }
+            }
+            return results
         }
     }
 

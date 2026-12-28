@@ -15,6 +15,11 @@ struct WhatsNewFilmTests {
     @Test func hand() throws { try film("hand", seconds: HandFilm.length) { HandFilm(time: $0, set: $1) } }
     @Test func dotStudio() throws { try film("dotstudio", seconds: DotStudioFilm.length) { DotStudioFilm(time: $0, set: $1) } }
 
+    /// The turn of the year, as the open notch shows it.
+    @Test func newYear() throws {
+        try frames("newyear", seconds: NewYearFilm.length) { NewYearFilm(time: $0) }
+    }
+
     /// Over pictures of the open notch `searchPages` takes.
     @Test func search() throws {
         let folder = try #require(WhatsNewFilm.folder).appendingPathComponent("in", isDirectory: true)
@@ -62,6 +67,28 @@ struct WhatsNewFilmTests {
                     .write(to: out.appendingPathComponent(String(format: "f%04d.png", frame)))
             }
         }
+    }
+}
+
+private struct NewYearFilm: View {
+    static let length = NewYearCelebrationView.length + 1.6
+    let time: Double
+
+    var body: some View {
+        let open = WhatsNewFilm.spring(time, from: 0.5) - WhatsNewFilm.spring(time, from: Self.length - 0.7, damping: 1)
+        let notch = CGSize(width: 190, height: 32), full = CGSize(width: 640, height: 32 + NewYearCelebrationView.height)
+        let size = CGSize(width: notch.width + (full.width - notch.width) * open, height: notch.height + (full.height - notch.height) * open)
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.13, green: 0.16, blue: 0.3), Color(red: 0.32, green: 0.2, blue: 0.36)], startPoint: .top, endPoint: .bottom)
+            NewYearScene(year: NewYear.year, time: time - 0.55, headerHeight: 32)
+                .frame(width: full.width, height: NewYearCelebrationView.height)
+                .padding(.top, 32)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .background(.black)
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 10 + 14 * open, bottomTrailingRadius: 10 + 14 * open, style: .continuous))
+                .shadow(color: .black.opacity(0.5 * open), radius: 22, y: 10)
+        }
+        .frame(width: WhatsNewFilm.size.width, height: WhatsNewFilm.size.height)
     }
 }
 

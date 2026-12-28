@@ -322,24 +322,61 @@ struct ClipboardList: Equatable, Sendable {
             + entries.filter { !$0.isPinned }
     }
 
-    /// Every word must be found somewhere: the text, a file's name, the
-    /// kind or the app it came from. Accents and case don't matter.
-    func search(_ query: String, kind: ClipboardEntry.Kind? = nil, appName: (String) -> String = { $0 }) -> [ClipboardEntry] {
-        let words = Self.folded(query).split(whereSeparator: \.isWhitespace)
-        return ordered.filter { entry in
-            guard kind == nil || entry.kind == kind else { return false }
-            guard !words.isEmpty else { return true }
-            var text = String((entry.text ?? "").prefix(20_000))
-            text += " " + entry.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: " ")
-            text += " " + entry.kind.name
-            if let source = entry.source { text += " " + appName(source) }
-            let haystack = Self.folded(text)
-            return words.allSatisfy { haystack.contains($0) }
+}
+
+/// One immutable history snapshot. A new copy can reuse an ID with a
+/// different source, so never share the index across history changes.
+actor ClipboardSearch {
+    nonisolated let id = UUID()
+    private let list: ClipboardList
+    private var names: [String: String] = [:]
+    private var indexed: [UUID: Data] = [:]
+    private var remaining = ClipboardList.Limits().textBytes
+    private let appName: @Sendable (String) -> String
+
+    init(_ list: ClipboardList, appName: @escaping @Sendable (String) -> String = { $0 }) {
+        self.list = list
+        self.appName = appName
+    }
+
+    /// Every word can be anywhere in the copy, its file names, kind or app.
+    func search(_ query: String, kind: ClipboardEntry.Kind? = nil, limit: Int = .max) -> [ClipboardEntry] {
+        let words = Self.folded(query).split(whereSeparator: \.isWhitespace).map { Data($0.utf8) }
+        var found: [ClipboardEntry] = []
+        for entry in list.ordered {
+            if Task.isCancelled || found.count >= limit { break }
+            guard kind == nil || entry.kind == kind else { continue }
+            if !words.isEmpty {
+                let text = searchableText(entry)
+                guard words.allSatisfy({ text.range(of: $0) != nil }) else { continue }
+            }
+            found.append(entry)
         }
+        return found
+    }
+
+    private func searchableText(_ entry: ClipboardEntry) -> Data {
+        if let cached = indexed[entry.id] { return cached }
+        var text = entry.text ?? ""
+        text += " " + entry.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: " ")
+        text += " " + entry.kind.name
+        if let source = entry.source {
+            let name = names[source] ?? appName(source)
+            names[source] = name
+            text += " " + name
+        }
+        let bytes = Data(Self.folded(text).utf8)
+        // Pins are exempt from the history size limit. Bound the extra copy.
+        if bytes.count <= remaining {
+            remaining -= bytes.count
+            indexed[entry.id] = bytes
+        }
+        return bytes
     }
 
     private static func folded(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .precomposedStringWithCanonicalMapping
     }
 }
 

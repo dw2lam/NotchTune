@@ -7,6 +7,13 @@ struct ClipboardSection: View {
 
     @State private var query = ""
     @State private var kind: ClipboardEntry.Kind?
+    private struct Request: Equatable {
+        let history: UUID
+        let query: String
+        let kind: ClipboardEntry.Kind?
+    }
+    /// What the last search found; nil without one.
+    @State private var matches: Set<UUID>?
     @State private var isExpanded = false
     @State private var previewed: UUID?
     @State private var isClearing = false
@@ -21,7 +28,14 @@ struct ClipboardSection: View {
     }
 
     var body: some View {
-        let found = module.list.search(query, kind: kind, appName: ShelfAppListRow.name)
+        let index = module.searchIndex
+        let request = Request(history: index.id, query: query, kind: kind)
+        // Until the next answer is in, the last one stays: a list that empties
+        // at every letter makes the notch jump.
+        let found = module.list.ordered.filter { entry in
+            guard kind == nil || entry.kind == kind else { return false }
+            return query.isEmpty || matches?.contains(entry.id) ?? true
+        }
         let isSearching = !query.isEmpty || kind != nil
         let limit = isExpanded || isSearching ? Self.longCount : ShelfMoreButton.rows(Self.shortCount, of: found.count)
         ToolCard("Clipboard", symbol: "doc.on.clipboard") {
@@ -73,6 +87,12 @@ struct ClipboardSection: View {
                     }
                 }
             }
+        }
+        .task(id: request) {
+            guard !request.query.isEmpty else { matches = nil; return }
+            let rows = await index.search(request.query, kind: request.kind, limit: Self.longCount)
+            guard !Task.isCancelled else { return }
+            matches = Set(rows.map(\.id))
         }
         .onAppear { if isLive { module.lookNow() } }
         .onChange(of: isLive) { _, isLive in

@@ -439,7 +439,7 @@ struct ShelfAppListRow: View {
             .sorted { name($0).localizedCaseInsensitiveCompare(name($1)) == .orderedAscending }
     }
 
-    static func name(_ bundleID: String) -> String {
+    nonisolated static func name(_ bundleID: String) -> String {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             return knownNames[bundleID] ?? bundleID
         }
@@ -453,7 +453,7 @@ struct ShelfAppListRow: View {
 
     /// Password managers excluded from the start, by name even when they
     /// aren't installed.
-    static let knownNames: [String: String] = [
+    nonisolated static let knownNames: [String: String] = [
         "com.apple.Passwords": "Passwords",
         "com.apple.keychainaccess": "Keychain Access",
         "com.1password.1password": "1Password",

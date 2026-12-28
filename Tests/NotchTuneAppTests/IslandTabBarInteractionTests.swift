@@ -32,6 +32,44 @@ struct IslandTabBarInteractionTests {
     }
 
     @Test(arguments: [false, true])
+    func rapidSwitchesLeaveTheHitTargetsInPlace(usesGlass: Bool) async throws {
+        try await withHostedBar(usesGlass: usesGlass) { model, window, _ in
+            let slots = Self.liveTabFrames(framesBox)
+            for tab in [IslandTab.system, .agents, .gadgets, .music] {
+                let slot = try #require(slots[tab])
+                let point = CGPoint(x: slot.midX, y: slot.midY)
+                send(.leftMouseDown, at: point, in: window)
+                await settle(seconds: 0.035)
+                send(.leftMouseUp, at: point, in: window)
+                await settle(seconds: 0.045)
+                #expect(model.islandActiveTab == tab)
+                #expect(Self.liveTabFrames(framesBox) == slots)
+            }
+            await settle(seconds: 0.45)
+            #expect(model.islandActiveTab == .music)
+            #expect(!model.isEditingNotch)
+        }
+    }
+
+    @Test
+    func slidingPreviewsWithoutSwitchingContentUntilRelease() async throws {
+        try await withHostedBar { model, window, _ in
+            let frames = Self.liveTabFrames(framesBox)
+            for tab in [IslandTab.agents, .music, .gadgets] {
+                let slot = try #require(frames[tab])
+                let point = CGPoint(x: slot.midX, y: slot.midY)
+                send(tab == .agents ? .leftMouseDown : .leftMouseDragged, at: point, in: window)
+                await settle(seconds: 0.05)
+                #expect(model.islandActiveTab == .agents)
+                if tab == .gadgets { send(.leftMouseUp, at: point, in: window) }
+            }
+            await settle(seconds: 0.1)
+            #expect(model.islandActiveTab == .gadgets)
+            #expect(!model.isEditingNotch)
+        }
+    }
+
+    @Test(arguments: [false, true])
     func aHoldEntersArrangeModeWithoutSwitching(usesGlass: Bool) async throws {
         try await withHostedBar(usesGlass: usesGlass) { model, window, frames in
             let music = try #require(frames[.music])
@@ -181,8 +219,13 @@ struct IslandTabBarInteractionTests {
                 // Centred: equal margins either side of the group.
                 #expect(abs(agents.minX - (Self.barSize.width - last.maxX)) < 1.5)
             } else {
-                // Full width: equal shares from edge to edge.
-                #expect(abs(agents.width - music.width) < 1)
+                // Six shares of 568pt are 94⅔pt each. A 1x window has to
+                // alternate 94 and 95, so check every slot against its share.
+                let count = CGFloat(frames.count)
+                let share = (Self.barSize.width - (count - 1) * IslandTabBar.spacing) / count
+                for (tab, frame) in frames {
+                    #expect(abs(frame.width - share) < 1, "\(tab): \(frame.width) vs \(share)")
+                }
                 #expect(agents.minX < 1)
                 #expect(try #require(frames[.system]).maxX > Self.barSize.width - 1)
             }

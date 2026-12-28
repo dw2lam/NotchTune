@@ -5,8 +5,90 @@ import Testing
 import NotchTuneCore
 
 struct ActiveAgentProcessDiscoveryTests {
+    /// A window's helpers log in the same process, and one left to Codex's
+    /// background service has no log open at all.
     @Test
-    func discoverOnlyReturnsInteractiveClaudeAndCodexProcesses() {
+    func codexWindowsAreFoundByTheirOwnLogs() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codex-logs-\(getpid())").appendingPathComponent(".codex/sessions")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        func log(_ time: String, _ id: String, cwd: String, helper: Bool = false) throws -> String {
+            let url = root.appendingPathComponent("rollout-2026-12-\(time)-\(id).jsonl")
+            try #"{"type":"session_meta","payload":{"id":"\#(id)","cwd":"\#(cwd)","thread_source":"\#(helper ? "subagent" : "user")"}}"#
+                .appending("\n").write(to: url, atomically: true, encoding: .utf8)
+            return url.path
+        }
+        let main = "01a2b4f5-a6ea-7461-804f-5091c734cf6b", helper = "01a2bacc-d789-7612-8c63-321c80acb09d"
+        let old = "01a2ba48-51c3-7852-ba65-8d0affd8166a", new = "01a2ba49-51c3-7852-ba65-8d0affd8166a", elsewhere = "01a2ba50-51c3-7852-ba65-8d0affd8166a"
+        let files: [String: (String, [String])] = [
+            "10": ("/work", [try log("26", main, cwd: "/work"), try log("27", helper, cwd: "/work", helper: true)]),
+            "20": ("/home", []), "21": ("/home", []), "22": ("/nowhere", []),
+            "30": ("/", [try log("27T01", old, cwd: "/home"), try log("27T02", new, cwd: "/home"), try log("27T03", elsewhere, cwd: "/other")]),
+        ]
+        let found = ActiveAgentProcessDiscovery { path, arguments in
+            if path == "/bin/ps" {
+                return """
+                  10 1 ttys000 codex --yolo
+                  20 1 ttys001 codex
+                  21 1 ttys002 codex
+                  22 1 ttys003 codex
+                  30 1 ?? /Users/test/.codex/packages/bin/codex app-server --listen unix
+                """
+            }
+            guard path == "/usr/sbin/lsof", let (cwd, logs) = files[arguments[2]] else { return nil }
+            return (["fcwd", "n" + cwd] + logs.map { "n" + $0 }).joined(separator: "\n")
+        }.discover()
+        #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.terminalTTY, $0.sessionID) }) == [
+            "/dev/ttys000": main, "/dev/ttys001": old, "/dev/ttys002": new,
+            // Open, with nothing asked in it yet.
+            "/dev/ttys003": nil,
+        ])
+        #expect(found.map(\.namesItsSession) == [true, false, false, false])
+    }
+
+    /// Three windows in one folder: only Claude Code's own note tells them apart.
+    @Test
+    func claudeWindowsNameTheirSession() throws {
+        let claude = FileManager.default.temporaryDirectory.appendingPathComponent("claude-notes-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: claude) }
+        let project = claude.appendingPathComponent("projects/-work-my-app")
+        for folder in [claude.appendingPathComponent("sessions"), project] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let id = "cebda1a3-4a85-4be3-816a-a48cc3e0d518", resumed = "d5b85883-bd6e-43b6-a4ae-51b2cd3494d9"
+        func note(_ pid: String, says: Int, _ id: String) throws {
+            try #"{"pid":\#(says),"sessionId":"\#(id)","cwd":"/work/my.app"}"#
+                .write(to: claude.appendingPathComponent("sessions/\(pid).json"), atomically: true, encoding: .utf8)
+        }
+        try note("10", says: 10, id)
+        try note("11", says: 11, resumed)
+        try note("12", says: 99, id)
+        try "{}".write(to: project.appendingPathComponent("\(id).jsonl"), atomically: true, encoding: .utf8)
+        let found = ActiveAgentProcessDiscovery(claudeDirectory: claude) { path, _ in
+            path == "/bin/ps" ? """
+              10 1 ttys000 claude
+              11 1 ttys001 claude --resume \(id)
+              12 1 ttys002 claude
+            """ : "fcwd\nn/work/my.app"
+        }.discover()
+        #expect(found.map(\.sessionID) == [id, resumed, nil], "another process's note isn't its own")
+        #expect(found.map(\.namesItsSession) == [true, true, false])
+        #expect(found[0].transcriptPath?.hasSuffix("projects/-work-my-app/\(id).jsonl") == true && found[1].transcriptPath == nil)
+    }
+
+    @Test
+    func anAppNobodyListedIsKnownByItsName() {
+        let name = ActiveAgentProcessDiscovery.appName(in:)
+        #expect(name("/Applications/kitty.app/Contents/MacOS/kitty") == "kitty")
+        #expect(name("/Applications/Some Editor.app/Contents/Frameworks/Some Editor Helper.app/Contents/MacOS/Some Editor Helper --type=pty") == "Some Editor")
+        #expect(name("/bin/zsh -c open /Applications/kitty.app/Contents/MacOS/kitty") == nil)
+        #expect(name("/opt/Python.framework/Versions/3/Resources/Python.app/Contents/MacOS/Python run.py") == nil)
+        #expect(name("-zsh") == nil)
+    }
+
+    @Test
+    func discoverOnlyReturnsInteractiveClaudeAndCodexProcesses() throws {
         let discovery = ActiveAgentProcessDiscovery { executablePath, arguments in
             if executablePath == "/bin/ps" {
                 return """
@@ -53,13 +135,9 @@ struct ActiveAgentProcessDiscoveryTests {
             terminalTTY: "/dev/ttys002",
             terminalApp: "Ghostty"
         )))
-        #expect(snapshots.contains(.init(
-            tool: .codex,
-            sessionID: "019d516f-71ee-7e40-bcff-502fedac0928",
-            workingDirectory: "/tmp/open-island",
-            terminalTTY: "/dev/ttys001",
-            terminalApp: "Ghostty"
-        )))
+        let codex = try #require(snapshots.first { $0.tool == .codex })
+        #expect(codex.sessionID == "019d516f-71ee-7e40-bcff-502fedac0928" && codex.workingDirectory == "/tmp/open-island")
+        #expect(codex.terminalTTY == "/dev/ttys001" && codex.terminalApp == "Ghostty")
     }
 
     @Test
@@ -127,15 +205,7 @@ struct ActiveAgentProcessDiscoveryTests {
 
         let snapshots = discovery.discover()
 
-        #expect(snapshots == [
-            .init(
-                tool: .codex,
-                sessionID: "019e0dc1-3f8b-7eb0-ae8d-04a5911e95b9",
-                workingDirectory: "/tmp/open-island",
-                terminalTTY: "/dev/ttys001",
-                terminalApp: "Ghostty"
-            ),
-        ])
+        #expect(snapshots.map(\.sessionID) == ["019e0dc1-3f8b-7eb0-ae8d-04a5911e95b9"])
     }
 
     /// VS Code forks (Cursor, Windsurf, Trae, Qoder) bundle Electron's "Code

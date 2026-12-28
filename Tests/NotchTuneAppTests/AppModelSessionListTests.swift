@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchTuneApp
 import NotchTuneCore
@@ -287,6 +288,66 @@ struct AppModelSessionListTests {
 
         #expect(model.islandSessionSections.map(\.id) == ["state-approval", "state-done", "state-idle"])
         #expect(model.islandSessionSections.map(\.sessions.first?.id) == ["approval", "done", "stale"])
+    }
+
+    @Test
+    func foldedIdleStackFitsOneCardWithoutRenderingRows() throws {
+        let sessions = ["website", "api", "notes", "docs"].map {
+            listSession(id: $0, phase: .completed, updatedAt: .now.addingTimeInterval(-600))
+        }
+        let stack = IdleSessionStack(model: AppModel(), sessions: sessions, inset: 8) {
+            Color.red.frame(height: 400)
+        }
+        let size = try renderToolView(stack, name: "idle-stack", width: 340)
+        #expect(size.height > 50 && size.height < 120)
+    }
+
+    @Test
+    func idleStackRespectsTimeoutAndClearsOnlyDisplayedCompletions() {
+        let model = AppModel()
+        model.completedStaleThreshold = .fiveMinutes
+        let now = Date.now
+        func session(_ id: String, _ phase: SessionPhase, age: Double = 600) -> AgentSession {
+            var row = listSession(id: id, phase: phase, updatedAt: now.addingTimeInterval(-age))
+            row.isProcessAlive = true
+            return row
+        }
+        let a = session("a", .completed)
+        let b = session("b", .completed, age: 300)
+        let fresh = session("fresh", .completed, age: 60)
+        let running = session("busy", .running)
+        let waiting = session("waiting", .waitingForAnswer)
+        model.state = SessionState(sessions: [a, b, running, waiting, fresh])
+        for grouping in IslandSessionGroup.allCases {
+            model.islandSessionGroup = grouping
+            let sections = model.sessionSections(at: now)
+            #expect(sections.last?.id == "state-idle")
+            #expect(sections.last?.sessions.map(\.id) == ["b", "a"])
+            #expect(Set(sections.dropLast().flatMap(\.sessions).map(\.id)) == ["busy", "waiting", "fresh"])
+        }
+        model.state = SessionState(sessions: [a, session("b", .running), fresh])
+        model.clearIdleSessions([a, b])
+        #expect(Set(model.islandListSessions.map(\.id)) == ["b", "fresh"])
+        #expect(model.state.sessions.count == 3)
+        model.state = SessionState(sessions: [session("a", .running), b])
+        #expect(model.islandListSessions.count == 2)
+        model.state = SessionState(sessions: [a, b])
+        #expect(model.islandListSessions.count == 2)
+        // Cleared to the last one, the list says so and can bring them back.
+        model.clearIdleSessions([a, b])
+        #expect(model.islandListSessions.isEmpty && model.hasOnlyClearedSessions)
+        model.showClearedSessions()
+        #expect(model.islandListSessions.count == 2 && !model.hasOnlyClearedSessions)
+        // While a message is typed, a finished agent waits; one that asks doesn't.
+        model.state = SessionState(sessions: [a, waiting])
+        model.overlay.notchStatus = .opened
+        model.overlay.hasChatDraft = true
+        #expect(model.overlay.shouldPreserveCurrentNotificationSurface(against: .sessionList(actionableSessionID: "a")))
+        #expect(!model.overlay.shouldPreserveCurrentNotificationSurface(against: .sessionList(actionableSessionID: "waiting")))
+        model.overlay.hasChatDraft = false
+        model.state = SessionState(sessions: [a, b])
+        model.completedStaleThreshold = .never
+        #expect(!model.islandSessionSections.contains { $0.id == "state-idle" })
     }
 
     @Test
@@ -628,6 +689,34 @@ struct AppModelSessionListTests {
     }
 
     @Test
+    func continuousMotionOutsideDoesNotPostponeClosing() async throws {
+        let model = AppModel()
+        model.notchStatus = .opened
+        model.notchOpenReason = .hover
+        model.notePointerInsideIslandSurface()
+        for _ in 0..<20 {
+            model.handlePointerExitedIslandSurface()
+            try await Task.sleep(for: .milliseconds(40))
+            if model.notchStatus == .closed { break }
+        }
+        #expect(model.notchStatus == .closed)
+    }
+
+    @Test
+    func previewStartingDuringExitGraceKeepsTheNotchOpen() async throws {
+        let model = AppModel()
+        model.notchStatus = .opened
+        model.notchOpenReason = .hover
+        model.handlePointerExitedIslandSurface()
+        model.overlay.keepsIslandOpenForPreview = true
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(model.notchStatus == .opened)
+        model.overlay.keepsIslandOpenForPreview = false
+        model.handlePointerExitedIslandSurface()
+        #expect(await becomesTrue { model.notchStatus == .closed })
+    }
+
+    @Test
     func pointerReentryDuringExitGraceKeepsHoverOpenedPanelOpen() async throws {
         let model = AppModel()
         model.notchStatus = .opened
@@ -926,6 +1015,102 @@ struct AppModelSessionListTests {
         #expect(merged.first?.claudeMetadata?.transcriptPath == "/tmp/claude.jsonl")
         #expect(merged.first?.claudeMetadata?.lastUserPrompt == "Check the Claude session registry.")
         #expect(merged.first?.phase == .running)
+    }
+
+    /// Open for days, or before NotchTune: listed until OpenCode speaks up.
+    @Test
+    func anOpenCodeWindowNobodyKnowsIsListed() {
+        let monitoring = AppModel().monitoring, now = Date(timeIntervalSince1970: 1_000)
+        func window(_ tty: String) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            .init(tool: .openCode, sessionID: nil, workingDirectory: "/tmp/android", terminalTTY: tty, terminalApp: "Rex")
+        }
+        func merge(_ sessions: [AgentSession], _ windows: [ActiveAgentProcessDiscovery.ProcessSnapshot], at date: Date = now) -> [AgentSession] {
+            monitoring.mergedWithSyntheticClaudeSessions(existingSessions: sessions, activeProcesses: windows, now: date)
+        }
+        let first = merge([], [window("/dev/ttys001")])
+        #expect(first.map(\.title) == ["OpenCode · android"] && first[0].jumpTarget?.terminalApp == "Rex" && first[0].isVisibleInIsland)
+        #expect(merge(first, [window("/dev/ttys001")], at: now.addingTimeInterval(60)) == first, "nothing changed")
+        #expect(merge(first, []).isEmpty, "closed")
+        // Its plugin's own session takes the place.
+        var real = AgentSession(
+            id: "real", title: "OpenCode", tool: .openCode, origin: .live, attachmentState: .attached, phase: .running, summary: "", updatedAt: now,
+            jumpTarget: JumpTarget(terminalApp: "Rex", workspaceName: "android", paneTitle: "", workingDirectory: "/tmp/android", terminalTTY: "/dev/ttys001")
+        )
+        #expect(merge(first + [real], [window("/dev/ttys001")]).map(\.id) == ["real"])
+        #expect(merge([real], [window("/dev/ttys001"), window("/dev/ttys002")]).count == 2)
+        real.jumpTarget = nil
+        #expect(merge([real], [window("/dev/ttys001")]).map(\.id) == ["real"], "it may be that one")
+    }
+
+    /// The same in every terminal: a session found by its log is where the
+    /// process that has it open is.
+    @Test
+    func sessionsGetTheirTerminalFromTheirProcess() throws {
+        let monitoring = AppModel().monitoring
+        func process(_ app: String, tty: String = "/dev/ttys004", names: Bool = true) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            var process = ActiveAgentProcessDiscovery.ProcessSnapshot(
+                tool: .codex, sessionID: "log", workingDirectory: "/tmp/app", terminalTTY: tty, terminalApp: app
+            )
+            process.terminalSessionID = "pane"
+            process.namesItsSession = names
+            return process
+        }
+        func adopt(_ target: JumpTarget?, _ process: ActiveAgentProcessDiscovery.ProcessSnapshot) -> JumpTarget? {
+            var state = SessionState(sessions: [AgentSession(
+                id: "log", title: "Codex", tool: .codex, origin: .live, attachmentState: .attached, phase: .completed,
+                summary: "", updatedAt: .now, jumpTarget: target
+            )])
+            monitoring.adoptTerminals(activeProcesses: [process], sessions: &state)
+            return state.session(id: "log")?.jumpTarget
+        }
+        for app in ["Rex", "Ghostty", "cmux", "iTerm", "Terminal", "Warp", "WezTerm", "Kaku", "Zellij", "VS Code", "Cursor", "WebStorm", "kitty"] {
+            let target = try #require(adopt(nil, process(app)))
+            #expect(target.terminalApp == app && target.terminalTTY == "/dev/ttys004" && target.terminalSessionID == "pane")
+            #expect(adopt(target, process(app)) == target, "nothing changed")
+        }
+        let unknown = JumpTarget(terminalApp: "Unknown", workspaceName: "app", paneTitle: "mine", workingDirectory: "/tmp/app")
+        let placed = try #require(adopt(unknown, process("cmux")))
+        #expect(placed.terminalApp == "cmux" && placed.terminalTTY == "/dev/ttys004" && placed.paneTitle == "mine")
+        // Resumed in another window; a guess doesn't move it.
+        #expect(adopt(placed, process("Ghostty", tty: "/dev/ttys009"))?.terminalApp == "Ghostty")
+        #expect(adopt(placed, process("Ghostty", tty: "/dev/ttys009", names: false)) == placed)
+    }
+
+    @Test
+    func everyAgentsWindowIsListedOnce() {
+        let monitoring = AppModel().monitoring
+        func process(_ tool: AgentTool, _ tty: String, id: String? = nil) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            .init(tool: tool, sessionID: id, workingDirectory: "/tmp/app", terminalTTY: tty, terminalApp: "Ghostty", transcriptPath: id.map { "/logs/\($0).jsonl" })
+        }
+        let processes = [
+            process(.codex, "/dev/ttys001"), process(.codex, "/dev/ttys001", id: "started-later"), process(.codex, "/dev/ttys002"),
+            process(.geminiCLI, "/dev/ttys003"), process(.geminiCLI, "/dev/ttys003"), process(.kimiCLI, "/dev/ttys004"),
+            process(.claudeCode, "/dev/ttys005"), process(.codex, "/dev/ttys005"),
+        ]
+        let listed = monitoring.mergedWithSyntheticClaudeSessions(existingSessions: [], activeProcesses: processes)
+        #expect(listed.map(\.tool.rawValue).sorted() == [AgentTool.claudeCode, .codex, .codex, .geminiCLI, .kimiCLI].map(\.rawValue).sorted())
+        #expect(Set(listed.map(\.id)).count == 5)
+        #expect(listed.first { $0.id == "started-later" }?.codexMetadata?.transcriptPath == "/logs/started-later.jsonl")
+        let again = monitoring.mergedWithSyntheticClaudeSessions(existingSessions: listed, activeProcesses: processes)
+        #expect(Set(again.map(\.id)) == Set(listed.map(\.id)) && again.count == 5)
+    }
+
+    /// With the window's session known, another one from the same folder and
+    /// terminal isn't taken for it.
+    @Test
+    func aWindowThatNamesItsSessionIsNoOther() {
+        let model = AppModel()
+        var old = listSession(id: "old", phase: .completed, updatedAt: .now)
+        old.tool = .claudeCode
+        old.jumpTarget = JumpTarget(terminalApp: "Rex", workspaceName: "app", paneTitle: "", workingDirectory: "/tmp/app", terminalTTY: "/dev/ttys001")
+        model.state = SessionState(sessions: [old])
+        var process = ActiveAgentProcessDiscovery.ProcessSnapshot(
+            tool: old.tool, sessionID: "resumed", workingDirectory: "/tmp/app", terminalTTY: "/dev/ttys001", terminalApp: "Rex"
+        )
+        #expect(model.monitoring.sessionIDsWithAliveProcesses(activeProcesses: [process]) == ["old"])
+        process.namesItsSession = true
+        #expect(model.monitoring.sessionIDsWithAliveProcesses(activeProcesses: [process]).isEmpty)
+        #expect(model.monitoring.mergedWithSyntheticClaudeSessions(existingSessions: [old], activeProcesses: [process]).count == 2)
     }
 
     @Test

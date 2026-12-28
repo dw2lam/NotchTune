@@ -354,6 +354,11 @@ struct IslandPanelView: View {
         ) + modelWeeklyUsageWidth
     }
 
+    private var isShowingNewYear: Bool {
+        if case .newYear = model.overlay.presentedSurface { return true }
+        return false
+    }
+
     /// The pencil, wherever there are tabs and cards to edit. While they're
     /// edited the tab bar's check mark is the way out.
     var showsEditButton: Bool {
@@ -959,6 +964,9 @@ struct IslandPanelView: View {
         let surfaceShape = openedSurfaceShape
         VStack(spacing: 0) {
             openedHeaderContent
+                // The show has the whole notch.
+                .opacity(isShowingNewYear ? 0 : 1)
+                .allowsHitTesting(!isShowingNewYear)
                 .frame(height: closedNotchHeight)
                 // Laid out unseen before the notch opens, its parts would keep
                 // the notch's outline where it was for them then, and be cut
@@ -980,7 +988,7 @@ struct IslandPanelView: View {
             openedContent
                 .frame(width: openedWidth)
                 .frame(maxHeight: max(0, openedHeight - closedNotchHeight), alignment: .top)
-                .clipped()
+                .clipShape(PanelContentClip(above: isShowingNewYear ? closedNotchHeight : 0))
         }
         .id(usesNotchAwareOpenedHeader)
         .frame(width: openedWidth, height: openedHeight, alignment: .top)
@@ -1150,6 +1158,9 @@ struct IslandPanelView: View {
                 )
                 .padding(.horizontal, sessionListSideInset)
                 .transition(.opacity)
+            } else if case let .newYear(year) = model.overlay.presentedSurface {
+                NewYearCelebrationView(year: year, headerHeight: closedNotchHeight, onClose: { model.overlay.closeNewYear() })
+                    .transition(.opacity)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     // Notifications are toasts, not a browsing surface: no
@@ -1576,14 +1587,22 @@ struct IslandPanelView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Spacer()
-            Text(model.lang.t("island.noTerminals"))
+            let isCleared = model.hasOnlyClearedSessions
+            Text(isCleared ? "Idle sessions cleared" : model.lang.t("island.noTerminals"))
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white.opacity(0.4))
-            Text(model.recentSessions.isEmpty
-                ? model.lang.t("island.startAgent")
-                : model.lang.t("island.recentSessions"))
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.25))
+            if isCleared {
+                Button("Show them") { model.showClearedSessions() }
+                    .buttonStyle(NotchPlainButtonStyle())
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(V6Palette.paper.opacity(0.8))
+            } else {
+                Text(model.recentSessions.isEmpty
+                    ? model.lang.t("island.startAgent")
+                    : model.lang.t("island.recentSessions"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.25))
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -1621,7 +1640,7 @@ struct IslandPanelView: View {
 
     private var sessionList: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let referenceDate = context.date
+            let referenceDate = max(context.date, Date.now)
 
             if isNotificationMode {
                 // Notification mode: the card sizes itself (measured below and
@@ -1684,7 +1703,13 @@ struct IslandPanelView: View {
                        .stepsBackWhileEditing()
 
                    VStack(spacing: 0) {
-                       sessionRowsContent(referenceDate: referenceDate)
+                       if let id = model.chat.selectedID, let session = model.surfacedSessions.first(where: { $0.id == id }) {
+                           SessionChatView(model: model, session: session)
+                               .id(id)
+                               .padding(.horizontal, sessionListSideInset)
+                       } else {
+                           sessionRowsContent(referenceDate: referenceDate)
+                       }
                    }
                    .stepsBackWhileEditing()
 
@@ -1789,37 +1814,7 @@ struct IslandPanelView: View {
                     .buttonStyle(NotchPlainButtonStyle())
                 }
             } else {
-                ForEach(model.islandSessionSections) { section in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if model.islandSessionGroup != .none {
-                            sessionSectionHeader(section)
-                        }
-
-                        ForEach(section.sessions) { session in
-                            IslandSessionRow(
-                                session: session,
-                                referenceDate: referenceDate,
-                                stateIndicator: model.islandSessionStateIndicator,
-                                completedStaleThreshold: model.completedStaleThreshold.seconds,
-                                isActionable: session.phase.requiresAttention || session.id == actionableSessionID,
-                                showsWaitingTime: model.nudgeSettings.isEnabled,
-                                waitingSince: model.attentionStartedAt[session.id],
-                                useDrawingGroup: model.notchStatus == .opened,
-                                isInteractive: model.notchStatus == .opened,
-                                sideInset: sessionListSideInset,
-                                isFlashing: model.completionFlashSessionID == session.id,
-                                lang: model.lang,                                onApprove: { model.approvePermission(for: session.id, requestID: session.permissionRequest?.id, action: $0) },
-                                onAnswer: { model.answerQuestion(for: session.id, requestID: session.questionPrompt?.id, answer: $0) },
-                                onReply: TerminalTextSender.canReply(to: session, enabled: model.completionReplyEnabled)
-                                    ? { model.replyToSession(session, text: $0) } : nil,
-                                unsentReply: model.unsentReplies[session.id],
-                                onJump: { model.jumpToSession(session) },
-                                onDismiss: session.isRemote ? { model.dismissSession(session.id) } : nil,
-                                onDismissStuck: { model.dismissSession(session.id) }
-                            )
-                        }
-                    }
-                }
+                sessionRowsContent(referenceDate: referenceDate)
             }
 
             if !isNotificationMode {
@@ -1843,36 +1838,47 @@ struct IslandPanelView: View {
 
     @ViewBuilder
     private func sessionRowsContent(referenceDate: Date) -> some View {
-        ForEach(model.islandSessionSections) { section in
-            VStack(alignment: .leading, spacing: 0) {
-                if model.islandSessionGroup != .none {
-                    sessionSectionHeader(section)
+        ForEach(model.sessionSections(at: referenceDate)) { section in
+            if section.id == "state-idle", section.sessions.count > 1 {
+                IdleSessionStack(model: model, sessions: section.sessions, inset: sessionListSideInset) {
+                    rows(in: section, referenceDate: referenceDate)
                 }
-
-                ForEach(section.sessions) { session in
-                    IslandSessionRow(
-                        session: session,
-                        referenceDate: referenceDate,
-                        stateIndicator: model.islandSessionStateIndicator,
-                        completedStaleThreshold: model.completedStaleThreshold.seconds,
-                        isActionable: session.phase.requiresAttention || session.id == actionableSessionID,
-                        showsWaitingTime: model.nudgeSettings.isEnabled,
-                        waitingSince: model.attentionStartedAt[session.id],
-                        useDrawingGroup: model.notchStatus == .opened,
-                        isInteractive: model.notchStatus == .opened,
-                        sideInset: sessionListSideInset,
-                        isFlashing: model.completionFlashSessionID == session.id,
-                        lang: model.lang,                        onApprove: { model.approvePermission(for: session.id, requestID: session.permissionRequest?.id, action: $0) },
-                        onAnswer: { model.answerQuestion(for: session.id, requestID: session.questionPrompt?.id, answer: $0) },
-                        onReply: TerminalTextSender.canReply(to: session, enabled: model.completionReplyEnabled)
-                            ? { model.replyToSession(session, text: $0) } : nil,
-                        unsentReply: model.unsentReplies[session.id],
-                        onJump: { model.jumpToSession(session) },
-                        onDismiss: session.isRemote ? { model.dismissSession(session.id) } : nil,
-                        onDismissStuck: { model.dismissSession(session.id) }
-                    )
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    if model.islandSessionGroup != .none {
+                        sessionSectionHeader(section)
+                    }
+                    rows(in: section, referenceDate: referenceDate)
                 }
             }
+        }
+    }
+
+    private func rows(in section: IslandSessionSection, referenceDate: Date) -> some View {
+        ForEach(section.sessions) { session in
+            IslandSessionRow(
+                session: session,
+                referenceDate: referenceDate,
+                stateIndicator: model.islandSessionStateIndicator,
+                completedStaleThreshold: model.completedStaleThreshold.seconds,
+                isActionable: session.phase.requiresAttention || session.id == actionableSessionID,
+                showsWaitingTime: model.nudgeSettings.isEnabled,
+                waitingSince: model.attentionStartedAt[session.id],
+                useDrawingGroup: model.notchStatus == .opened,
+                isInteractive: model.notchStatus == .opened,
+                sideInset: sessionListSideInset,
+                isFlashing: model.completionFlashSessionID == session.id,
+                lang: model.lang,
+                onApprove: { model.approvePermission(for: session.id, requestID: session.permissionRequest?.id, action: $0) },
+                onAnswer: { model.answerQuestion(for: session.id, requestID: session.questionPrompt?.id, answer: $0) },
+                onReply: TerminalTextSender.canReply(to: session, enabled: model.completionReplyEnabled)
+                    ? { model.replyToSession(session, text: $0) } : nil,
+                unsentReply: model.unsentReplies[session.id],
+                onChat: { model.chat.selectedID = session.id },
+                onJump: { model.jumpToSession(session) },
+                onDismiss: session.isRemote ? { model.dismissSession(session.id) } : nil,
+                onDismissStuck: { model.dismissSession(session.id) }
+            )
         }
     }
 
@@ -2449,4 +2455,96 @@ private struct SessionOverviewItem: Identifiable {
     let compactTitle: String
     let count: Int
     let tint: Color?
+}
+
+
+/// What's under the notch's row, and that row too for what fills it all.
+private struct PanelContentClip: Shape {
+    var above: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - above, width: rect.width, height: rect.height + above))
+    }
+}
+
+/// Keep expansion local to this stack. No row views are built while folded.
+/// It's a row like the others, in their columns and with their spacing.
+struct IdleSessionStack<Rows: View>: View {
+    let model: AppModel
+    let sessions: [AgentSession]
+    let inset: CGFloat
+    @ViewBuilder let rows: () -> Rows
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+
+    private var projectSummary: String {
+        let names = sessions.prefix(3).map { model.projectGroupName(for: $0) }.joined(separator: ", ")
+        return sessions.count > 3 ? "\(names) +\(sessions.count - 3)" : names
+    }
+
+    private func latestResult(_ session: AgentSession) -> String {
+        let project = model.projectGroupName(for: session)
+        let result = CompletionPreviewText.plain(session.completionAssistantMessageText ?? session.spotlightPrimaryText)
+        return result.isEmpty ? project : "\(project) · \(result)"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+                        expanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: IslandSessionRow.listIndicatorGap) {
+                        Image(systemName: "square.stack.3d.up")
+                            .foregroundStyle(V6Palette.paper.opacity(0.6))
+                            .frame(width: IslandSessionRow.listIndicatorWidth)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text("\(sessions.count) \(model.lang.t("island.sessionOverview.idle"))")
+                                    .fontWeight(.semibold)
+                                    .fixedSize()
+                                if !expanded {
+                                    Text(projectSummary)
+                                        .foregroundStyle(V6Palette.paper.opacity(0.55))
+                                }
+                            }
+                            if !expanded, let latest = sessions.max(by: { $0.islandActivityDate < $1.islandActivityDate }) {
+                                Text(latestResult(latest))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(V6Palette.paper.opacity(0.68))
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            // Under the rows' chat buttons.
+                            .frame(width: 22)
+                    }
+                    .lineLimit(1)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(NotchPlainButtonStyle())
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if expanded {
+                    Button("Clear") { model.clearIdleSessions(sessions) }
+                        .buttonStyle(NotchPlainButtonStyle())
+                        .help("Hide idle sessions until they become active again")
+                        .accessibilityLabel("Hide idle sessions")
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(V6Palette.paper.opacity(0.9))
+            .padding(.horizontal, inset)
+            .padding(.top, 9)
+            // Folded it's the last line: what's under the list is its space.
+            .padding(.bottom, expanded ? 9 : 0)
+            if expanded {
+                VStack(spacing: 0) { rows() }
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -6)))
+            }
+        }
+    }
 }

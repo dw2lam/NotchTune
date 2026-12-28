@@ -280,6 +280,7 @@ final class OverlayUICoordinator {
 
     private var isScreenLocked = false
     private var areScreensAsleep = false
+    @ObservationIgnored private var newYearTask: Task<Void, Never>?
     /// Set until a lock or unlock is heard. The app can start behind the lock
     /// screen (an update or a crash restart overnight), long after the
     /// notification, so until then the session is asked.
@@ -470,7 +471,7 @@ final class OverlayUICoordinator {
         guard notchStatus == .opened else { return nil }
         switch islandSurface {
         case let .sessionList(sessionID): return sessionID.map { NotchClass(card: appModel?.state.session(id: $0)?.phase) }
-        case .notice, .whatsNew: return .result
+        case .notice, .whatsNew, .newYear: return .result
         }
     }
 
@@ -906,7 +907,12 @@ final class OverlayUICoordinator {
     /// changes can be previewed live on the real notch.
     var keepsIslandOpenForPreview = false
 
+    var hasChatDraft = false {
+        didSet { if hasChatDraft { cancelPendingPointerExitCollapse() } }
+    }
+
     var shouldAutoCollapseOnMouseLeave: Bool {
+        if hasChatDraft { return false }
         if keepsIslandOpenForPreview {
             return false
         }
@@ -933,7 +939,7 @@ final class OverlayUICoordinator {
 
         // What's New is read at the user's pace: only its close button, Done
         // or a click elsewhere puts it away.
-        if islandSurface == .whatsNew {
+        if islandSurface == .whatsNew || isShowingNewYear {
             return false
         }
 
@@ -1011,7 +1017,9 @@ final class OverlayUICoordinator {
     }
 
     private func schedulePointerExitCollapse() {
-        cancelPendingPointerExitCollapse()
+        // Outside moves arrive every 50 ms. The grace period starts on exit,
+        // not when the pointer eventually stops moving.
+        guard pointerExitCollapseTask == nil else { return }
         let expectedOpenReason = notchOpenReason
         let expectedSurface = islandSurface
         pointerExitCollapseTask = Task { @MainActor [weak self] in
@@ -1021,16 +1029,12 @@ final class OverlayUICoordinator {
                 return
             }
 
-            guard let self,
-                  !Task.isCancelled,
-                  self.notchStatus == .opened,
-                  self.notchOpenReason == expectedOpenReason,
-                  self.islandSurface == expectedSurface,
-                  !self.isPointerInsideIslandSurface else {
-                return
-            }
-
+            guard let self, !Task.isCancelled else { return }
             self.pointerExitCollapseTask = nil
+            guard self.notchOpenReason == expectedOpenReason,
+                  self.islandSurface == expectedSurface,
+                  !self.isPointerInsideIslandSurface,
+                  self.shouldAutoCollapseOnMouseLeave else { return }
             self.notchClose()
         }
     }
@@ -1092,14 +1096,23 @@ final class OverlayUICoordinator {
     /// close settling, leaving full screen. Opens passively, like an agent
     /// notification: the user's app keeps the keyboard until the pointer
     /// is on the notch.
+    func deliverWhatsNew() {
+        guard let appModel, appModel.whatsNew.isPending else { return }
+        let fromLaunch = appModel.whatsNew.isFromLaunch
+        guard isNotchFree(appModel, isReplay: !fromLaunch) else { return }
+        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
+            appModel.whatsNewStore.markSeen(version)
+        }
+        appModel.whatsNew.didPresent()
+        notchOpen(reason: .notification, surface: .whatsNew)
+    }
+
     // Swift 6.4.2's optimizer crashes on this function (SimplifyCFG:
     // "cannot get borrow introducers for unknown guaranteed value") in
     // release builds; it runs rarely, so it skips optimization.
     @_optimize(none)
-    func deliverWhatsNew() {
-        guard let appModel, appModel.whatsNew.isPending else { return }
-        let fromLaunch = appModel.whatsNew.isFromLaunch
-        guard WhatsNewDelivery.canPresent(
+    private func isNotchFree(_ appModel: AppModel, isReplay: Bool) -> Bool {
+        WhatsNewDelivery.canPresent(
             status: notchStatus,
             surface: islandSurface,
             isClosing: closingPresentation != nil,
@@ -1107,13 +1120,33 @@ final class OverlayUICoordinator {
             hasNotice: appModel.notice != nil,
             attentionCount: appModel.liveAttentionCount,
             isTourActive: appModel.tour.isActive,
-            isReplay: !fromLaunch
-        ) else { return }
-        if fromLaunch, let version = appModel.whatsNew.entry?.seenVersion {
-            appModel.whatsNewStore.markSeen(version)
+            isReplay: isReplay
+        )
+    }
+
+    var isShowingNewYear: Bool {
+        if notchStatus == .opened, case .newYear = islandSurface { return true }
+        return false
+    }
+
+    /// False when the notch isn't free or nobody could see it. An open one is
+    /// taken too, unless something is being asked, moved or written there.
+    func presentNewYear(_ year: Int) -> Bool {
+        guard let appModel, !isScreenLocked, !areScreensAsleep, !hasChatDraft, !overlayPanelController.isEditingText,
+              notchOpenReason != .drag, !appModel.isEditingNotch,
+              isNotchFree(appModel, isReplay: true) else { return false }
+        notchOpen(reason: .notification, surface: .newYear(year))
+        newYearTask?.cancel()
+        newYearTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(NewYearCelebrationView.length))) != nil else { return }
+            self?.closeNewYear()
         }
-        appModel.whatsNew.didPresent()
-        notchOpen(reason: .notification, surface: .whatsNew)
+        return true
+    }
+
+    func closeNewYear() {
+        guard isShowingNewYear else { return }
+        notchClose()
     }
 
     /// Closes the toast before the notice goes, so it stays on the panel
@@ -1182,6 +1215,12 @@ final class OverlayUICoordinator {
     }
 
     func shouldPreserveCurrentNotificationSurface(against candidate: IslandSurface) -> Bool {
+        // Mid-message, an agent that's done waits in the list. One that needs
+        // the user comes up, and the draft is kept.
+        if hasChatDraft, notchStatus == .opened, let id = candidate.sessionID,
+           appModel?.state.session(id: id)?.phase == .completed {
+            return true
+        }
         // A notice never holds an agent's card back, even under the pointer.
         guard candidate.isNotificationCard,
               notchStatus == .opened,

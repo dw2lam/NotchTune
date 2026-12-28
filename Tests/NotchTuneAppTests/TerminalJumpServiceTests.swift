@@ -35,6 +35,19 @@ final class TerminalJumpServiceTests: XCTestCase {
         )
     }
 
+    /// Not the first terminal that happens to be installed.
+    func testAnUnlistedAppComesForwardByName() throws {
+        let opened = OpenedArgumentsBox()
+        let service = TerminalJumpService(
+            applicationResolver: { $0 == "com.mitchellh.ghostty" ? URL(fileURLWithPath: "/Applications/Ghostty.app") : nil },
+            appRunningChecker: { _ in true },
+            openAction: { opened.values.append($0) },
+            appleScriptRunner: { _ in "" }
+        )
+        _ = try service.jump(to: JumpTarget(terminalApp: "kitty", workspaceName: "app", paneTitle: "", terminalTTY: "/dev/ttys002"))
+        XCTAssertEqual(opened.values, [["-a", "kitty"]])
+    }
+
     func testDeniedAutomationStillActivatesTheTerminalAndSaysWhich() throws {
         let terminals: [(name: String, bundleIdentifier: String)] = [
             ("Ghostty", "com.mitchellh.ghostty"),

@@ -393,6 +393,16 @@ struct TerminalJumpService {
             throw TerminalJumpError.unsupportedTerminal("Zellij (no parent terminal found)")
         }
 
+        // An app without a way of its own to a pane still comes forward, not
+        // the first terminal that happens to be installed.
+        let isListed = Self.knownApps.contains {
+            $0.displayName.lowercased() == normalizedPreferredName || $0.aliases.contains(normalizedPreferredName)
+        }
+        if !isListed, !["", "unknown", "tmux"].contains(normalizedPreferredName),
+           (try? openAction(["-a", target.terminalApp])) != nil {
+            return "Activated \(target.terminalApp)."
+        }
+
         if let descriptor {
             switch resolvedBundleIdentifier ?? descriptor.bundleIdentifier {
             case "com.openai.codex":
@@ -426,7 +436,7 @@ struct TerminalJumpService {
             case RexPaneJump.bundleIdentifier:
                 return try jumpToRexPane(target)
             case "fun.tw93.kaku", "com.github.wez.wezterm":
-                if let cliPath = weztermFamilyCLIPath(for: descriptor.bundleIdentifier),
+                if let cliPath = Self.weztermFamilyCLIPath(for: descriptor.bundleIdentifier),
                    jumpToWeztermFamilyTerminal(target, cliPath: cliPath, bundleIdentifier: descriptor.bundleIdentifier) {
                     return "Focused the matching \(descriptor.displayName) pane."
                 }
@@ -974,7 +984,7 @@ struct TerminalJumpService {
 
     // MARK: - WezTerm-family (Kaku / WezTerm) CLI-based jump
 
-    private func weztermFamilyCLIPath(for bundleIdentifier: String) -> String? {
+    static func weztermFamilyCLIPath(for bundleIdentifier: String) -> String? {
         let cliName: String
         let appName: String
         switch bundleIdentifier {

@@ -128,6 +128,42 @@ struct VolumeMixerModuleTests {
     }
 
     @Test
+    func sharedCallOutputRequiresSeparateConsent() async throws {
+        try await withAudioDefaults { defaults in
+            let hardware = FakeAudioHardware()
+            let directory = MixerDirectory(
+                app: { $0 == 40 ? .init(name: "FaceTime", bundleID: "com.apple.FaceTime") : nil },
+                responsible: { $0 }, parent: { _ in 1 })
+            let service = AudioProcess(object: 7, pid: 41, bundleID: "com.apple.avconferenced",
+                                       isPlaying: true, outputWidths: [2])
+            hardware[\.processes] = [service, AudioProcess(object: 3, pid: 40, isPlaying: false),
+                AudioProcess(object: 8, pid: 42, bundleID: "com.apple.avconferenced.other", isPlaying: true)]
+            let mixer = VolumeMixerModule(context: audioContext(defaults), hub: audioHub(hardware), directory: directory)
+            mixer.start()
+            defer { mixer.stop() }
+            mixer.setLive(true)
+            mixer.setAdjustsCallApps(true)
+            await mixer.settle()
+            let calls = try #require(mixer.list.shown.first)
+            #expect(mixer.apps.count == 1 && calls.pid == 40 && calls.outputWidths == [2])
+            #expect(mixer.protection(calls) == .appleCalls)
+            mixer.setVolume(0.5, for: calls)
+            #expect(mixer.volume(calls.id) == 1)
+            mixer.setAdjustsAppleCalls(true)
+            mixer.setVolume(0.5, for: calls)
+            await mixer.settle()
+            #expect(hardware.runningEngines.first?.path.objects == [3, 7])
+            hardware[\.processes] = [service]
+            await mixer.refresh().value
+            await mixer.settle()
+            #expect(hardware.runningEngines.first?.path.objects == [7])
+            mixer.setAdjustsAppleCalls(false)
+            #expect(!mixer.hasAdjustments)
+            #expect(await becomesTrue { hardware.runningEngines.isEmpty })
+        }
+    }
+
+    @Test
     func anAppIsTappedOnlyWhileItDiffers() async throws {
         try await withAudioDefaults { defaults in
             let hardware = playing([40, 41])

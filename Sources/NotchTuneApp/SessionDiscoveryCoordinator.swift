@@ -447,7 +447,7 @@ final class SessionDiscoveryCoordinator {
 
     func scheduleCodexSessionPersistence() {
         let records = state.sessions
-            .filter { $0.isTrackedLiveCodexSession && $0.updatedAt >= Date.now.addingTimeInterval(-86_400) }
+            .filter { $0.isTrackedLiveCodexSession && !ProcessMonitoringCoordinator.isWindowPlaceholder($0) && $0.updatedAt >= Date.now.addingTimeInterval(-86_400) }
             .map(CodexTrackedSessionRecord.init(session:))
         guard records != savedRecords.codex else { return }
         savedRecords.codex = records
@@ -483,7 +483,7 @@ final class SessionDiscoveryCoordinator {
     func scheduleOpenCodeSessionPersistence() {
         let records = state.sessions
             .filter {
-                $0.tool == .openCode
+                $0.tool == .openCode && !ProcessMonitoringCoordinator.isWindowPlaceholder($0)
                     && $0.isTrackedLiveSession
                     && $0.updatedAt >= Date.now.addingTimeInterval(-86_400)
             }

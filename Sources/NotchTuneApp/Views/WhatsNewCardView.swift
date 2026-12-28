@@ -55,6 +55,12 @@ struct WhatsNewCardView: View {
                         .strokeBorder(.white.opacity(0.08), lineWidth: 0.75)
                 }
         }
+        .overlay {
+            if page?.visual == .newYear {
+                NewYearConfetti()
+                    .clipShape(RoundedRectangle(cornerRadius: IslandRadius.card, style: .continuous))
+            }
+        }
         .animation(.smooth(duration: 0.28), value: pageIndex)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What's New in NotchTune \(entry.version)")
@@ -185,6 +191,7 @@ private struct WhatsNewVisual: View {
         case .fans: FansMock()
         case .dotStudio: DotStudioIcon(url: DotStudioIcon.app).frame(width: 84, height: 84)
         case .dials: DialsMock()
+        case .newYear: NewYearCountdown()
         case let .symbol(name, tint): SymbolMock(systemName: name, tint: tint.color)
         }
     }

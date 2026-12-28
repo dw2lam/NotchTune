@@ -37,7 +37,8 @@ struct PanelFitTests {
 
     /// Opens it on `tab`, takes each of `steps`, and looks.
     func open(
-        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = []
+        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = [],
+        measures: Bool = true
     ) async throws -> Panel {
         let screen = try #require(screen ?? NSScreen.screens.first)
         let controller = OverlayPanelController()
@@ -79,7 +80,7 @@ struct PanelFitTests {
         func scrollView(in view: NSView) -> NSScrollView? {
             (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
         }
-        let gaps = try gaps(in: hosting)
+        let gaps = measures ? try gaps(in: hosting) : (below: 0, beside: 0)
         return Panel(size: size, scroll: scrollView(in: hosting), below: gaps.below, beside: gaps.beside)
     }
 
@@ -325,6 +326,39 @@ struct PanelFitTests {
             model.state = SessionState(sessions: [session])
             let panel = try await open(model, on: .agents, name: "space-sessions")
             #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5, "\(panel)")
+            // The idle ones fold into one line under it.
+            let idle = ["api", "website", "notes"].map { name in
+                var one = session
+                one.id = name
+                one.title = "Claude · \(name)"
+                one.phase = .completed
+                one.updatedAt = .now.addingTimeInterval(-3600)
+                return one
+            }
+            model.state = SessionState(sessions: [session] + idle)
+            let folded = try await open(model, on: .agents, name: "space-idle")
+            #expect(abs(folded.below - NotchCardMetrics.edge) <= 1.5, "\(folded)")
+            model.chat.drafts["s"] = "Continue with the next task"
+            model.chat.selectedID = "s"
+            let chat = try await open(model, on: .agents, name: "space-chat")
+            #expect(abs(chat.below - NotchCardMetrics.edge) <= 1.5, "\(chat)")
+        }
+        try await withModel([]) { model in
+            var session = AgentSession(
+                id: "s", title: "Fix the build", tool: .claudeCode, origin: .live, attachmentState: .attached, phase: .running,
+                summary: "Working", updatedAt: .now,
+                jumpTarget: JumpTarget(terminalApp: "Rex", workspaceName: "build", paneTitle: "", terminalTTY: "/dev/ttys004")
+            )
+            session.isProcessAlive = true
+            model.state = SessionState(sessions: [session])
+            model.chat.drafts["s"] = "Continue with the next task"
+            model.chat.selectedID = "s"
+            let chat = try await open(model, on: .agents, name: "space-chat-alone")
+            // Snug under the message, never more than at its sides.
+            #expect(chat.below >= 8 && chat.below <= NotchCardMetrics.edge, "\(chat)")
+            // The new year's show has all of it, as wide as the tabs.
+            let show = try await open(model, on: .agents, name: "new-year", steps: [{ model.overlay.islandSurface = .newYear(2027) }], measures: false)
+            #expect(show.size.width == chat.size.width && show.size.height > 330)
         }
     }
 }

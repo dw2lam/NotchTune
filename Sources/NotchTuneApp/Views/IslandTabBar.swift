@@ -13,8 +13,8 @@ import SwiftUI
 ///
 /// One press gesture per tab tells the three apart:
 /// - released before the hold fires → a click (if released over the tab);
-/// - moved before the hold fires → neither (the hold is
-///   cancelled, like a button the pointer slid off);
+/// - slide sideways before the hold → preview the pill, select on release
+///   inside the row, or cancel outside it;
 /// - the hold fires → editing, never a tab switch; keep dragging and
 ///   the same press moves the tab.
 struct IslandTabBar: View {
@@ -38,16 +38,13 @@ struct IslandTabBar: View {
     var usesGlass: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Drives the sliding active-tab pill so it glides between tabs instead
-    /// of cross-fading in place.
-    @Namespace private var indicatorNamespace
     /// Each pill's frame in the bar, for drag reflow and click hit tests.
     @State private var frames: [IslandTab: CGRect] = [:]
     @State private var press = HoldPress<IslandTab>()
     @State private var drag: Drag?
     /// Set while a press is down; resets on its own if SwiftUI cancels the
     /// gesture without an end.
-    @GestureState private var pressingTab: IslandTab?
+    @GestureState private var heldTab: IslandTab?
 
     private struct Drag {
         let tab: IslandTab
@@ -66,6 +63,7 @@ struct IslandTabBar: View {
         let tabs = editing ? arrangement.bar : arrangement.shown
         let crowded = arrangement.bar.count >= Self.crowdedCount
         let layout = model.islandTabBarLayout
+        let target = heldTab ?? model.islandActiveTab
 
         let container = layout == .centered
             ? AnyLayout(IslandCenteredTabRowLayout(spacing: Self.spacing, hasTrailingItem: editing))
@@ -92,15 +90,26 @@ struct IslandTabBar: View {
         }
         .coordinateSpace(.named(Self.space))
         .onPreferenceChange(FramesKey<IslandTab>.self) { frames = $0 }
-        // One container so the sliding glass pill samples and blends as a
-        // single native control while it travels between tabs.
-        .islandGlassContainer(enabled: usesGlass, spacing: Self.spacing)
+        // Use this layout pass's frames so the pill is in place on the
+        // very first frame, including when the notch opens on another tab.
+        .backgroundPreferenceValue(FramesKey<IslandTab>.self) { slots in
+            if !editing, let slot = slots[target] ?? tabs.first.flatMap({ slots[$0] }) {
+                IslandTabSelection(
+                    slot: slot, selected: target, held: heldTab != nil,
+                    usesGlass: usesGlass, reduceMotion: reduceMotion,
+                    tabs: tabs, slots: slots, crowded: crowded
+                )
+                .animation(reduceMotion ? nil : (heldTab == nil ? NotchMotion.steady : NotchMotion.turns), value: target)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .animation(.smooth(duration: 0.25), value: arranging)
         .animation(.smooth(duration: 0.25), value: editing)
         .onChange(of: arranging) { _, isArranging in
             if !isArranging { drag = nil }
         }
-        .dropsCancelled(press, isDown: pressingTab != nil, drop: putDown)
+        .dropsCancelled(press, isDown: heldTab != nil, drop: putDown)
     }
 
     // MARK: - Tab
@@ -181,6 +190,19 @@ struct IslandTabBar: View {
             }
     }
 
+    fileprivate static func label(_ tab: IslandTab, crowded: Bool, packed: Bool) -> some View {
+        HStack(spacing: Self.iconGap(crowded: crowded)) {
+            if !packed {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            Text(tab.title)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
     private func pill(
         _ tab: IslandTab,
         isSelected: Bool,
@@ -191,74 +213,37 @@ struct IslandTabBar: View {
         packed: Bool = false,
         fills: Bool = false
     ) -> some View {
-        indicator(
-            HStack(spacing: Self.iconGap(crowded: crowded)) {
-                if !packed {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                Text(tab.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
+        // Outside the editor the lens draws the labels in one coordinate
+        // space. These retain their exact intrinsic widths and hit targets.
+        Self.label(tab, crowded: crowded, packed: packed)
+        .foregroundStyle(model.isEditingNotch ? foreground(isSelected: isSelected, arranging: arranging) : Color.clear)
+        .opacity(isOff ? 0.45 : 1)
+        .padding(.horizontal, Self.pillPadding(crowded: crowded))
+        .padding(.vertical, 4)
+        // Full width: each pill stretches to an equal share of the bar,
+        // label centred, so the selection pill and outlines span it too.
+        .frame(minWidth: fills ? 0 : nil, maxWidth: fills ? .infinity : nil, minHeight: IslandPanelView.tabHitTargetHeight)
+        .background {
+            // Arrange mode outlines every pill so each reads as a thing
+            // to pick up (with Reduce Motion, the outline is the whole
+            // cue). Turned-off tabs get a dashed one.
+            if arranging {
+                Capsule()
+                    .fill(Color.white.opacity(isDragged ? 0.14 : (isSelected || isOff ? 0 : 0.035)))
+                    .overlay {
+                        Capsule().strokeBorder(
+                            Color.white.opacity(isOff ? 0.16 : 0.13),
+                            style: StrokeStyle(lineWidth: 0.75, dash: isOff ? [3, 2.5] : [])
+                        )
+                    }
             }
-            .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
-            .opacity(isOff ? 0.45 : 1)
-            .padding(.horizontal, Self.pillPadding(crowded: crowded))
-            .padding(.vertical, 4)
-            // Full width: each pill stretches to an equal share of the bar,
-            // label centred, so the selection pill and outlines span it too.
-            .frame(maxWidth: fills ? .infinity : nil, minHeight: IslandPanelView.tabHitTargetHeight)
-            .background {
-                // Arrange mode outlines every pill so each reads as a thing
-                // to pick up (with Reduce Motion, the outline is the whole
-                // cue). Turned-off tabs get a dashed one.
-                if arranging {
-                    Capsule()
-                        .fill(Color.white.opacity(isDragged ? 0.14 : (isSelected || isOff ? 0 : 0.035)))
-                        .overlay {
-                            Capsule().strokeBorder(
-                                Color.white.opacity(isOff ? 0.16 : 0.13),
-                                style: StrokeStyle(lineWidth: 0.75, dash: isOff ? [3, 2.5] : [])
-                            )
-                        }
-                }
-            },
-            isSelected: isSelected
-        )
-        .contentShape(Capsule())
-    }
-
-    /// The active-tab pill. Only the active tab owns it, so it travels with the
-    /// selection instead of fading in place:
-    /// - glass: the active label itself becomes a Liquid Glass capsule; the
-    ///   shared `glassEffectID` inside the tab bar's `GlassEffectContainer`
-    ///   morphs the glass from the old tab to the new one. (The glass has to
-    ///   sit on the label, not in `.background`, or the container composites
-    ///   it over the text.)
-    /// - legacy: a white-opacity capsule slid with `matchedGeometryEffect`.
-    ///
-    /// Not `NSSegmentedControl`'s tabs, tried in 2.6.2: the package is linked
-    /// for macOS 14, and there those are square segments in a tray.
-    @ViewBuilder
-    private func indicator<Label: View>(_ label: Label, isSelected: Bool) -> some View {
-        if usesGlass, #available(macOS 26.0, *) {
-            if isSelected {
-                label
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .glassEffectID("islandTabIndicator", in: indicatorNamespace)
-            } else {
-                label
-            }
-        } else {
-            label.background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .matchedGeometryEffect(id: "islandTabIndicator", in: indicatorNamespace)
-                }
+            // In the editor the selected pill belongs to the tab itself
+            // so it follows the finger through a reorder.
+            if model.isEditingNotch && isSelected {
+                IslandTabSelection.material(usesGlass: usesGlass)
             }
         }
+        .contentShape(Capsule())
     }
 
     private func foreground(isSelected: Bool, arranging: Bool) -> Color {
@@ -346,9 +331,27 @@ struct IslandTabBar: View {
 
     private func pressGesture(_ tab: IslandTab) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-            .updating($pressingTab) { _, state, _ in state = tab }
+            .updating($heldTab) { value, state, _ in
+                // Even a press on the current tab picks up the lens before
+                // the pointer starts travelling.
+                state = preview(value) ?? model.islandActiveTab
+            }
             .onChanged { value in pressChanged(tab, value) }
             .onEnded { value in pressEnded(tab, value) }
+    }
+
+    // Only move the indicator while dragging. A pass over a tab must
+    // never start its camera, change the panel height or load its cards.
+    private func preview(_ value: DragGesture.Value) -> IslandTab? {
+        guard !model.isEditingNotch else { return nil }
+        return Self.slideTarget(at: value.location, travel: value.translation, frames: frames)
+    }
+
+    static func slideTarget(at point: CGPoint, travel: CGSize, frames: [IslandTab: CGRect]) -> IslandTab? {
+        guard abs(travel.width) > max(HoldToEdit.slop, abs(travel.height)) else { return nil }
+        return frames.first { _, frame in
+            frame.insetBy(dx: -spacing / 2, dy: -4).contains(point)
+        }?.key
     }
 
     private func pressChanged(_ tab: IslandTab, _ value: DragGesture.Value) {
@@ -370,6 +373,10 @@ struct IslandTabBar: View {
         let ended = press.end()
         guard drag?.tab != tab else { return putDown() }
         guard let ended, ended.id == tab, !ended.wasHeld else { return }
+        if let destination = preview(value) {
+            select(destination)
+            return
+        }
         let isOver = frames[tab].map { $0.insetBy(dx: -2, dy: -4).contains(value.location) } ?? true
         guard isOver else { return }
 
@@ -388,7 +395,7 @@ struct IslandTabBar: View {
         if model.islandActiveTab != tab {
             NotchHaptics.play(.tabs)
         }
-        withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) {
+        withAnimation(reduceMotion ? nil : NotchMotion.steady) {
             if model.isEditingNotch {
                 model.selectTabWhileEditing(tab)
             } else {
@@ -449,6 +456,126 @@ struct IslandTabBar: View {
 }
 
 // MARK: - Pieces
+
+/// A single capsule stays mounted behind the labels. SwiftUI can redirect
+/// its position and width from the in-flight presentation when clicks arrive
+/// close together. Only the material lifts, never the hit targets or text.
+struct IslandTabSelection: View, Animatable {
+    nonisolated var slot: CGRect
+    let selected: IslandTab
+    let held: Bool
+    let usesGlass: Bool
+    let reduceMotion: Bool
+    let tabs: [IslandTab]
+    let slots: [IslandTab: CGRect]
+    let crowded: Bool
+
+    // Sample the same moving rectangle for the glass and the lens, including
+    // during a reversal or a move between two tabs of different widths.
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(slot.origin.x, slot.width) }
+        set {
+            slot.origin.x = newValue.first
+            slot.size.width = newValue.second
+        }
+    }
+
+    private struct Target: Equatable {
+        let tab: IslandTab
+        let held: Bool
+    }
+
+    var body: some View {
+        if reduceMotion {
+            draw(lift: 0)
+        } else {
+            KeyframeAnimator(initialValue: CGFloat.zero, trigger: Target(tab: selected, held: held)) { lift in
+                draw(lift: lift)
+            } keyframes: { _ in
+                Self.lift(held: held)
+            }
+        }
+    }
+
+    func draw(lift: CGFloat) -> some View {
+        let lens = TabLens(slot: slot, lift: lift)
+        let rect = lens.frame
+        return ZStack(alignment: .topLeading) {
+            Self.material(usesGlass: usesGlass)
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.58), .white.opacity(0.1), .white.opacity(0.32)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.9
+                    )
+                    .opacity(lift)
+                }
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+                .shadow(color: .black.opacity(0.28 * lift), radius: 4 * lift, y: 3 * lift)
+            // Draw each glyph once on either side of the rim. Enlarging the
+            // whole row about the moving centre lets the lens cross a word
+            // without showing the original letters underneath it.
+            Canvas { context, _ in
+                let aperture = Capsule().path(in: rect)
+                var outside = context
+                outside.clip(to: aperture, options: .inverse)
+                outside.opacity = usesGlass ? 0.5 : 0.4
+                context.clip(to: aperture)
+                context.concatenate(lens.transform)
+                for tab in tabs {
+                    guard let frame = slots[tab], let label = context.resolveSymbol(id: tab) else { continue }
+                    let center = CGPoint(x: frame.midX, y: frame.midY)
+                    outside.draw(label, at: center)
+                    if frame.intersects(rect) { context.draw(label, at: center) }
+                }
+            } symbols: {
+                ForEach(tabs) { tab in
+                    IslandTabBar.label(tab, crowded: crowded, packed: tabs.count >= IslandTabBar.packedCount)
+                        .foregroundStyle(.white)
+                        .fixedSize()
+                        .tag(tab)
+                }
+            }
+        }
+    }
+
+    /// Take the weight on mouse-down. Even a very short click or a keyboard
+    /// change gets a full lift. Let it settle as horizontal travel finishes.
+    @KeyframesBuilder<CGFloat>
+    static func lift(held: Bool) -> some Keyframes<CGFloat> {
+        CubicKeyframe(CGFloat(1), duration: 0.085, endVelocity: 0)
+        LinearKeyframe(CGFloat(1), duration: 0.055)
+        CubicKeyframe(CGFloat(held ? 1 : 0), duration: 0.21, startVelocity: 0, endVelocity: 0)
+    }
+
+    @ViewBuilder
+    static func material(usesGlass: Bool) -> some View {
+        if usesGlass, #available(macOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.12))
+        }
+    }
+}
+
+/// At rest the optical transform is the identity. Lift adds enough room
+/// around even a tightly packed label for it to grow without clipping.
+struct TabLens {
+    let slot: CGRect
+    let lift: CGFloat
+
+    var frame: CGRect {
+        slot.insetBy(dx: -5 * lift, dy: -3 * lift).offsetBy(dx: 0, dy: -1.5 * lift)
+    }
+
+    var transform: CGAffineTransform {
+        let zoom = 1 + 0.16 * lift
+        return CGAffineTransform(translationX: frame.midX, y: frame.midY)
+            .scaledBy(x: zoom, y: zoom)
+            .translatedBy(x: -slot.midX, y: -slot.midY)
+    }
+}
 
 /// The centred tab bar: the tabs as one group in the middle of the bar, and
 /// while editing the plus and Done (the last subview) at the trailing edge. The group
