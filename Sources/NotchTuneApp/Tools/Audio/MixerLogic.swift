@@ -10,6 +10,7 @@ import Darwin
 enum MixerProtection: Equatable, Sendable {
     /// Its sound would leak into a screen it shares. Can be allowed.
     case call
+    case appleCalls
     /// Zoom breaks when its sound is taken.
     case zoom
     /// Music software owns its output, clock and delay.
@@ -146,11 +147,27 @@ enum MixerLogic {
         return menuBarApp
     }
 
+    static let appleCallsID = "com.apple.avconferenced"
+
     /// Every app with an audio connection, playing or not.
     static func apps(_ processes: [AudioProcess], in directory: MixerDirectory, ownPid: pid_t) -> [MixerApp] {
         var apps: [String: MixerApp] = [:]
         for process in processes where process.pid != ownPid {
-            guard let owner = owner(of: process.pid, in: directory), owner.pid != ownPid else { continue }
+            // Core Audio reports call output under a launchd service with no
+            // regular app ancestor. It can also carry relayed iPhone calls.
+            let isService = process.bundleID == appleCallsID
+            let owner = isService ? nil : Self.owner(of: process.pid, in: directory)
+            if isService || owner?.app.bundleID == "com.apple.FaceTime" {
+                var calls = apps[appleCallsID] ?? MixerApp(
+                    id: appleCallsID, name: "FaceTime & Calls", pid: process.pid, protection: .appleCalls)
+                if let owner { calls.pid = owner.pid }
+                calls.objects.append(process.object)
+                calls.isPlaying = calls.isPlaying || process.isPlaying
+                calls.outputWidths += process.outputWidths
+                apps[appleCallsID] = calls
+                continue
+            }
+            guard let owner, owner.pid != ownPid else { continue }
             let bundleID = owner.app.bundleID ?? (owner.pid == process.pid ? process.bundleID : nil)
             guard let id = savedID(bundleID) ?? savedID(owner.app.name) else { continue }
             var app = apps[id] ?? MixerApp(

@@ -32,6 +32,7 @@ final class VolumeMixerModule: ToolModule {
     private(set) var allowsBoost = true
     private(set) var showsQuietApps = false
     private(set) var adjustsCallApps = false
+    private(set) var adjustsAppleCalls = false
 
     let hub: AudioHub
     let engines: MixerEngines
@@ -215,7 +216,8 @@ final class VolumeMixerModule: ToolModule {
 
     /// Why this app can't be adjusted, if it can't.
     func protection(_ app: MixerApp) -> MixerProtection? {
-        app.protection == .call && adjustsCallApps ? nil : app.protection
+        if app.protection == .appleCalls && adjustsAppleCalls { return nil }
+        return app.protection == .call && adjustsCallApps ? nil : app.protection
     }
 
     func setVolume(_ volume: Double, for app: MixerApp) {
@@ -310,7 +312,20 @@ final class VolumeMixerModule: ToolModule {
         refresh()
     }
 
+    func setAdjustsAppleCalls(_ on: Bool) {
+        adjustsAppleCalls = on
+        options.save(on, "appleCalls")
+        if !on {
+            // Don't leave a hidden mute or output override for a later call.
+            forget(MixerLogic.appleCallsID)
+            save()
+        }
+        updateEngines()
+        refresh()
+    }
+
     private func load() {
+        adjustsAppleCalls = options.value("appleCalls", false)
         volumes = options.value("volumes", [String: Double]()).filter { $0.value.isFinite && (0...2).contains($0.value) }
         muted = Set(options.value("muted", [String]()))
         outputs = options.value("outputs", [String: String]())
