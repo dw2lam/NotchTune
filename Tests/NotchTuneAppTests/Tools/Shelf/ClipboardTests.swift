@@ -46,16 +46,29 @@ struct ClipboardListTests {
     }
 
     @Test
-    func searchFindsEveryWordAnywhere() {
+    func searchFindsEveryWordAnywhere() async {
         var list = ClipboardList()
         list.add(text("Crème brûlée recipe"))
         list.add(ClipboardEntry(kind: .files, paths: ["/tmp/Budget 2026.xlsx"], byteCount: 1, copiedAt: now, source: "com.apple.finder"))
         list.add(ClipboardEntry(kind: .link, text: "https://example.com", byteCount: 1, copiedAt: now))
-        #expect(list.search("brulee CREME").count == 1)
-        #expect(list.search("budget finder").first?.kind == .files)
-        #expect(list.search("budget brulee").isEmpty)
-        #expect(list.search("", kind: .link).count == 1)
-        #expect(list.search("link").count == 1)
+        let index = ClipboardSearch(list)
+        #expect(await index.search("brulee CREME").count == 1)
+        #expect(await index.search("budget finder").first?.kind == .files)
+        #expect(await index.search("budget brulee").isEmpty)
+        #expect(await index.search("", kind: .link).count == 1)
+        #expect(await index.search("link").count == 1)
+    }
+
+    @Test
+    func searchIncludesLongCopiesAndHonorsPinsAndLimits() async {
+        var list = ClipboardList([text("match"), text(String(repeating: "a", count: 25_000) + " ＭＡＴＣＨ Café", 2)])
+        let pinned = list.entries[1].id
+        list.setPinned(pinned, now)
+        let index = ClipboardSearch(list)
+        #expect(await index.search("cafe match").map(\.id) == [pinned])
+        #expect(await index.search("match", limit: 1).map(\.id) == [pinned])
+        #expect(await index.search("match", kind: .image).isEmpty)
+        #expect(await index.search("match").count == 2)
     }
 
     @Test
@@ -195,6 +208,24 @@ struct ClipboardModuleTests {
     private func copy(_ rig: ShelfRig, _ text: String, marks: [String] = []) async {
         rig.copy(text, marks: marks)
         await rig.services.watcher.checkAndWait()
+    }
+
+    @Test
+    func aRepeatedCopyReplacesItsSearchSourceAndClearingRemovesIt() async {
+        await withShelfRig { rig in
+            let history = await module(rig)
+            defer { history.stop() }
+            var entry = ClipboardEntry(kind: .text, text: "hello", byteCount: 5, copiedAt: Date(), source: "com.example.alpha")
+            history.add(ClipboardCopy(entry: entry))
+            #expect(await history.searchIndex.search("alpha").count == 1)
+            entry.id = UUID()
+            entry.source = "com.example.beta"
+            history.add(ClipboardCopy(entry: entry))
+            #expect(await history.searchIndex.search("alpha").isEmpty)
+            #expect(await history.searchIndex.search("beta").count == 1)
+            history.clear()
+            #expect(await history.searchIndex.search("hello").isEmpty)
+        }
     }
 
     @Test

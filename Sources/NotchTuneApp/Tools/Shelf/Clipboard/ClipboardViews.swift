@@ -7,6 +7,12 @@ struct ClipboardSection: View {
 
     @State private var query = ""
     @State private var kind: ClipboardEntry.Kind?
+    private struct Request: Equatable {
+        let history: UUID
+        let query: String
+        let kind: ClipboardEntry.Kind?
+    }
+    @State private var matches: (request: Request, ids: Set<UUID>)?
     @State private var isExpanded = false
     @State private var previewed: UUID?
     @State private var isClearing = false
@@ -21,7 +27,13 @@ struct ClipboardSection: View {
     }
 
     var body: some View {
-        let found = module.list.search(query, kind: kind, appName: ShelfAppListRow.name)
+        let index = module.searchIndex
+        let request = Request(history: index.id, query: query, kind: kind)
+        let pending = !query.isEmpty && matches?.request != request
+        let found = module.list.ordered.filter { entry in
+            if query.isEmpty { return kind == nil || entry.kind == kind }
+            return !pending && matches?.ids.contains(entry.id) == true
+        }
         let isSearching = !query.isEmpty || kind != nil
         let limit = isExpanded || isSearching ? Self.longCount : ShelfMoreButton.rows(Self.shortCount, of: found.count)
         ToolCard("Clipboard", symbol: "doc.on.clipboard") {
@@ -56,7 +68,9 @@ struct ClipboardSection: View {
                 }
             } else {
                 ShelfSearchField(prompt: "Search what you’ve copied", text: $query)
-                if found.isEmpty {
+                if pending {
+                    ShelfNote(text: "Searching…")
+                } else if found.isEmpty {
                     ShelfNote(text: "Nothing matches.")
                 } else {
                     VStack(spacing: 2) {
@@ -73,6 +87,12 @@ struct ClipboardSection: View {
                     }
                 }
             }
+        }
+        .task(id: request) {
+            guard !request.query.isEmpty else { matches = nil; return }
+            let rows = await index.search(request.query, kind: request.kind, limit: Self.longCount)
+            guard !Task.isCancelled else { return }
+            matches = (request, Set(rows.map(\.id)))
         }
         .onAppear { if isLive { module.lookNow() } }
         .onChange(of: isLive) { _, isLive in

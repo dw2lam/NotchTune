@@ -70,7 +70,10 @@ final class ClipboardHistoryModule: ToolModule {
     var options = ClipboardOptions() {
         didSet { if options != oldValue { optionsChanged(from: oldValue) } }
     }
-    private(set) var list = ClipboardList()
+    private(set) var list = ClipboardList() {
+        didSet { searchIndex = ClipboardSearch(list, appName: ShelfAppListRow.name) }
+    }
+    private(set) var searchIndex = ClipboardSearch(ClipboardList(), appName: ShelfAppListRow.name)
     private(set) var shortcut: ToolShortcut?
     /// macOS refuses this app the clipboard.
     private(set) var isBlocked = false
