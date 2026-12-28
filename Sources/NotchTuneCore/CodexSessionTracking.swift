@@ -301,8 +301,8 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
     public init(
         rootURL: URL = CodexRolloutDiscovery.defaultRootURL,
         fileManager: FileManager = .default,
-        // Only those still open are listed, and one can sit for days.
-        maxAge: TimeInterval = 7 * 86_400,
+        // An open window that sat for longer is found by its process.
+        maxAge: TimeInterval = 86_400,
         maxFiles: Int = 40
     ) {
         self.rootURL = rootURL
