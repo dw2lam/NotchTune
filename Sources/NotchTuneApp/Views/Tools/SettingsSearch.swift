@@ -28,7 +28,7 @@ enum SettingsSearch {
 
     // MARK: Matching
 
-    private static func words(_ text: String) -> [String] {
+    static func words(_ text: String) -> [String] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
             .split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
@@ -36,12 +36,19 @@ enum SettingsSearch {
     /// Every word typed starts a word of `text`: "snap win" finds Window
     /// Layout, "cut" doesn't find every shortcut.
     static func matches(_ query: String, _ text: String) -> Bool {
-        let known = words(text)
-        return words(query).allSatisfy { typed in known.contains { $0.hasPrefix(typed) } }
+        matches(words(query), words(text))
     }
 
+    static func matches(_ query: [String], _ known: [String]) -> Bool {
+        query.allSatisfy { typed in known.contains { $0.hasPrefix(typed) } }
+    }
+
+    private static let features = Dictionary(uniqueKeysWithValues: ToolFeatureID.allCases.map { id in
+        (id, (title: words(id.title), all: words("\(id.title) \(id.info.summary) \(id.searchWords)")))
+    })
+
     static func matches(_ id: ToolFeatureID, _ query: String) -> Bool {
-        matches(query, "\(id.title) \(id.info.summary) \(id.searchWords)")
+        matches(words(query), features[id]?.all ?? [])
     }
 
     static func isQuery(_ text: String) -> Bool { !words(text).isEmpty }
@@ -50,18 +57,23 @@ enum SettingsSearch {
     static func results(
         for query: String, available: [ToolFeatureID], absent: Set<SettingsTab> = [], lang: LanguageManager
     ) -> Results {
-        guard isQuery(query) else { return Results() }
-        let found = available.filter { matches($0, query) }
-        let pages = SettingsTab.allCases.compactMap { page -> Results.Group? in
-            let features = page.featureSections.flatMap(\.features).filter(found.contains)
-            guard !features.isEmpty else { return nil }
-            // Named by what was typed, then described by it.
-            let byName = features.filter { matches(query, $0.title) }
-            return Results.Group(page: page, features: byName + features.filter { !byName.contains($0) })
+        let typed = words(query)
+        guard !typed.isEmpty else { return Results() }
+        let found = Set(available.filter { matches(typed, features[$0]?.all ?? []) })
+        let named = Set(found.filter { matches(typed, features[$0]?.title ?? []) })
+        var byName: [Results.Group] = [], others: [Results.Group] = []
+        for page in SettingsTab.allCases {
+            let rows = page.featureSections.flatMap(\.features).filter(found.contains)
+            guard !rows.isEmpty else { continue }
+            let titles = rows.filter(named.contains)
+            if titles.isEmpty {
+                others.append(.init(page: page, features: rows))
+            } else {
+                byName.append(.init(page: page, features: titles + rows.filter { !named.contains($0) }))
+            }
         }
-        let isNamed = { (group: Results.Group) in group.features.contains { matches(query, $0.title) } }
-        let entries = entries(lang).filter { !absent.contains($0.page) && matches(query, "\($0.title) \($0.words)") }
-        return Results(features: pages.filter(isNamed) + pages.filter { !isNamed($0) }, entries: entries)
+        let entries = entries(lang).filter { !absent.contains($0.page) && matches(typed, words("\($0.title) \($0.words)")) }
+        return Results(features: byName + others, entries: entries)
     }
 
     // MARK: Settings
