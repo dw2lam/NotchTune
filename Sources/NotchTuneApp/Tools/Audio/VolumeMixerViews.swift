@@ -149,6 +149,7 @@ extension MixerProtection {
     var explanation: String {
         switch self {
         case .call: "Left alone so calls don't echo"
+        case .appleCalls: "Enable in mixer settings"
         case .zoom: "Zoom manages its own sound"
         case .proAudio: "Manages its own sound"
         }
@@ -258,6 +259,11 @@ struct VolumeMixerSettings: View {
             "Adjust Discord and Teams",
             subtitle: "Others may hear their own voices back when you share your screen with sound.",
             isOn: Binding { module.adjustsCallApps } set: { module.setAdjustsCallApps($0) })
+        SettingsRowDivider()
+        SettingsToggleRow(
+            "Adjust FaceTime and Calls",
+            subtitle: "Includes relayed iPhone calls. Sharing screen audio may cause echo.",
+            isOn: Binding { module.adjustsAppleCalls } set: { module.setAdjustsAppleCalls($0) })
         if module.hasAdjustments {
             SettingsRowDivider()
             SettingsRow("Adjusted apps", subtitle: "Every app back to its own volume and the Mac's output.") {
