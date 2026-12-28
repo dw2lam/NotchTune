@@ -815,18 +815,15 @@ final class OverlayPanelController {
         // the scroll still reaches whatever sits under the cursor (usually
         // the menu bar, which ignores it).
         let scrollHandler: @Sendable (NSEvent) -> Void = { [weak self] event in
-            guard event.hasPreciseScrollingDeltas else { return }
+            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
             let dx = event.scrollingDeltaX
             let dy = event.scrollingDeltaY
             let inverted = event.isDirectionInvertedFromDevice
             let phase = event.phase
-            let isMomentum = event.momentumPhase != []
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                self?.handleScroll(
-                    at: location, dx: dx, dy: dy, inverted: inverted,
-                    phase: phase, isMomentum: isMomentum
-                )
+            // AppKit delivers both monitors on main. Only a completed
+            // swipe needs a task, even on a high refresh rate trackpad.
+            MainActor.assumeIsolated {
+                self?.handleScroll(at: NSEvent.mouseLocation, dx: dx, dy: dy, inverted: inverted, phase: phase)
             }
         }
         globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: scrollHandler)
@@ -1023,17 +1020,14 @@ final class OverlayPanelController {
         dx: CGFloat,
         dy: CGFloat,
         inverted: Bool,
-        phase: NSEvent.Phase,
-        isMomentum: Bool
+        phase: NSEvent.Phase
     ) {
         if phase.contains(.began) || phase.contains(.mayBegin) {
             musicSwipeTravel = 0
             musicSwipeFired = false
         }
-        // This runs for every scroll event anywhere on the Mac: keep the
-        // cheap checks (and the hit test) ahead of `isRunning`, which scans
-        // NSWorkspace's running applications.
-        guard !isMomentum,
+        // A new gesture resets travel even if it starts outside the pill.
+        guard location.y >= notchRect.minY, location.y <= notchRect.maxY,
               let model,
               model.notchStatus == .closed,
               !model.isOverlayDisplayFullscreen,
@@ -1048,24 +1042,24 @@ final class OverlayPanelController {
         cancelHoverOpenImmediately()
         hoverOpenSuppressedUntil = ProcessInfo.processInfo.systemUptime + Self.swipeHoverSuppression
 
-        guard model.playerManager.isMusicEnabled,
+        guard !musicSwipeFired, abs(dx) > abs(dy),
+              model.playerManager.isMusicEnabled,
               !model.playerManager.track.isEmpty(),
-              model.playerManager.isRunning,
-              abs(dx) > abs(dy) else { return }
+              model.playerManager.isRunning else { return }
 
         // Finger direction regardless of the natural-scrolling setting.
         musicSwipeTravel += inverted ? dx : -dx
-        guard !musicSwipeFired, abs(musicSwipeTravel) >= Self.musicSwipeThreshold else { return }
+        guard abs(musicSwipeTravel) >= Self.musicSwipeThreshold else { return }
         musicSwipeFired = true
-        // Feedback first: it marks the coming track change as the swipe's.
-        if musicSwipeTravel < 0 {
-            model.showMusicSkipFeedback(.next)
-            model.playerManager.nextTrack()
-        } else {
-            model.showMusicSkipFeedback(.previous)
-            model.playerManager.previousTrack()
+        let next = musicSwipeTravel < 0
+        Task { @MainActor [weak model] in
+            guard let model, model.notchStatus == .closed, !model.isOverlayDisplayFullscreen,
+                  model.playerManager.isMusicEnabled else { return }
+            // Mark the coming track change as the swipe's before asking the player.
+            model.showMusicSkipFeedback(next ? .next : .previous)
+            if next { model.playerManager.nextTrack() } else { model.playerManager.previousTrack() }
+            NotchHaptics.play(.skip)
         }
-        NotchHaptics.play(.skip)
     }
 
     // MARK: - File drag shelf
