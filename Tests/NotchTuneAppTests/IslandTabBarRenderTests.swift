@@ -14,6 +14,64 @@ struct IslandTabBarRenderTests {
     private static let barWidth = OverlayPanelController.preferredNotchOpenedPanelWidth - 2 * 16
 
     @Test
+    func slidingAcrossUnequalTabsSplitsTheGapAndCancelsOffTheRow() {
+        let frames: [IslandTab: CGRect] = [
+            .music: CGRect(x: 80, y: 0, width: 60, height: 30),
+            .agents: CGRect(x: 144, y: 0, width: 90, height: 30)
+        ]
+        func target(_ x: CGFloat, _ y: CGFloat = 15) -> IslandTab? {
+            IslandTabBar.slideTarget(at: CGPoint(x: x, y: y), travel: CGSize(width: x - 110, height: y - 15), frames: frames)
+        }
+        #expect(target(112) == nil)
+        #expect(target(141) == .music)
+        #expect(target(143) == .agents)
+        #expect(target(210) == .agents)
+        #expect(target(210, 55) == nil)
+        #expect(target(280) == nil)
+    }
+
+    @Test
+    func glassMagnifiesAboutItsMovingCenterAndReturnsToActualSize() {
+        for width in [CGFloat(58), 83, 144] {
+            let slot = CGRect(x: 140, y: 0, width: width, height: 30)
+            let center = CGPoint(x: slot.midX, y: slot.midY)
+            let edge = CGPoint(x: slot.midX + 15, y: slot.midY)
+            let flat = TabLens(slot: slot, lift: 0)
+            #expect(flat.frame == slot)
+            #expect(edge.applying(flat.transform) == edge)
+            let up = TabLens(slot: slot, lift: 1)
+            #expect(up.frame.width > width)
+            #expect(up.frame.midY < slot.midY)
+            #expect(abs(center.applying(up.transform).x - up.frame.midX) < 0.001)
+            #expect(abs(center.applying(up.transform).y - up.frame.midY) < 0.001)
+            #expect(edge.applying(up.transform).x - up.frame.midX > 17)
+        }
+    }
+
+    @Test
+    func selectionLiftsHoldsAndSettlesWithoutOvershooting() {
+        let click = KeyframeTimeline(initialValue: CGFloat.zero) { IslandTabSelection.lift(held: false) }
+        let hold = KeyframeTimeline(initialValue: CGFloat.zero) { IslandTabSelection.lift(held: true) }
+        #expect(abs(click.duration - 0.35) < 0.001)
+        #expect(click.value(time: 0) == 0)
+        #expect(click.value(time: 0.05) > 0.5)
+        #expect(click.value(time: 0.12) == 1)
+        #expect(hold.value(progress: 1) == 1)
+        #expect(abs(click.value(progress: 1)) < 0.001)
+        for step in 0...100 {
+            #expect((0...1).contains(click.value(progress: Double(step) / 100)))
+        }
+    }
+
+    @Test
+    func aSecondSwitchCanLiftFromPartwayThroughLanding() {
+        let motion = KeyframeTimeline(initialValue: CGFloat(0.4)) { IslandTabSelection.lift(held: false) }
+        #expect(abs(motion.value(time: 0) - 0.4) < 0.001)
+        #expect(motion.value(time: 0.04) > 0.4)
+        #expect(abs(motion.value(progress: 1)) < 0.001)
+    }
+
+    @Test
     func arrangeModeKeepsTheBarsHeightAndFitsOneLine() throws {
         try withTabDefaults {
             let model = AppModel()
