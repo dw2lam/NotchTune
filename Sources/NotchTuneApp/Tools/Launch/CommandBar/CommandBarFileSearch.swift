@@ -96,6 +96,12 @@ final class CommandBarFileSearch: @unchecked Sendable {
     static func isPackage(_ path: String) -> Bool {
         let ext = (path as NSString).pathExtension
         guard !ext.isEmpty else { return false }
+        // Launch Services can return dynamic types even for standard bundles
+        // when its registry is unavailable. Never descend into their helpers.
+        switch ext.lowercased() {
+        case "app", "bundle", "framework", "plugin", "appex", "xpc": return true
+        default: break
+        }
         return UTType(filenameExtension: ext, conformingTo: .package).map { !$0.isDynamic } ?? false
     }
 
