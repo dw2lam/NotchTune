@@ -9,12 +9,15 @@ enum IslandSurface: Equatable {
     /// card: it never times out or closes on pointer exit, only when the
     /// user closes it or clicks elsewhere.
     case whatsNew
+    /// The show at the turn of the year (`NewYearCelebrationView`), over the
+    /// whole open notch. It closes itself.
+    case newYear(Int)
 
     var sessionID: String? {
         switch self {
         case let .sessionList(actionableSessionID):
             actionableSessionID
-        case .notice, .whatsNew:
+        case .notice, .whatsNew, .newYear:
             nil
         }
     }

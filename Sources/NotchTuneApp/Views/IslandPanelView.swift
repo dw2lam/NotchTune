@@ -354,6 +354,11 @@ struct IslandPanelView: View {
         ) + modelWeeklyUsageWidth
     }
 
+    private var isShowingNewYear: Bool {
+        if case .newYear = model.overlay.presentedSurface { return true }
+        return false
+    }
+
     /// The pencil, wherever there are tabs and cards to edit. While they're
     /// edited the tab bar's check mark is the way out.
     var showsEditButton: Bool {
@@ -959,6 +964,9 @@ struct IslandPanelView: View {
         let surfaceShape = openedSurfaceShape
         VStack(spacing: 0) {
             openedHeaderContent
+                // The show has the whole notch.
+                .opacity(isShowingNewYear ? 0 : 1)
+                .allowsHitTesting(!isShowingNewYear)
                 .frame(height: closedNotchHeight)
                 // Laid out unseen before the notch opens, its parts would keep
                 // the notch's outline where it was for them then, and be cut
@@ -980,7 +988,7 @@ struct IslandPanelView: View {
             openedContent
                 .frame(width: openedWidth)
                 .frame(maxHeight: max(0, openedHeight - closedNotchHeight), alignment: .top)
-                .clipped()
+                .clipShape(PanelContentClip(above: isShowingNewYear ? closedNotchHeight : 0))
         }
         .id(usesNotchAwareOpenedHeader)
         .frame(width: openedWidth, height: openedHeight, alignment: .top)
@@ -1150,6 +1158,9 @@ struct IslandPanelView: View {
                 )
                 .padding(.horizontal, sessionListSideInset)
                 .transition(.opacity)
+            } else if case let .newYear(year) = model.overlay.presentedSurface {
+                NewYearCelebrationView(year: year, headerHeight: closedNotchHeight, onClose: { model.overlay.closeNewYear() })
+                    .transition(.opacity)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     // Notifications are toasts, not a browsing surface: no
@@ -2447,6 +2458,15 @@ private struct SessionOverviewItem: Identifiable {
 }
 
 
+/// What's under the notch's row, and that row too for what fills it all.
+private struct PanelContentClip: Shape {
+    var above: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - above, width: rect.width, height: rect.height + above))
+    }
+}
+
 /// Keep expansion local to this stack. No row views are built while folded.
 /// It's a row like the others, in their columns and with their spacing.
 struct IdleSessionStack<Rows: View>: View {
@@ -2518,7 +2538,9 @@ struct IdleSessionStack<Rows: View>: View {
             .font(.system(size: 12))
             .foregroundStyle(V6Palette.paper.opacity(0.9))
             .padding(.horizontal, inset)
-            .padding(.vertical, 9)
+            .padding(.top, 9)
+            // Folded it's the last line: what's under the list is its space.
+            .padding(.bottom, expanded ? 9 : 0)
             if expanded {
                 VStack(spacing: 0) { rows() }
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -6)))

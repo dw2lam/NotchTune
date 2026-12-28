@@ -253,6 +253,25 @@ struct WhatsNewTests {
     }
 
     @Test
+    func theNotchOpensForTheNewYear() throws {
+        let model = makeModel()
+        let name = "new-year-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        model.overlay.defaults = defaults
+        let midnight = NewYear.start()
+        #expect(model.greetNewYear(at: midnight.addingTimeInterval(-1)) == nil && model.notchStatus == .closed)
+        // Not over a message being written; it waits.
+        model.overlay.hasChatDraft = true
+        #expect(model.greetNewYear(at: midnight) == false)
+        model.overlay.hasChatDraft = false
+        #expect(model.greetNewYear(at: midnight) == true)
+        #expect(model.notchStatus == .opened && model.islandSurface == .newYear(2027) && !model.shouldAutoCollapseOnMouseLeave)
+        model.overlay.closeNewYear()
+        #expect(model.notchStatus == .closed)
+        #expect(model.greetNewYear(at: midnight.addingTimeInterval(60)) == nil, "once")
+    }
+
+    @Test
     func itWaitsForANoticeAndFollowsItsClose() async throws {
         let model = makeModel()
         model.overlay.noticeDisplayDuration = 60
@@ -342,6 +361,20 @@ struct WhatsNewTests {
 /// write the PNGs for a look.
 @MainActor
 struct WhatsNewRenderTests {
+    @Test
+    func eachYearIsGreetedOnceOnItsFirstDay() throws {
+        var calendar = Calendar(identifier: .buddhist)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Toronto"))
+        let start = NewYear.start(in: calendar)
+        func due(_ seconds: Double, _ greeted: Int = 0) -> Int? {
+            NewYear.due(at: start.addingTimeInterval(seconds), lastGreeted: greeted, calendar: calendar)
+        }
+        #expect(due(-1) == nil && due(0) == 2027 && due(86_399) == 2027 && due(86_400) == nil)
+        #expect(due(5, 2027) == nil && due(365 * 86_400, 2027) == 2028)
+        #expect(NewYear.next(after: start.addingTimeInterval(-5), calendar: calendar) == start)
+        #expect(NewYear.next(after: start, calendar: calendar) == start.addingTimeInterval(365 * 86_400))
+    }
+
     @Test
     func theNewYearCountsDownToZero() throws {
         var calendar = Calendar(identifier: .gregorian)

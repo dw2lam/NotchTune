@@ -37,7 +37,8 @@ struct PanelFitTests {
 
     /// Opens it on `tab`, takes each of `steps`, and looks.
     func open(
-        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = []
+        _ model: AppModel, on tab: IslandTab, name: String, screen: NSScreen? = nil, steps: [@MainActor () -> Void] = [],
+        measures: Bool = true
     ) async throws -> Panel {
         let screen = try #require(screen ?? NSScreen.screens.first)
         let controller = OverlayPanelController()
@@ -79,7 +80,7 @@ struct PanelFitTests {
         func scrollView(in view: NSView) -> NSScrollView? {
             (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
         }
-        let gaps = try gaps(in: hosting)
+        let gaps = measures ? try gaps(in: hosting) : (below: 0, beside: 0)
         return Panel(size: size, scroll: scrollView(in: hosting), below: gaps.below, beside: gaps.beside)
     }
 
@@ -355,6 +356,9 @@ struct PanelFitTests {
             let chat = try await open(model, on: .agents, name: "space-chat-alone")
             // Snug under the message, never more than at its sides.
             #expect(chat.below >= 8 && chat.below <= NotchCardMetrics.edge, "\(chat)")
+            // The new year's show has all of it, as wide as the tabs.
+            let show = try await open(model, on: .agents, name: "new-year", steps: [{ model.overlay.islandSurface = .newYear(2027) }], measures: false)
+            #expect(show.size.width == chat.size.width && show.size.height > 330)
         }
     }
 }

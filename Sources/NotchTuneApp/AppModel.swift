@@ -93,6 +93,7 @@ final class AppModel {
     /// The notch's What's New walkthrough after an update (`AppModel+WhatsNew`).
     let whatsNew = WhatsNewController()
     @ObservationIgnored var whatsNewStore = WhatsNewStore(defaults: .standard)
+    @ObservationIgnored var newYearTask: Task<Void, Never>?
     let discovery = SessionDiscoveryCoordinator()
     let monitoring = ProcessMonitoringCoordinator()
     let codexAppServer = CodexAppServerCoordinator()
@@ -2165,6 +2166,7 @@ final class AppModel {
         }
         if loadRuntimeState {
             evaluateWhatsNewOnLaunch()
+            watchForNewYear()
         }
 
         guard startBridge else {

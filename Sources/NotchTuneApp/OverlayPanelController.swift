@@ -456,6 +456,11 @@ final class OverlayPanelController {
         if model.notchStatus == .opened, model.islandSurface == .whatsNew {
             return consumeWhatsNewKey(event, model: model)
         }
+        if model.overlay.isShowingNewYear {
+            guard [.close, .advance].contains(WhatsNewKey(keyCode: event.keyCode)) else { return false }
+            model.overlay.closeNewYear()
+            return true
+        }
         guard let card = model.keyboardNotificationCard else {
             return false
         }
@@ -1619,6 +1624,9 @@ final class OverlayPanelController {
         }
         if model.islandSurface == .whatsNew {
             return WhatsNewCardView.height + WhatsNewCardView.bottomInset
+        }
+        if case .newYear = model.islandSurface {
+            return NewYearCelebrationView.height
         }
         let banner = model.notice == nil || isNotificationMode(model) || model.notchOpenReason == .drag
             ? 0

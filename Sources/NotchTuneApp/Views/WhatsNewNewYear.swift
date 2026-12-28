@@ -132,16 +132,17 @@ struct NewYearConfetti: View {
         }
     }()
 
-    static func pieces(at time: Double) -> some View {
+    /// `reach`: how much farther than over a card they fly.
+    static func pieces(at time: Double, reach far: Double = 1) -> some View {
         Canvas { context, size in
             for piece in all {
                 let t = time - piece.delay
                 guard t > 0 else { continue }
                 // The air slows it down soon, then it sinks and sways.
                 let drag = 2.6, reach = (1 - exp(-drag * t)) / drag, radians = piece.angle * .pi / 180
-                let across = cos(radians) * piece.speed * reach + sin(t * 3 + piece.sway) * 7 * min(1, t)
+                let across = cos(radians) * piece.speed * far * reach + sin(t * 3 + piece.sway) * 7 * min(1, t)
                 let x = piece.fromLeft ? across : size.width - across
-                let y = size.height - sin(radians) * piece.speed * reach + 34 * t * t
+                let y = size.height - sin(radians) * piece.speed * far * reach + 34 * t * t
                 let fade = min(1, max(0, (length - time) / 0.9))
                 guard fade > 0, y < size.height + 10 else { continue }
                 var part = context

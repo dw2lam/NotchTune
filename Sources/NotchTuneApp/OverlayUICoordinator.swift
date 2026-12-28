@@ -280,6 +280,7 @@ final class OverlayUICoordinator {
 
     private var isScreenLocked = false
     private var areScreensAsleep = false
+    @ObservationIgnored private var newYearTask: Task<Void, Never>?
     /// Set until a lock or unlock is heard. The app can start behind the lock
     /// screen (an update or a crash restart overnight), long after the
     /// notification, so until then the session is asked.
@@ -470,7 +471,7 @@ final class OverlayUICoordinator {
         guard notchStatus == .opened else { return nil }
         switch islandSurface {
         case let .sessionList(sessionID): return sessionID.map { NotchClass(card: appModel?.state.session(id: $0)?.phase) }
-        case .notice, .whatsNew: return .result
+        case .notice, .whatsNew, .newYear: return .result
         }
     }
 
@@ -938,7 +939,7 @@ final class OverlayUICoordinator {
 
         // What's New is read at the user's pace: only its close button, Done
         // or a click elsewhere puts it away.
-        if islandSurface == .whatsNew {
+        if islandSurface == .whatsNew || isShowingNewYear {
             return false
         }
 
@@ -1117,6 +1118,35 @@ final class OverlayUICoordinator {
         }
         appModel.whatsNew.didPresent()
         notchOpen(reason: .notification, surface: .whatsNew)
+    }
+
+    var isShowingNewYear: Bool {
+        if notchStatus == .opened, case .newYear = islandSurface { return true }
+        return false
+    }
+
+    /// False when the notch isn't free or nobody could see it. An open one is
+    /// taken too, unless something is being asked, moved or written there.
+    func presentNewYear(_ year: Int) -> Bool {
+        guard let appModel, !isScreenLocked, !areScreensAsleep, !hasChatDraft, !overlayPanelController.isEditingText,
+              notchOpenReason != .drag, !appModel.isEditingNotch,
+              WhatsNewDelivery.canPresent(
+                  status: notchStatus, surface: islandSurface, isClosing: closingPresentation != nil,
+                  isFullscreen: appModel.isOverlayDisplayFullscreen, hasNotice: appModel.notice != nil,
+                  attentionCount: appModel.liveAttentionCount, isTourActive: appModel.tour.isActive, isReplay: true
+              ) else { return false }
+        notchOpen(reason: .notification, surface: .newYear(year))
+        newYearTask?.cancel()
+        newYearTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(NewYearCelebrationView.length))) != nil else { return }
+            self?.closeNewYear()
+        }
+        return true
+    }
+
+    func closeNewYear() {
+        guard isShowingNewYear else { return }
+        notchClose()
     }
 
     /// Closes the toast before the notice goes, so it stays on the panel

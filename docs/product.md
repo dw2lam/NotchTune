@@ -63,6 +63,7 @@ Which session a window has open comes from the agent itself (Claude Code's note 
 ## Features
 
 - **Notch overlay** — sits in the notch area on notch Macs, falls back to a compact top-center bar on external displays or non-notch Macs
+- **New Year** — once a year, at midnight or when the notch is next free on January 1, it opens for a 16 second show; a click or Esc closes it, and Reduce Motion keeps it still
 - **Settings** — search over every feature and setting; General (with version and updates); Features (what's on); a page per notch tab with its features; pages for windows, input, capture and app features; then Setup (hook install/uninstall), Appearance, Display, Sound and Permissions
 - **Onboarding** — a setup assistant and guided notch tour on first launch, both reopened from Settings → General
 - **Notification mode** — auto-height panel for permission requests and session events
