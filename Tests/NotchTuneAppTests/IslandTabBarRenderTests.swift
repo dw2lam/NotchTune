@@ -14,6 +14,29 @@ struct IslandTabBarRenderTests {
     private static let barWidth = OverlayPanelController.preferredNotchOpenedPanelWidth - 2 * 16
 
     @Test
+    func selectionLiftsHoldsAndSettlesWithoutOvershooting() {
+        let click = KeyframeTimeline(initialValue: CGFloat.zero) { IslandTabSelection.lift(held: false) }
+        let hold = KeyframeTimeline(initialValue: CGFloat.zero) { IslandTabSelection.lift(held: true) }
+        #expect(abs(click.duration - 0.35) < 0.001)
+        #expect(click.value(time: 0) == 0)
+        #expect(click.value(time: 0.05) > 0.5)
+        #expect(click.value(time: 0.12) == 1)
+        #expect(hold.value(progress: 1) == 1)
+        #expect(abs(click.value(progress: 1)) < 0.001)
+        for step in 0...100 {
+            #expect((0...1).contains(click.value(progress: Double(step) / 100)))
+        }
+    }
+
+    @Test
+    func aSecondSwitchCanLiftFromPartwayThroughLanding() {
+        let motion = KeyframeTimeline(initialValue: CGFloat(0.4)) { IslandTabSelection.lift(held: false) }
+        #expect(abs(motion.value(time: 0) - 0.4) < 0.001)
+        #expect(motion.value(time: 0.04) > 0.4)
+        #expect(abs(motion.value(progress: 1)) < 0.001)
+    }
+
+    @Test
     func arrangeModeKeepsTheBarsHeightAndFitsOneLine() throws {
         try withTabDefaults {
             let model = AppModel()

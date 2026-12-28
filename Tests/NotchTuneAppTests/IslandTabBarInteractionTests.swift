@@ -32,6 +32,26 @@ struct IslandTabBarInteractionTests {
     }
 
     @Test(arguments: [false, true])
+    func rapidSwitchesLeaveTheHitTargetsInPlace(usesGlass: Bool) async throws {
+        try await withHostedBar(usesGlass: usesGlass) { model, window, _ in
+            let slots = Self.liveTabFrames(framesBox)
+            for tab in [IslandTab.system, .agents, .gadgets, .music] {
+                let slot = try #require(slots[tab])
+                let point = CGPoint(x: slot.midX, y: slot.midY)
+                send(.leftMouseDown, at: point, in: window)
+                await settle(seconds: 0.035)
+                send(.leftMouseUp, at: point, in: window)
+                await settle(seconds: 0.045)
+                #expect(model.islandActiveTab == tab)
+                #expect(Self.liveTabFrames(framesBox) == slots)
+            }
+            await settle(seconds: 0.45)
+            #expect(model.islandActiveTab == .music)
+            #expect(!model.isEditingNotch)
+        }
+    }
+
+    @Test(arguments: [false, true])
     func aHoldEntersArrangeModeWithoutSwitching(usesGlass: Bool) async throws {
         try await withHostedBar(usesGlass: usesGlass) { model, window, frames in
             let music = try #require(frames[.music])

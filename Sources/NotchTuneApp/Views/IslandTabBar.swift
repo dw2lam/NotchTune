@@ -38,9 +38,6 @@ struct IslandTabBar: View {
     var usesGlass: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Drives the sliding active-tab pill so it glides between tabs instead
-    /// of cross-fading in place.
-    @Namespace private var indicatorNamespace
     /// Each pill's frame in the bar, for drag reflow and click hit tests.
     @State private var frames: [IslandTab: CGRect] = [:]
     @State private var press = HoldPress<IslandTab>()
@@ -92,9 +89,18 @@ struct IslandTabBar: View {
         }
         .coordinateSpace(.named(Self.space))
         .onPreferenceChange(FramesKey<IslandTab>.self) { frames = $0 }
-        // One container so the sliding glass pill samples and blends as a
-        // single native control while it travels between tabs.
-        .islandGlassContainer(enabled: usesGlass, spacing: Self.spacing)
+        // Use this layout pass's frames so the pill is in place on the
+        // very first frame, including when the notch opens on another tab.
+        .backgroundPreferenceValue(FramesKey<IslandTab>.self) { slots in
+            if !editing, let slot = slots[model.islandActiveTab] {
+                IslandTabSelection(
+                    slot: slot, selected: model.islandActiveTab, pressed: pressingTab,
+                    usesGlass: usesGlass, reduceMotion: reduceMotion
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .animation(.smooth(duration: 0.25), value: arranging)
         .animation(.smooth(duration: 0.25), value: editing)
         .onChange(of: arranging) { _, isArranging in
@@ -191,74 +197,44 @@ struct IslandTabBar: View {
         packed: Bool = false,
         fills: Bool = false
     ) -> some View {
-        indicator(
-            HStack(spacing: Self.iconGap(crowded: crowded)) {
-                if !packed {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                Text(tab.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
+        HStack(spacing: Self.iconGap(crowded: crowded)) {
+            if !packed {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 10, weight: .semibold))
             }
-            .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
-            .opacity(isOff ? 0.45 : 1)
-            .padding(.horizontal, Self.pillPadding(crowded: crowded))
-            .padding(.vertical, 4)
-            // Full width: each pill stretches to an equal share of the bar,
-            // label centred, so the selection pill and outlines span it too.
-            .frame(maxWidth: fills ? .infinity : nil, minHeight: IslandPanelView.tabHitTargetHeight)
-            .background {
-                // Arrange mode outlines every pill so each reads as a thing
-                // to pick up (with Reduce Motion, the outline is the whole
-                // cue). Turned-off tabs get a dashed one.
-                if arranging {
-                    Capsule()
-                        .fill(Color.white.opacity(isDragged ? 0.14 : (isSelected || isOff ? 0 : 0.035)))
-                        .overlay {
-                            Capsule().strokeBorder(
-                                Color.white.opacity(isOff ? 0.16 : 0.13),
-                                style: StrokeStyle(lineWidth: 0.75, dash: isOff ? [3, 2.5] : [])
-                            )
-                        }
-                }
-            },
-            isSelected: isSelected
-        )
-        .contentShape(Capsule())
-    }
-
-    /// The active-tab pill. Only the active tab owns it, so it travels with the
-    /// selection instead of fading in place:
-    /// - glass: the active label itself becomes a Liquid Glass capsule; the
-    ///   shared `glassEffectID` inside the tab bar's `GlassEffectContainer`
-    ///   morphs the glass from the old tab to the new one. (The glass has to
-    ///   sit on the label, not in `.background`, or the container composites
-    ///   it over the text.)
-    /// - legacy: a white-opacity capsule slid with `matchedGeometryEffect`.
-    ///
-    /// Not `NSSegmentedControl`'s tabs, tried in 2.6.2: the package is linked
-    /// for macOS 14, and there those are square segments in a tray.
-    @ViewBuilder
-    private func indicator<Label: View>(_ label: Label, isSelected: Bool) -> some View {
-        if usesGlass, #available(macOS 26.0, *) {
-            if isSelected {
-                label
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .glassEffectID("islandTabIndicator", in: indicatorNamespace)
-            } else {
-                label
+            Text(tab.title)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(foreground(isSelected: isSelected, arranging: arranging))
+        .opacity(isOff ? 0.45 : 1)
+        .padding(.horizontal, Self.pillPadding(crowded: crowded))
+        .padding(.vertical, 4)
+        // Full width: each pill stretches to an equal share of the bar,
+        // label centred, so the selection pill and outlines span it too.
+        .frame(maxWidth: fills ? .infinity : nil, minHeight: IslandPanelView.tabHitTargetHeight)
+        .background {
+            // Arrange mode outlines every pill so each reads as a thing
+            // to pick up (with Reduce Motion, the outline is the whole
+            // cue). Turned-off tabs get a dashed one.
+            if arranging {
+                Capsule()
+                    .fill(Color.white.opacity(isDragged ? 0.14 : (isSelected || isOff ? 0 : 0.035)))
+                    .overlay {
+                        Capsule().strokeBorder(
+                            Color.white.opacity(isOff ? 0.16 : 0.13),
+                            style: StrokeStyle(lineWidth: 0.75, dash: isOff ? [3, 2.5] : [])
+                        )
+                    }
             }
-        } else {
-            label.background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .matchedGeometryEffect(id: "islandTabIndicator", in: indicatorNamespace)
-                }
+            // In the editor the selected pill belongs to the tab itself
+            // so it follows the finger through a reorder.
+            if model.isEditingNotch && isSelected {
+                IslandTabSelection.material(usesGlass: usesGlass)
             }
         }
+        .contentShape(Capsule())
     }
 
     private func foreground(isSelected: Bool, arranging: Bool) -> Color {
@@ -388,7 +364,7 @@ struct IslandTabBar: View {
         if model.islandActiveTab != tab {
             NotchHaptics.play(.tabs)
         }
-        withAnimation(.smooth(duration: 0.35, extraBounce: 0.1)) {
+        withAnimation(reduceMotion ? nil : NotchMotion.steady) {
             if model.isEditingNotch {
                 model.selectTabWhileEditing(tab)
             } else {
@@ -449,6 +425,65 @@ struct IslandTabBar: View {
 }
 
 // MARK: - Pieces
+
+/// A single capsule stays mounted behind the labels. SwiftUI can redirect
+/// its position and width from the in-flight presentation when clicks arrive
+/// close together. Only the material lifts, never the hit targets or text.
+struct IslandTabSelection: View {
+    let slot: CGRect
+    let selected: IslandTab
+    let pressed: IslandTab?
+    let usesGlass: Bool
+    let reduceMotion: Bool
+
+    private struct Target: Equatable {
+        let tab: IslandTab
+        let held: Bool
+    }
+
+    var body: some View {
+        let held = pressed != nil && pressed != selected
+        Group {
+            if reduceMotion {
+                Self.material(usesGlass: usesGlass)
+            } else {
+                Self.material(usesGlass: usesGlass)
+                    .keyframeAnimator(initialValue: CGFloat.zero, trigger: Target(tab: selected, held: held)) { pill, lift in
+                        pill
+                            .overlay {
+                                Capsule().strokeBorder(.white.opacity(0.23 * lift), lineWidth: 0.8)
+                            }
+                            .scaleEffect(x: 1 + 0.09 * lift, y: 1 + 0.12 * lift)
+                            .offset(y: -1.5 * lift)
+                            .shadow(color: .black.opacity(0.28 * lift), radius: 4 * lift, y: 3 * lift)
+                    } keyframes: { _ in
+                        Self.lift(held: held)
+                    }
+            }
+        }
+        .frame(width: slot.width, height: slot.height)
+        .position(x: slot.midX, y: slot.midY)
+        .animation(reduceMotion ? nil : NotchMotion.steady, value: selected)
+    }
+
+    /// Take the weight on mouse-down. Even a very short click or a keyboard
+    /// change gets a full lift. Let it settle as horizontal travel finishes.
+    @KeyframesBuilder<CGFloat>
+    static func lift(held: Bool) -> some Keyframes<CGFloat> {
+        CubicKeyframe(CGFloat(1), duration: 0.085, endVelocity: 0)
+        LinearKeyframe(CGFloat(1), duration: 0.055)
+        CubicKeyframe(CGFloat(held ? 1 : 0), duration: 0.21, startVelocity: 0, endVelocity: 0)
+    }
+
+    @ViewBuilder
+    static func material(usesGlass: Bool) -> some View {
+        if usesGlass, #available(macOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.12))
+        }
+    }
+}
 
 /// The centred tab bar: the tabs as one group in the middle of the bar, and
 /// while editing the plus and Done (the last subview) at the trailing edge. The group
