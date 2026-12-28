@@ -48,6 +48,7 @@ final class OverlayPanelController {
     private var acceptedCurrentFileDrop = false
     private var fileDragEndGeneration: UInt64 = 0
     private var fileDragPresentationSnapshot: FileDragPresentationSnapshot?
+    private var dragBaseline: Int?
     private var fileDragWatchTask: Task<Void, Never>?
     private var keyDownMonitor: Any?
     /// The pointer, not a click, made the panel key: hand the keyboard back
@@ -87,6 +88,9 @@ final class OverlayPanelController {
     private var suppressHoverOpenAfterCollapse = false
     weak var model: AppModel?
     private(set) var notchRect: NSRect = .zero
+    // Updated together with notchRect on every placement. Mouse and scroll
+    // events shouldn't enumerate displays to recover this geometry.
+    private var placedOnNotchedScreen: Bool?
     /// The display the panel was last placed on, which needn't be the one
     /// with the keyboard (`NSScreen.main`).
     private var placedScreenID: String?
@@ -134,9 +138,9 @@ final class OverlayPanelController {
     nonisolated static func shouldWakePanelForFileDrag(
         pasteboardChangeCountAtMouseDown: Int,
         currentPasteboardChangeCount: Int,
-        hasFileURLs: Bool
+        hasFileURLs: @autoclosure () -> Bool
     ) -> Bool {
-        hasFileURLs && currentPasteboardChangeCount != pasteboardChangeCountAtMouseDown
+        currentPasteboardChangeCount != pasteboardChangeCountAtMouseDown && hasFileURLs()
     }
 
     func availableDisplayOptions() -> [OverlayDisplayOption] {
@@ -753,6 +757,7 @@ final class OverlayPanelController {
     }
 
     private func computeNotchRect(screen: NSScreen?) {
+        placedOnNotchedScreen = screen?.isNotchedScreen
         guard let screen else {
             notchRect = .zero
             return
@@ -798,13 +803,10 @@ final class OverlayPanelController {
             self?.handleMouseMoved(location)
         } mouseDownHandler: { [weak self] location, windowNumber in
             self?.handleMouseDown(location, inOwnWindow: windowNumber)
-        } fileDragHandler: { [weak self] location, mouseDownChangeCount, currentChangeCount, hasFileURLs in
-            self?.handleFileDragMoved(
-                location,
-                pasteboardChangeCountAtMouseDown: mouseDownChangeCount,
-                currentPasteboardChangeCount: currentChangeCount,
-                hasFileURLs: hasFileURLs
-            )
+        } fileDragBeganHandler: { [weak self] in
+            self?.beginFileDragWatch()
+        } fileDragHandler: { [weak self] in
+            self?.checkFileDrag()
         } fileDragEndedHandler: { [weak self] in
             self?.fileDragEnded()
         }
@@ -813,18 +815,15 @@ final class OverlayPanelController {
         // the scroll still reaches whatever sits under the cursor (usually
         // the menu bar, which ignores it).
         let scrollHandler: @Sendable (NSEvent) -> Void = { [weak self] event in
-            guard event.hasPreciseScrollingDeltas else { return }
+            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
             let dx = event.scrollingDeltaX
             let dy = event.scrollingDeltaY
             let inverted = event.isDirectionInvertedFromDevice
             let phase = event.phase
-            let isMomentum = event.momentumPhase != []
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                self?.handleScroll(
-                    at: location, dx: dx, dy: dy, inverted: inverted,
-                    phase: phase, isMomentum: isMomentum
-                )
+            // AppKit delivers both monitors on main. Only a completed
+            // swipe needs a task, even on a high refresh rate trackpad.
+            MainActor.assumeIsolated {
+                self?.handleScroll(at: NSEvent.mouseLocation, dx: dx, dy: dy, inverted: inverted, phase: phase)
             }
         }
         globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: scrollHandler)
@@ -840,8 +839,9 @@ final class OverlayPanelController {
         if let m = localScrollMonitor { NSEvent.removeMonitor(m) }
         globalScrollMonitor = nil
         localScrollMonitor = nil
-        fileDragWatchTask?.cancel()
-        fileDragWatchTask = nil
+        stopFileDragWatch()
+        stopPreparing()
+        model?.notePointerExitedClosedArea()
         cancelHoverOpenImmediately()
     }
 
@@ -851,10 +851,9 @@ final class OverlayPanelController {
 
         let inClosedSurfaceArea = isPointInClosedSurfaceArea(screenLocation)
 
-        if inClosedSurfaceArea {
-            model.notePointerInsideClosedArea()
-        } else {
-            model.notePointerExitedClosedArea()
+        if inClosedSurfaceArea != model.isMouseInsideClosedArea {
+            if inClosedSurfaceArea { model.notePointerInsideClosedArea() }
+            else { model.notePointerExitedClosedArea() }
         }
 
         if model.notchStatus == .closed, inClosedSurfaceArea, NSEvent.pressedMouseButtons == 0 {
@@ -902,37 +901,58 @@ final class OverlayPanelController {
     /// monitors receive NO mouseDragged events once a drag-and-drop session is
     /// active (the WindowServer drag loop swallows them), so this poll is the
     /// only reliable way to notice a file drag approaching the closed notch.
-    /// Runs solely while the button is down; each tick is a changeCount read
-    /// until the drag pasteboard actually changes.
+    /// Capture the baseline in the mouse-down monitor itself. By the time a
+    /// queued click handler runs, Finder may already have populated the board.
     private func beginFileDragWatch() {
-        fileDragWatchTask?.cancel()
-        let baseline = NSPasteboard(name: .drag).changeCount
+        stopFileDragWatch()
+        guard fileShelf != nil, model?.isOverlayDisplayFullscreen == false else { return }
+        dragBaseline = NSPasteboard(name: .drag).changeCount
         fileDragWatchTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(80))
                 guard let self, !Task.isCancelled else { return }
                 guard NSEvent.pressedMouseButtons & 1 == 1 else {
                     self.fileDragEnded()
-                    self.fileDragWatchTask = nil
                     return
                 }
-                let pasteboard = NSPasteboard(name: .drag)
-                // Stale drag data stays readable BETWEEN drags, so a live drag
-                // is "content readable AND changeCount moved past the
-                // mouseDown baseline". Finder writes concrete file URLs; Dock
-                // stacks / browsers write file promises.
-                guard pasteboard.changeCount != baseline else { continue }
-                let canReadURLs = pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-                let canReadPromises = pasteboard.canReadObject(
-                    forClasses: [NSFilePromiseReceiver.self]
-                )
-                guard canReadURLs || canReadPromises else { continue }
-                _ = self.updateFileDrag(screenLocation: NSEvent.mouseLocation, hasFileURLs: true)
+                self.checkFileDrag()
             }
         }
+    }
+
+    private func stopFileDragWatch() {
+        fileDragWatchTask?.cancel()
+        fileDragWatchTask = nil
+        dragBaseline = nil
+    }
+
+    // Most drags are text selections or windows moving elsewhere. Only
+    // inspect the board on approach, or to clear a previous hint/target.
+    nonisolated static func needsDragCheck(at point: NSPoint, closedRect: NSRect, tracking: Bool) -> Bool {
+        tracking || rectContainsIncludingEdges(fileDragHintRect(closedSurfaceRect: closedRect), point: point)
+    }
+
+    private func checkFileDrag() {
+        guard let dragBaseline, let model, let rect = closedSurfaceRect(for: model) else { return }
+        let point = NSEvent.mouseLocation
+        guard Self.needsDragCheck(at: point, closedRect: rect, tracking: isFileDragNearNotch || model.isFileDragHintReady)
+        else { return }
+        let board = NSPasteboard(name: .drag)
+        guard Self.shouldWakePanelForFileDrag(
+            pasteboardChangeCountAtMouseDown: dragBaseline,
+            currentPasteboardChangeCount: board.changeCount,
+            hasFileURLs: Self.hasFiles(board)
+        ) else { return }
+        // Defer window changes until AppKit has delivered the drag event.
+        Task { @MainActor [weak self] in
+            guard let self, self.dragBaseline == dragBaseline else { return }
+            _ = self.updateFileDrag(screenLocation: point, hasFileURLs: true)
+        }
+    }
+
+    fileprivate static func hasFiles(_ board: NSPasteboard) -> Bool {
+        board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            || board.canReadObject(forClasses: [NSFilePromiseReceiver.self])
     }
 
     /// `windowNumber` is the window of ours that got the click; nil when
@@ -942,8 +962,6 @@ final class OverlayPanelController {
         guard !model.isOverlayDisplayFullscreen else { return }
         // The level's own: no click beside the notch.
         if levelArea?.contains(screenLocation) == true { return }
-
-        beginFileDragWatch()
 
         let inClosedSurfaceArea = isPointInClosedSurfaceArea(screenLocation)
 
@@ -1002,17 +1020,14 @@ final class OverlayPanelController {
         dx: CGFloat,
         dy: CGFloat,
         inverted: Bool,
-        phase: NSEvent.Phase,
-        isMomentum: Bool
+        phase: NSEvent.Phase
     ) {
         if phase.contains(.began) || phase.contains(.mayBegin) {
             musicSwipeTravel = 0
             musicSwipeFired = false
         }
-        // This runs for every scroll event anywhere on the Mac: keep the
-        // cheap checks (and the hit test) ahead of `isRunning`, which scans
-        // NSWorkspace's running applications.
-        guard !isMomentum,
+        // A new gesture resets travel even if it starts outside the pill.
+        guard location.y >= notchRect.minY, location.y <= notchRect.maxY,
               let model,
               model.notchStatus == .closed,
               !model.isOverlayDisplayFullscreen,
@@ -1027,46 +1042,27 @@ final class OverlayPanelController {
         cancelHoverOpenImmediately()
         hoverOpenSuppressedUntil = ProcessInfo.processInfo.systemUptime + Self.swipeHoverSuppression
 
-        guard model.playerManager.isMusicEnabled,
+        guard !musicSwipeFired, abs(dx) > abs(dy),
+              model.playerManager.isMusicEnabled,
               !model.playerManager.track.isEmpty(),
-              model.playerManager.isRunning,
-              abs(dx) > abs(dy) else { return }
+              model.playerManager.isRunning else { return }
 
         // Finger direction regardless of the natural-scrolling setting.
         musicSwipeTravel += inverted ? dx : -dx
-        guard !musicSwipeFired, abs(musicSwipeTravel) >= Self.musicSwipeThreshold else { return }
+        guard abs(musicSwipeTravel) >= Self.musicSwipeThreshold else { return }
         musicSwipeFired = true
-        // Feedback first: it marks the coming track change as the swipe's.
-        if musicSwipeTravel < 0 {
-            model.showMusicSkipFeedback(.next)
-            model.playerManager.nextTrack()
-        } else {
-            model.showMusicSkipFeedback(.previous)
-            model.playerManager.previousTrack()
+        let next = musicSwipeTravel < 0
+        Task { @MainActor [weak model] in
+            guard let model, model.notchStatus == .closed, !model.isOverlayDisplayFullscreen,
+                  model.playerManager.isMusicEnabled else { return }
+            // Mark the coming track change as the swipe's before asking the player.
+            model.showMusicSkipFeedback(next ? .next : .previous)
+            if next { model.playerManager.nextTrack() } else { model.playerManager.previousTrack() }
+            NotchHaptics.play(.skip)
         }
-        NotchHaptics.play(.skip)
     }
 
     // MARK: - File drag shelf
-
-    private func handleFileDragMoved(
-        _ screenLocation: NSPoint,
-        pasteboardChangeCountAtMouseDown: Int,
-        currentPasteboardChangeCount: Int,
-        hasFileURLs: Bool
-    ) {
-        guard Self.shouldWakePanelForFileDrag(
-            pasteboardChangeCountAtMouseDown: pasteboardChangeCountAtMouseDown,
-            currentPasteboardChangeCount: currentPasteboardChangeCount,
-            hasFileURLs: hasFileURLs
-        ) else { return }
-
-        // Closed panels are click-through, so AppKit cannot route the first
-        // native draggingEntered callback to the hosting view. Wake the panel
-        // from global drag motion; subsequent updates and the drop itself are
-        // still validated by NotchHostingView's NSDraggingDestination methods.
-        _ = updateFileDrag(screenLocation: screenLocation, hasFileURLs: true)
-    }
 
     fileprivate func updateFileDrag(screenLocation: NSPoint, hasFileURLs: Bool) -> Bool {
         // The open Shelf takes the drop itself (see `openFileShelf`).
@@ -1147,6 +1143,7 @@ final class OverlayPanelController {
     }
 
     fileprivate func fileDragEnded() {
+        stopFileDragWatch()
         setFileDragHint(false)
         guard isFileDragNearNotch else { return }
         fileDragEndGeneration &+= 1
@@ -1214,7 +1211,7 @@ final class OverlayPanelController {
     /// from where the dwell started restarts the timer, so a cursor sweeping
     /// across the (sometimes wide) pill on its way to the menu bar or a tab
     /// strip never opens it.
-    private static let hoverStillnessRadius: CGFloat = 24
+    nonisolated private static let hoverStillnessRadius: CGFloat = 24
 
     /// A pointer that stays on the pill is about to open it, by resting or
     /// with a click: what it opens on is laid out in the meantime, so the
@@ -1225,7 +1222,9 @@ final class OverlayPanelController {
         guard preparing == nil, let model, !model.isNotchAboutToOpen else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.preparing = nil
-            guard let model = self?.model, model.notchStatus == .closed else { return }
+            guard let self, let model = self.model, model.notchStatus == .closed,
+                  !model.isOverlayDisplayFullscreen, NSEvent.pressedMouseButtons == 0,
+                  self.isPointInClosedSurfaceArea(NSEvent.mouseLocation) else { return }
             model.isNotchAboutToOpen = true
         }
         preparing = work
@@ -1274,16 +1273,28 @@ final class OverlayPanelController {
 
         let item = DispatchWorkItem { [weak self] in
             guard let self, let model = self.model else { return }
-            self.performHoverOpen(model)
             self.hoverTimer = nil
+            self.performHoverOpen(model, anchor: point)
         }
 
         hoverTimer = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
-    private func performHoverOpen(_ model: AppModel) {
-        guard model.notchStatus == .closed else { return }
+    // The last move may still be throttled, or the exit grace may still
+    // be running. Check the real pointer before taking keyboard focus.
+    nonisolated static func hoverStillValid(
+        anchor: NSPoint, pointer: NSPoint, inside: Bool, buttons: Int
+    ) -> Bool {
+        inside && buttons == 0 && hypot(pointer.x - anchor.x, pointer.y - anchor.y) <= hoverStillnessRadius
+    }
+
+    private func performHoverOpen(_ model: AppModel, anchor: NSPoint) {
+        let pointer = NSEvent.mouseLocation
+        guard model.notchStatus == .closed, model.hoverOpenMode.delay != nil,
+              Self.hoverStillValid(anchor: anchor, pointer: pointer, inside: isPointInClosedSurfaceArea(pointer),
+                                   buttons: NSEvent.pressedMouseButtons),
+              !model.shouldCollapseClosedNotch else { return }
 
         NotchHaptics.play(.hoverOpen)
 
@@ -1456,13 +1467,15 @@ final class OverlayPanelController {
     }
 
     private func closedSurfaceRect(for model: AppModel) -> NSRect? {
-        guard let screen = placedScreen else {
-            return nil
-        }
+        guard let placedOnNotchedScreen else { return nil }
+        let baseWidth = Self.closedPanelWidth(
+            notchWidth: notchRect.width, isNotchedDisplay: placedOnNotchedScreen,
+            metrics: .metrics(for: model.islandDensity)
+        )
 
         // The drawn pill can be wider than the estimate (live activity, music
         // notification); follow it so the widened wings stay hoverable.
-        let closedWidth = max(closedPanelWidth(for: model, on: screen), model.measuredClosedSurfaceWidth)
+        let closedWidth = max(baseWidth, model.measuredClosedSurfaceWidth)
         return Self.closedSurfaceRect(
             notchRect: notchRect,
             closedWidth: closedWidth
@@ -1591,16 +1604,6 @@ final class OverlayPanelController {
         (
             horizontal: IslandChromeMetrics.openedShadowHorizontalInset,
             bottom: IslandChromeMetrics.openedShadowBottomInset
-        )
-    }
-
-    private func closedPanelWidth(for model: AppModel, on screen: NSScreen) -> CGFloat {
-        let notchWidth = screen.notchSize.width
-        let isNotched = screen.isNotchedScreen
-        return Self.closedPanelWidth(
-            notchWidth: notchWidth,
-            isNotchedDisplay: isNotched,
-            metrics: .metrics(for: model.islandDensity)
         )
     }
 
@@ -1953,25 +1956,14 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
 
     private func fileDragOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
         if let shelf = notchController?.openFileShelf { return shelf.dragUpdated(sender) }
-        let urls = fileURLs(from: sender)
-        let hasPromises = sender.draggingPasteboard.canReadObject(
-            forClasses: [NSFilePromiseReceiver.self]
-        )
         guard let notchController,
               notchController.updateFileDrag(
                 screenLocation: screenLocation(for: sender),
-                hasFileURLs: !urls.isEmpty || hasPromises
+                hasFileURLs: OverlayPanelController.hasFiles(sender.draggingPasteboard)
               ) else {
             return []
         }
         return .copy
-    }
-
-    private func fileURLs(from sender: any NSDraggingInfo) -> [URL] {
-        sender.draggingPasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL] ?? []
     }
 
     private func screenLocation(for sender: any NSDraggingInfo) -> NSPoint {
@@ -2031,7 +2023,8 @@ final class NotchEventMonitors {
     func start(
         mouseMoveHandler: @MainActor @escaping @Sendable (NSPoint) -> Void,
         mouseDownHandler: @MainActor @escaping @Sendable (NSPoint, Int?) -> Void,
-        fileDragHandler: @MainActor @escaping @Sendable (NSPoint, Int, Int, Bool) -> Void,
+        fileDragBeganHandler: @MainActor @escaping @Sendable () -> Void,
+        fileDragHandler: @MainActor @escaping @Sendable () -> Void,
         fileDragEndedHandler: @MainActor @escaping @Sendable () -> Void
     ) {
         let throttle = PointerMoveThrottle {
@@ -2039,7 +2032,6 @@ final class NotchEventMonitors {
             Task { @MainActor in mouseMoveHandler(location) }
         }
         moveThrottle = throttle
-        nonisolated(unsafe) var dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
 
         // Monitors run on the main thread.
         globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak throttle] _ in
@@ -2052,13 +2044,13 @@ final class NotchEventMonitors {
         }
 
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
+            MainActor.assumeIsolated { fileDragBeganHandler() }
             let location = NSEvent.mouseLocation
             Task { @MainActor in mouseDownHandler(location, nil) }
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
+            MainActor.assumeIsolated { fileDragBeganHandler() }
             let location = NSEvent.mouseLocation
             let windowNumber = event.windowNumber
             Task { @MainActor in mouseDownHandler(location, windowNumber) }
@@ -2066,44 +2058,20 @@ final class NotchEventMonitors {
         }
 
         globalDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { _ in
-            let pasteboard = NSPasteboard(name: .drag)
-            let currentChangeCount = pasteboard.changeCount
-            let mouseDownChangeCount = dragPasteboardChangeCountAtMouseDown
-            let hasFileURLs = currentChangeCount != mouseDownChangeCount
-                && pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                fileDragHandler(location, mouseDownChangeCount, currentChangeCount, hasFileURLs)
-            }
+            MainActor.assumeIsolated { fileDragHandler() }
         }
 
         localDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { event in
-            let pasteboard = NSPasteboard(name: .drag)
-            let currentChangeCount = pasteboard.changeCount
-            let mouseDownChangeCount = dragPasteboardChangeCountAtMouseDown
-            let hasFileURLs = currentChangeCount != mouseDownChangeCount
-                && pasteboard.canReadObject(
-                    forClasses: [NSURL.self],
-                    options: [.urlReadingFileURLsOnly: true]
-                )
-            let location = NSEvent.mouseLocation
-            Task { @MainActor in
-                fileDragHandler(location, mouseDownChangeCount, currentChangeCount, hasFileURLs)
-            }
+            MainActor.assumeIsolated { fileDragHandler() }
             return event
         }
 
         globalDragEndMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-            Task { @MainActor in fileDragEndedHandler() }
+            MainActor.assumeIsolated { fileDragEndedHandler() }
         }
 
         localDragEndMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
-            dragPasteboardChangeCountAtMouseDown = NSPasteboard(name: .drag).changeCount
-            Task { @MainActor in fileDragEndedHandler() }
+            MainActor.assumeIsolated { fileDragEndedHandler() }
             return event
         }
     }
