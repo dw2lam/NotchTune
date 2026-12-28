@@ -54,7 +54,7 @@ NotchTune also jumps back to Codex.app and to editors with integrated terminals:
 
 Open the speech bubble beside an agent in the Agents tab. Clicking the rest of the row still jumps to the session. The chat reads up to 24 recent turns from the end (4 MB at most) of local Claude Code, Codex and Cursor logs. Other agents and remote sessions show the latest available prompt and reply from session metadata. Drafts stay in memory for the current app run.
 
-- **Send** targets a completed session in tmux (including an IDE terminal running tmux), Ghostty, cmux, iTerm, WezTerm, Kaku or Rex. The terminal must expose a matching target and a foreground agent. cmux also permits a message while work is underway when its CLI accepts the request. NotchTune never passes the force option or changes socket permissions.
+- **Send** targets a completed session in tmux (including an IDE terminal running tmux), Ghostty, cmux, iTerm, WezTerm, Kaku or Rex. The terminal must expose a matching target and a foreground agent. While work is underway, cmux takes a message when its CLI accepts the request, and Rex when Claude Code or Codex shows an empty prompt: NotchTune looks at the pane first, so an open menu or a draft is never typed into. NotchTune never passes the force option or changes socket permissions.
 - **Copy & Open** puts the draft on the system clipboard and jumps to the session. Paste it into the agent prompt yourself. This works with the other supported terminals and IDEs and is also available if a direct send fails. Check the terminal first, since a failed Enter can leave text in its prompt.
 - **Review request** returns to the session list for approval and question actions. Chat never submits an answer to a waiting request.
 

@@ -2448,6 +2448,7 @@ private struct SessionOverviewItem: Identifiable {
 
 
 /// Keep expansion local to this stack. No row views are built while folded.
+/// It's a row like the others, in their columns and with their spacing.
 struct IdleSessionStack<Rows: View>: View {
     let model: AppModel
     let sessions: [AgentSession]
@@ -2475,9 +2476,10 @@ struct IdleSessionStack<Rows: View>: View {
                         expanded.toggle()
                     }
                 } label: {
-                    HStack(spacing: 9) {
+                    HStack(spacing: IslandSessionRow.listIndicatorGap) {
                         Image(systemName: "square.stack.3d.up")
                             .foregroundStyle(V6Palette.paper.opacity(0.6))
+                            .frame(width: IslandSessionRow.listIndicatorWidth)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text("\(sessions.count) \(model.lang.t("island.sessionOverview.idle"))")
@@ -2498,6 +2500,8 @@ struct IdleSessionStack<Rows: View>: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(expanded ? 180 : 0))
+                            // Under the rows' chat buttons.
+                            .frame(width: 22)
                     }
                     .lineLimit(1)
                     .contentShape(Rectangle())
@@ -2513,26 +2517,8 @@ struct IdleSessionStack<Rows: View>: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(V6Palette.paper.opacity(0.9))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(V6Palette.paper.opacity(0.09))
-                    .background(alignment: .bottom) {
-                        if !expanded {
-                            VStack(spacing: 1) {
-                                Capsule().fill(V6Palette.paper.opacity(0.14)).frame(height: 2)
-                                Capsule().fill(V6Palette.paper.opacity(0.08)).frame(height: 2)
-                                    .padding(.horizontal, 9)
-                            }
-                            .padding(.horizontal, 10)
-                            .offset(y: 6)
-                        }
-                    }
-            }
             .padding(.horizontal, inset)
-            .padding(.top, 8)
-            .padding(.bottom, expanded ? 0 : 6)
+            .padding(.vertical, 9)
             if expanded {
                 VStack(spacing: 0) { rows() }
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -6)))

@@ -156,7 +156,7 @@ struct SessionChatView: View {
             if copied {
                 Text("Copied. Paste into the agent prompt.")
             } else if chat.failed.contains(session.id) {
-                Text("Send unconfirmed. Check the prompt before retrying.")
+                Text("Not sent. The agent may be asking something, or its prompt has a draft.")
             } else if !canSend {
                 Text("Paste the message into the agent prompt to send it.")
                     .foregroundStyle(.secondary)

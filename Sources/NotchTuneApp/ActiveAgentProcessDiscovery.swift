@@ -101,6 +101,7 @@ struct ActiveAgentProcessDiscovery {
         var tmuxServerSocketPath: String??
         var tmuxPaneOutputs: [String: String?] = [:]
         var tmuxClientOutputs: [String: String?] = [:]
+        var codexServedPaths: [String: String]?
 
         init(processes: [RunningProcess], isTmuxRunning: Bool?) {
             self.processes = processes
@@ -352,7 +353,7 @@ struct ActiveAgentProcessDiscovery {
         pass: DiscoveryPass
     ) -> ProcessSnapshot? {
         guard let openFiles = openFiles(pid: process.pid, includeDescriptors: true),
-              let transcriptPath = bestCodexTranscriptPath(in: openFiles),
+              let transcriptPath = bestCodexTranscriptPath(in: openFiles) ?? codexServedPath(for: process, pass: pass),
               let sessionID = firstUUID(in: transcriptPath) else {
             return nil
         }
@@ -386,9 +387,35 @@ struct ActiveAgentProcessDiscovery {
             return nil
         }
 
-        return paths.max {
+        // Its helpers' logs are open in the same process, and newer.
+        let own = paths.filter { CodexRolloutHeader.read($0)?.isSubagent != true }
+        return (own.isEmpty ? paths : own).max {
             codexRolloutSortKey(for: $0) < codexRolloutSortKey(for: $1)
         }
+    }
+
+    /// Codex since 0.179 can leave a session to its background service: the
+    /// one in the terminal then has no log open. The service's logs are given
+    /// to those by folder, the newest to the one started last.
+    private func codexServedPath(for process: RunningProcess, pass: DiscoveryPass) -> String? {
+        if let known = pass.codexServedPaths { return known[process.pid] }
+        var served: [String: String] = [:]
+        defer { pass.codexServedPaths = served }
+        let codex = pass.processes.filter { isCodexProcess(command: $0.command) }
+        var logs = Set(codex.filter { $0.terminalTTY == nil && $0.command.contains("app-server") }.flatMap { service in
+            openFiles(pid: service.pid, includeDescriptors: true).map {
+                allMatchingPaths(in: $0, containing: "/.codex/sessions/", suffix: ".jsonl")
+            } ?? []
+        }).compactMap { path in CodexRolloutHeader.read(path).map { (path: path, header: $0) } }
+            .filter { !$0.header.isSubagent }
+            .sorted { codexRolloutSortKey(for: $0.path) > codexRolloutSortKey(for: $1.path) }
+        guard !logs.isEmpty else { return nil }
+        for window in codex.filter({ $0.terminalTTY != nil }).sorted(by: { (Int($0.pid) ?? 0) > (Int($1.pid) ?? 0) }) {
+            guard let files = openFiles(pid: window.pid, includeDescriptors: true), bestCodexTranscriptPath(in: files) == nil,
+                  let index = logs.firstIndex(where: { $0.header.cwd == files.workingDirectory }) else { continue }
+            served[window.pid] = logs.remove(at: index).path
+        }
+        return served[process.pid]
     }
 
     private func codexRolloutSortKey(for path: String) -> String {

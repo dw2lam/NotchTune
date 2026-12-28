@@ -5,6 +5,45 @@ import Testing
 import NotchTuneCore
 
 struct ActiveAgentProcessDiscoveryTests {
+    /// A window's helpers log in the same process, and one left to Codex's
+    /// background service has no log open at all.
+    @Test
+    func codexWindowsAreFoundByTheirOwnLogs() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codex-logs-\(getpid())").appendingPathComponent(".codex/sessions")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        func log(_ time: String, _ id: String, cwd: String, helper: Bool = false) throws -> String {
+            let url = root.appendingPathComponent("rollout-2026-12-\(time)-\(id).jsonl")
+            try #"{"type":"session_meta","payload":{"id":"\#(id)","cwd":"\#(cwd)","thread_source":"\#(helper ? "subagent" : "user")"}}"#
+                .appending("\n").write(to: url, atomically: true, encoding: .utf8)
+            return url.path
+        }
+        let main = "01a2b4f5-a6ea-7461-804f-5091c734cf6b", helper = "01a2bacc-d789-7612-8c63-321c80acb09d"
+        let old = "01a2ba48-51c3-7852-ba65-8d0affd8166a", new = "01a2ba49-51c3-7852-ba65-8d0affd8166a", elsewhere = "01a2ba50-51c3-7852-ba65-8d0affd8166a"
+        let files: [String: (String, [String])] = [
+            "10": ("/work", [try log("26", main, cwd: "/work"), try log("27", helper, cwd: "/work", helper: true)]),
+            "20": ("/home", []), "21": ("/home", []), "22": ("/nowhere", []),
+            "30": ("/", [try log("27T01", old, cwd: "/home"), try log("27T02", new, cwd: "/home"), try log("27T03", elsewhere, cwd: "/other")]),
+        ]
+        let found = ActiveAgentProcessDiscovery { path, arguments in
+            if path == "/bin/ps" {
+                return """
+                  10 1 ttys000 codex --yolo
+                  20 1 ttys001 codex
+                  21 1 ttys002 codex
+                  22 1 ttys003 codex
+                  30 1 ?? /Users/test/.codex/packages/bin/codex app-server --listen unix
+                """
+            }
+            guard path == "/usr/sbin/lsof", let (cwd, logs) = files[arguments[2]] else { return nil }
+            return (["fcwd", "n" + cwd] + logs.map { "n" + $0 }).joined(separator: "\n")
+        }.discover()
+        #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.terminalTTY, $0.sessionID) }) == [
+            "/dev/ttys000": main, "/dev/ttys001": old, "/dev/ttys002": new,
+        ])
+    }
+
     @Test
     func discoverOnlyReturnsInteractiveClaudeAndCodexProcesses() {
         let discovery = ActiveAgentProcessDiscovery { executablePath, arguments in

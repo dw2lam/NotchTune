@@ -911,7 +911,7 @@ final class ProcessMonitoringCoordinator {
         activeProcesses: [ActiveProcessSnapshot],
         now: Date = .now
     ) -> [AgentSession] {
-        let baseSessions = existingSessions.filter { !isSyntheticClaudeSession($0) }
+        let baseSessions = existingSessions.filter { !isSyntheticClaudeSession($0) && !Self.isOpenCodePlaceholder($0) }
         let syntheticSessions = syntheticClaudeSessions(
             existingSessions: baseSessions,
             listed: existingSessions.filter(isSyntheticClaudeSession),
@@ -920,6 +920,51 @@ final class ProcessMonitoringCoordinator {
         )
 
         return baseSessions + syntheticSessions
+            + openCodePlaceholders(existingSessions: existingSessions, activeProcesses: activeProcesses, now: now)
+    }
+
+    nonisolated static let openCodePlaceholderPrefix = "opencode-process:"
+
+    nonisolated static func isOpenCodePlaceholder(_ session: AgentSession) -> Bool {
+        session.tool == .openCode && session.id.hasPrefix(openCodePlaceholderPrefix)
+    }
+
+    /// OpenCode windows its plugin hasn't said anything about yet, or not for
+    /// so long that they were forgotten. The first event takes their place.
+    private func openCodePlaceholders(
+        existingSessions: [AgentSession], activeProcesses: [ActiveProcessSnapshot], now: Date
+    ) -> [AgentSession] {
+        let known = existingSessions.filter {
+            $0.tool == .openCode && !$0.isDemoSession && !$0.isSessionEnded && !Self.isOpenCodePlaceholder($0)
+        }
+        var claimed: Set<String> = []
+        return activeProcesses.filter { $0.tool == .openCode && $0.terminalTTY != nil }.compactMap { process in
+            if case let .matched(session) = uniqueTrackedOpenCodeSession(for: process, sessions: known, claimedSessionIDs: claimed) {
+                claimed.insert(session.id)
+                return nil
+            }
+            // It may be this window's: without a terminal, nobody can say.
+            guard !known.contains(where: { !claimed.contains($0.id) && $0.jumpTarget?.terminalTTY == nil }) else { return nil }
+            let id = Self.openCodePlaceholderPrefix + processIdentityKey(process)
+            if var session = existingSessions.first(where: { $0.id == id }) {
+                session.isProcessAlive = true
+                session.processNotSeenCount = 0
+                return session
+            }
+            let workspace = process.workingDirectory.map { WorkspaceNameResolver.workspaceName(for: $0) } ?? "Workspace"
+            let terminal = supportedTerminalApp(for: process.terminalApp) ?? "Unknown"
+            var session = AgentSession(
+                id: id, title: "OpenCode · \(workspace)", tool: .openCode, origin: .live, attachmentState: .attached,
+                phase: .completed, summary: "OpenCode session detected from \(terminal).", updatedAt: now,
+                jumpTarget: JumpTarget(
+                    terminalApp: terminal, workspaceName: workspace, paneTitle: "OpenCode \(workspace)",
+                    workingDirectory: process.workingDirectory, terminalTTY: process.terminalTTY,
+                    tmuxTarget: process.tmuxTarget, tmuxSocketPath: process.tmuxSocketPath
+                )
+            )
+            session.isProcessAlive = true
+            return session
+        }
     }
 
     private func syntheticClaudeSessions(

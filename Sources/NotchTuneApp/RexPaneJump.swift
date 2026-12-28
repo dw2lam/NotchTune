@@ -19,6 +19,7 @@ struct RexPaneJump: Sendable {
     /// The processes on a terminal device.
     var processes: @Sendable (_ tty: String) -> Set<Int>
     var appProcess: @Sendable () -> Int?
+    var pause: @Sendable () -> Void = { usleep(250_000) }
 
     func jump(to target: JumpTarget, openApp: () throws -> Void) rethrows -> Outcome {
         guard let block = block(for: target), run(["block", "focus", block]) != nil else {
@@ -34,12 +35,18 @@ struct RexPaneJump: Sendable {
     }
 
     /// Types `text` and Enter into the session's pane, if that pane runs on
-    /// the terminal its agent was just seen on.
-    func send(_ text: String, to target: JumpTarget, tty: String) -> Bool {
+    /// the terminal its agent was just seen on, and the agent's prompt is
+    /// there and empty. A menu would take the Enter for its choice.
+    func send(_ text: String, to target: JumpTarget, tty: String, tool: AgentTool) -> Bool {
         guard let block = block(for: target), let data = run(["block", "call", "process", "--block", block]),
               let running = try? JSONDecoder().decode(Running.self, from: data),
-              !processes(tty).isDisjoint(with: running.pids),
-              run(["send", "--block", block, "--", text]) != nil else { return false }
+              !processes(tty).isDisjoint(with: running.pids) else { return false }
+        if let prompt = AgentPrompt(tool) {
+            guard let screen = run(["capture", "--block", block, "--trim", "--format=vt"]), prompt.isEmpty(on: screen) else { return false }
+        }
+        guard run(["send", "--block", block, "--", text]) != nil else { return false }
+        // Right behind the text, Codex takes an Enter for part of a paste.
+        pause()
         return run(["send-key", "--block", block, "enter"]) != nil
     }
 

@@ -185,6 +185,9 @@ struct TerminalReplySafetyTests {
         row.phase = .running
         #expect(TerminalTextSender.canChat(to: row, enabled: true))
         #expect(!TerminalTextSender.canReply(to: row, enabled: true))
+        row.jumpTarget?.terminalApp = "Rex"
+        #expect(TerminalTextSender.canChat(to: row, enabled: true) == (AgentPrompt(row.tool) != nil))
+        row.jumpTarget?.terminalApp = "cmux"
         for phase in [SessionPhase.waitingForApproval, .waitingForAnswer] {
             row.phase = phase
             #expect(!TerminalTextSender.canChat(to: row, enabled: true))

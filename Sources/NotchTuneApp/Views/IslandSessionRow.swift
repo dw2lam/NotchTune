@@ -234,8 +234,8 @@ struct IslandSessionRow: View {
         return head + AttributedString(" " + parts[1])
     }
 
-    private static let listIndicatorWidth: CGFloat = 20
-    private static let listIndicatorGap: CGFloat = 12
+    static let listIndicatorWidth: CGFloat = 20
+    static let listIndicatorGap: CGFloat = 12
 
     /// One plain-text line: what a running agent is doing right now, or the
     /// first line of its last reply. Attention rows carry their own card.

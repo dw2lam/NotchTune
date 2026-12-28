@@ -1017,6 +1017,31 @@ struct AppModelSessionListTests {
         #expect(merged.first?.phase == .running)
     }
 
+    /// Open for days, or before NotchTune: listed until OpenCode speaks up.
+    @Test
+    func anOpenCodeWindowNobodyKnowsIsListed() {
+        let monitoring = AppModel().monitoring, now = Date(timeIntervalSince1970: 1_000)
+        func window(_ tty: String) -> ActiveAgentProcessDiscovery.ProcessSnapshot {
+            .init(tool: .openCode, sessionID: nil, workingDirectory: "/tmp/android", terminalTTY: tty, terminalApp: "Rex")
+        }
+        func merge(_ sessions: [AgentSession], _ windows: [ActiveAgentProcessDiscovery.ProcessSnapshot], at date: Date = now) -> [AgentSession] {
+            monitoring.mergedWithSyntheticClaudeSessions(existingSessions: sessions, activeProcesses: windows, now: date)
+        }
+        let first = merge([], [window("/dev/ttys001")])
+        #expect(first.map(\.title) == ["OpenCode · android"] && first[0].jumpTarget?.terminalApp == "Rex" && first[0].isVisibleInIsland)
+        #expect(merge(first, [window("/dev/ttys001")], at: now.addingTimeInterval(60)) == first, "nothing changed")
+        #expect(merge(first, []).isEmpty, "closed")
+        // Its plugin's own session takes the place.
+        var real = AgentSession(
+            id: "real", title: "OpenCode", tool: .openCode, origin: .live, attachmentState: .attached, phase: .running, summary: "", updatedAt: now,
+            jumpTarget: JumpTarget(terminalApp: "Rex", workspaceName: "android", paneTitle: "", workingDirectory: "/tmp/android", terminalTTY: "/dev/ttys001")
+        )
+        #expect(merge(first + [real], [window("/dev/ttys001")]).map(\.id) == ["real"])
+        #expect(merge([real], [window("/dev/ttys001"), window("/dev/ttys002")]).count == 2)
+        real.jumpTarget = nil
+        #expect(merge([real], [window("/dev/ttys001")]).map(\.id) == ["real"], "it may be that one")
+    }
+
     @Test
     func mergedWithSyntheticClaudeSessionsAddsGhosttyClaudeProcessWhenNoTrackedSessionExists() {
         let now = Date(timeIntervalSince1970: 2_000)

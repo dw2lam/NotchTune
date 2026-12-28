@@ -228,6 +228,41 @@ public final class CodexSessionStore: @unchecked Sendable {
     }
 }
 
+/// What a rollout's first line says: whose log it is. Never changes.
+public struct CodexRolloutHeader: Equatable, Sendable {
+    public let sessionID: String
+    public let cwd: String
+    /// A helper another session started, in that session's process.
+    public let isSubagent: Bool
+
+    init?(line: String) {
+        guard let object = codexRolloutJSONObject(for: line), object["type"] as? String == "session_meta",
+              let payload = object["payload"] as? [String: Any],
+              let id = payload["id"] as? String, let cwd = payload["cwd"] as? String else { return nil }
+        sessionID = id
+        self.cwd = cwd
+        isSubagent = payload["thread_source"] as? String == "subagent"
+            || (payload["source"] as? [String: Any])?["subagent"] != nil
+    }
+
+    nonisolated(unsafe) private static var known: [String: CodexRolloutHeader] = [:]
+    private static let lock = NSLock()
+
+    public static func read(_ path: String) -> CodexRolloutHeader? {
+        if let header = lock.withLock({ known[path] }) { return header }
+        guard let file = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? file.close() }
+        // The instructions are in it too.
+        guard let data = try? file.read(upToCount: 1_024 * 1_024), let end = data.firstIndex(of: 10),
+              let header = CodexRolloutHeader(line: String(decoding: data[..<end], as: UTF8.self)) else { return nil }
+        lock.withLock {
+            if known.count > 500 { known = [:] }
+            known[path] = header
+        }
+        return header
+    }
+}
+
 public final class CodexRolloutDiscovery: @unchecked Sendable {
     private struct Candidate {
         var fileURL: URL
@@ -266,7 +301,8 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
     public init(
         rootURL: URL = CodexRolloutDiscovery.defaultRootURL,
         fileManager: FileManager = .default,
-        maxAge: TimeInterval = 86_400,
+        // Only those still open are listed, and one can sit for days.
+        maxAge: TimeInterval = 7 * 86_400,
         maxFiles: Int = 40
     ) {
         self.rootURL = rootURL
@@ -317,6 +353,7 @@ public final class CodexRolloutDiscovery: @unchecked Sendable {
 
                 return lhs.modifiedAt > rhs.modifiedAt
             }
+            .lazy.filter { CodexRolloutHeader.read($0.fileURL.path)?.isSubagent != true }
             .prefix(maxFiles)
 
         var recordsByID: [String: CodexTrackedSessionRecord] = [:]

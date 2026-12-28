@@ -325,6 +325,18 @@ struct PanelFitTests {
             model.state = SessionState(sessions: [session])
             let panel = try await open(model, on: .agents, name: "space-sessions")
             #expect(abs(panel.below - NotchCardMetrics.edge) <= 1.5, "\(panel)")
+            // The idle ones fold into one line under it.
+            let idle = ["api", "website", "notes"].map { name in
+                var one = session
+                one.id = name
+                one.title = "Claude · \(name)"
+                one.phase = .completed
+                one.updatedAt = .now.addingTimeInterval(-3600)
+                return one
+            }
+            model.state = SessionState(sessions: [session] + idle)
+            let folded = try await open(model, on: .agents, name: "space-idle")
+            #expect(abs(folded.below - NotchCardMetrics.edge) <= 1.5, "\(folded)")
         }
     }
 }

@@ -483,7 +483,7 @@ final class SessionDiscoveryCoordinator {
     func scheduleOpenCodeSessionPersistence() {
         let records = state.sessions
             .filter {
-                $0.tool == .openCode
+                $0.tool == .openCode && !ProcessMonitoringCoordinator.isOpenCodePlaceholder($0)
                     && $0.isTrackedLiveSession
                     && $0.updatedAt >= Date.now.addingTimeInterval(-86_400)
             }

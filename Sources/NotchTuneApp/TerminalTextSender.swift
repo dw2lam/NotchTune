@@ -26,11 +26,16 @@ struct TerminalTextSender {
 
     static func canChat(to session: AgentSession, enabled: Bool) -> Bool {
         if canReply(to: session, enabled: enabled) { return true }
-        // Only cmux has a guarded send while working. Never type into an
+        // While it works, only where the prompt is known to be free: cmux
+        // looks itself, and Rex shows its screen. Never type into an
         // approval, question, or an arbitrary focused terminal.
         guard enabled, !session.isRemote, session.phase == .running, let target = session.jumpTarget,
               target.tmuxTarget == nil else { return false }
-        return cmuxSurface(target) != nil
+        return cmuxSurface(target) != nil || isWatchedRexPane(target, tool: session.tool)
+    }
+
+    private static func isWatchedRexPane(_ target: JumpTarget, tool: AgentTool) -> Bool {
+        target.terminalApp.lowercased() == "rex" && normalizedTTY(target.terminalTTY) != nil && AgentPrompt(tool) != nil
     }
 
     static func cmuxSurface(_ target: JumpTarget) -> UUID? {
@@ -123,7 +128,7 @@ struct TerminalTextSender {
             $0.isForeground && $0.terminalTTY == tty
                 && discovery.runs(session.tool, command: reader.commandLine(pid: $0.pid, shortName: $0.shortName)) == true
         }) else { return false }
-        if app == "rex" { return RexPaneJump.live.send(text, to: target, tty: tty) }
+        if app == "rex" { return RexPaneJump.live.send(text, to: target, tty: tty, tool: session.tool) }
         if ["iterm", "iterm2"].contains(app), let id = target.terminalSessionID {
             return runAppleScript(iTermScript(text: text, id: id, tty: tty))
         }
